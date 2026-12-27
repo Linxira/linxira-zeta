@@ -12,3 +12,10 @@ process.env.ZETA_BUILTIN_PLUGINS_DIR = path.join(path.dirname(process.execPath),
 delete process.env.ZETA_BUILTIN_PLUGINS_EMBED;
 delete process.env.ZETA_BUILTIN_PLUGINS_SOURCES_EMBED;
 delete process.env.ZETA_BUILTIN_PLUGINS_SEED_DIR;
+
+// The default official marketplace fetches Linxira/zeta-plugins over the
+// network when enabled. Unit tests must be offline and deterministic, so keep
+// it disabled unless a test enables it with a fixture source.
+process.env.ZETA_OFFICIAL_MARKETPLACE = "off";
+delete process.env.ZETA_OFFICIAL_MARKETPLACE_SOURCE;
+delete process.env.ZETA_OFFICIAL_MARKETPLACE_REF;

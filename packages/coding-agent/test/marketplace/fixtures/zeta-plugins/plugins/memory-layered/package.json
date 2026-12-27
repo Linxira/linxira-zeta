@@ -1,0 +1,10 @@
+{
+	"name": "@linxiraos/zeta-plugin-memory-layered",
+	"version": "0.0.1",
+	"description": "Layered memory fixture plugin",
+	"type": "module",
+	"zeta": {
+		"version": "0.0.1",
+		"extensions": ["./index.ts"]
+	}
+}

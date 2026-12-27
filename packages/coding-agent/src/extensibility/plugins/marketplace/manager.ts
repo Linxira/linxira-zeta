@@ -27,6 +27,18 @@ import {
 	pruneAbandonedMarketplaceClones,
 } from "./fetcher";
 import {
+	describeOfficialMarketplaceError,
+	isOfficialMarketplaceSource,
+	OFFICIAL_MARKETPLACE_DISABLE_ENV,
+	OFFICIAL_MARKETPLACE_NAME,
+	OFFICIAL_MARKETPLACE_SOURCE_ENV,
+	officialMarketplaceFallbackWarning,
+	officialMarketplaceSourceUri,
+	resolveOfficialMarketplaceConfig,
+	type OfficialMarketplaceOptions,
+	type OfficialMarketplaceConfig,
+} from "./official";
+import {
 	type BuiltinPluginManifest,
 	BUILTIN_MARKETPLACE_NAME,
 	builtinCatalogEntries,
@@ -66,6 +78,13 @@ import { buildPluginId, nameSegmentCollisionKey, parsePluginId } from "./types";
 const RUNTIME_PACKAGE_NAME_RE = /^(?:@[a-zA-Z0-9][a-zA-Z0-9._~-]*\/)?[a-zA-Z0-9][a-zA-Z0-9._~-]*$/;
 const MAX_RUNTIME_PACKAGE_NAME_LENGTH = 214;
 
+type MarketplacesRegistryLike = { marketplaces: MarketplaceRegistryEntry[] };
+
+function normalizePathForCache(target: string): string {
+	const resolved = path.resolve(target);
+	return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
 function assertRuntimePackageName(name: string): string {
 	if (name.length > MAX_RUNTIME_PACKAGE_NAME_LENGTH || !RUNTIME_PACKAGE_NAME_RE.test(name)) {
 		throw new Error(`Invalid marketplace plugin package name: ${JSON.stringify(name)}`);
@@ -101,6 +120,38 @@ export interface MarketplaceManagerOptions {
 	 * and `undefined` resolves the active scope at call time.
 	 */
 	pluginScope?: SessionPluginScope | null;
+	/**
+	 * Default official marketplace integration. Omitted reads the environment
+	 * (`ZETA_OFFICIAL_MARKETPLACE`, `ZETA_OFFICIAL_MARKETPLACE_SOURCE`, ...);
+	 * `false` disables it, and an object overrides source/ref/timing (tests,
+	 * embedders, mirrors).
+	 */
+	officialMarketplace?: OfficialMarketplaceOptions | false;
+}
+
+/** Result of syncing the default official marketplace catalog. */
+export interface OfficialMarketplaceSyncResult {
+	entry: MarketplaceRegistryEntry;
+	/** True when the network source was fetched during this call. */
+	refreshed: boolean;
+	/** True when the returned catalog came from the local cache (fresh or fallback). */
+	fromCache: boolean;
+	/** Set when a refresh failed and a previously cached catalog is being used. */
+	warning?: string;
+}
+
+interface OfficialCacheMeta {
+	version: 1;
+	source: string;
+	ref: string;
+	catalogName: string;
+	updatedAt: string;
+}
+
+interface OfficialCatalogCache {
+	meta: OfficialCacheMeta;
+	catalog: MarketplaceCatalog;
+	entry: MarketplaceRegistryEntry;
 }
 
 /** A marketplace install marked with another live session is invisible here. */
@@ -155,6 +206,196 @@ export class MarketplaceManager {
 		return this.#opts.pluginScope ?? activeSessionPluginScope();
 	}
 
+	#officialConfig(): OfficialMarketplaceConfig | null {
+		return resolveOfficialMarketplaceConfig(this.#opts.officialMarketplace);
+	}
+
+	#officialCacheDir(): string {
+		return path.join(this.#opts.marketplacesCacheDir, OFFICIAL_MARKETPLACE_NAME);
+	}
+
+	#officialCatalogPath(): string {
+		return path.join(this.#officialCacheDir(), "marketplace.json");
+	}
+
+	#officialMetaPath(): string {
+		return path.join(this.#officialCacheDir(), ".official-marketplace.json");
+	}
+
+	#officialEntry(config: OfficialMarketplaceConfig, updatedAt: string): MarketplaceRegistryEntry {
+		return {
+			name: OFFICIAL_MARKETPLACE_NAME,
+			sourceType: classifySource(config.source),
+			sourceUri: officialMarketplaceSourceUri(config),
+			catalogPath: this.#officialCatalogPath(),
+			addedAt: updatedAt,
+			updatedAt,
+			official: true,
+		};
+	}
+
+	async #readOfficialCacheMeta(): Promise<OfficialCacheMeta | null> {
+		try {
+			const raw = (await Bun.file(this.#officialMetaPath()).json()) as Partial<OfficialCacheMeta> | null;
+			if (
+				!raw ||
+				typeof raw !== "object" ||
+				raw.version !== 1 ||
+				typeof raw.source !== "string" ||
+				typeof raw.ref !== "string" ||
+				typeof raw.catalogName !== "string" ||
+				typeof raw.updatedAt !== "string" ||
+				Number.isNaN(Date.parse(raw.updatedAt))
+			) {
+				return null;
+			}
+			return raw as OfficialCacheMeta;
+		} catch {
+			return null;
+		}
+	}
+
+	/** Cached official catalog for `config`, or null when missing/corrupt/from another source or ref. */
+	async #readOfficialCachedCatalog(config: OfficialMarketplaceConfig): Promise<OfficialCatalogCache | null> {
+		const meta = await this.#readOfficialCacheMeta();
+		if (!meta) return null;
+		if (meta.source !== config.source || meta.ref !== config.ref) return null;
+		if (meta.catalogName !== OFFICIAL_MARKETPLACE_NAME) return null;
+		try {
+			const content = await Bun.file(this.#officialCatalogPath()).text();
+			const catalog = parseMarketplaceCatalog(content, this.#officialCatalogPath());
+			if (catalog.name !== OFFICIAL_MARKETPLACE_NAME) return null;
+			return { meta, catalog, entry: this.#officialEntry(config, meta.updatedAt) };
+		} catch {
+			return null;
+		}
+	}
+
+	/** Synthetic official entry for listing before the first cache exists. */
+	#officialSyntheticEntry(config: OfficialMarketplaceConfig): MarketplaceRegistryEntry {
+		return this.#officialEntry(config, "");
+	}
+
+	/**
+	 * Persist a freshly fetched official catalog and its clone/tree into the
+	 * official cache slot. Source trees are copied for local sources so the
+	 * cached catalog stays installable when the original directory goes away.
+	 */
+	async #storeOfficialCatalog(
+		config: OfficialMarketplaceConfig,
+		catalog: MarketplaceCatalog,
+		clonePath: string | undefined,
+	): Promise<MarketplaceRegistryEntry> {
+		const targetDir = this.#officialCacheDir();
+		const catalogJson = `${JSON.stringify(catalog, null, 2)}\n`;
+		let promoteSource: string;
+		if (clonePath) {
+			// Write the normalized root catalog into the clone before promoting so a
+			// failed write never replaces the previous cached catalog.
+			await Bun.write(path.join(clonePath, "marketplace.json"), catalogJson);
+			promoteSource = clonePath;
+		} else {
+			// Stage local mirrors / URL catalogs beside the final slot and swap in
+			// one rename, keeping a previous cached catalog usable on copy failure.
+			await fs.mkdir(this.#opts.marketplacesCacheDir, { recursive: true });
+			promoteSource = await fs.mkdtemp(path.join(this.#opts.marketplacesCacheDir, `.tmp-official-${Date.now()}-`));
+			try {
+				if (classifySource(config.source) === "local") {
+					const sourceDir = path.resolve(expandTilde(config.source));
+					if (normalizePathForCache(sourceDir) !== normalizePathForCache(targetDir)) {
+						for (const entry of await fs.readdir(sourceDir)) {
+							await fs.cp(path.join(sourceDir, entry), path.join(promoteSource, entry), { recursive: true });
+						}
+					}
+				}
+				await Bun.write(path.join(promoteSource, "marketplace.json"), catalogJson);
+			} catch (err) {
+				await fs.rm(promoteSource, { recursive: true, force: true }).catch(() => {});
+				throw err;
+			}
+		}
+		await promoteCloneToCache(promoteSource, this.#opts.marketplacesCacheDir, OFFICIAL_MARKETPLACE_NAME);
+		const now = new Date().toISOString();
+		const meta: OfficialCacheMeta = {
+			version: 1,
+			source: config.source,
+			ref: config.ref,
+			catalogName: catalog.name,
+			updatedAt: now,
+		};
+		await Bun.write(this.#officialMetaPath(), `${JSON.stringify(meta, null, 2)}\n`);
+		return this.#officialEntry(config, now);
+	}
+
+	/**
+	 * Sync the default official marketplace catalog from GitHub (or the
+	 * configured mirror). A fresh cache avoids the network; a stale cache is
+	 * refreshed and kept as the offline/rate-limit fallback. Returns null when
+	 * the official marketplace is disabled, and throws a clear error only when
+	 * no cached catalog can be used.
+	 */
+	async syncOfficialMarketplace(options?: { force?: boolean }): Promise<OfficialMarketplaceSyncResult | null> {
+		const config = this.#officialConfig();
+		if (!config) return null;
+		const cached = await this.#readOfficialCachedCatalog(config);
+		if (cached && !options?.force) {
+			const age = Date.now() - Date.parse(cached.meta.updatedAt);
+			if (age >= 0 && age < config.refreshMs) {
+				return { entry: cached.entry, refreshed: false, fromCache: true };
+			}
+		}
+
+		try {
+			const { catalog, clonePath } = await fetchMarketplace(config.source, this.#opts.marketplacesCacheDir, {
+				ref: config.ref,
+				timeoutMs: config.fetchTimeoutMs,
+			});
+			if (catalog.name !== OFFICIAL_MARKETPLACE_NAME) {
+				if (clonePath) await fs.rm(clonePath, { recursive: true, force: true }).catch(() => {});
+				throw new Error(`catalog declared name "${catalog.name}", expected "${OFFICIAL_MARKETPLACE_NAME}"`);
+			}
+			const entry = await this.#storeOfficialCatalog(config, catalog, clonePath);
+			return { entry, refreshed: true, fromCache: false };
+		} catch (err) {
+			if (cached) {
+				return {
+					entry: cached.entry,
+					refreshed: false,
+					fromCache: true,
+					warning: officialMarketplaceFallbackWarning(err, config, cached.meta.updatedAt),
+				};
+			}
+			throw new Error(describeOfficialMarketplaceError(err, config), { cause: err });
+		}
+	}
+
+	/**
+	 * Resolve a marketplace by name from the persisted registry, the built-in
+	 * catalog, or the default official source. When `syncOfficial` is set (the
+	 * default) a missing official cache is fetched before returning.
+	 */
+	async #resolveMarketplaceEntry(
+		reg: MarketplacesRegistryLike,
+		name: string,
+		options: { syncOfficial?: boolean; refreshOfficial?: boolean } = {},
+	): Promise<MarketplaceRegistryEntry | undefined> {
+		const registered = getMarketplaceEntry(reg, name);
+		if (registered) return registered;
+		if (name === BUILTIN_MARKETPLACE_NAME) return this.#builtinMarketplace() ?? undefined;
+		if (name === OFFICIAL_MARKETPLACE_NAME) {
+			const config = this.#officialConfig();
+			if (!config) return undefined;
+			let cached = await this.#readOfficialCachedCatalog(config);
+			if (!cached && options.syncOfficial !== false) {
+				const result = await this.syncOfficialMarketplace({ force: options.refreshOfficial === true });
+				if (!result) return undefined;
+				cached = await this.#readOfficialCachedCatalog(config);
+			}
+			return cached?.entry ?? this.#officialSyntheticEntry(config);
+		}
+		return undefined;
+	}
+
 	// Invalidate fs caches for all registry paths the manager writes, then clear plugin roots.
 	#clearCache(): void {
 		const extra = this.#opts.projectInstalledRegistryPath
@@ -200,18 +441,64 @@ export class MarketplaceManager {
 
 	async addMarketplace(source: string): Promise<MarketplaceRegistryEntry> {
 		const reg = await readMarketplacesRegistry(this.#opts.marketplacesRegistryPath);
+		const officialConfig = this.#officialConfig();
+		const officialSource = officialConfig !== null && isOfficialMarketplaceSource(source, officialConfig);
 
-		const { catalog, clonePath } = await fetchMarketplace(source, this.#opts.marketplacesCacheDir);
+		const { catalog, clonePath } = await fetchMarketplace(
+			source,
+			this.#opts.marketplacesCacheDir,
+			officialSource && officialConfig
+				? {
+						// A source `#ref` wins; otherwise the official default ref is fetched.
+						ref: source.includes("#") ? undefined : officialConfig.ref,
+						timeoutMs: officialConfig.fetchTimeoutMs,
+					}
+				: undefined,
+		);
 
+		const cleanupClone = async (): Promise<void> => {
+			if (clonePath) await fs.rm(clonePath, { recursive: true, force: true }).catch(() => {});
+		};
 		const catalogKey = nameSegmentCollisionKey(catalog.name);
 		// `builtin` names the built-in catalog in every install; letting a remote
 		// catalog claim it would shadow the built-in plugins with someone else's.
 		if (catalogKey === BUILTIN_MARKETPLACE_NAME) {
-			if (clonePath) {
-				await fs.rm(clonePath, { recursive: true, force: true }).catch(() => {});
-			}
+			await cleanupClone();
 			throw new Error(`Marketplace name "${catalog.name}" is reserved for the built-in plugin catalog`);
 		}
+		// `Linxira/zeta-plugins` is available by default as the official catalog.
+		// Adding its source is idempotent and refreshes that default slot instead of
+		// persisting a duplicate registry entry.
+		if (officialConfig) {
+			if (officialSource || catalogKey === nameSegmentCollisionKey(OFFICIAL_MARKETPLACE_NAME)) {
+				if (!officialSource) {
+					await cleanupClone();
+					throw new Error(
+						`Marketplace name "${catalog.name}" is reserved for the official marketplace (${officialMarketplaceSourceUri(officialConfig)})`,
+					);
+				}
+				if (catalog.name !== OFFICIAL_MARKETPLACE_NAME) {
+					await cleanupClone();
+					throw new Error(
+						`Official marketplace source ${officialMarketplaceSourceUri(officialConfig)} declared catalog name "${catalog.name}", expected "${OFFICIAL_MARKETPLACE_NAME}"`,
+					);
+				}
+				if (reg.marketplaces.some(m => nameSegmentCollisionKey(m.name) === catalogKey)) {
+					await cleanupClone();
+					throw new Error(`Marketplace "${catalog.name}" already exists`);
+				}
+				try {
+					const entry = await this.#storeOfficialCatalog(officialConfig, catalog, clonePath);
+					logger.debug("Official marketplace synced", { source });
+					return entry;
+				} catch (err) {
+					await cleanupClone();
+					throw err;
+				}
+			}
+		}
+		// When the default official marketplace is disabled, adding its repository
+		// falls through to a normal registered marketplace as an explicit opt-in.
 		const existingName = reg.marketplaces.find(m => nameSegmentCollisionKey(m.name) === catalogKey)?.name;
 		if (existingName) {
 			if (clonePath) {
@@ -262,6 +549,12 @@ export class MarketplaceManager {
 			throw new Error(`Marketplace "${name}" is built in and cannot be removed`);
 		}
 		const reg = await readMarketplacesRegistry(this.#opts.marketplacesRegistryPath);
+		if (name === OFFICIAL_MARKETPLACE_NAME && this.#officialConfig()) {
+			throw new Error(
+				`Marketplace "${name}" is the default official marketplace and cannot be removed. ` +
+					`Disable it with ${OFFICIAL_MARKETPLACE_DISABLE_ENV}=off or point ${OFFICIAL_MARKETPLACE_SOURCE_ENV} at another source.`,
+			);
+		}
 		// removeMarketplaceEntry throws if not found — propagate to caller.
 		const updated = removeMarketplaceEntry(reg, name);
 		await writeMarketplacesRegistry(this.#opts.marketplacesRegistryPath, updated);
@@ -285,6 +578,11 @@ export class MarketplaceManager {
 		const reg = await readMarketplacesRegistry(this.#opts.marketplacesRegistryPath);
 		const existing = getMarketplaceEntry(reg, name);
 		if (!existing) {
+			if (name === OFFICIAL_MARKETPLACE_NAME) {
+				const sync = await this.syncOfficialMarketplace({ force: true });
+				if (!sync) throw new Error(`Marketplace "${name}" not found`);
+				return sync.entry;
+			}
 			throw new Error(`Marketplace "${name}" not found`);
 		}
 
@@ -334,6 +632,13 @@ export class MarketplaceManager {
 			const updated = await this.updateMarketplace(m.name);
 			results.push(updated);
 		}
+		const hasRegisteredOfficial = marketplaces.some(
+			m => nameSegmentCollisionKey(m.name) === nameSegmentCollisionKey(OFFICIAL_MARKETPLACE_NAME),
+		);
+		if (this.#officialConfig() && !hasRegisteredOfficial) {
+			const sync = await this.syncOfficialMarketplace({ force: true });
+			if (sync) results.push(sync.entry);
+		}
 		return results;
 	}
 
@@ -345,7 +650,8 @@ export class MarketplaceManager {
 
 	/**
 	 * Every marketplace a plugin can be installed from: the built-in `builtin`
-	 * catalog first (when this build ships one), then the registered marketplaces.
+	 * catalog first (when this build ships one), the default official
+	 * `zeta-official` source, then the registered marketplaces.
 	 *
 	 * Listing surfaces (`plugin marketplace`, the plugin browser) want this;
 	 * registry maintenance (`/marketplace update`, removals, upgrade lookups) wants
@@ -354,8 +660,19 @@ export class MarketplaceManager {
 	 */
 	async listAvailableMarketplaces(): Promise<MarketplaceRegistryEntry[]> {
 		const registered = await this.listMarketplaces();
+		const result: MarketplaceRegistryEntry[] = [];
 		const builtin = this.#builtinMarketplace();
-		return builtin ? [builtin, ...registered] : registered;
+		if (builtin) result.push(builtin);
+		const officialConfig = this.#officialConfig();
+		const hasRegisteredOfficial = registered.some(
+			m => nameSegmentCollisionKey(m.name) === nameSegmentCollisionKey(OFFICIAL_MARKETPLACE_NAME),
+		);
+		if (officialConfig && !hasRegisteredOfficial) {
+			const cached = await this.#readOfficialCachedCatalog(officialConfig);
+			result.push(cached?.entry ?? this.#officialSyntheticEntry(officialConfig));
+		}
+		result.push(...registered);
+		return result;
 	}
 
 	// ── Plugin discovery ──────────────────────────────────────────────────────
@@ -371,15 +688,40 @@ export class MarketplaceManager {
 				}
 				return this.#builtinCatalog().plugins;
 			}
-			const entry = reg.marketplaces.find(m => m.name === marketplace);
-			if (!entry) {
+			const registered = reg.marketplaces.find(m => m.name === marketplace);
+			if (!registered && marketplace === OFFICIAL_MARKETPLACE_NAME) {
+				const config = this.#officialConfig();
+				if (config) {
+					let cached = await this.#readOfficialCachedCatalog(config);
+					if (!cached) {
+						const sync = await this.syncOfficialMarketplace();
+						if (!sync) throw new Error(`Marketplace "${marketplace}" not found`);
+						cached = await this.#readOfficialCachedCatalog(config);
+					}
+					if (!cached) {
+						throw new Error(
+							describeOfficialMarketplaceError(new Error("catalog cache unavailable after sync"), config),
+						);
+					}
+					return cached.catalog.plugins;
+				}
+			}
+			if (!registered) {
 				throw new Error(`Marketplace "${marketplace}" not found`);
 			}
-			const catalog = await this.#readCatalog(entry);
+			const catalog = await this.#readCatalog(registered);
 			return catalog.plugins;
 		}
 
 		const all: MarketplacePluginEntry[] = [...this.#builtinCatalog().plugins];
+		const officialConfig = this.#officialConfig();
+		const hasRegisteredOfficial = reg.marketplaces.some(
+			m => nameSegmentCollisionKey(m.name) === nameSegmentCollisionKey(OFFICIAL_MARKETPLACE_NAME),
+		);
+		if (officialConfig && !hasRegisteredOfficial) {
+			const cached = await this.#readOfficialCachedCatalog(officialConfig);
+			if (cached) all.push(...cached.catalog.plugins);
+		}
 		for (const entry of reg.marketplaces) {
 			const catalog = await this.#readCatalog(entry);
 			all.push(...catalog.plugins);
@@ -404,9 +746,7 @@ export class MarketplaceManager {
 		const registryPath = this.#registryPath(scope);
 
 		const mktReg = await readMarketplacesRegistry(this.#opts.marketplacesRegistryPath);
-		const mktEntry =
-			getMarketplaceEntry(mktReg, marketplace) ??
-			(marketplace === BUILTIN_MARKETPLACE_NAME ? this.#builtinMarketplace() : undefined);
+		const mktEntry = await this.#resolveMarketplaceEntry(mktReg, marketplace);
 		if (!mktEntry) {
 			throw new Error(`Marketplace "${marketplace}" not found`);
 		}
@@ -1096,6 +1436,11 @@ export class MarketplaceManager {
 	// Per-marketplace failures are silently swallowed — offline is fine.
 	async refreshStaleMarketplaces(): Promise<void> {
 		await pruneAbandonedMarketplaceClones(this.#opts.marketplacesCacheDir);
+		try {
+			await this.syncOfficialMarketplace();
+		} catch {
+			// Offline with no cache, or a bad mirror — the UI surfaces the error on use.
+		}
 		const reg = await readMarketplacesRegistry(this.#opts.marketplacesRegistryPath);
 		const staleMs = 24 * 60 * 60 * 1000;
 		for (const entry of reg.marketplaces) {
@@ -1161,11 +1506,12 @@ export class MarketplaceManager {
 					entries.find(entry => entry.sessionId === undefined);
 				if (!installed) continue;
 
-				// The built-in catalog is not in the persisted registry; resolve it by
-				// name so a built-in plugin still reports (and takes) upgrades.
-				const mktEntry =
-					mktReg.marketplaces.find(m => m.name === parsed.marketplace) ??
-					(parsed.marketplace === BUILTIN_MARKETPLACE_NAME ? this.#builtinMarketplace() : undefined);
+				// The built-in and default official catalogs are not necessarily in the
+				// persisted registry; resolve them by name so their plugins still report
+				// (and take) upgrades.
+				const mktEntry = await this.#resolveMarketplaceEntry(mktReg, parsed.marketplace, {
+					syncOfficial: false,
+				});
 				if (!mktEntry) continue;
 
 				let catalogVersion: string | undefined;
@@ -1533,7 +1879,9 @@ export class MarketplaceManager {
 	#registryPath(scope: "user" | "project"): string {
 		if (scope === "project") {
 			if (!this.#opts.projectInstalledRegistryPath) {
-				throw new Error("project-scoped install requires running inside a project directory");
+				throw new Error(
+					"project-scoped install requires running inside a project directory (use --scope user to install globally)",
+				);
 			}
 			return this.#opts.projectInstalledRegistryPath;
 		}
@@ -1642,6 +1990,13 @@ export class MarketplaceManager {
 	 * `<marketplacesCacheDir>/<name>/`, so the root is the parent of catalogPath.
 	 */
 	#resolveMarketplaceRoot(entry: MarketplaceRegistryEntry, npmFallback?: string): string {
+		if (entry.official === true && this.#officialConfig()) {
+			// The official cache directory holds the cloned/downloaded source tree
+			// (sibling of its marketplace.json), including for local mirrors copied
+			// into the cache, so relative plugin sources resolve there offline.
+			const cacheRoot = path.dirname(path.resolve(expandTilde(entry.catalogPath)));
+			if (existsSync(cacheRoot)) return cacheRoot;
+		}
 		if (entry.sourceType === "builtin") {
 			const dir = resolveBuiltinPluginsDir();
 			if (!dir || !existsSync(dir)) {

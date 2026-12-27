@@ -4,17 +4,8 @@ import type { AgentTool, AgentToolResult } from "@linxiraos/pi-agent-core";
 import { type } from "@linxiraos/zeta-schema";
 import { ToolError } from "./tool-errors";
 import { isLocalPathSpec } from "../cli/classify-install-target";
-import { clearPluginRootsAndCaches, resolveOrDefaultProjectRegistryPath } from "../discovery/helpers";
 import { PluginManager } from "../extensibility/plugins/manager";
-import {
-	buildPluginId,
-	getInstalledPluginsRegistryPath,
-	getMarketplacesCacheDir,
-	getMarketplacesRegistryPath,
-	getPluginsCacheDir,
-	MarketplaceManager,
-	parsePluginId,
-} from "../extensibility/plugins/marketplace";
+import { type MarketplaceManager, parsePluginId } from "../extensibility/plugins/marketplace";
 import {
 	activeSessionPluginScope,
 	createSessionPluginScope,
@@ -26,9 +17,11 @@ import pluginManagerDescription from "../prompts/tools/plugin-manager.md" with {
 import type { ToolSession } from ".";
 import {
 	assertMainAgentSession,
+	createScopedMarketplaceManager,
 	PLUGIN_RESTART_REQUIRED,
 	type PluginSummary,
 	readInstalledPluginDependencies,
+	resolveInstalledMarketplacePluginId,
 	resolvePluginSource,
 } from "./plugin-tool-shared";
 
@@ -165,28 +158,32 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 	}
 
 	async #createMarketplaceManager(pluginScope: SessionPluginScope | undefined): Promise<MarketplaceManager> {
-		return new MarketplaceManager({
-			marketplacesRegistryPath: getMarketplacesRegistryPath(),
-			installedRegistryPath: getInstalledPluginsRegistryPath(),
-			projectInstalledRegistryPath: await resolveOrDefaultProjectRegistryPath(this.session.cwd),
-			marketplacesCacheDir: getMarketplacesCacheDir(),
-			pluginsCacheDir: getPluginsCacheDir(),
-			clearPluginRootsCache: clearPluginRootsAndCaches,
-			pluginScope: pluginScope ?? null,
-		});
+		return await createScopedMarketplaceManager(this.session.cwd, pluginScope ?? null);
 	}
 
 	async #resolveMarketplaceTarget(
 		manager: MarketplaceManager,
 		target: string,
+		options: { allowBare?: boolean } = {},
 	): Promise<{ name: string; marketplace: string; id: string } | null> {
 		const parsed = parsePluginId(target);
-		if (!parsed) return null;
-		const installed = await manager.listInstalledPlugins().catch(() => []);
-		if (installed.some(summary => summary.id === target)) return { ...parsed, id: target };
+		const installedIds = (await manager.listInstalledPlugins().catch(() => [])).map(summary => summary.id);
+		if (!parsed) {
+			if (!options.allowBare) return null;
+			const resolved = resolveInstalledMarketplacePluginId(target, installedIds);
+			if (resolved === "ambiguous") {
+				const matches = installedIds.filter(id => parsePluginId(id)?.name === target);
+				throw new ToolError(
+					`Plugin "${target}" is installed from ${matches.length} marketplaces. Qualify it: ${matches.join(", ")}`,
+				);
+			}
+			return resolved ?? null;
+		}
+		const id = `${parsed.name}@${parsed.marketplace}`;
+		if (installedIds.includes(id)) return { ...parsed, id };
 		const marketplaces = await manager.listAvailableMarketplaces().catch(() => []);
 		if (!marketplaces.some(entry => entry.name === parsed.marketplace)) return null;
-		return { name: parsed.name, marketplace: parsed.marketplace, id: buildPluginId(parsed.name, parsed.marketplace) };
+		return { ...parsed, id };
 	}
 
 	async execute(_id: string, params: PluginManagerParams): Promise<AgentToolResult<PluginManagerDetails>> {
@@ -557,7 +554,9 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 		const spec = target.trim();
 		if (spec.length === 0) throw new ToolError("uninstall requires a non-empty target.");
 		const effectiveLookupMarketplace = scopeArg === "session" ? marketplace : lookupMarketplace;
-		const marketplaceTarget = await this.#resolveMarketplaceTarget(effectiveLookupMarketplace, spec);
+		const marketplaceTarget = await this.#resolveMarketplaceTarget(effectiveLookupMarketplace, spec, {
+			allowBare: true,
+		});
 		if (marketplaceTarget) {
 			const summaries = await effectiveLookupMarketplace.listInstalledPlugins();
 			const summary = summaries.find(candidate => candidate.id === marketplaceTarget.id);
@@ -723,7 +722,9 @@ export class PluginManagerTool implements AgentTool<typeof pluginManagerSchema, 
 		const spec = target.trim();
 		if (spec.length === 0) throw new ToolError("set_enabled requires a non-empty target.");
 		const effectiveLookupMarketplace = scopeArg === "session" ? marketplace : lookupMarketplace;
-		const marketplaceTarget = await this.#resolveMarketplaceTarget(effectiveLookupMarketplace, spec);
+		const marketplaceTarget = await this.#resolveMarketplaceTarget(effectiveLookupMarketplace, spec, {
+			allowBare: true,
+		});
 		if (marketplaceTarget) {
 			const summaries = await effectiveLookupMarketplace.listInstalledPlugins();
 			const summary = summaries.find(candidate => candidate.id === marketplaceTarget.id);

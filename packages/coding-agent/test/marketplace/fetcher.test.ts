@@ -315,3 +315,64 @@ describe("fetchMarketplace", () => {
 		}
 	});
 });
+
+describe("fetchMarketplace source refs and HTTP errors", () => {
+	let tmpDir: string;
+
+	beforeEach(() => {
+		tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-fetcher-ref-"));
+	});
+
+	afterEach(() => {
+		removeSyncWithRetries(tmpDir);
+	});
+
+	it("honors an owner/repo#ref suffix and an explicit ref override", async () => {
+		const calls: Array<{ url: string; refName?: string }> = [];
+		const cloneSpy = spyOn(vcs, "clone").mockImplementation(async (url, target, options) => {
+			calls.push({ url, refName: options?.refName });
+			fs.mkdirSync(path.join(target, ".zeta-plugin"), { recursive: true });
+			fs.writeFileSync(
+				path.join(target, ".zeta-plugin", "marketplace.json"),
+				JSON.stringify({ name: "test-marketplace", owner: { name: "Test" }, plugins: [] }),
+			);
+		});
+		try {
+			await fetchMarketplace("Linxira/zeta-plugins#dev", tmpDir);
+			await fetchMarketplace("https://github.com/Linxira/zeta-plugins.git#v1.2.3", tmpDir);
+			await fetchMarketplace("Linxira/zeta-plugins#dev", tmpDir, { ref: "main" });
+			expect(calls).toEqual([
+				{ url: "https://github.com/Linxira/zeta-plugins.git", refName: "dev" },
+				{ url: "https://github.com/Linxira/zeta-plugins.git", refName: "v1.2.3" },
+				{ url: "https://github.com/Linxira/zeta-plugins.git", refName: "main" },
+			]);
+		} finally {
+			cloneSpy.mockRestore();
+		}
+	});
+
+	it("explains GitHub rate limiting on direct catalog URL fetches", async () => {
+		const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response("rate limited", { status: 429, statusText: "Too Many Requests" }),
+		);
+		try {
+			await expect(
+				fetchMarketplace(
+					"https://raw.githubusercontent.com/Linxira/zeta-plugins/main/.zeta-plugin/marketplace.json",
+					tmpDir,
+				),
+			).rejects.toThrow(/HTTP 429.*rate limit/i);
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+
+	it("rejects invalid ref fragments before cloning", async () => {
+		await expect(fetchMarketplace("Linxira/zeta-plugins#--upload-pack=evil", tmpDir)).rejects.toThrow(
+			/Invalid git ref/,
+		);
+		await expect(fetchMarketplace("Linxira/zeta-plugins", tmpDir, { ref: "bad ref" })).rejects.toThrow(
+			/Invalid git ref/,
+		);
+	});
+});

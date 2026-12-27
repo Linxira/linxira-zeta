@@ -7,6 +7,8 @@ import {
 	resolveActiveProjectRegistryPath,
 	resolveOrDefaultProjectRegistryPath,
 } from "../discovery/helpers.js";
+import type { SessionPluginScope } from "../extensibility/plugins/session-scope";
+import type { MarketplaceRegistryEntry } from "../extensibility/plugins/marketplace/types";
 import type { InteractiveModeContext } from "../modes/types";
 import { commandConsumed, parseSubcommand, usage } from "./helpers/parse";
 import { parseMarketplaceInstallArgs, parsePluginScopeArgs } from "./marketplace-install-parser";
@@ -25,6 +27,47 @@ async function loadPluginManager() {
 }
 async function loadPluginToggle() {
 	return (await import("../extensibility/plugins/toggle")).setInstalledPluginEnabled;
+}
+
+const PLUGIN_RESTART_NOTE =
+	"restart-required: new tools/extensions load on the next session (`/reload-plugins` refreshes skills, commands, and task agents only).";
+
+/** Best-effort official marketplace refresh; returns a display warning/error when it failed. */
+async function syncOfficialNotice(manager: {
+	syncOfficialMarketplace(options?: { force?: boolean }): Promise<{ warning?: string } | null>;
+}): Promise<string | undefined> {
+	try {
+		const result = await manager.syncOfficialMarketplace();
+		return result?.warning;
+	} catch (error) {
+		return error instanceof Error ? error.message : String(error);
+	}
+}
+
+function formatMarketplaceEntry(entry: MarketplaceRegistryEntry): string {
+	const tag = entry.sourceType === "builtin" ? "  (built-in)" : entry.official ? "  (official)" : "";
+	const cached = entry.official && !entry.updatedAt ? "  (not cached yet)" : "";
+	return `  ${entry.name}  ${entry.sourceUri}${tag}${cached}`;
+}
+
+function formatMarketplaceList(entries: readonly MarketplaceRegistryEntry[], warning?: string): string {
+	const prefix = warning ? `Warning: ${warning}\n\n` : "";
+	if (entries.length === 0) {
+		return (
+			prefix +
+			"No marketplaces available.\n\nGet started:\n  /marketplace add <source> (e.g. Linxira/zeta-plugins)\n\nThen browse with /marketplace discover"
+		);
+	}
+	const lines = entries.map(formatMarketplaceEntry);
+	return `${prefix}Marketplaces:\n${lines.join("\n")}\n\nUse /marketplace discover to browse plugins, or /marketplace help for all commands`;
+}
+
+function installScopeNote(scope: "session" | "user" | "project", sessionId?: string): string {
+	if (scope === "session") {
+		return `for this session${sessionId ? ` (session ${sessionId})` : ""}`;
+	}
+	if (scope === "project") return "for this project (all sessions)";
+	return "globally (all sessions)";
 }
 
 /**
@@ -65,8 +108,8 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 			{ name: "discover", description: "Browse available plugins", usage: "[marketplace]" },
 			{
 				name: "install",
-				description: "Install a plugin (interactive browser if no args)",
-				usage: "[--force] [name@marketplace]",
+				description: "Install a plugin (interactive browser if no args; default: this session)",
+				usage: "[--force] [--scope session|user|project] [name@marketplace]",
 			},
 			{ name: "uninstall", description: "Uninstall a plugin (selector if no args)", usage: "[name@marketplace]" },
 			{ name: "installed", description: "List installed marketplace plugins" },
@@ -80,17 +123,9 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 				try {
 					const { createMarketplaceManager } = await loadMarketplaceHelper();
 					const manager = await createMarketplaceManager(runtime);
-					const marketplaces = await manager.listMarketplaces();
-					if (marketplaces.length === 0) {
-						await runtime.output(
-							"No marketplaces configured.\n\nGet started:\n  /marketplace add anthropics/claude-plugins-official\n\nThen browse with /marketplace discover",
-						);
-					} else {
-						const lines = marketplaces.map(m => `  ${m.name}  ${m.sourceUri}`);
-						await runtime.output(
-							`Marketplaces:\n${lines.join("\n")}\n\nUse /marketplace discover to browse plugins, or /marketplace help for all commands`,
-						);
-					}
+					const warning = await syncOfficialNotice(manager);
+					const marketplaces = await manager.listAvailableMarketplaces();
+					await runtime.output(formatMarketplaceList(marketplaces, warning));
 					return commandConsumed();
 				} catch (err) {
 					return usage(`Marketplace error: ${errorMessage(err)}`, runtime);
@@ -100,19 +135,22 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 				await runtime.output(
 					[
 						"Marketplace commands:",
-						"  /marketplace                              List configured marketplaces",
-						"  /marketplace add <source>                  Add a marketplace (e.g. owner/repo)",
+						"  /marketplace                              List available marketplaces",
+						"  /marketplace add <source>                  Add a marketplace (e.g. owner/repo, Linxira/zeta-plugins)",
 						"  /marketplace remove <name>                 Remove a marketplace",
-						"  /marketplace update [name]                 Re-fetch catalog(s)",
-						"  /marketplace list                          List configured marketplaces",
+						"  /marketplace update [name]                 Re-fetch catalog(s) (includes the official catalog)",
+						"  /marketplace list                          List available marketplaces",
 						"  /marketplace discover [marketplace]        Browse available plugins",
-						"  /marketplace install <name@marketplace>    Install a plugin",
-						"  /marketplace uninstall <name@marketplace>  Uninstall a plugin",
+						"  /marketplace install [--scope session|user|project] <name@marketplace>",
+						"                                             Install a plugin (default: this session)",
+						"  /marketplace uninstall [--scope user|project] <name@marketplace>",
+						"                                             Uninstall a plugin",
 						"  /marketplace installed                     List installed plugins",
 						"  /marketplace upgrade [name@marketplace]    Upgrade plugin(s)",
 						"",
 						"Quick start:",
-						"  /marketplace add anthropics/claude-plugins-official",
+						"  /marketplace                               Browse plugins from the official, built-in, and added marketplaces",
+						"  /marketplace add Linxira/zeta-plugins      Add the official repository explicitly",
 					].join("\n"),
 				);
 				return commandConsumed();
@@ -130,7 +168,11 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 					case "add": {
 						if (!rest) return usage("Usage: /marketplace add <source>", runtime);
 						const entry = await manager.addMarketplace(rest);
-						await runtime.output(`Added marketplace: ${entry.name}`);
+						await runtime.output(
+							entry.official
+								? `Official marketplace ready: ${entry.name} (${entry.sourceUri})`
+								: `Added marketplace: ${entry.name}`,
+						);
 						return commandConsumed();
 					}
 					case "remove":
@@ -151,27 +193,26 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 						return commandConsumed();
 					}
 					case "list": {
-						const marketplaces = await manager.listMarketplaces();
-						if (marketplaces.length === 0) {
-							await runtime.output("No marketplaces configured.");
-						} else {
-							const lines = marketplaces.map(m => `  ${m.name}  ${m.sourceUri}`);
-							await runtime.output(`Marketplaces:\n${lines.join("\n")}`);
-						}
+						const warning = await syncOfficialNotice(manager);
+						const marketplaces = await manager.listAvailableMarketplaces();
+						await runtime.output(formatMarketplaceList(marketplaces, warning));
 						return commandConsumed();
 					}
 					case "discover": {
+						const warning = await syncOfficialNotice(manager);
 						const plugins = await manager.listAvailablePlugins(rest || undefined);
+						const prefix = warning ? `Warning: ${warning}\n` : "";
 						if (plugins.length === 0) {
-							const marketplaces = await manager.listMarketplaces();
+							const marketplaces = await manager.listAvailableMarketplaces();
 							await runtime.output(
-								marketplaces.length === 0
-									? "No marketplaces configured. Try:\n  /marketplace add anthropics/claude-plugins-official"
-									: "No plugins available in configured marketplaces",
+								prefix +
+									(marketplaces.length === 0
+										? "No marketplaces available. Try:\n  /marketplace add <source>"
+										: "No plugins available in configured marketplaces"),
 							);
 							return commandConsumed();
 						}
-						const lines = ["Available plugins:"];
+						const lines = [`${prefix}Available plugins:`];
 						for (const plugin of plugins) {
 							lines.push(`  - ${plugin.name}${plugin.version ? `@${plugin.version}` : ""}`);
 							if (plugin.description) lines.push(`      ${plugin.description}`);
@@ -185,9 +226,18 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 						const atIndex = parsed.installSpec.lastIndexOf("@");
 						const pluginName = parsed.installSpec.slice(0, atIndex);
 						const marketplace = parsed.installSpec.slice(atIndex + 1);
-						await manager.installPlugin(pluginName, marketplace, { force: parsed.force, scope: parsed.scope });
+						const targetManager =
+							parsed.scope === "session"
+								? manager
+								: await createMarketplaceManager(runtime, { pluginScope: null });
+						const entry = await targetManager.installPlugin(pluginName, marketplace, {
+							force: parsed.force,
+							scope: parsed.scope === "session" ? "user" : parsed.scope,
+						});
 						await runtime.reloadPlugins();
-						await runtime.output(`Installed ${pluginName} from ${marketplace}`);
+						await runtime.output(
+							`Installed ${pluginName} from ${marketplace} ${installScopeNote(parsed.scope, entry.sessionId)}.\n${PLUGIN_RESTART_NOTE}`,
+						);
 						return commandConsumed();
 					}
 					case "uninstall": {
@@ -198,7 +248,7 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 						if ("error" in parsed) return usage(parsed.error, runtime);
 						await manager.uninstallPlugin(parsed.pluginId, parsed.scope);
 						await runtime.reloadPlugins();
-						await runtime.output(`Uninstalled ${parsed.pluginId}`);
+						await runtime.output(`Uninstalled ${parsed.pluginId}\n${PLUGIN_RESTART_NOTE}`);
 						return commandConsumed();
 					}
 					case "installed": {
@@ -268,16 +318,21 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 				getPluginsCacheDir,
 				MarketplaceManager,
 			} = await loadMarketplaceModule();
-			const mgr = new MarketplaceManager({
-				marketplacesRegistryPath: getMarketplacesRegistryPath(),
-				installedRegistryPath: getInstalledPluginsRegistryPath(),
-				projectInstalledRegistryPath: await resolveOrDefaultProjectRegistryPath(
-					runtime.ctx.sessionManager.getCwd(),
-				),
-				marketplacesCacheDir: getMarketplacesCacheDir(),
-				pluginsCacheDir: getPluginsCacheDir(),
-				clearPluginRootsCache: clearPluginRootsAndCaches,
-			});
+			const pluginScope = (runtime.ctx.session as { pluginScope?: SessionPluginScope } | undefined)?.pluginScope;
+			const cwd = runtime.ctx.sessionManager.getCwd();
+			const projectInstalledRegistryPath = await resolveOrDefaultProjectRegistryPath(cwd);
+			const makeManager = (scope: SessionPluginScope | null | undefined) =>
+				new MarketplaceManager({
+					marketplacesRegistryPath: getMarketplacesRegistryPath(),
+					installedRegistryPath: getInstalledPluginsRegistryPath(),
+					projectInstalledRegistryPath,
+					marketplacesCacheDir: getMarketplacesCacheDir(),
+					pluginsCacheDir: getPluginsCacheDir(),
+					clearPluginRootsCache: clearPluginRootsAndCaches,
+					...(scope !== undefined ? { pluginScope: scope } : {}),
+				});
+			const mgr = makeManager(pluginScope);
+			await mgr.ensureBuiltinPluginsInstalled().catch(() => {});
 
 			try {
 				switch (sub) {
@@ -287,7 +342,11 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 							return;
 						}
 						const entry = await mgr.addMarketplace(rest);
-						runtime.ctx.showStatus(`Added marketplace: ${entry.name}`);
+						runtime.ctx.showStatus(
+							entry.official
+								? `Official marketplace ready: ${entry.name} (${entry.sourceUri})`
+								: `Added marketplace: ${entry.name}`,
+						);
 						break;
 					}
 					case "remove":
@@ -310,28 +369,35 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 						}
 						break;
 					}
+					case "list": {
+						const warning = await syncOfficialNotice(mgr);
+						const marketplaces = await mgr.listAvailableMarketplaces();
+						runtime.ctx.showStatus(formatMarketplaceList(marketplaces, warning));
+						break;
+					}
 					case "discover": {
+						const warning = await syncOfficialNotice(mgr);
 						const plugins = await mgr.listAvailablePlugins(rest || undefined);
+						const prefix = warning ? `Warning: ${warning}\n` : "";
 						if (plugins.length === 0) {
-							const marketplaces = await mgr.listMarketplaces();
-							if (marketplaces.length === 0) {
-								runtime.ctx.showStatus(
-									"No marketplaces configured. Try:\n  /marketplace add anthropics/claude-plugins-official",
-								);
-							} else {
-								runtime.ctx.showStatus("No plugins available in configured marketplaces");
-							}
+							const marketplaces = await mgr.listAvailableMarketplaces();
+							runtime.ctx.showStatus(
+								prefix +
+									(marketplaces.length === 0
+										? "No marketplaces available. Try:\n  /marketplace add <source>"
+										: "No plugins available in configured marketplaces"),
+							);
 						} else {
 							const lines = plugins.map(
 								p =>
 									`  ${p.name}${p.version ? `@${p.version}` : ""}${p.description ? ` - ${p.description}` : ""}`,
 							);
-							runtime.ctx.showStatus(`Available plugins:\n${lines.join("\n")}`);
+							runtime.ctx.showStatus(`${prefix}Available plugins:\n${lines.join("\n")}`);
 						}
 						break;
 					}
 					case "install": {
-						// Parse: /marketplace install [--force] [--scope user|project] name@marketplace
+						// Parse: /marketplace install [--force] [--scope session|user|project] name@marketplace
 						const parsed = parseMarketplaceInstallArgs(rest);
 						if ("error" in parsed) {
 							runtime.ctx.showStatus(parsed.error);
@@ -340,8 +406,14 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 						const atIdx = parsed.installSpec.lastIndexOf("@");
 						const name = parsed.installSpec.slice(0, atIdx);
 						const marketplace = parsed.installSpec.slice(atIdx + 1);
-						await mgr.installPlugin(name, marketplace, { force: parsed.force, scope: parsed.scope });
-						runtime.ctx.showStatus(`Installed ${name} from ${marketplace}`);
+						const targetManager = parsed.scope === "session" ? mgr : makeManager(null);
+						const entry = await targetManager.installPlugin(name, marketplace, {
+							force: parsed.force,
+							scope: parsed.scope === "session" ? "user" : parsed.scope,
+						});
+						runtime.ctx.showStatus(
+							`Installed ${name} from ${marketplace} ${installScopeNote(parsed.scope, entry.sessionId)}.\n${PLUGIN_RESTART_NOTE}`,
+						);
 						break;
 					}
 					case "uninstall": {
@@ -359,7 +431,7 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 							return;
 						}
 						await mgr.uninstallPlugin(uninstArgs.pluginId, uninstArgs.scope);
-						runtime.ctx.showStatus(`Uninstalled ${uninstArgs.pluginId}`);
+						runtime.ctx.showStatus(`Uninstalled ${uninstArgs.pluginId}\n${PLUGIN_RESTART_NOTE}`);
 						break;
 					}
 					case "installed": {
@@ -402,35 +474,28 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 							[
 								"Marketplace commands:",
 								"  /marketplace                              Browse and install plugins",
-								"  /marketplace add <source>                  Add a marketplace (e.g. owner/repo)",
+								"  /marketplace add <source>                  Add a marketplace (e.g. owner/repo, Linxira/zeta-plugins)",
 								"  /marketplace remove <name>                 Remove a marketplace",
-								"  /marketplace update [name]                 Re-fetch catalog(s)",
-								"  /marketplace list                          List configured marketplaces",
+								"  /marketplace update [name]                 Re-fetch catalog(s) (includes the official catalog)",
+								"  /marketplace list                          List available marketplaces",
 								"  /marketplace discover [marketplace]        Browse available plugins",
-								"  /marketplace install <name@marketplace>    Install a plugin",
-								"  /marketplace uninstall <name@marketplace>  Uninstall a plugin",
+								"  /marketplace install [--scope session|user|project] <name@marketplace>",
+								"                                             Install a plugin (default: this session)",
+								"  /marketplace uninstall [--scope user|project] <name@marketplace>",
+								"                                             Uninstall a plugin",
 								"  /marketplace installed                     List installed plugins",
 								"  /marketplace upgrade [name@marketplace]    Upgrade plugin(s)",
 								"",
 								"Quick start:",
-								"  /marketplace add anthropics/claude-plugins-official",
-								"  /marketplace                               (opens interactive browser)",
+								"  /marketplace                               (opens interactive browser with official, built-in, and added marketplaces)",
 							].join("\n"),
 						);
 						break;
 					}
 					default: {
-						const marketplaces = await mgr.listMarketplaces();
-						if (marketplaces.length === 0) {
-							runtime.ctx.showStatus(
-								"No marketplaces configured.\n\nGet started:\n  /marketplace add anthropics/claude-plugins-official\n\nThen browse plugins with /marketplace or /marketplace discover",
-							);
-						} else {
-							const lines = marketplaces.map(m => `  ${m.name}  ${m.sourceUri}`);
-							runtime.ctx.showStatus(
-								`Marketplaces:\n${lines.join("\n")}\n\nUse /marketplace discover to browse plugins, or /marketplace help for all commands`,
-							);
-						}
+						const warning = await syncOfficialNotice(mgr);
+						const marketplaces = await mgr.listAvailableMarketplaces();
+						runtime.ctx.showStatus(formatMarketplaceList(marketplaces, warning));
 						break;
 					}
 				}
@@ -455,6 +520,7 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 		allowArgs: true,
 		handle: async (command, runtime) => {
 			const { verb, rest } = parseSubcommand(command.args);
+			const sessionScope = (runtime.session as { pluginScope?: SessionPluginScope } | undefined)?.pluginScope;
 			try {
 				if (verb === "enable" || verb === "disable") {
 					const parsed = parsePluginScopeArgs(rest, `Usage: /plugins ${verb} [--scope user|project] <plugin>`);
@@ -464,17 +530,24 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 						loadPluginManager(),
 						loadPluginToggle(),
 					]);
-					const marketplace = await createMarketplaceManager(runtime);
+					// Default: live-session toggle. An explicit --scope targets the
+					// persisted user/project state instead.
+					const persisted = parsed.scope !== undefined;
+					const marketplace = await createMarketplaceManager(runtime, persisted ? { pluginScope: null } : {});
 					const marketplaceIds = new Set((await marketplace.listInstalledPlugins()).map(plugin => plugin.id));
 					await setInstalledPluginEnabled(parsed.pluginId, {
 						enabled: verb === "enable",
 						scope: parsed.scope,
 						marketplaceIds,
 						marketplace,
-						npm: new PluginManager(),
+						npm: new PluginManager(runtime.sessionManager.getCwd(), persisted ? null : sessionScope),
 					});
 					await runtime.reloadPlugins();
-					await runtime.output(`${verb === "enable" ? "Enabled" : "Disabled"} ${parsed.pluginId}`);
+					await runtime.output(
+						`${verb === "enable" ? "Enabled" : "Disabled"} ${parsed.pluginId}${persisted ? "" : " for this session"}.${
+							persisted ? "" : `\n${PLUGIN_RESTART_NOTE}`
+						}`,
+					);
 					return commandConsumed();
 				}
 				// Default: list
@@ -483,7 +556,7 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 					loadMarketplaceHelper(),
 					loadPluginManager(),
 				]);
-				const npmManager = new PluginManager();
+				const npmManager = new PluginManager(runtime.sessionManager.getCwd(), sessionScope);
 				const npmPlugins = await npmManager.list();
 				if (npmPlugins.length > 0) {
 					lines.push("npm plugins:");

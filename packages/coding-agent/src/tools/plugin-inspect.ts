@@ -5,11 +5,20 @@ import { ToolError } from "./tool-errors";
 import { isEnoent } from "@linxiraos/pi-utils";
 import { PluginManager, validateSetting } from "../extensibility/plugins/manager";
 import { resolvePluginManifestEntries } from "../extensibility/plugins/loader";
+import { readDeclaredPanels } from "../extensibility/plugins/panels";
 import { parsePluginLocales, parsePluginUi } from "../extensibility/plugins/parser";
+import type { SessionPluginScope } from "../extensibility/plugins/session-scope";
 import type { InstalledPlugin, PluginSettingSchema } from "../extensibility/plugins/types";
 import pluginInspectDescription from "../prompts/tools/plugin-inspect.md" with { type: "text" };
 import type { ToolSession } from ".";
-import { assertMainAgentSession, readInstalledPluginDependencies, resolvePluginSource } from "./plugin-tool-shared";
+import {
+	assertMainAgentSession,
+	createScopedMarketplaceManager,
+	readInstalledPluginDependencies,
+	resolveInstalledMarketplacePluginId,
+	resolvePluginSource,
+	resolveSessionPluginScope,
+} from "./plugin-tool-shared";
 
 const pluginInspectSchema = type({
 	name: type("string").describe("Installed plugin package name (as shown by plugin_manager list)"),
@@ -131,7 +140,7 @@ export class PluginInspectTool implements AgentTool<typeof pluginInspectSchema, 
 	readonly strict = true;
 	readonly approval = "read" as const;
 
-	constructor(private readonly session: Pick<ToolSession, "cwd" | "taskDepth">) {}
+	constructor(private readonly session: Pick<ToolSession, "cwd" | "taskDepth" | "pluginScope">) {}
 
 	static createIf(session: ToolSession): PluginInspectTool {
 		return new PluginInspectTool(session);
@@ -142,9 +151,44 @@ export class PluginInspectTool implements AgentTool<typeof pluginInspectSchema, 
 		const name = params.name.trim();
 		if (name.length === 0) throw new ToolError("name is required.");
 
-		const manager = new PluginManager(this.session.cwd);
+		const sessionScope = resolveSessionPluginScope(this.session as { pluginScope?: SessionPluginScope });
+		const manager = new PluginManager(this.session.cwd, sessionScope ?? null);
 		const pluginPath = params.path ? path.resolve(this.session.cwd, params.path) : undefined;
-		const plugin = await manager.getPlugin(name, pluginPath ? { path: pluginPath } : {});
+
+		let plugin: InstalledPlugin | undefined;
+		if (pluginPath) {
+			plugin = await manager.getPlugin(name, { path: pluginPath });
+		} else {
+			// Marketplace plugins (including built-in `example-panel@builtin`) are
+			// addressed by `name@marketplace` or a unique bare catalog name; resolve
+			// their install path before falling back to npm/link package lookup.
+			const marketplace = await createScopedMarketplaceManager(this.session.cwd, sessionScope ?? null);
+			const summaries = await marketplace.listInstalledPlugins().catch(() => []);
+			const summaryIds = summaries.map(summary => summary.id);
+			const resolved = resolveInstalledMarketplacePluginId(name, summaryIds);
+			if (resolved === "ambiguous") {
+				const matches = summaryIds.filter(id => id.slice(0, id.lastIndexOf("@")) === name);
+				throw new ToolError(
+					`Plugin "${name}" is installed from ${matches.length} marketplaces. Qualify it: ${matches.join(", ")}`,
+				);
+			}
+			if (resolved) {
+				const summary = summaries.find(candidate => candidate.id === resolved.id);
+				const entry = summary?.entries[0];
+				if (entry) {
+					plugin = await manager.getPlugin(resolved.name, { path: entry.installPath });
+					if (plugin) {
+						// The marketplace summary carries effective session enablement.
+						plugin = {
+							...plugin,
+							enabled: entry.enabled !== false,
+							...(entry.sessionId !== undefined ? { sessionId: entry.sessionId } : {}),
+						};
+					}
+				}
+			}
+			if (!plugin) plugin = await manager.getPlugin(name);
+		}
 		if (!plugin) {
 			throw new ToolError(
 				`Plugin "${name}" is not installed${pluginPath ? ` at ${pluginPath}` : ""}. Use plugin_manager action "list" to see installed plugins.`,
@@ -156,11 +200,34 @@ export class PluginInspectTool implements AgentTool<typeof pluginInspectSchema, 
 	}
 }
 
+async function readPluginCatalogueJson(
+	pluginPath: string,
+	errors: string[],
+): Promise<Record<string, unknown> | undefined> {
+	try {
+		const parsed = (await Bun.file(path.join(pluginPath, "plugin.json")).json()) as unknown;
+		return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+			? (parsed as Record<string, unknown>)
+			: undefined;
+	} catch (err) {
+		if (!isEnoent(err)) {
+			errors.push(`plugin.json: ${err instanceof Error ? err.message : String(err)}`);
+		}
+		return undefined;
+	}
+}
+
+function catalogueString(catalogue: Record<string, unknown> | undefined, key: string): string | undefined {
+	const value = catalogue?.[key];
+	return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
 async function inspectPlugin(manager: PluginManager, plugin: InstalledPlugin): Promise<PluginInspectDetails> {
 	const manifest = plugin.manifest;
 	const errors: string[] = [];
 	const dependencies = await readInstalledPluginDependencies();
 	const source = await resolvePluginSource(plugin.name, plugin, dependencies);
+	const catalogue = await readPluginCatalogueJson(plugin.path, errors);
 
 	// The manifest entries the loader would follow for this plugin's current
 	// feature selection, paired with the file each one resolves to.
@@ -199,6 +266,14 @@ async function inspectPlugin(manager: PluginManager, plugin: InstalledPlugin): P
 		const parsed = parsePluginUi(manifest.ui);
 		if (!parsed.ok) errors.push(`ui: ${parsed.error}`);
 	}
+	// `plugin.json` is the catalogue/panel surface (identity, description, UI
+	// panels); validate and count it too so inspecting `example-panel` reports
+	// its panels even when package.json only carries the runtime manifest.
+	const declaredPanels = readDeclaredPanels(plugin.path);
+	if (!declaredPanels.ok) errors.push(`ui: ${declaredPanels.error}`);
+	const panelCount = declaredPanels.ok
+		? (declaredPanels.ui.panels?.length ?? manifest.ui?.panels?.length ?? 0)
+		: (manifest.ui?.panels?.length ?? 0);
 
 	const settingsSchema = manifest.settings ?? {};
 	const settings: PluginInspectSetting[] = [];
@@ -233,7 +308,7 @@ async function inspectPlugin(manager: PluginManager, plugin: InstalledPlugin): P
 		features: featureNames.length,
 		settings: Object.keys(settingsSchema).length,
 		locales: manifest.locales ? Object.keys(manifest.locales) : [],
-		panels: manifest.ui?.panels?.length ?? 0,
+		panels: panelCount,
 	};
 
 	return {
@@ -244,16 +319,16 @@ async function inspectPlugin(manager: PluginManager, plugin: InstalledPlugin): P
 		enabled: plugin.enabled,
 		enabledFeatures: plugin.enabledFeatures,
 		identity: {
-			name: manifest.name ?? plugin.name,
+			name: catalogueString(catalogue, "name") ?? manifest.name ?? plugin.name,
 			version: plugin.version,
-			description: manifest.description,
+			description: catalogueString(catalogue, "description") ?? manifest.description,
 		},
 		background: {
 			enabled: plugin.enabled,
 			source,
 			path: plugin.path,
 			enabledFeatures: plugin.enabledFeatures,
-			hasUi: manifest.ui !== undefined,
+			hasUi: manifest.ui !== undefined || (declaredPanels.ok && declaredPanels.ui.panels !== undefined),
 		},
 		features,
 		capabilities,
