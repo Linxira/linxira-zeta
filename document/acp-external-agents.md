@@ -10,9 +10,27 @@ managed npm component install/uninstall, and thin self-fetch of zetcode/zetaide)
 Remaining verification: live E2E against locally installed Codex/Claude/
 OpenCode/Antigravity adapters, plus the shared 1.5.44 push/CI gate. The native
 MyGo ACP panel (per-panel selection, commands, close) and version manager
-landed under ADR-0219. The pending row lives in
+landed under ADR-0219. Pending row lives in
 [`pending-investigations.md`](./pending-investigations.md) and the user-facing
 summary in [`docs/acp.md`](../docs/acp.md#external-acp-agents).
+
+Live E2E check (2026-12-28): adapters were installed only under ignored
+`temp/e2e-adapters/` (`@agentclientprotocol/codex-acp` 2.18.0 with bundled
+Codex 0.180.0; `@agentclientprotocol/claude-agent-acp` 0.119.2). Both
+initialize; Codex advertises `api-key`/`chat-gpt`; both `session/new` calls
+succeed; consent-required, Allow once, Always allow, Deny, revoke and audit
+checks passed; `runExternalStructuredSubagent` was invoked with the real
+adapters. The model turn failed at provider authentication: Codex's stored
+gateway login returned HTTP 403, and Claude returned `403 No active
+subscription found for this group`. The probe exposed and fixed a launcher
+bug: it forced authenticate on the advertised `api-key` method despite no
+injected credential, hiding the adapter's stored login. The launcher now
+reuses stored login when no credential/requested auth is configured and only
+authenticates (retrying `session/new`) on `auth_required` (code -32000); the
+same stored-login-aware session startup now applies to Terminal's Go ACP
+client (`OpenSessionWithAuth`). Successful real-model E2E still needs valid
+owner-provided provider credentials; adapter installation remains explicit and
+temp-only.
 
 Scope: what Zeta already does on both sides of ACP, which commands a non-Zeta
 client cannot drive, which third-party agent packages exist, and the gaps plus

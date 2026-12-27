@@ -125,11 +125,16 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		description: () => M.cmdDesign,
 		icon: "extension",
 		acpDescription: () => M.cmdDesignAcp,
-		acpInputHint: "[status|enable|disable]",
+		acpInputHint: "[status|enable|disable|stylekit]",
 		subcommands: [
 			{ name: "status", description: () => M.cmdDesignStatus },
 			{ name: "enable", description: () => M.cmdDesignEnable },
 			{ name: "disable", description: () => M.cmdDesignDisable },
+			{
+				name: "stylekit",
+				description: () => M.cmdDesignStylekit,
+				usage: "[status|enable|disable] [--scope session|user|project]",
+			},
 		],
 		subcommandOptional: true,
 		allowArgs: true,

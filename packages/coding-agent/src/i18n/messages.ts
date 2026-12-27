@@ -61,7 +61,10 @@ export interface Messages {
 	cmdDesignStatus: string;
 	cmdDesignEnable: string;
 	cmdDesignDisable: string;
+	cmdDesignStylekit: string;
 	designUsage: string;
+	designStylekitUsage: string;
+	designStylekitStatusFmt: string;
 	designEnabledFmt: string;
 	designDisabledFmt: string;
 	designReconcileHint: string;

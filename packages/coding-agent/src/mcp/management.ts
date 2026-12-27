@@ -129,11 +129,14 @@ export interface McpToolDetail extends McpToolView {
 	note?: string;
 }
 
+export type McpPresetScope = "session" | "user" | "project";
+
 export interface McpMutationResult {
 	ok: boolean;
 	action: string;
 	server: string;
 	preset?: string;
+	scope?: McpPresetScope;
 	changed: boolean;
 	message: string;
 	connected?: boolean;
@@ -169,6 +172,7 @@ export interface McpCustomServerInput {
 	headers?: Record<string, string>;
 	transport?: "http" | "sse" | "stdio";
 	timeout?: number;
+	instructions?: boolean;
 	toolExposure?: MCPToolExposure;
 	scope?: "user" | "project";
 	/** Explicit OAuth client/endpoint settings (e.g. Slack hosted MCP). */
@@ -188,6 +192,8 @@ export interface McpManageHost {
 	reload?: () => Promise<MCPLoadResult | undefined>;
 	/** Whether a tool name is currently enabled in the session (for counts only). */
 	isToolEnabled?: (name: string) => boolean;
+	/** True when this host owns a live session settings scope that can hold runtime overrides. */
+	sessionScoped?: boolean;
 	discovery?: LoadMCPConfigsOptions;
 }
 
@@ -196,13 +202,13 @@ export interface McpAdmin {
 	listPresets(): Promise<McpPresetView[]>;
 	status(): Promise<McpStatusView>;
 	describe(target: string, toolName?: string): Promise<McpServerDetail | McpToolDetail>;
-	installPreset(target: string): Promise<McpMutationResult>;
-	uninstallPreset(target: string): Promise<McpMutationResult>;
-	setPresetEnabled(target: string, enabled: boolean): Promise<McpMutationResult>;
+	installPreset(target: string, options?: { scope?: McpPresetScope }): Promise<McpMutationResult>;
+	uninstallPreset(target: string, options?: { scope?: McpPresetScope }): Promise<McpMutationResult>;
+	setPresetEnabled(target: string, enabled: boolean, options?: { scope?: McpPresetScope }): Promise<McpMutationResult>;
 	installServer(input: McpCustomServerInput): Promise<McpMutationResult>;
-	enable(target: string): Promise<McpMutationResult>;
-	disable(target: string): Promise<McpMutationResult>;
-	remove(target: string, options?: { scope?: "user" | "project" }): Promise<McpMutationResult>;
+	enable(target: string, options?: { scope?: McpPresetScope }): Promise<McpMutationResult>;
+	disable(target: string, options?: { scope?: McpPresetScope }): Promise<McpMutationResult>;
+	remove(target: string, options?: { scope?: McpPresetScope }): Promise<McpMutationResult>;
 	reload(): Promise<McpMutationResult>;
 	requestTool(name: string): Promise<McpMutationResult>;
 }
@@ -430,6 +436,7 @@ function buildCustomConfig(input: McpCustomServerInput): MCPServerConfig {
 			...(input.headers ? { headers: input.headers } : {}),
 			...(oauth ? { oauth } : {}),
 			...(input.timeout !== undefined ? { timeout: input.timeout } : {}),
+			...(input.instructions !== undefined ? { instructions: input.instructions } : {}),
 			...(input.toolExposure !== undefined ? { toolExposure: input.toolExposure } : {}),
 		};
 		const errors = validateServerConfig(input.name, config);
@@ -449,6 +456,7 @@ function buildCustomConfig(input: McpCustomServerInput): MCPServerConfig {
 		...(input.env ? { env: input.env } : {}),
 		...(input.cwd ? { cwd: input.cwd } : {}),
 		...(input.timeout !== undefined ? { timeout: input.timeout } : {}),
+		...(input.instructions !== undefined ? { instructions: input.instructions } : {}),
 		...(input.toolExposure !== undefined ? { toolExposure: input.toolExposure } : {}),
 	};
 	const errors = validateServerConfig(input.name, config);
@@ -464,7 +472,7 @@ function normalizeConfigForEquality(config: MCPServerConfig): Record<string, unk
 async function effectivePresetViews(host: McpManageHost): Promise<McpPresetView[]> {
 	const cwd = cwdOf(host);
 	const loaded = await loadEffective(host);
-	const { userConfig } = await rawScopeConfigs(cwd, host.settings);
+	const { userConfig, projectConfig } = await rawScopeConfigs(cwd, host.settings);
 	const disabled = new Set(Array.isArray(userConfig.disabledServers) ? userConfig.disabledServers : []);
 	const views: McpPresetView[] = [];
 	for (const preset of MCP_PRESETS) {
@@ -472,13 +480,17 @@ async function effectivePresetViews(host: McpManageHost): Promise<McpPresetView[
 		const rawEnabled = handle ? handle.get(host.settings) : false;
 		const provenance = handle ? handle.provenance(host.settings) : "default";
 		const projectBlocked = rawEnabled && provenance === "project";
-		const installed = rawEnabled && !projectBlocked;
+		const projectEntry = projectConfig?.mcpServers?.[preset.serverName];
+		const projectPresetInstalled =
+			projectEntry !== undefined &&
+			Bun.deepEquals(normalizeConfigForEquality(projectEntry), normalizeConfigForEquality(mcpPresetConfig(preset)));
+		const installed = (rawEnabled && !projectBlocked) || projectPresetInstalled;
 		const effectiveSource = loaded.sources[preset.serverName];
 		const effectiveConfig = loaded.configs[preset.serverName];
 		const presetWins = effectiveSource?.provider === "mcp-presets";
 		let shadowed = false;
 		let shadowedBy: string | undefined;
-		if (installed && !presetWins && !disabled.has(preset.serverName)) {
+		if (installed && !presetWins && !projectPresetInstalled && !disabled.has(preset.serverName)) {
 			const sameUrlConfig = Object.entries(loaded.configs).find(
 				([name, config]) =>
 					name !== preset.serverName &&
@@ -504,7 +516,7 @@ async function effectivePresetViews(host: McpManageHost): Promise<McpPresetView[
 			description: preset.description,
 			settingId: preset.settingId,
 			installed,
-			enabled: installed && presetWins,
+			enabled: installed && (projectPresetInstalled ? !disabled.has(preset.serverName) : presetWins),
 			projectBlocked,
 			shadowed,
 			...(shadowedBy ? { shadowedBy } : {}),
@@ -796,11 +808,179 @@ async function reconcilePresetLive(host: McpManageHost): Promise<void> {
 	await refreshHost(host);
 }
 
-export async function installMcpPreset(host: McpManageHost, target: string): Promise<McpMutationResult> {
+function defaultPresetScope(host: McpManageHost): McpPresetScope {
+	return host.sessionScoped ? "session" : "user";
+}
+
+function resolvePresetScope(host: McpManageHost, options?: { scope?: McpPresetScope }): McpPresetScope {
+	return options?.scope ?? defaultPresetScope(host);
+}
+
+function requireSessionPresetHost(host: McpManageHost): void {
+	if (!host.sessionScoped) {
+		throw new McpManagementError(
+			"Session scope for built-in MCP presets requires a live session; use scope user or project instead.",
+		);
+	}
+}
+
+function presetActivationHint(preset: McpPreset): string {
+	return mcpPresetToolExposure(preset) === "on-demand"
+		? "tools are on-demand until individually admitted."
+		: "tools are exposed when the server connects.";
+}
+
+function presetProjectInput(preset: McpPreset): McpCustomServerInput {
+	const config = mcpPresetConfig(preset);
+	const common: McpCustomServerInput = {
+		name: preset.serverName,
+		scope: "project",
+		...(config.timeout !== undefined ? { timeout: config.timeout } : {}),
+		...(config.instructions !== undefined ? { instructions: config.instructions } : {}),
+		...(config.toolExposure !== undefined ? { toolExposure: config.toolExposure } : {}),
+	};
+	if (config.type === "http" || config.type === "sse") {
+		return {
+			...common,
+			url: config.url,
+			transport: config.type,
+			...(config.headers ? { headers: config.headers } : {}),
+		};
+	}
+	return {
+		...common,
+		command: config.command,
+		transport: "stdio",
+		...(config.args ? { args: config.args } : {}),
+		...(config.env ? { env: config.env } : {}),
+		...(config.cwd ? { cwd: config.cwd } : {}),
+	};
+}
+
+async function installMcpPresetSession(host: McpManageHost, preset: McpPreset): Promise<McpMutationResult> {
+	requireSessionPresetHost(host);
+	const handle = getMcpPresetSetting(preset);
+	if (!handle) throw new McpManagementError(`MCP preset "${preset.id}" has no registered setting`);
+	const previous = handle.get(host.settings);
+	const provenance = handle.provenance(host.settings);
+	if (previous === true && provenance !== "project") {
+		await reconcilePresetLive(host);
+		return {
+			ok: true,
+			action: "install",
+			server: preset.serverName,
+			preset: preset.id,
+			scope: "session",
+			changed: false,
+			message: `MCP preset "${preset.id}" is already active in this session.`,
+		};
+	}
+	handle.override(host.settings, true);
+	try {
+		await reconcilePresetLive(host);
+	} catch (error) {
+		if (provenance === "runtime") handle.override(host.settings, previous);
+		else handle.clearOverride(host.settings);
+		await reconcilePresetLive(host).catch(() => {});
+		throw new McpManagementError(
+			`Failed to activate MCP preset "${preset.id}" for this session: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
+	const status = host.manager?.getConnectionStatus(preset.serverName);
+	return {
+		ok: true,
+		action: "install",
+		server: preset.serverName,
+		preset: preset.id,
+		scope: "session",
+		changed: true,
+		message: `Enabled built-in MCP preset "${preset.id}" for this session only (${preset.serverName}); ${presetActivationHint(preset)}`,
+		...(status ? { status, connected: status === "connected" } : {}),
+	};
+}
+
+async function uninstallMcpPresetSession(host: McpManageHost, preset: McpPreset): Promise<McpMutationResult> {
+	requireSessionPresetHost(host);
+	const handle = getMcpPresetSetting(preset);
+	if (!handle) throw new McpManagementError(`MCP preset "${preset.id}" has no registered setting`);
+	if (handle.get(host.settings) === false) {
+		return {
+			ok: true,
+			action: "uninstall",
+			server: preset.serverName,
+			preset: preset.id,
+			scope: "session",
+			changed: false,
+			message: `MCP preset "${preset.id}" is already inactive in this session.`,
+		};
+	}
+	handle.override(host.settings, false);
+	await reconcilePresetLive(host);
+	return {
+		ok: true,
+		action: "uninstall",
+		server: preset.serverName,
+		preset: preset.id,
+		scope: "session",
+		changed: true,
+		message: `Disabled built-in MCP preset "${preset.id}" for this session only; persisted user/project settings are unchanged.`,
+	};
+}
+
+async function installMcpPresetProject(host: McpManageHost, preset: McpPreset): Promise<McpMutationResult> {
+	const cwd = cwdOf(host);
+	if (!cfgMcpEnableProjectConfig.get(host.settings)) {
+		throw new McpManagementError(
+			"Project MCP config is disabled (mcp.enableProjectConfig=false); enable it or use scope session/user.",
+		);
+	}
+	const result = await installMcpServer(host, presetProjectInput(preset));
+	return {
+		...result,
+		preset: preset.id,
+		scope: "project",
+		message: result.changed
+			? `Installed built-in MCP preset "${preset.id}" for this project (${getMCPConfigPath("project", cwd)}); ${presetActivationHint(preset)}`
+			: `Built-in MCP preset "${preset.id}" is already installed in this project config.`,
+	};
+}
+
+async function uninstallMcpPresetProject(host: McpManageHost, preset: McpPreset): Promise<McpMutationResult> {
+	const cwd = cwdOf(host);
+	const projectPath = getMCPConfigPath("project", cwd);
+	const projectConfig = await readMCPConfigFile(projectPath);
+	if (!projectConfig.mcpServers?.[preset.serverName]) {
+		throw new McpManagementError(`Built-in MCP preset "${preset.id}" is not installed in this project config.`);
+	}
+	if (host.manager?.getConnectionStatus(preset.serverName) !== "disconnected") {
+		await host.manager?.disconnectServer(preset.serverName);
+	}
+	await removeMCPServer(projectPath, preset.serverName);
+	await refreshHost(host);
+	return {
+		ok: true,
+		action: "uninstall",
+		server: preset.serverName,
+		preset: preset.id,
+		scope: "project",
+		changed: true,
+		message: `Uninstalled built-in MCP preset "${preset.id}" from this project config.`,
+	};
+}
+
+export async function installMcpPreset(
+	host: McpManageHost,
+	target: string,
+	options?: { scope?: McpPresetScope },
+): Promise<McpMutationResult> {
 	const preset = getMcpPreset(target);
 	if (!preset) throw new McpManagementError(`Unknown MCP preset: ${target}`);
 	const handle = getMcpPresetSetting(preset);
 	if (!handle) throw new McpManagementError(`MCP preset "${preset.id}" has no registered setting`);
+	const scope = resolvePresetScope(host, options);
+	if (scope === "session") return await installMcpPresetSession(host, preset);
+	if (scope === "project") return await installMcpPresetProject(host, preset);
+	if (host.sessionScoped) handle.clearOverride(host.settings);
 	if (handle.provenance(host.settings) === "project") {
 		throw new McpManagementError(
 			`mcp.presets.${preset.id} is set in the project settings layer; built-in MCP presets can only be enabled from user/global settings.`,
@@ -814,6 +994,7 @@ export async function installMcpPreset(host: McpManageHost, target: string): Pro
 			action: "install",
 			server: preset.serverName,
 			preset: preset.id,
+			scope: "user",
 			changed: false,
 			message: `MCP preset "${preset.id}" is already installed.`,
 		};
@@ -835,21 +1016,26 @@ export async function installMcpPreset(host: McpManageHost, target: string): Pro
 		action: "install",
 		server: preset.serverName,
 		preset: preset.id,
+		scope: "user",
 		changed: true,
-		message: `Installed built-in MCP preset "${preset.id}" (${preset.serverName}); ${
-			mcpPresetToolExposure(preset) === "on-demand"
-				? "tools are on-demand until individually admitted."
-				: "tools are exposed when the server connects."
-		}`,
+		message: `Installed built-in MCP preset "${preset.id}" (${preset.serverName}); ${presetActivationHint(preset)}`,
 		...(status ? { status, connected: status === "connected" } : {}),
 	};
 }
 
-export async function uninstallMcpPreset(host: McpManageHost, target: string): Promise<McpMutationResult> {
+export async function uninstallMcpPreset(
+	host: McpManageHost,
+	target: string,
+	options?: { scope?: McpPresetScope },
+): Promise<McpMutationResult> {
 	const preset = getMcpPreset(target);
 	if (!preset) throw new McpManagementError(`Unknown MCP preset: ${target}`);
 	const handle = getMcpPresetSetting(preset);
 	if (!handle) throw new McpManagementError(`MCP preset "${preset.id}" has no registered setting`);
+	const scope = resolvePresetScope(host, options);
+	if (scope === "session") return await uninstallMcpPresetSession(host, preset);
+	if (scope === "project") return await uninstallMcpPresetProject(host, preset);
+	if (host.sessionScoped) handle.clearOverride(host.settings);
 	handle.unset(host.settings);
 	if (handle.get(host.settings) === true) {
 		throw new McpManagementError(
@@ -862,6 +1048,7 @@ export async function uninstallMcpPreset(host: McpManageHost, target: string): P
 		action: "uninstall",
 		server: preset.serverName,
 		preset: preset.id,
+		scope: "user",
 		changed: true,
 		message: `Uninstalled built-in MCP preset "${preset.id}"; its session admissions are cleared.`,
 	};
@@ -871,12 +1058,18 @@ export async function setMcpPresetEnabled(
 	host: McpManageHost,
 	target: string,
 	enabled: boolean,
+	options?: { scope?: McpPresetScope },
 ): Promise<McpMutationResult> {
-	return enabled ? await installMcpPreset(host, target) : await uninstallMcpPreset(host, target);
+	return enabled ? await installMcpPreset(host, target, options) : await uninstallMcpPreset(host, target, options);
 }
 
 export async function installMcpServer(host: McpManageHost, input: McpCustomServerInput): Promise<McpMutationResult> {
 	if (!input.name?.trim()) throw new McpManagementError("Server name is required.");
+	if ((input.scope as string) === "session") {
+		throw new McpManagementError(
+			"Session scope is supported for built-in MCP presets only; use user or project for custom MCP servers.",
+		);
+	}
 	const name = input.name.trim();
 	const reservedPreset = getMcpPreset(name);
 	const config = buildCustomConfig({ ...input, name });
@@ -983,16 +1176,23 @@ export async function setMcpServerEnabledManaged(
 	host: McpManageHost,
 	target: string,
 	enabled: boolean,
+	options?: { scope?: McpPresetScope },
 ): Promise<McpMutationResult> {
 	const name = target.trim();
 	if (!name) throw new McpManagementError("Server name is required.");
 	const preset = getMcpPreset(name);
 	const location = await findCustomServerLocation(host, name);
 	// A real config file entry shadows a preset; operate on it. Otherwise a
-	// virtual preset toggles its setting and never writes mcp.json.
+	// virtual preset toggles its setting (default: this live session) and never
+	// writes mcp.json.
 	if (!location && preset) {
-		const result = await setMcpPresetEnabled(host, preset.id, enabled);
+		const result = await setMcpPresetEnabled(host, preset.id, enabled, options);
 		return { ...result, action: enabled ? "enable" : "disable" };
+	}
+	if (options?.scope === "session") {
+		throw new McpManagementError(
+			"Session scope is supported for built-in MCP presets only; use user or project for custom MCP servers.",
+		);
 	}
 	const cwd = cwdOf(host);
 	const userPath = getMCPConfigPath("user", cwd);
@@ -1035,20 +1235,30 @@ export async function setMcpServerEnabledManaged(
 export async function removeMcpServerManaged(
 	host: McpManageHost,
 	target: string,
-	options?: { scope?: "user" | "project" },
+	options?: { scope?: McpPresetScope },
 ): Promise<McpMutationResult> {
 	const name = target.trim();
 	if (!name) throw new McpManagementError("Server name is required.");
 	const preset = getMcpPreset(name);
+	if (options?.scope === "session") {
+		if (!preset) {
+			throw new McpManagementError(
+				"Session scope is supported for built-in MCP presets only; use user or project for custom MCP servers.",
+			);
+		}
+		const result = await uninstallMcpPreset(host, preset.id, { scope: "session" });
+		return { ...result, action: "remove" };
+	}
 	const cwd = cwdOf(host);
 	const userPath = getMCPConfigPath("user", cwd);
 	const projectPath = getMCPConfigPath("project", cwd);
 	const location = await findCustomServerLocation(host, name);
 	if (options?.scope) {
-		const scopedPath = options.scope === "user" ? userPath : projectPath;
+		const scope = options.scope;
+		const scopedPath = scope === "user" ? userPath : projectPath;
 		const scopedConfig = await readMCPConfigFile(scopedPath);
 		if (!scopedConfig.mcpServers?.[name]) {
-			throw new McpManagementError(`Server "${name}" not found in ${options.scope} config.`);
+			throw new McpManagementError(`Server "${name}" not found in ${scope} config.`);
 		}
 		if (host.manager?.getConnectionStatus(name) !== "disconnected") await host.manager?.disconnectServer(name);
 		await removeMCPServer(scopedPath, name);
@@ -1061,8 +1271,8 @@ export async function removeMcpServerManaged(
 			changed: true,
 			message:
 				preset?.serverName === name && getMcpPresetSetting(preset)?.get(host.settings)
-					? `Removed server "${name}" from ${options.scope} config; the built-in preset remains installed (use /mcp preset uninstall ${preset.id}).`
-					: `Removed server "${name}" from ${options.scope} config.`,
+					? `Removed server "${name}" from ${scope} config; the built-in preset remains installed (use /mcp preset uninstall ${preset.id}).`
+					: `Removed server "${name}" from ${scope} config.`,
 		};
 	}
 	if (location) {
@@ -1191,12 +1401,12 @@ export function createMcpAdmin(host: McpManageHost): McpAdmin {
 			if (toolName || target.startsWith("mcp__")) return await describeMcpTool(host, target, toolName);
 			return await describeMcpServer(host, target);
 		},
-		installPreset: async target => await installMcpPreset(host, target),
-		uninstallPreset: async target => await uninstallMcpPreset(host, target),
-		setPresetEnabled: async (target, enabled) => await setMcpPresetEnabled(host, target, enabled),
+		installPreset: async (target, options) => await installMcpPreset(host, target, options),
+		uninstallPreset: async (target, options) => await uninstallMcpPreset(host, target, options),
+		setPresetEnabled: async (target, enabled, options) => await setMcpPresetEnabled(host, target, enabled, options),
 		installServer: async input => await installMcpServer(host, input),
-		enable: async target => await setMcpServerEnabledManaged(host, target, true),
-		disable: async target => await setMcpServerEnabledManaged(host, target, false),
+		enable: async (target, options) => await setMcpServerEnabledManaged(host, target, true, options),
+		disable: async (target, options) => await setMcpServerEnabledManaged(host, target, false, options),
 		remove: async (target, options) => await removeMcpServerManaged(host, target, options),
 		reload: () => reloadMcpRuntime(host),
 		requestTool: async name => await requestMcpToolAdmission(host, name),

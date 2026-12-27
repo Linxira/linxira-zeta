@@ -37,7 +37,7 @@ Manage Model Context Protocol (MCP) servers and admit on-demand MCP tools for th
 | `target` | `string` | Per action | Server name, preset id/server name, or exact `mcp__...` tool name. |
 | `tool` | `string` | No | With `describe`: one tool name on the target server. Returns at most that one schema. |
 | `preset` | `string` | No | Preset id for `install` (alias of `target` when no custom `url`/`command`). |
-| `url` / `command` / `args` / `env` / `cwd` / `headers` / `transport` / `timeout` / `toolExposure` / `scope` | typed | No | Custom server definition for `install`; validated before any write. `url` must be http/https; `scope` defaults to `user`. |
+| `url` / `command` / `args` / `env` / `cwd` / `headers` / `transport` / `timeout` / `toolExposure` / `scope` | typed | No | Custom server definition for `install`; validated before any write. `url` must be http/https. Built-in presets default to `scope: "session"` in a live session (`"user"` persists globally, `"project"` writes the project `.zeta/mcp.json` entry); custom servers default to `user` and accept `user`/`project` (not `session`). |
 | `oauth` | `{ clientId?, clientSecret?, authorizationUrl?, tokenUrl?, scope?, resource?, redirectUri?, callbackPort?, callbackPath?, prompt? }` | No | Explicit OAuth client/endpoint settings for an HTTP/SSE `install` (e.g. Slack hosted MCP). Both `authorizationUrl` and `tokenUrl` must be set together; URLs must be http/https. Never echoed in `describe`/tool output. |
 
 ## Actions
@@ -52,9 +52,7 @@ Manage Model Context Protocol (MCP) servers and admit on-demand MCP tools for th
   tool descriptor (with that tool's schema only). Exact `mcp__...` targets and
   `target`+`tool` select one tool; metadata from the preset is returned before
   the server connects.
-- `install`: enable a built-in preset setting (user/global only; project
-  provenance is refused), or install/update a custom stdio/http/sse server
-  idempotently. Enabling `sculta` opts into the upstream `npx -y -p sculta-3d@0.4.7 sculta-mcp` GPL-3.0-or-later engine and may fetch it on first connect; Zeta does not bundle or distribute Sculta. Invalid configs fail before writing; a failed initial live
+- `install`: enable a built-in preset for the live session by default (`scope: "session"`, runtime override without config writes), persist it globally with `scope: "user"` (project settings provenance is still refused), or write an explicit repository entry with `scope: "project"` into `.zeta/mcp.json`; or install/update a custom stdio/http/sse server idempotently. Enabling `sculta` opts into the upstream `npx -y -p sculta-3d@0.4.7 sculta-mcp` GPL-3.0-or-later engine and may fetch it on first connect; Zeta does not bundle or distribute Sculta. Invalid configs fail before writing; a failed initial live
   connection rolls the config back, except an HTTP/SSE server with explicit
   `oauth` metadata whose connection fails with an OAuth challenge — its
   definition is kept and the result reports that `/mcp reauth <name>` is still
@@ -69,8 +67,11 @@ Manage Model Context Protocol (MCP) servers and admit on-demand MCP tools for th
   uses the separate `platform: slack` channel adapter; see
   [Channels](../channels.md#slack)).
 - `enable` / `disable`: toggle a real user/project config entry when present;
-  otherwise toggle the built-in preset setting (never shadow-writes `mcp.json`).
-  Disabling a server disconnects it and clears its session admissions.
+  otherwise toggle the built-in preset (live sessions default to `scope:
+  "session"`; `user`/`project` persist, never shadow-writing `mcp.json` unless
+  `project` was explicitly requested). Disabling a server disconnects it and
+  clears its session admissions. Approving the tool call for a session grants
+  only that call; it does not persist MCP activation.
 - `remove`: remove a custom config entry (or one scope), uninstall a preset, or
   refuse read-only discovered/foreign servers with guidance.
 - `reload`: rediscover and reconnect the owned manager, or report no live manager.

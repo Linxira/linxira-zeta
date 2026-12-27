@@ -45,3 +45,14 @@ StyleKit is a normal MCP server and must not be conflated with the OpenDesign wo
 - [MCP configuration](../../docs/mcp-config.md), [MCP runtime lifecycle](../../docs/mcp-runtime-lifecycle.md), [mcp_manage](../../docs/tools/mcp_manage.md), [Design bridge](../../docs/design.md), [Settings](../../docs/settings.md), [Zeta features](../../docs/zeta-features.md)
 - [Preset catalog](../../packages/coding-agent/src/mcp/presets.ts), [preset discovery provider](../../packages/coding-agent/src/discovery/mcp-presets.ts), [shared management](../../packages/coding-agent/src/mcp/management.ts), [mcp_manage tool](../../packages/coding-agent/src/tools/mcp-manage.ts), [MCP manager](../../packages/coding-agent/src/mcp/manager.ts), [SDK wiring](../../packages/coding-agent/src/sdk.ts)
 - [mcp-presets tests](../../packages/coding-agent/test/mcp-presets.test.ts), [on-demand exposure tests](../../packages/coding-agent/test/mcp-on-demand-exposure.test.ts), [mcp_manage tests](../../packages/coding-agent/test/mcp-manage.test.ts), [tools.disabled all-families tests](../../packages/coding-agent/test/tools-disabled-all-families.test.ts), [preset command tests](../../packages/coding-agent/test/mcp-command-preset.test.ts)
+
+## Amendment (2026-12-27): session and project scopes
+
+[ADR-0220](0220-mcp-session-scoped-activation.md) supersedes the user/global-only
+activation rule in decision 1 for live sessions and explicit project opt-ins:
+built-in presets support `session` (runtime override, default in live sessions
+and agent/TUI flows), `user` (persisted global setting), and `project` (explicit
+project `.zeta/mcp.json` entry). Project settings provenance still cannot
+auto-enable a preset. `/design stylekit` toggles the StyleKit preset, and the
+sidebar MCP panel lists active server names. The preset catalog and on-demand
+exposure rules are unchanged.

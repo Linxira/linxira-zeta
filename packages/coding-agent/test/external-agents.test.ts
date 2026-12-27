@@ -32,6 +32,7 @@ import { TempDir } from "@linxiraos/pi-utils";
 interface FakeAcpScriptOptions {
 	readonly logPath: string;
 	readonly authMethods?: readonly { readonly id: string; readonly name: string }[];
+	readonly requireAuthOnNewSession?: boolean;
 	readonly replyText?: string;
 	readonly stopReason?: string;
 	readonly modelValues?: readonly string[];
@@ -45,8 +46,10 @@ function writeFakeAcpScript(dir: string, options: FakeAcpScriptOptions): string 
 import * as fs from "node:fs";
 let buffer = "";
 let pendingPrompt = null;
+let authenticated = false;
 const log = { methods: [], capabilities: null, envKeys: Object.keys(process.env), prompts: [] };
 const authMethods = ${JSON.stringify(options.authMethods ?? [{ id: "custom-login", name: "Custom" }])};
+const requireAuthOnNewSession = ${JSON.stringify(options.requireAuthOnNewSession ?? false)};
 const replyText = ${JSON.stringify(options.replyText ?? "Hello from fake ACP")};
 const stopReason = ${JSON.stringify(options.stopReason ?? "end_turn")};
 const modelOptions = ${JSON.stringify(options.modelValues ?? ["m1", "openai/gpt-5.1-codex"])}.map(value => ({ value, name: value }));
@@ -71,9 +74,14 @@ process.stdin.on("data", chunk => {
       log.capabilities = msg.params.clientCapabilities;
       send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, authMethods } });
     } else if (msg.method === "authenticate") {
+      authenticated = true;
       send({ jsonrpc: "2.0", id: msg.id, result: {} });
     } else if (msg.method === "session/new") {
-      send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "sess-1", configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "m1", options: modelOptions }] } });
+      if (requireAuthOnNewSession && !authenticated) {
+        send({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: "Authentication required" } });
+      } else {
+        send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "sess-1", configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "m1", options: modelOptions }] } });
+      }
     } else if (msg.method === "session/set_config_option") {
       send({ jsonrpc: "2.0", id: msg.id, result: { configOptions: [] } });
     } else if (msg.method === "session/prompt") {
@@ -441,6 +449,69 @@ describe("external agents", () => {
 		expect(handshake.capabilities).toEqual({});
 		expect(handshake.envKeys).not.toContain("ZETACODE_AMBIENT_LEAK");
 		expect(handshake.envKeys).toContain("OPENAI_API_KEY");
+	});
+
+	it("reuses an adapter's stored login when no credential was injected", async () => {
+		const dir = tempDir("zeta-ext-stored-login-");
+		const logPath = path.join(dir, "handshake.json");
+		const script = writeFakeAcpScript(dir, {
+			logPath,
+			authMethods: [{ id: "api-key", name: "API Key" }],
+		});
+		const settings = Settings.isolated();
+		authorizeExternalAgentLaunch(settings, "codex", { decision: "always_allow" });
+		const result = await runExternalAgentPrompt({
+			settings,
+			agentId: "codex",
+			command: process.execPath,
+			args: [script],
+			prompt: "say hello",
+			broker: { resolve: async () => undefined },
+			detection: {
+				env: {},
+				platform: process.platform as NodeJS.Platform,
+				exists: candidate => candidate === process.execPath,
+			},
+		});
+		expect(result.text).toBe("Hello from fake ACP");
+		expect(result.authMethod).toBeUndefined();
+		const handshake = JSON.parse(fs.readFileSync(logPath, "utf8")) as { methods: string[] };
+		expect(handshake.methods.some(method => method.startsWith("authenticate"))).toBe(false);
+		expect(handshake.methods).toContain("session/new");
+	});
+
+	it("authenticates and retries session creation when the adapter requires it", async () => {
+		const dir = tempDir("zeta-ext-auth-required-");
+		const logPath = path.join(dir, "handshake.json");
+		const script = writeFakeAcpScript(dir, {
+			logPath,
+			authMethods: [{ id: "custom-login", name: "Custom" }],
+			requireAuthOnNewSession: true,
+		});
+		const settings = Settings.isolated();
+		authorizeExternalAgentLaunch(settings, "codex", { decision: "always_allow" });
+		const result = await runExternalAgentPrompt({
+			settings,
+			agentId: "codex",
+			command: process.execPath,
+			args: [script],
+			prompt: "say hello",
+			broker: { resolve: async () => undefined },
+			detection: {
+				env: {},
+				platform: process.platform as NodeJS.Platform,
+				exists: candidate => candidate === process.execPath,
+			},
+		});
+		expect(result.text).toBe("Hello from fake ACP");
+		expect(result.authMethod).toBe("custom-login");
+		const handshake = JSON.parse(fs.readFileSync(logPath, "utf8")) as { methods: string[] };
+		expect(handshake.methods.slice(0, 4)).toEqual([
+			"initialize",
+			"session/new",
+			"authenticate:custom-login",
+			"session/new",
+		]);
 	});
 
 	it("matches provider-prefixed model selectors to bare adapter config values", async () => {

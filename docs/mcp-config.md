@@ -584,7 +584,7 @@ Zeta ships static one-click MCP presets so common servers do not require hand-wr
 | Tool exposure | `on-demand` |
 | Tools | six read-only metadata entries: `stylekit_search_styles`, `stylekit_list_assets`, `stylekit_get_asset`, `stylekit_design_prompt`, `stylekit_get_style`, `stylekit_lint_code` |
 
-Presets never write `mcp.json` and never add headers, environment variables, or asset files. A same-named native/user/project/plugin server, or a differently named server with the same connection URL/command, wins over the preset; set `disabledServers` or `disabledProviders: ["mcp-presets"]` to suppress it. `mcp.presets.stylekit` is user/global-scope only: a project settings layer that tries to enable it is warned about and skipped (project provenance cannot auto-enable a preset). To pin the local stdio package instead, add a user-level server named `stylekit` in `~/.zeta/agent/mcp.json`; the same-name user entry shadows the preset and is documented by `preset show`.
+Presets never write `mcp.json` by default and never add headers, environment variables, or asset files. A same-named native/user/project/plugin server, or a differently named server with the same connection URL/command, wins over the preset; set `disabledServers` or `disabledProviders: ["mcp-presets"]` to suppress it. `mcp.presets.stylekit` is a persisted user/global setting; a project settings layer that tries to enable it is warned about and skipped (project provenance cannot auto-enable a preset). Live sessions can enable/disable a preset for that session only with `/mcp preset install|uninstall stylekit` (default scope `session`), `/design stylekit enable|disable`, or `mcp_manage install|enable|disable` (`scope: "session"`), without writing config or changing other sessions. Pass `--scope user` (or `scope: "user"`) to persist globally; pass `--scope project` (or `scope: "project"`) to write an explicit project `.zeta/mcp.json` entry (requires `mcp.enableProjectConfig`). To pin the local stdio package instead, add a user-level server named `stylekit` in `~/.zeta/agent/mcp.json`; the same-name user entry shadows the preset and is documented by `preset show`.
 
 ### Sculta
 
@@ -605,14 +605,14 @@ Enabling the setting opts into the upstream Sculta runtime; `npx` may fetch `scu
 One-click entry points all toggle the same settings and reconcile only `mcp-presets`-sourced servers (other MCP servers are not reconnected):
 
 - TUI `/settings` → Tools → Discovery & MCP → **StyleKit MCP** / **Sculta 3D MCP**, and the Web/desktop settings tools tab
-- `/mcp preset list|install|uninstall|show <preset>` (TUI and ACP/text; `show` prints JSON)
+- `/mcp preset list|install|uninstall [--scope session|user|project]|show <preset>` (TUI default scope `session`; ACP/text persists for Zeta-hosted sessions; `show` prints JSON)
 - `/extensions` dashboard preset rows (provider `mcp-presets`)
 - `zetacode mcp preset list|install|uninstall|show <preset>` (also `enable`/`disable`/`remove`/`list`/`show`/`tools`); `zetacode mcp install <name> --url <url> --oauth-client-id … --oauth-client-secret … --oauth-authorization-url … --oauth-token-url …` writes explicit HTTP OAuth config for servers such as Slack MCP
 - the agent-facing `mcp_manage` tool (see [mcp_manage](./tools/mcp_manage.md))
 
-`/mcp enable|disable|remove stylekit` (and `sculta`) routes to the setting when no real config entry shadows it and never writes a shadow preset into `mcp.json`; if a real user/project entry with that name exists, the command operates on that entry instead. In an ACP session the client owns the MCP server list, so installing a preset persists its setting for future Zeta-hosted sessions and reports that it does not activate in the ACP-owned session.
+`/mcp enable|disable|remove stylekit` (and `sculta`) routes to the preset when no real config entry shadows it: in a live TUI session enable/disable default to `session` scope (runtime override only, no config write); `/mcp preset install|uninstall --scope user` persists the global setting; `/mcp preset install|uninstall --scope project` and `/mcp remove --scope project` write/remove the explicit project `.zeta/mcp.json` entry. If a real user/project entry with that name exists, the command operates on that entry instead. `/design stylekit [status|enable|disable] [--scope session|user|project]` is the slash shortcut for the StyleKit preset and defaults to session scope; `/design enable` remains OpenDesign-only. In an ACP session the client owns the MCP server list, so installing a preset persists its setting for future Zeta-hosted sessions and reports that it does not activate in the ACP-owned session.
 
-StyleKit and Sculta are normal MCP servers, not the OpenDesign workspace bridge: neither reads or writes `.zeta/design.yml` or registers the `design` tool (see [Design bridge](./design.md)).
+StyleKit and Sculta are normal MCP servers, not the OpenDesign workspace bridge: neither reads or writes `.zeta/design.yml` or registers the `design` tool (see [Design bridge](./design.md)). `/design stylekit` toggles StyleKit without changing `.zeta/design.yml` or enabling OpenDesign.
 
 ## Discovery and precedence
 

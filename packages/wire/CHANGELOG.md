@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- TSP common props now include waiting-sequence fields `jobId`, `description`, `artifact`, `expanded`, and `project`.
+
 ## [1.5.43] - 2026-12-26
 
 - No user-visible changes.

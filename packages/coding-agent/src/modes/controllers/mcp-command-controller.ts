@@ -52,9 +52,10 @@ import type { MCPAuthChallenge, MCPConfigFile, MCPServerConfig, MCPServerConnect
 import {
 	describeMcpPreset,
 	listMcpPresets,
+	type McpManageHost,
+	type McpPresetScope,
 	setMcpPresetEnabled,
 	uninstallMcpPreset,
-	type McpManageHost,
 } from "../../mcp/management";
 import { getMcpPreset, getMcpPresetSetting } from "../../mcp/presets";
 import { shortenPath } from "../../utils/render-utils";
@@ -232,6 +233,7 @@ export class MCPCommandController {
 		return {
 			settings: this.ctx.settings,
 			cwd: () => getProjectDir(),
+			sessionScoped: true,
 			manager: this.ctx.mcpManager,
 			refresh: tools => this.ctx.session.refreshMCPTools(tools),
 		};
@@ -240,7 +242,23 @@ export class MCPCommandController {
 	/** `/mcp preset list|install|uninstall|show <preset>` — one-click built-in presets. */
 	async #handlePreset(args: string[]): Promise<void> {
 		const action = (args[0] ?? "list").toLowerCase();
-		const target = args.slice(1).join(" ").trim();
+		const rest = args.slice(1);
+		let scope: McpPresetScope | undefined;
+		const positional: string[] = [];
+		for (let i = 0; i < rest.length; i++) {
+			const token = rest[i]!;
+			if (token === "--scope") {
+				const value = rest[++i];
+				if (value !== "session" && value !== "user" && value !== "project") {
+					this.ctx.showError("Invalid --scope value. Use session, user, or project.");
+					return;
+				}
+				scope = value;
+			} else {
+				positional.push(token);
+			}
+		}
+		const target = positional.join(" ").trim();
 		const host = this.#managementHost();
 		try {
 			if (action === "list") {
@@ -273,7 +291,7 @@ export class MCPCommandController {
 				return;
 			}
 			if (action === "install" || action === "uninstall") {
-				const result = await setMcpPresetEnabled(host, target, action === "install");
+				const result = await setMcpPresetEnabled(host, target, action === "install", { scope });
 				this.#showMessage(["", currentTheme().fg("success", result.message), ""].join("\n"));
 				return;
 			}
@@ -305,7 +323,7 @@ export class MCPCommandController {
 			"  /mcp resources        List available resources from connected servers",
 			"  /mcp prompts          List available prompts from connected servers",
 			"  /mcp notifications    Show notification capabilities and subscription state",
-			"  /mcp preset list|install|uninstall|show <preset>  Manage built-in MCP presets (StyleKit, Sculta)",
+			"  /mcp preset list|install|uninstall [--scope session|user|project]|show <preset>  Manage built-in MCP presets (StyleKit, Sculta; default scope: session)",
 			"  /mcp help             Show this help message",
 			"",
 		].join("\n");

@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Fullscreen transcript pointer and wheel mapping account for fixed header rows; TSP `rate` units normalize with a single `/s`; SIXEL/iTerm2 images keep their restoration sequence beside the side rail.
+
 ## [1.5.43] - 2026-12-26
 
 - No user-visible changes.

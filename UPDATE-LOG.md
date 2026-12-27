@@ -11,6 +11,7 @@
 - Zeta Terminal ACP catalog 与瘦身（ADR-0215/0219）：`agents.json` catalog、每 panel 选择、`initialize.authMethods` 协商认证、`secretstore` env 引用且不传 `os.Environ()`、显式确认的受管 npm 组件安装/卸载与回滚、`zetacode`/`zetaide` 从 npm 或 GitHub Release 原子自取（失败不留半装状态）。
 - Zeta Terminal ACP 面板与版本管理（ADR-0219）：MyGo 原生 ACP 面板与 React 面板共用 per-panel RPC，支持多 agent 选择、`available_commands_update` 命令条与独立关闭；Settings → Agents 受管工具速度/版本管理页覆盖 `zetacode`/`zetaide` 与 ACP 组件；外部 adapter 原始 CLI 启动与 E2E fixture 修复。
 - 视觉回归修复：普通页面输入框恢复原背景（仅首屏使用 `selectedBg`）；鼠标选择/复制扣除顶部 header 行；composer info 测试不再 skip。
+- 外部 ACP agent 启动（Zeta task 派发与 Terminal Go ACP client）在未注入凭据 env 且未显式配置认证方式时复用 adapter 自身已登录状态，不再强行用广告的 API-key 方法认证失败；仅在配置凭据/认证方式或 session 创建返回 `auth_required` 时认证并重试。
 - TSP/终端复制：Markdown 内容块在渲染体之外提供整块 Copy；React TSP renderer 的 SVG 块提供 source/SVG/PNG/JPG、Mermaid 提供 source/SVG/PNG/JPG；MyGo native renderer 提供 Markdown 整块 Copy、Mermaid Copy source 与 SVG Copy SVG 源，二者均接入剪贴板并补齐中英文文案与回归测试。
 - 状态栏死配置清理：预设与自定义默认移除无渲染的 `team` 段，默认预设恢复 `collab`；`team`/`collab` 段在自定义状态下可正常渲染。
 - TUI 图像与侧栏合成修复：全屏溢出时保留锚定 SIXEL/iTerm2 图像序列，侧栏后缀改为在图像恢复序列前合成，避免图片空白与侧栏文字压到正文区域。
@@ -19,6 +20,9 @@
 - TSP rate 渲染与终端 painter 对齐（`<100` 保留一位、`>=100` 取整、`tok` 归一 `tok/s`）；Terminal 快速指南压回 120 行上限；外部智能体设置分组补齐中英文；ACP 命令列表测试同步 `/plan`/`/plan-ultra`。
 - Terminal 受管 npm `zetacode` POSIX `.bin` launcher 解析修复；关闭正在启动的原生 ACP 面板不再重复发送 `PanelCloseFor`。
 - 默认官方 marketplace（ADR-0158 修正案）：`zeta-official` 指向 `Linxira/zeta-plugins` 并按需缓存（24h 新鲜度、离线回退；`ZETA_OFFICIAL_MARKETPLACE=off` 可关闭，`_SOURCE`/`_REF` 可改源与 ref），不预装任何插件；CLI 市场安装默认 project scope（`--scope user` 全局），TUI `/marketplace install` 与 `plugin_manager` 默认 session scope；`plugin_inspect` 支持 `name@marketplace`/唯一裸名（含 `example-panel@builtin`）并报告 `plugin.json` 的目录身份与 panels。
+- MCP 预设会话作用域与 StyleKit 斜杠适配（ADR-0220）：实时会话中 `mcp_manage`、TUI `/mcp preset install|uninstall`、虚拟预设 `/mcp enable|disable` 与 `/design stylekit` 默认仅用当前会话 runtime override，不写配置、不影响其他会话；显式 `user` 持久化全局，显式 `project` 写入项目 `.zeta/mcp.json`；新增 `/design stylekit [status|enable|disable] [--scope session|user|project]`，不改 `.zeta/design.yml`；右侧 MCP 面板在健康计数之外列出每个活动服务器名称。
+
+> 上游基线：仍为 OMP v19.3.0 分叉（ADR-0108/0115）；本版未引入上游 Git 历史或整树同步，全部为 Zeta 自有实现与手工兼容修复。
 
 ### Zeta 1.5.42
 

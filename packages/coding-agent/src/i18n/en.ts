@@ -35,7 +35,11 @@ export const en = {
 	cmdDesignStatus: "Show OpenDesign CLI, daemon, and MCP status",
 	cmdDesignEnable: "Enable OpenDesign for this workspace",
 	cmdDesignDisable: "Disable OpenDesign for this workspace",
-	designUsage: "Usage: /design [status|enable|disable]",
+	cmdDesignStylekit: "Toggle the StyleKit MCP preset (HTML design styles; separate from OpenDesign)",
+	designUsage: "Usage: /design [status|enable|disable|stylekit]",
+	designStylekitUsage: "Usage: /design stylekit [status|enable|disable] [--scope session|user|project]",
+	designStylekitStatusFmt:
+		"StyleKit MCP preset: %s (%s). Use /design stylekit enable|disable [--scope session|user|project].",
 	designEnabledFmt: "OpenDesign enabled for this workspace. Config: %s",
 	designDisabledFmt: "OpenDesign disabled for this workspace.",
 	designReconcileHint:
@@ -2139,7 +2143,7 @@ export const en = {
 	cmdMarketplaceUpdate: "Update marketplace catalog(s)",
 	cmdMarketplaceList: "List configured marketplaces",
 	cmdMarketplaceDiscover: "Browse available plugins",
-	cmdMarketplaceInstall: "Install a plugin (interactive browser if no args)",
+	cmdMarketplaceInstall: "Install a plugin (interactive browser if no args; default: this session)",
 	cmdMarketplaceUninstall: "Uninstall a plugin (selector if no args)",
 	cmdMarketplaceInstalled: "List installed marketplace plugins",
 	cmdMarketplaceUpgrade: "Upgrade outdated plugins",

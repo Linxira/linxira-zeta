@@ -7,9 +7,9 @@ Workspace-scoped OpenDesign bridge. It is injected as a custom tool only when th
 - Built-in-name-independent SDK custom tool with `loadMode = "discoverable"`, `approval = "write"`.
 - Not top-level by default: with `tools.commands` active it appears as a one-line tool-command catalog entry (`design --help`); with `tools.xdev`/fallback it is reachable as `xd://design` (`read xd://design` returns docs + schema on demand). With both transports off it falls back top-level.
 - `tools.disabled: ["design"]` is absolute at startup and live reconcile; disabling the marker removes the tool and closes the cached OpenDesign MCP child.
-- The workspace switch can be operated by `/design enable|disable|status` or the agent through `mcp_manage` actions `design_status`, `design_enable`, `design_disable`, sharing the same `.zeta/design.yml` writer and reconciler with no extra confirmation layer beyond normal approval/YOLO.
+- The workspace switch can be operated by `/design enable|disable|status` or the agent through `mcp_manage` actions `design_status`, `design_enable`, `design_disable`, sharing the same `.zeta/design.yml` writer and reconciler with no extra confirmation layer beyond normal approval/YOLO. The separate `/design stylekit [status|enable|disable] [--scope session|user|project]` shortcut toggles the StyleKit MCP preset and never touches `.zeta/design.yml` or registers `design`.
 
-See [Design bridge](../design.md) for the workspace switch, lifecycle, status model, security boundaries, and extension points. The separate built-in StyleKit MCP preset is a normal on-demand MCP server and never creates `.zeta/design.yml` or registers this tool; see [MCP configuration](../mcp-config.md#built-in-mcp-presets).
+See [Design bridge](../design.md) for the workspace switch, lifecycle, status model, security boundaries, and extension points. The separate built-in StyleKit MCP preset is a normal on-demand MCP server and never creates `.zeta/design.yml` or registers this tool; `/design stylekit` is its slash shortcut. See [MCP configuration](../mcp-config.md#built-in-mcp-presets).
 
 ## Actions
 

@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDefaultAgentCatalogContract(t *testing.T) {
@@ -69,6 +70,102 @@ func TestSelectAuthMethodNegotiatesAdvertisedMethods(t *testing.T) {
 	}
 	if _, err := SelectAuthMethod(entry, methods, "missing"); err == nil {
 		t.Fatal("requested unadvertised method must fail")
+	}
+}
+
+func TestOpenSessionWithAuthReusesStoredLogin(t *testing.T) {
+	env := append(
+		os.Environ(),
+		"GO_ACP_HELPER=1",
+		"GO_ACP_HELPER_AUTH_METHODS=1",
+		"GO_ACP_HELPER_FAIL_AUTH=1",
+	)
+	events := clientEvents{prompts: make(chan PromptDone, 1), exits: make(chan error, 1)}
+	client, _ := startHelperClientEnv(t, env, events)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	initRes, err := client.Initialize(ctx)
+	if err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	setup, used, err := OpenSessionWithAuth(
+		ctx, ctx, client, AgentCatalogEntry{ID: "codex"}, initRes, "", false,
+		func(sessionCtx context.Context) (*SessionSetup, error) {
+			return client.NewSession(sessionCtx, t.TempDir())
+		},
+	)
+	if err != nil || setup == nil {
+		t.Fatalf("stored-login session failed: setup=%#v err=%v", setup, err)
+	}
+	if used != "" {
+		t.Fatalf("stored-login path must not authenticate, used %q", used)
+	}
+}
+
+func TestOpenSessionWithAuthRetriesWhenAuthRequired(t *testing.T) {
+	env := append(
+		os.Environ(),
+		"GO_ACP_HELPER=1",
+		"GO_ACP_HELPER_AUTH_METHODS=1",
+		"GO_ACP_HELPER_REQUIRE_AUTH=1",
+	)
+	events := clientEvents{prompts: make(chan PromptDone, 1), exits: make(chan error, 1)}
+	client, _ := startHelperClientEnv(t, env, events)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	initRes, err := client.Initialize(ctx)
+	if err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	setup, used, err := OpenSessionWithAuth(
+		ctx, ctx, client, AgentCatalogEntry{ID: "codex"}, initRes, "", false,
+		func(sessionCtx context.Context) (*SessionSetup, error) {
+			return client.NewSession(sessionCtx, t.TempDir())
+		},
+	)
+	if err != nil || setup == nil {
+		t.Fatalf("auth-required retry failed: setup=%#v err=%v", setup, err)
+	}
+	if used != "api-key" {
+		t.Fatalf("expected api-key auth, got %q", used)
+	}
+}
+
+func TestOpenSessionWithAuthAuthenticatesInjectedEnv(t *testing.T) {
+	env := append(
+		os.Environ(),
+		"GO_ACP_HELPER=1",
+		"GO_ACP_HELPER_AUTH_METHODS=1",
+		"GO_ACP_HELPER_REQUIRE_AUTH=1",
+	)
+	events := clientEvents{prompts: make(chan PromptDone, 1), exits: make(chan error, 1)}
+	client, _ := startHelperClientEnv(t, env, events)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	initRes, err := client.Initialize(ctx)
+	if err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	setup, used, err := OpenSessionWithAuth(
+		ctx, ctx, client, AgentCatalogEntry{ID: "codex"}, initRes, "", true,
+		func(sessionCtx context.Context) (*SessionSetup, error) {
+			return client.NewSession(sessionCtx, t.TempDir())
+		},
+	)
+	if err != nil || setup == nil {
+		t.Fatalf("injected-env session failed: setup=%#v err=%v", setup, err)
+	}
+	if used != "api-key" {
+		t.Fatalf("expected api-key auth, got %q", used)
+	}
+}
+
+func TestHasInjectedEnvIgnoresFixedSystemMetadata(t *testing.T) {
+	if HasInjectedEnv(nil) {
+		t.Fatal("nil env must not count as injected")
+	}
+	if !HasInjectedEnv([]string{"CODEX_API_KEY=value"}) {
+		t.Fatal("credential env must count as injected")
 	}
 }
 

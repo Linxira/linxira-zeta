@@ -6,8 +6,10 @@
  * exposed through the lowest-priority discovery provider (`mcp-presets`), so a
  * same-named user/project/plugin server or a same-URL entry always wins.
  *
- * Built-in presets never write `mcp.json` or `.zeta/design.yml`: StyleKit and
- * Sculta are normal MCP servers, not the OpenDesign workspace bridge.
+ * Built-in presets never write `mcp.json` by default; an explicit project-scoped
+ * activation writes the project `.zeta/mcp.json` entry so the repository owns
+ * its own server definition. StyleKit and Sculta are normal MCP servers, not
+ * the OpenDesign workspace bridge.
  */
 import type { MCPToolExposure } from "./types";
 import type { MCPServerConfig } from "./types";

@@ -44,7 +44,9 @@ const mcpManageSchema = type({
 	"toolExposure?": type('"all" | "on-demand"').describe(
 		"Custom server tool exposure; on-demand keeps tools unregistered until individually admitted",
 	),
-	"scope?": type('"user" | "project"').describe("Install/remove scope (install defaults to user)"),
+	"scope?": type('"session" | "user" | "project"').describe(
+		"Install/remove/toggle scope. Built-in presets default to session (live session only) in a live session; user persists globally; project writes project config. Custom server installs default to user and accept user/project.",
+	),
 });
 
 export type McpManageParams = typeof mcpManageSchema.infer;
@@ -154,11 +156,16 @@ export class McpManageTool implements AgentTool<typeof mcpManageSchema, McpManag
 				return await admin.describe(target, params.tool?.trim());
 			}
 			case "install": {
-				if (params.preset) return await admin.installPreset(params.preset);
+				if (params.preset) return await admin.installPreset(params.preset, { scope: params.scope });
 				const target = params.target?.trim();
 				if (!target) throw new ToolError("install requires target (preset id/server name or new server name).");
 				const isCustom = Boolean(params.url || params.command);
-				if (!isCustom) return await admin.installPreset(target);
+				if (!isCustom) return await admin.installPreset(target, { scope: params.scope });
+				if (params.scope === "session") {
+					throw new ToolError(
+						"Session scope is supported for built-in MCP presets only; use user or project for custom MCP servers.",
+					);
+				}
 				const oauth = params.oauth
 					? {
 							...(params.oauth.clientId !== undefined ? { clientId: params.oauth.clientId } : {}),
@@ -194,12 +201,12 @@ export class McpManageTool implements AgentTool<typeof mcpManageSchema, McpManag
 			case "enable": {
 				const target = params.target?.trim();
 				if (!target) throw new ToolError("enable requires target (server or preset name).");
-				return await admin.enable(target);
+				return await admin.enable(target, { scope: params.scope });
 			}
 			case "disable": {
 				const target = params.target?.trim();
 				if (!target) throw new ToolError("disable requires target (server or preset name).");
-				return await admin.disable(target);
+				return await admin.disable(target, { scope: params.scope });
 			}
 			case "remove": {
 				const target = params.target?.trim();

@@ -191,8 +191,17 @@ interface McpCount {
 	count: number;
 }
 
-/** The MCP panel's frame data: the server total and one count per health state. */
-function mcpPanel(mcp: SidebarMcpSource | undefined): { header: string; counts: readonly McpCount[] } | null {
+/** One named MCP server row in the sidebar. */
+interface McpServerRow {
+	name: string;
+	glyph: string;
+	tone: TspTone;
+}
+
+/** The MCP panel's frame data: the server total, one count per health state, and the active server names. */
+function mcpPanel(
+	mcp: SidebarMcpSource | undefined,
+): { header: string; counts: readonly McpCount[]; servers: readonly McpServerRow[] } | null {
 	if (!mcp) return null;
 	const connected = mcp.connected.size;
 	const pending = mcp.pending.size;
@@ -200,13 +209,27 @@ function mcpPanel(mcp: SidebarMcpSource | undefined): { header: string; counts: 
 	const total = connected + pending + failed;
 	if (total === 0) return null;
 	const symbols = currentTheme().symbols;
+	const successGlyph = symbols.symbol("status.success");
+	const pendingGlyph = symbols.symbol("status.pending");
+	const errorGlyph = symbols.symbol("status.error");
 	const counts: McpCount[] = [];
-	if (connected > 0) counts.push({ glyph: symbols.symbol("status.success"), tone: "success", count: connected });
-	if (pending > 0) counts.push({ glyph: symbols.symbol("status.pending"), tone: "warning", count: pending });
-	if (failed > 0) counts.push({ glyph: symbols.symbol("status.error"), tone: "error", count: failed });
+	if (connected > 0) counts.push({ glyph: successGlyph, tone: "success", count: connected });
+	if (pending > 0) counts.push({ glyph: pendingGlyph, tone: "warning", count: pending });
+	if (failed > 0) counts.push({ glyph: errorGlyph, tone: "error", count: failed });
+	const seen = new Set<string>();
+	const servers: McpServerRow[] = [];
+	const add = (name: string, glyph: string, tone: TspTone): void => {
+		if (seen.has(name)) return;
+		seen.add(name);
+		servers.push({ name, glyph, tone });
+	};
+	for (const name of [...mcp.connected].sort((a, b) => a.localeCompare(b))) add(name, successGlyph, "success");
+	for (const name of [...mcp.pending].sort((a, b) => a.localeCompare(b))) add(name, pendingGlyph, "warning");
+	for (const name of [...mcp.failed.keys()].sort((a, b) => a.localeCompare(b))) add(name, errorGlyph, "error");
 	return {
 		header: `${symbols.icon("extensionMcp")} ${M.sidebarMcp} · ${M.sidebarMcpServersFmt(total)}`,
 		counts,
+		servers,
 	};
 }
 
@@ -358,12 +381,16 @@ function createBuiltinWidgets(sources: SidebarSources, todos: SidebarTodoFold): 
 				const panel = mcpPanel(sources.mcp);
 				if (!panel) return null;
 				const counts = panel.counts.map(entry => `${entry.glyph}${entry.count}`).join("  ");
+				const children: JSXNode[] = [
+					row(panel.header, "muted", "zeta.sidebar.mcp.header"),
+					row(counts, "muted", "zeta.sidebar.mcp.counts"),
+					...panel.servers.map(server =>
+						row(`${server.glyph} ${server.name}`, server.tone, "zeta.sidebar.mcp.server"),
+					),
+				];
 				return new UiNode("col", {
 					role: "zeta.sidebar.mcp",
-					children: [
-						row(panel.header, "muted", "zeta.sidebar.mcp.header"),
-						row(counts, "muted", "zeta.sidebar.mcp.counts"),
-					],
+					children,
 				});
 			},
 		},

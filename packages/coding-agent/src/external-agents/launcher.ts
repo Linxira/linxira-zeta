@@ -9,6 +9,7 @@ import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process"
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { ClientSideConnection, type Client } from "@linxiraos/pi-utils/acp/connection";
+import { RequestError } from "@linxiraos/pi-utils/acp";
 import {
 	PROTOCOL_VERSION,
 	type AuthMethod,
@@ -526,12 +527,36 @@ export async function runExternalAgentPrompt(
 			clientCapabilities: {},
 			clientInfo: { name: "zeta", version: "1.5.44" },
 		});
-		const authMethod = selectExternalAgentAuthMethod(entry, initialized.authMethods ?? [], {
+		const negotiatedAuthMethod = selectExternalAgentAuthMethod(entry, initialized.authMethods ?? [], {
 			...(options.authMethod ? { requested: options.authMethod } : {}),
 			...(defaultConfig.authMethod ? { defaultMethod: defaultConfig.authMethod } : {}),
 		});
-		if (authMethod) await connection.authenticate({ methodId: authMethod.id });
-		const session = await connection.newSession({ cwd: plan.cwd, mcpServers: [] });
+		const authRequested = Boolean(options.authMethod?.trim() || defaultConfig.authMethod?.trim());
+		const hasInjectedCredentials = Object.keys(plan.env).length > 0;
+		let authenticatedAuthMethod: AuthMethod | undefined;
+		if (negotiatedAuthMethod && (authRequested || hasInjectedCredentials)) {
+			await connection.authenticate({ methodId: negotiatedAuthMethod.id });
+			authenticatedAuthMethod = negotiatedAuthMethod;
+		}
+		let session;
+		try {
+			session = await connection.newSession({ cwd: plan.cwd, mcpServers: [] });
+		} catch (error) {
+			// Without injected credentials, prefer the adapter's own stored login.
+			// Authenticate and retry only when the agent explicitly asks for it.
+			if (
+				!authenticatedAuthMethod &&
+				negotiatedAuthMethod &&
+				error instanceof RequestError &&
+				error.code === -32000
+			) {
+				await connection.authenticate({ methodId: negotiatedAuthMethod.id });
+				authenticatedAuthMethod = negotiatedAuthMethod;
+				session = await connection.newSession({ cwd: plan.cwd, mcpServers: [] });
+			} else {
+				throw error;
+			}
+		}
 		sessionId = session.sessionId;
 		const selectedModel = resolveExternalAgentModelSelection(entry, options.model, defaultConfig.model);
 		if (selectedModel && session.configOptions) {
@@ -557,7 +582,7 @@ export async function runExternalAgentPrompt(
 		return {
 			agentId: entry.id,
 			sessionId: session.sessionId,
-			...(authMethod ? { authMethod: authMethod.id } : {}),
+			...(authenticatedAuthMethod ? { authMethod: authenticatedAuthMethod.id } : {}),
 			...(selectedModel ? { model: selectedModel } : {}),
 			text: text.length > maxChars ? `${text.slice(0, maxChars)}\n…` : text,
 			stopReason: response.stopReason,

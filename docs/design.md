@@ -4,7 +4,7 @@ Zeta's design capability is an **opt-in workspace bridge** to a locally installe
 
 The bridge has one model-facing tool, `design`, and one workspace switch, `.zeta/design.yml`. A workspace without the switch keeps the normal Zeta tool surface: no design tool, no OpenDesign MCP child, no `od` subprocess.
 
-This workspace bridge is separate from Zeta's built-in **StyleKit** MCP preset (`mcp.presets.stylekit`, hosted at `https://www.stylekit.top/mcp`). StyleKit is a normal on-demand MCP server configured through settings/`/mcp preset` and is governed by the MCP lifecycle and `mcp_manage`; it never reads or writes `.zeta/design.yml`, never registers a `design` tool, and never installs OpenDesign. Enabling StyleKit does not enable this bridge, and enabling `.zeta/design.yml` does not enable StyleKit. See [MCP configuration](./mcp-config.md#built-in-mcp-presets).
+This workspace bridge is separate from Zeta's built-in **StyleKit** MCP preset (`mcp.presets.stylekit`, hosted at `https://www.stylekit.top/mcp`). StyleKit is a normal on-demand MCP server configured through settings/`/mcp preset` and is governed by the MCP lifecycle and `mcp_manage`; it never reads or writes `.zeta/design.yml`, never registers a `design` tool, and never installs OpenDesign. Enabling StyleKit does not enable this bridge, and enabling `.zeta/design.yml` does not enable StyleKit. `/design stylekit [status|enable|disable] [--scope session|user|project]` is the slash shortcut for that preset: it defaults to session scope and never touches `.zeta/design.yml` or the `design` tool. See [MCP configuration](./mcp-config.md#built-in-mcp-presets).
 
 ## Goals
 
@@ -77,7 +77,7 @@ Rules:
 - Do not put credentials in this file. OpenDesign owns daemon/auth configuration.
 - There is no user-level equivalent; a global switch would contaminate unrelated repositories.
 
-`/design enable` and `/design disable` write only this file. Disabling also closes the cached MCP child for that workspace and reconciles the current session's tools. The agent can perform the same operations through the discoverable, profile-exempt `mcp_manage` tool: `design_status` reports the bridge/config/status without dumping tools, and `design_enable` / `design_disable` share the exact enable/disable path with `/design`, preserving any existing custom `cli`/`mcp` command and args. These actions use the normal tool approval rules (default `tools.approvalMode: yolo` adds no extra confirmation layer) and write only `.zeta/design.yml`; there is no separate feature lock or user-level switch.
+`/design enable` and `/design disable` write only this file. Disabling also closes the cached MCP child for that workspace and reconciles the current session's tools. The agent can perform the same operations through the discoverable, profile-exempt `mcp_manage` tool: `design_status` reports the bridge/config/status without dumping tools, and `design_enable` / `design_disable` share the exact enable/disable path with `/design`, preserving any existing custom `cli`/`mcp` command and args. These actions use the normal tool approval rules (default `tools.approvalMode: yolo` adds no extra confirmation layer) and write only `.zeta/design.yml`; there is no separate feature lock or user-level switch. The separate `/design stylekit [status|enable|disable] [--scope session|user|project]` shortcut manages the StyleKit MCP preset and never writes this marker or registers the `design` tool.
 
 ## Session lifecycle
 

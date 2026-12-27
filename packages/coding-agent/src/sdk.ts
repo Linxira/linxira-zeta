@@ -6346,6 +6346,7 @@ async function createAgentSessionScoped(
 			toolSession.mcpAdmin = createMcpAdmin({
 				settings,
 				cwd: () => sessionManager.getCwd(),
+				sessionScoped: true,
 				...(adminManager ? { manager: adminManager } : {}),
 				refresh: tools => session.refreshMCPTools(tools),
 				requestTool: name => session.enableToolByName(name),

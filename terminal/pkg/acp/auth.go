@@ -5,7 +5,9 @@ package acp
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 )
 
 // SelectAuthMethod negotiates an auth method from initialize.authMethods.
@@ -43,29 +45,53 @@ func SelectAuthMethod(entry AgentCatalogEntry, advertised []AuthMethod, requeste
 	return &first, nil
 }
 
-// AuthenticateAdvertised performs initialize-based auth negotiation and
-// authenticates only when an advertised method was selected. With an empty
-// advertised list it is a no-op.
-func AuthenticateAdvertised(
-	ctx context.Context,
+// IsAuthRequired reports whether an ACP request failed because the agent
+// requires authentication (code -32000).
+func IsAuthRequired(err error) bool {
+	var rpcErr *RPCError
+	return errors.As(err, &rpcErr) && rpcErr.Code == RpcCodeAuthRequired
+}
+
+// OpenSessionWithAuth negotiates from initialize.authMethods and opens a
+// session. When no credential env was injected and no auth method was
+// configured, the adapter's stored login is tried first; authenticate and
+// retry happen only if the agent returns auth_required. Empty advertised
+// methods skip authenticate entirely.
+func OpenSessionWithAuth(
+	authCtx, sessionCtx context.Context,
 	client *Client,
 	entry AgentCatalogEntry,
 	initRes *InitializeResult,
 	requested string,
-) (string, error) {
+	hasInjectedEnv bool,
+	open func(context.Context) (*SessionSetup, error),
+) (*SessionSetup, string, error) {
 	advertised := []AuthMethod(nil)
 	if initRes != nil {
 		advertised = initRes.AuthMethods
 	}
+	requested = strings.TrimSpace(requested)
 	method, err := SelectAuthMethod(entry, advertised, requested)
 	if err != nil {
-		return "", err
+		return nil, "", fmt.Errorf("authenticate failed: %w", err)
 	}
-	if method == nil {
-		return "", nil
+	authUsed := ""
+	if method != nil && (requested != "" || hasInjectedEnv) {
+		if err := client.Authenticate(authCtx, method.Id); err != nil {
+			return nil, "", fmt.Errorf("authenticate failed: %w", err)
+		}
+		authUsed = method.Id
 	}
-	if err := client.Authenticate(ctx, method.Id); err != nil {
-		return "", err
+	setup, err := open(sessionCtx)
+	if err != nil && authUsed == "" && method != nil && IsAuthRequired(err) {
+		if authErr := client.Authenticate(authCtx, method.Id); authErr != nil {
+			return nil, "", fmt.Errorf("authenticate failed: %w", authErr)
+		}
+		authUsed = method.Id
+		setup, err = open(sessionCtx)
 	}
-	return method.Id, nil
+	if err != nil {
+		return nil, authUsed, fmt.Errorf("session/new failed: %w", err)
+	}
+	return setup, authUsed, nil
 }

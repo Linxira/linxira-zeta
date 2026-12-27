@@ -25,6 +25,13 @@ func TestAcpHelperProcess(t *testing.T) {
 	dec := json.NewDecoder(os.Stdin)
 	enc := json.NewEncoder(os.Stdout)
 	stubborn := os.Getenv("GO_ACP_HELPER_STUBBORN") == "1"
+	requireAuth := os.Getenv("GO_ACP_HELPER_REQUIRE_AUTH") == "1"
+	failAuth := os.Getenv("GO_ACP_HELPER_FAIL_AUTH") == "1"
+	authMethods := []any{}
+	if os.Getenv("GO_ACP_HELPER_AUTH_METHODS") == "1" {
+		authMethods = []any{map[string]any{"id": "api-key", "name": "API Key"}}
+	}
+	authenticated := false
 	for {
 		var msg wireMessage
 		if err := dec.Decode(&msg); err != nil {
@@ -37,11 +44,34 @@ func TestAcpHelperProcess(t *testing.T) {
 		if msg.Method == "" || len(msg.Id) == 0 {
 			continue
 		}
+		if failAuth && msg.Method == MethodAuthenticate {
+			_ = enc.Encode(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      msg.Id,
+				"error":   map[string]any{"code": RpcCodeInternalError, "message": "authenticate must not run"},
+			})
+			continue
+		}
+		if requireAuth && !authenticated && (msg.Method == MethodNewSession || msg.Method == MethodLoadSession) {
+			_ = enc.Encode(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      msg.Id,
+				"error":   map[string]any{"code": RpcCodeAuthRequired, "message": "Authentication required"},
+			})
+			continue
+		}
 		var result any
 		switch msg.Method {
 		case MethodInitialize:
-			result = map[string]any{"protocolVersion": 1, "agentInfo": map[string]any{"name": "fake", "version": "0"}}
-		case MethodAuthenticate, MethodSetMode, MethodSetConfigOption, MethodCloseSession:
+			result = map[string]any{
+				"protocolVersion": 1,
+				"agentInfo":       map[string]any{"name": "fake", "version": "0"},
+				"authMethods":     authMethods,
+			}
+		case MethodAuthenticate:
+			authenticated = true
+			result = map[string]any{}
+		case MethodSetMode, MethodSetConfigOption, MethodCloseSession:
 			result = map[string]any{}
 		case MethodNewSession, MethodLoadSession:
 			var params struct {

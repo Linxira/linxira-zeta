@@ -1849,7 +1849,7 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"mcp.presets.stylekit": {
 		label: "StyleKit MCP",
 		description:
-			"启用内置 StyleKit 托管 MCP 服务器（https://www.stylekit.top/mcp）。它的六个只读工具按需提供：逐个准入前不会加入请求；同名用户/项目服务器或相同 URL 条目优先",
+			"启用内置 StyleKit 托管 MCP 服务器（https://www.stylekit.top/mcp）作为持久默认值。它的六个只读工具按需提供：逐个准入前不会加入请求；同名用户/项目服务器或相同 URL 条目优先。实时会话可用 /mcp preset、/design stylekit 或 mcp_manage 仅对当前会话开关",
 	},
 	"mcp.presets.sculta": {
 		label: "Sculta 3D MCP",

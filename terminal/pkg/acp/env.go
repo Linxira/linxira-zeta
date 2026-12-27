@@ -77,3 +77,20 @@ func BuildPrivateAgentEnv(refs []AgentEnvRef, lookup SecretLookup, extra map[str
 	}
 	return result, nil
 }
+
+// HasInjectedEnv reports whether env contains any entry beyond the fixed
+// Windows system metadata (SystemRoot/WINDIR). Such entries are process
+// scaffolding, not credentials.
+func HasInjectedEnv(env []string) bool {
+	for _, item := range env {
+		key, _, ok := strings.Cut(item, "=")
+		if !ok {
+			continue
+		}
+		if runtime.GOOS == "windows" && (strings.EqualFold(key, "SystemRoot") || strings.EqualFold(key, "WINDIR")) {
+			continue
+		}
+		return true
+	}
+	return false
+}

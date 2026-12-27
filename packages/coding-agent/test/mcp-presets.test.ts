@@ -10,6 +10,7 @@ import { ZH_SETTING_TEXTS } from "@linxiraos/zeta/config/settings-zh";
 import { all } from "@linxiraos/zeta/config/registry";
 import { reset as resetDiscoveryCache, initializeWithSettings } from "@linxiraos/zeta/discovery";
 import { loadAllMCPConfigs } from "@linxiraos/zeta/mcp/config";
+import { readMCPConfigFile } from "@linxiraos/zeta/mcp/config-writer";
 import type { MCPConfigFile, MCPServerConfig } from "@linxiraos/zeta/mcp/types";
 import { cfgMcpPresetSculta, cfgMcpPresetStylekit } from "@linxiraos/zeta/mcp/settings";
 import {
@@ -530,5 +531,62 @@ describe("built-in MCP presets", () => {
 		// tools.disabled still subtracts mcp_manage absolutely.
 		const disabled = Settings.isolated({ "tools.disabled": ["mcp_manage"] });
 		expect(isBuiltinAllowedByToolProfile("mcp_manage", disabled)).toBe(false);
+	});
+
+	it("keeps a session-scoped preset override live only in that session and never persists it", async () => {
+		const sessionA = Settings.isolated({});
+		const sessionB = Settings.isolated({});
+		const hostA = { settings: sessionA, cwd: projectDir, sessionScoped: true };
+		const hostB = { settings: sessionB, cwd: projectDir, sessionScoped: true };
+		const installed = await installMcpPreset(hostA, "stylekit", { scope: "session" });
+		expect(installed).toMatchObject({ ok: true, scope: "session", changed: true });
+		expect(cfgMcpPresetStylekit.get(sessionA)).toBe(true);
+		expect(cfgMcpPresetStylekit.provenance(sessionA)).toBe("runtime");
+		expect(cfgMcpPresetStylekit.get(sessionB)).toBe(false);
+
+		bind(sessionA);
+		resetDiscoveryCache();
+		clearFsCache();
+		const loadedA = await loadAllMCPConfigs(projectDir, { filterExa: false });
+		expect(loadedA.configs.stylekit).toMatchObject({
+			type: "http",
+			url: "https://www.stylekit.top/mcp",
+		});
+		bind(sessionB);
+		resetDiscoveryCache();
+		clearFsCache();
+		const loadedB = await loadAllMCPConfigs(projectDir, { filterExa: false });
+		expect(loadedB.configs.stylekit).toBeUndefined();
+		await expect(fs.stat(getMCPConfigPath("user", projectDir))).rejects.toThrow();
+		await expect(fs.stat(path.join(projectDir, ".zeta", "mcp.json"))).rejects.toThrow();
+
+		bind(sessionA);
+		resetDiscoveryCache();
+		clearFsCache();
+		const removed = await uninstallMcpPreset(hostA, "stylekit", { scope: "session" });
+		expect(removed).toMatchObject({ ok: true, scope: "session", changed: true });
+		expect(cfgMcpPresetStylekit.get(sessionA)).toBe(false);
+		const after = await loadAllMCPConfigs(projectDir, { filterExa: false });
+		expect(after.configs.stylekit).toBeUndefined();
+	});
+
+	it("installs a preset into explicit project config and removes it from there", async () => {
+		const settings = bind(Settings.isolated({}));
+		const host = { settings, cwd: projectDir, sessionScoped: true };
+		const installed = await installMcpPreset(host, "stylekit", { scope: "project" });
+		expect(installed).toMatchObject({ ok: true, scope: "project", changed: true });
+		expect(cfgMcpPresetStylekit.get(settings)).toBe(false);
+		const projectPath = path.join(projectDir, ".zeta", "mcp.json");
+		const projectConfig = await readMCPConfigFile(projectPath);
+		expect(projectConfig.mcpServers?.stylekit).toMatchObject({
+			type: "http",
+			url: "https://www.stylekit.top/mcp",
+			timeout: 60_000,
+			instructions: false,
+			toolExposure: "on-demand",
+		});
+		const removed = await uninstallMcpPreset(host, "stylekit", { scope: "project" });
+		expect(removed).toMatchObject({ ok: true, scope: "project", changed: true });
+		expect((await readMCPConfigFile(projectPath)).mcpServers?.stylekit).toBeUndefined();
 	});
 });

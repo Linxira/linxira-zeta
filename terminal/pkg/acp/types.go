@@ -52,6 +52,7 @@ const (
 
 // JSON-RPC error codes used by the transport.
 const (
+	RpcCodeAuthRequired     = -32000
 	RpcCodeMethodNotFound   = -32601
 	RpcCodeInternalError    = -32603
 	RpcCodeRequestCancelled = -32800

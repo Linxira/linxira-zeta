@@ -155,8 +155,10 @@ it can drive both `zetacode` and external ACP agents from the catalog.
   Implicit package runners (`npx`, `pnpx`, `bunx`, `yarn`, `pnpm`) are rejected.
 - **Auth handshake.** The client negotiates from `initialize.authMethods`
   (requested → entry default/preferences → first advertised) and skips
-  `authenticate` entirely when no methods are advertised. `clientCapabilities`
-  remains empty `{}` (ADR-0126 boundary).
+  `authenticate` entirely when no methods are advertised. When neither
+  credential env nor an explicit auth method is present, it tries the adapter's
+  stored login first and authenticates/retries only on `auth_required`.
+  `clientCapabilities` remains empty `{}` (ADR-0126 boundary).
 - **Private env.** `BuildPrivateAgentEnv` resolves only catalog `envRefs` from
   the encrypted `secretstore` (plus explicit block env and fixed Windows
   `SystemRoot`/`WINDIR`); ambient `os.Environ()` is never forwarded.
@@ -179,7 +181,11 @@ external agents require explicit per-agent launch consent (Deny / Allow once /
 Always allow, audited and revocable), credentials stay in
 `AuthStorage`/`auth-broker`/`auth-gateway` by reference, launches receive only
 private env, and optional model routing (for example Codex → GPT) is applied
-only when requested and supported by the entry.
+only when requested and supported by the entry. When no credential env is
+injected and no auth method is configured, the agent-side launcher reuses the
+adapter's stored login and skips pre-session `authenticate`; it authenticates
+the negotiated method and retries `session/new` only if the agent returns
+`auth_required`.
 
 See [`../document/acp-external-agents.md`](../document/acp-external-agents.md)
 for the internal inventory of both ACP sides and the open decisions.

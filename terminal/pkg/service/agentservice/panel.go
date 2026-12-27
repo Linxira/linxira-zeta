@@ -414,16 +414,22 @@ func (p *panelSession) startAgent(ctx context.Context, cwd string, agentID strin
 		p.abortClient(gen, client, fmt.Errorf("initialize failed: %w", err))
 		return err
 	}
-	if _, err := acp.AuthenticateAdvertised(handshakeCtx, client, entry, initRes, entry.DefaultAuthMethod); err != nil {
-		p.abortClient(gen, client, fmt.Errorf("authenticate failed: %w", err))
-		return err
-	}
-
 	sessionCtx, sessionCancel := context.WithTimeout(ctx, panelSessionTimeout)
 	defer sessionCancel()
-	setup, err := client.NewSession(sessionCtx, displayCwd)
+	setup, _, err := acp.OpenSessionWithAuth(
+		handshakeCtx,
+		sessionCtx,
+		client,
+		entry,
+		initRes,
+		entry.DefaultAuthMethod,
+		acp.HasInjectedEnv(agentEnv),
+		func(sessionCtx context.Context) (*acp.SessionSetup, error) {
+			return client.NewSession(sessionCtx, displayCwd)
+		},
+	)
 	if err != nil {
-		p.abortClient(gen, client, fmt.Errorf("session/new failed: %w", err))
+		p.abortClient(gen, client, err)
 		return err
 	}
 	if !p.isCurrent(gen) {

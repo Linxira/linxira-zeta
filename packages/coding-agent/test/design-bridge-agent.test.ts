@@ -12,6 +12,7 @@ import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import type { SlashCommandRuntime } from "@linxiraos/zeta/slash-commands/types";
 import { cfgToolsDisabled } from "@linxiraos/zeta/tools/settings";
+import { cfgMcpPresetStylekit } from "@linxiraos/zeta/mcp/settings";
 import { isBuiltinAllowedByToolProfile } from "@linxiraos/zeta/tools/tool-policy";
 import { removeSyncWithRetries, Snowflake } from "@linxiraos/pi-utils";
 
@@ -313,6 +314,36 @@ describe("design bridge agent management", () => {
 		expect((await readDesignMarker(cwd)).config.enabled).toBe(false);
 		expect(reconcile).toHaveBeenCalledTimes(2);
 		expect(outputs.join("\n")).toContain("OpenDesign disabled");
+	});
+
+	it("toggles the StyleKit MCP preset through /design stylekit with session scope", async () => {
+		const cwd = await makeCwd();
+		const settings = Settings.isolated({});
+		const outputs: string[] = [];
+		const runtime = {
+			cwd,
+			settings,
+			output: (text: string) => outputs.push(text),
+			session: {
+				reconcileBuiltinTools: vi.fn(async () => {}),
+				refreshMCPTools: vi.fn(async () => {}),
+				getEnabledToolNames: () => [],
+			},
+		} as unknown as SlashCommandRuntime;
+
+		await handleDesignCommand({ name: "design", args: "stylekit status", text: "/design stylekit status" }, runtime);
+		expect(outputs.at(-1)).toContain("StyleKit MCP preset");
+
+		await handleDesignCommand({ name: "design", args: "stylekit enable", text: "/design stylekit enable" }, runtime);
+		expect(cfgMcpPresetStylekit.get(settings)).toBe(true);
+		expect(cfgMcpPresetStylekit.provenance(settings)).toBe("runtime");
+		expect(outputs.at(-1)).toContain("this session");
+
+		await handleDesignCommand(
+			{ name: "design", args: "stylekit disable", text: "/design stylekit disable" },
+			runtime,
+		);
+		expect(cfgMcpPresetStylekit.get(settings)).toBe(false);
 	});
 
 	it("closes the cached OpenDesign MCP child and removes the design tool on disable", async () => {

@@ -223,13 +223,20 @@ func (ac *AgentController) run(ctx context.Context, blockMeta waveobj.MetaMapTyp
 		ac.abortClient(client, fmt.Errorf("initialize failed: %w", err))
 		return
 	}
-	if _, err := acp.AuthenticateAdvertised(handshakeCtx, client, entry, initRes, entry.DefaultAuthMethod); err != nil {
-		ac.abortClient(client, fmt.Errorf("authenticate failed: %w", err))
-		return
-	}
 	ac.setAgentInfo(initRes.AgentInfo)
 
-	setup, err := ac.openSession(ctx, client, blockMeta, cwd)
+	setup, _, err := acp.OpenSessionWithAuth(
+		handshakeCtx,
+		ctx,
+		client,
+		entry,
+		initRes,
+		entry.DefaultAuthMethod,
+		acp.HasInjectedEnv(agentEnv),
+		func(sessionCtx context.Context) (*acp.SessionSetup, error) {
+			return ac.openSession(sessionCtx, client, blockMeta, cwd)
+		},
+	)
 	if err != nil {
 		ac.abortClient(client, err)
 		return

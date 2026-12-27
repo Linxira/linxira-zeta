@@ -1,7 +1,5 @@
 ## [Unreleased]
 
-## [1.5.44] - 2026-12-27
-
 ### Added
 
 - Personal Harness surfaces (ADR-0216): `/chat [message]` enters the general conversation chat box with a strict `web_search`/`read` (+ opt-in `present`) tool whitelist and restores the previous tools when leaving; `/role`/`/persona` replays `PERSONA.md` or a Team persona read-only and stays isolated from Team workers; `/bind <repo>` explicitly rebinds the session to a repository and returns to Coding Agent. No new `ModeId` or storage.
@@ -11,9 +9,11 @@
 - Zeta Terminal ACP catalog and thin host (ADR-0215): `agents.json` catalog with per-panel selection, `initialize.authMethods` negotiation, encrypted `secretstore` env references with no `os.Environ()`, explicit managed npm component install/uninstall with rollback, and atomic self-fetch of `zetacode`/`zetaide` from npm or GitHub Release.
 - Zeta Terminal ACP panels and version manager (ADR-0219): native MyGo and React ACP panels select agents per panel, render advertised commands, and close independently; Settings → Agents plus the quick version manager inspect and activate `zetacode`/`zetaide` and managed ACP components.
 - Official marketplace default (ADR-0158 amendment): `Linxira/zeta-plugins` is fetched on demand as `zeta-official` (24h cache, offline fallback, env opt-out/overrides) without seeding plugins; CLI marketplace installs default to project scope (`--scope user` global), TUI `/marketplace install` and `plugin_manager` default to session scope; `plugin_inspect` resolves marketplace IDs/bare names (including `example-panel@builtin`) and reports `plugin.json` catalogue identity and panels.
+- MCP preset activation scopes and StyleKit slash adaptation (ADR-0220): live sessions default to session-only runtime overrides for built-in presets (`mcp_manage`, TUI `/mcp preset install|uninstall`, `/mcp enable|disable`, and `/design stylekit`), with explicit `user` persistence and `project` `.zeta/mcp.json` opt-in; `/design stylekit [status|enable|disable]` exposes StyleKit without touching OpenDesign; the sidebar MCP panel now lists each active server name with health status instead of counts only.
 
 ### Fixed
 
+- External-agent ACP launches (Zeta task dispatch and Terminal's Go client) reuse the adapter's stored CLI login when no credential env is injected and no auth method is configured; the negotiated method authenticates only with configured credentials or when session creation returns `auth_required`, instead of failing on an advertised `api-key` method.
 - Composer background returns to the original `userMessageBg` for normal pages; only the start screen uses `selectedBg`.
 - Fullscreen mouse selection/copy accounts for the fixed top header rows so clicking row N copies row N.
 - Fullscreen TUI tool-result images keep their anchored SIXEL/iTerm2 sequence when the right side rail is visible; the rail is placed before the image restore sequence so images are no longer blank and rail text no longer overlaps the transcript.

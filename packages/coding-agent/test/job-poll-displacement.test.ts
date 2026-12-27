@@ -460,11 +460,11 @@ describe("wait and todo displacement", () => {
 			fixture.ctx.shell.transcript.retain(new Set());
 			helpers.renderSessionContext({
 				messages: [
-					assistantCalls([{ id: "todo-0", name: "todo", arguments: { op: "view" } }]),
+					assistantCalls([{ id: "todo-0", name: "todo", arguments: { op: "view" } }], 1, "toolUse"),
 					toolResult("todo-0", "todo", todoResult(["draft"])),
-					assistantCalls([{ id: "todo-1", name: "todo", arguments: { op: "view" } }]),
+					assistantCalls([{ id: "todo-1", name: "todo", arguments: { op: "view" } }], 1, "toolUse"),
 					toolResult("todo-1", "todo", todoResult(["plan", "read"])),
-					assistantCalls([{ id: "todo-2", name: "todo", arguments: { op: "view" } }]),
+					assistantCalls([{ id: "todo-2", name: "todo", arguments: { op: "view" } }], 1, "toolUse"),
 					toolResult("todo-2", "todo", todoResult(["fix", "test"])),
 				],
 			} as SessionContext);
@@ -514,14 +514,18 @@ function replayContext(overrides: Parameters<typeof createInteractiveModeContext
 	return { ctx, helpers };
 }
 
-const assistantCalls = (calls: { id: string; name: string; arguments: unknown }[], input = 1): AgentMessage =>
+const assistantCalls = (
+	calls: { id: string; name: string; arguments: unknown }[],
+	input = 1,
+	stopReason: "stop" | "toolUse" = "stop",
+): AgentMessage =>
 	({
 		role: "assistant",
 		content: calls.map(call => ({ type: "toolCall", ...call })),
 		api: "anthropic-messages",
 		provider: "anthropic",
 		model: "claude-sonnet-4-5",
-		stopReason: "stop",
+		stopReason,
 		usage: usage(input),
 		timestamp: Date.now(),
 	}) as AgentMessage;
