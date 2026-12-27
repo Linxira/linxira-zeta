@@ -985,6 +985,8 @@ function ColView({ node, ctx, depth }: NodeProps) {
 	const props = node.props;
 	const region = SURFACE_REGIONS[node.id] ? node.id : undefined;
 	const composer = isComposerRole(props.role);
+	const waiting = props.role === "zeta.waiting";
+	const waitingClick = waiting ? commonClickHandler(node, ctx) : undefined;
 	const folded = composer && props.folded === true;
 	// A folded composer keeps its compact line row. The context, chips, status
 	// bar and completion popup stay out. Without a line row it cannot be folded
@@ -1004,11 +1006,14 @@ function ColView({ node, ctx, depth }: NodeProps) {
 			data-tsp-region={region}
 			data-folded={folded ? "true" : undefined}
 			data-dragging={drag.dragging || undefined}
+			data-waiting={waiting ? "true" : undefined}
+			onClick={waitingClick}
 			style={drag.style ? { ...dom.style, ...drag.style } : dom.style}
 			className={clsx(
 				dom.className,
 				"tsp-col",
 				composer && "tsp-composer",
+				waiting && "tsp-waiting",
 				folded && "tsp-composer-folded",
 				gapClass(props.gap),
 				ctx.foreground?.id === node.id && "tsp-dialog-panel",
@@ -1026,6 +1031,7 @@ function RowView({ node, ctx, depth }: NodeProps) {
 	const dom = domAttrs(node, ctx, { cells: useContext(SideRegionContext) });
 	const props = node.props;
 	const component = tspComponent(props.role);
+	const waitingItemClick = props.role === "zeta.waiting.item" ? commonClickHandler(node, ctx) : undefined;
 	if (component?.kind === "button") {
 		const act = clickAction(props);
 		return (
@@ -1048,6 +1054,7 @@ function RowView({ node, ctx, depth }: NodeProps) {
 	return (
 		<div
 			{...dom}
+			onClick={waitingItemClick}
 			className={clsx(
 				dom.className,
 				"tsp-row",

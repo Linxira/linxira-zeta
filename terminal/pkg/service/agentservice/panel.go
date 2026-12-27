@@ -9,13 +9,13 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/acp"
+	"github.com/wavetermdev/waveterm/pkg/secretstore"
 	"github.com/wavetermdev/waveterm/pkg/tsgen/tsgenmeta"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 	"github.com/wavetermdev/waveterm/pkg/wconfig"
@@ -69,9 +69,27 @@ type panelSession struct {
 	pendingPerm int
 	pendingTurn int
 	permissions map[string]*acp.PermissionRequestData
+	agentID     string
+	eventScope  string
 }
 
 var agentPanel = &panelSession{}
+
+func (p *panelSession) scope() string {
+	if p.eventScope != "" {
+		return p.eventScope
+	}
+	return PanelEventScope
+}
+
+func (p *panelSession) selectedAgentID() string {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	if p.agentID == "" {
+		return "zetacode"
+	}
+	return p.agentID
+}
 
 func (p *panelSession) currentGeneration() int64 {
 	p.lock.Lock()
@@ -127,7 +145,7 @@ func (p *panelSession) setStatusLocked(status string, stopReason string, errText
 	p.lock.Unlock()
 	wps.Broker.Publish(wps.WaveEvent{
 		Event:  wps.Event_AgentStatus,
-		Scopes: []string{PanelEventScope},
+		Scopes: []string{p.scope()},
 		Data:   &data,
 	})
 }
@@ -135,7 +153,7 @@ func (p *panelSession) setStatusLocked(status string, stopReason string, errText
 func (p *panelSession) publishConfig(data *acp.ConfigData) {
 	wps.Broker.Publish(wps.WaveEvent{
 		Event:  wps.Event_AgentConfig,
-		Scopes: []string{PanelEventScope},
+		Scopes: []string{p.scope()},
 		Data:   data,
 	})
 }
@@ -297,11 +315,18 @@ func (*AgentService) PanelRespondPermission(ctx context.Context, requestId strin
 }
 
 func (p *panelSession) start(ctx context.Context, cwd string) error {
+	return p.startAgent(ctx, cwd, p.selectedAgentID())
+}
+
+func (p *panelSession) startAgent(ctx context.Context, cwd string, agentID string) error {
 	p.startLock.Lock()
 	defer p.startLock.Unlock()
 
 	if p.isRunning() {
 		return nil
+	}
+	if agentID == "" {
+		agentID = "zetacode"
 	}
 
 	gen := p.currentGeneration() + 1
@@ -314,6 +339,7 @@ func (p *panelSession) start(ctx context.Context, cwd string) error {
 	p.pendingPerm = 0
 	p.pendingTurn = 0
 	p.permissions = make(map[string]*acp.PermissionRequestData)
+	p.agentID = agentID
 	p.lock.Unlock()
 	p.closeClient()
 	p.setStatus(acp.StatusStarting, "", "")
@@ -323,7 +349,17 @@ func (p *panelSession) start(ctx context.Context, cwd string) error {
 		p.failStart(gen, err)
 		return err
 	}
-	command, args, err := resolvePanelCommand()
+	entry, err := resolvePanelAgent(agentID)
+	if err != nil {
+		p.failStart(gen, err)
+		return err
+	}
+	command, args, err := acp.ResolveAgentACPCommand(entry, acp.ManagedAgentsRoot())
+	if err != nil {
+		p.failStart(gen, err)
+		return err
+	}
+	agentEnv, err := acp.BuildPrivateAgentEnv(entry.EnvRefs, secretstore.GetSecret, nil)
 	if err != nil {
 		p.failStart(gen, err)
 		return err
@@ -332,7 +368,7 @@ func (p *panelSession) start(ctx context.Context, cwd string) error {
 		Command:    command,
 		Args:       args,
 		Dir:        displayCwd,
-		Env:        os.Environ(),
+		Env:        agentEnv,
 		ClientInfo: acp.Implementation{Name: "zeta", Title: "Zeta Code", Version: wavebase.WaveVersion},
 		OnUpdate: func(sessionId string, update json.RawMessage) {
 			p.onUpdate(gen, sessionId, update)
@@ -347,7 +383,7 @@ func (p *panelSession) start(ctx context.Context, cwd string) error {
 			p.onPromptDone(gen, done)
 		},
 		OnStderr: func(line string) {
-			log.Printf("agent[panel] stderr: %s", line)
+			log.Printf("agent[panel:%s] stderr: %s", agentID, line)
 		},
 		OnExit: func(exitErr error) {
 			p.onProcessExit(gen, exitErr)
@@ -375,7 +411,7 @@ func (p *panelSession) start(ctx context.Context, cwd string) error {
 		p.abortClient(gen, client, fmt.Errorf("initialize failed: %w", err))
 		return err
 	}
-	if err := client.Authenticate(handshakeCtx, "agent"); err != nil {
+	if _, err := acp.AuthenticateAdvertised(handshakeCtx, client, entry, initRes, entry.DefaultAuthMethod); err != nil {
 		p.abortClient(gen, client, fmt.Errorf("authenticate failed: %w", err))
 		return err
 	}
@@ -730,7 +766,7 @@ func (p *panelSession) onUpdate(gen int64, sessionId string, update json.RawMess
 	p.lock.Unlock()
 	wps.Broker.Publish(wps.WaveEvent{
 		Event:  wps.Event_AgentUpdate,
-		Scopes: []string{PanelEventScope},
+		Scopes: []string{p.scope()},
 		Data: &acp.UpdateData{
 			SessionId: sessionId,
 			Update:    decoded,
@@ -786,7 +822,7 @@ func (p *panelSession) onPermission(gen int64, req *acp.PermissionRequestData) {
 	p.lock.Unlock()
 	wps.Broker.Publish(wps.WaveEvent{
 		Event:  wps.Event_AgentPermission,
-		Scopes: []string{PanelEventScope},
+		Scopes: []string{p.scope()},
 		Data:   req,
 	})
 	p.setStatus(acp.StatusWaitingPermission, "", "")
@@ -809,7 +845,7 @@ func (p *panelSession) onPermissionCancelled(gen int64, requestId string) {
 func (p *panelSession) publishPermissionResolution(data *acp.PermissionResolutionData) {
 	wps.Broker.Publish(wps.WaveEvent{
 		Event:  wps.Event_AgentPermissionDone,
-		Scopes: []string{PanelEventScope},
+		Scopes: []string{p.scope()},
 		Data:   data,
 	})
 }
@@ -965,6 +1001,21 @@ func resolvePanelCwd(cwd string) (string, error) {
 	return expanded, nil
 }
 
+func resolvePanelAgent(agentID string) (acp.AgentCatalogEntry, error) {
+	catalog, err := acp.LoadAgentCatalog()
+	if err != nil {
+		return acp.AgentCatalogEntry{}, err
+	}
+	if agentID == "" {
+		agentID = "zetacode"
+	}
+	entry, ok := acp.FindAgentCatalogEntry(catalog, agentID)
+	if !ok {
+		return acp.AgentCatalogEntry{}, fmt.Errorf("unknown ACP agent %q", agentID)
+	}
+	return entry, nil
+}
+
 func resolvePanelCommand() (string, []string, error) {
 	if custom := os.Getenv("ZETACODE_PATH"); custom != "" {
 		if isPanelScriptWrapper(custom) {
@@ -975,26 +1026,11 @@ func resolvePanelCommand() (string, []string, error) {
 		}
 		return custom, []string{"acp"}, nil
 	}
-	if path, ok := acp.BundledZetcode(); ok {
-		return path, []string{"acp"}, nil
+	entry, err := resolvePanelAgent("zetacode")
+	if err != nil {
+		return "", nil, err
 	}
-	for _, name := range []string{"zetacode", "zetacode.exe"} {
-		if path, err := exec.LookPath(name); err == nil {
-			if isPanelScriptWrapper(path) {
-				if command, args, err := acp.ResolveScriptCommand(path); err == nil {
-					return command, args, nil
-				}
-			}
-			return "", nil, fmt.Errorf("found %q but a native zetacode executable is required (the ACP client never runs commands through a shell)", path)
-		}
-	}
-	if path, err := exec.LookPath("zetacode.cmd"); err == nil {
-		if command, args, err := acp.ResolveScriptCommand(path); err == nil {
-			return command, args, nil
-		}
-		return "", nil, fmt.Errorf("found %q but could not resolve its Zeta Code payload", path)
-	}
-	return "", nil, fmt.Errorf("zetacode CLI not found on PATH; install Zeta Code or set ZETACODE_PATH to the executable")
+	return acp.ResolveAgentACPCommand(entry, acp.ManagedAgentsRoot())
 }
 
 func isPanelScriptWrapper(path string) bool {

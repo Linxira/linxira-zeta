@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -20,6 +19,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/acp"
 	"github.com/wavetermdev/waveterm/pkg/filestore"
 	"github.com/wavetermdev/waveterm/pkg/remote/conncontroller"
+	"github.com/wavetermdev/waveterm/pkg/secretstore"
 	"github.com/wavetermdev/waveterm/pkg/utilds"
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 	"github.com/wavetermdev/waveterm/pkg/waveobj"
@@ -168,7 +168,8 @@ func (ac *AgentController) run(ctx context.Context, blockMeta waveobj.MetaMapTyp
 		ac.failStart(err)
 		return
 	}
-	command, args, err := resolveAgentCommand()
+	agentID := blockMeta.GetString("agent:id", "zetacode")
+	entry, command, args, err := resolveAgentCommandFor(agentID)
 	if err != nil {
 		ac.failStart(err)
 		return
@@ -178,12 +179,17 @@ func (ac *AgentController) run(ctx context.Context, blockMeta waveobj.MetaMapTyp
 		ac.failStart(fmt.Errorf("resolving block environment: %w", err))
 		return
 	}
+	agentEnv, err := acp.BuildPrivateAgentEnv(entry.EnvRefs, secretstore.GetSecret, extraEnv)
+	if err != nil {
+		ac.failStart(fmt.Errorf("resolving agent environment: %w", err))
+		return
+	}
 
 	client, err := acp.StartProcess(acp.ClientOptions{
 		Command:    command,
 		Args:       args,
 		Dir:        cwd,
-		Env:        buildAgentEnv(extraEnv),
+		Env:        agentEnv,
 		ClientInfo: acp.Implementation{Name: "zeta", Title: "Zeta Code", Version: wavebase.WaveVersion},
 		OnUpdate:   ac.onSessionUpdate,
 		OnPermission: func(req *acp.PermissionRequestData) {
@@ -217,7 +223,7 @@ func (ac *AgentController) run(ctx context.Context, blockMeta waveobj.MetaMapTyp
 		ac.abortClient(client, fmt.Errorf("initialize failed: %w", err))
 		return
 	}
-	if err := client.Authenticate(handshakeCtx, "agent"); err != nil {
+	if _, err := acp.AuthenticateAdvertised(handshakeCtx, client, entry, initRes, entry.DefaultAuthMethod); err != nil {
 		ac.abortClient(client, fmt.Errorf("authenticate failed: %w", err))
 		return
 	}
@@ -720,49 +726,35 @@ func resolveAgentCwd(blockMeta waveobj.MetaMapType) (string, error) {
 }
 
 func resolveAgentCommand() (string, []string, error) {
-	if custom := os.Getenv("ZETACODE_PATH"); custom != "" {
-		if isScriptWrapper(custom) {
-			if command, args, err := acp.ResolveScriptCommand(custom); err == nil {
-				return command, args, nil
-			}
-			return "", nil, fmt.Errorf("ZETACODE_PATH points at %q, which is not a runnable Zeta Code npm launcher", custom)
-		}
-		return custom, []string{"acp"}, nil
-	}
-	if path, ok := acp.BundledZetcode(); ok {
-		return path, []string{"acp"}, nil
-	}
-	for _, name := range []string{"zetacode", "zetacode.exe"} {
-		if path, err := exec.LookPath(name); err == nil {
-			if isScriptWrapper(path) {
-				if command, args, err := acp.ResolveScriptCommand(path); err == nil {
-					return command, args, nil
-				}
-			}
-			return "", nil, fmt.Errorf("found %q but a native zetacode executable is required (the ACP client never runs commands through a shell)", path)
-		}
-	}
-	if path, err := exec.LookPath("zetacode.cmd"); err == nil {
-		if command, args, err := acp.ResolveScriptCommand(path); err == nil {
-			return command, args, nil
-		}
-		return "", nil, fmt.Errorf("found %q but could not resolve its Zeta Code payload", path)
-	}
-	return "", nil, fmt.Errorf("zetacode CLI not found on PATH; install Zeta Code or set ZETACODE_PATH to the executable")
+	_, command, args, err := resolveAgentCommandFor("zetacode")
+	return command, args, err
 }
 
-func isScriptWrapper(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".cmd", ".bat", ".ps1":
-		return true
+func resolveAgentCommandFor(agentID string) (acp.AgentCatalogEntry, string, []string, error) {
+	catalog, err := acp.LoadAgentCatalog()
+	if err != nil {
+		return acp.AgentCatalogEntry{}, "", nil, err
 	}
-	return false
+	if agentID == "" {
+		agentID = "zetacode"
+	}
+	entry, ok := acp.FindAgentCatalogEntry(catalog, agentID)
+	if !ok {
+		return acp.AgentCatalogEntry{}, "", nil, fmt.Errorf("unknown ACP agent %q", agentID)
+	}
+	command, args, err := acp.ResolveAgentACPCommand(entry, acp.ManagedAgentsRoot())
+	if err != nil {
+		return acp.AgentCatalogEntry{}, "", nil, err
+	}
+	return entry, command, args, nil
 }
 
+// buildAgentEnv keeps the old helper signature for tests/callers: only the
+// explicit extra env is returned (never os.Environ()).
 func buildAgentEnv(extra map[string]string) []string {
-	env := os.Environ()
-	for key, value := range extra {
-		env = append(env, key+"="+value)
+	env, err := acp.BuildPrivateAgentEnv(nil, nil, extra)
+	if err != nil {
+		return nil
 	}
 	return env
 }

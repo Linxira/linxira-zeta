@@ -6,8 +6,9 @@ import { modalsModel } from "@/app/store/modalmodel";
 import { WaveConfigView } from "@/app/view/waveconfig/waveconfig";
 import { WaveConfigViewModel } from "@/app/view/waveconfig/waveconfig-model";
 import { useWaveEnv } from "@/app/waveenv/waveenv";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { t, useI18n } from "../../i18n";
+import { AgentsSettings } from "./agentssettings";
 
 interface SettingsModalProps {
     initialFile?: string;
@@ -31,6 +32,7 @@ const SettingsModal = ({ initialFile }: SettingsModalProps) => {
         });
     }
     const model = modelRef.current;
+    const [tab, setTab] = useState<"settings" | "agents">("settings");
 
     const closeModal = () => modalsModel.popModal();
 
@@ -41,7 +43,23 @@ const SettingsModal = ({ initialFile }: SettingsModalProps) => {
         >
             <div className="flex flex-col w-full h-full min-h-0">
                 <div className="flex items-center justify-between px-4 py-2.5 border-b border-border shrink-0">
-                    <div className="text-base font-semibold">{t("settings.title")}</div>
+                    <div className="flex items-center gap-3">
+                        <div className="text-base font-semibold">{t("settings.title")}</div>
+                        <button
+                            type="button"
+                            className={`text-sm ${tab === "settings" ? "text-primary font-medium" : "text-secondary"}`}
+                            onClick={() => setTab("settings")}
+                        >
+                            {t("settings.title")}
+                        </button>
+                        <button
+                            type="button"
+                            className={`text-sm ${tab === "agents" ? "text-primary font-medium" : "text-secondary"}`}
+                            onClick={() => setTab("agents")}
+                        >
+                            {t("settings.agents.title")}
+                        </button>
+                    </div>
                     <button
                         type="button"
                         onClick={closeModal}
@@ -52,12 +70,16 @@ const SettingsModal = ({ initialFile }: SettingsModalProps) => {
                     </button>
                 </div>
                 <div className="flex-1 min-h-0">
-                    <WaveConfigView
-                        blockId={SETTINGS_MODAL_BLOCK_ID}
-                        blockRef={blockRef}
-                        contentRef={contentRef}
-                        model={model}
-                    />
+                    {tab === "agents" ? (
+                        <AgentsSettings onClose={closeModal} />
+                    ) : (
+                        <WaveConfigView
+                            blockId={SETTINGS_MODAL_BLOCK_ID}
+                            blockRef={blockRef}
+                            contentRef={contentRef}
+                            model={model}
+                        />
+                    )}
                 </div>
             </div>
         </FlexiModal>

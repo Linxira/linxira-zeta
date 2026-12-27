@@ -19,7 +19,7 @@ import (
 const fakePanelAgentEnv = "GO_WANT_ACP_PANEL_AGENT"
 
 func TestMain(m *testing.M) {
-	if os.Getenv(fakePanelAgentEnv) == "1" {
+	if os.Getenv(fakePanelAgentEnv) == "1" || (len(os.Args) > 1 && os.Args[1] == "acp") {
 		runFakePanelAgent()
 		return
 	}

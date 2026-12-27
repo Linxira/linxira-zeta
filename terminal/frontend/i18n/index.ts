@@ -32,6 +32,7 @@ export const en = {
     "help.setZoom": "Set zoom factor",
 
     "settings.title": "Zeta Config",
+    "settings.agents.title": "Agents",
     "settings.files": "Settings files",
     "settings.visual": "Visual",
     "settings.rawJson": "Raw JSON",
@@ -1949,6 +1950,7 @@ export const zhCN: Messages = {
     "help.setZoom": "设置缩放比例",
 
     "settings.title": "Zeta 配置",
+    "settings.agents.title": "智能体",
     "settings.files": "设置文件",
     "settings.visual": "可视化",
     "settings.rawJson": "原始 JSON",

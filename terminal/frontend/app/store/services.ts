@@ -15,11 +15,61 @@ function callBackendService(waveEnv: WaveEnv, service: string, method: string, a
 }
 
 // agentservice.AgentService (agent)
+export interface AgentCatalogEntry {
+    id: string;
+    name: string;
+    tier?: string;
+    description?: string;
+    acpCommand: string[];
+    authMethods?: string[];
+    defaultAuthMethod?: string;
+    models?: string[];
+    platforms?: string[];
+    installPackage?: string;
+    installVersion?: string;
+    binary?: string;
+    pathEnv?: string;
+}
+
+export interface AgentComponentInstallResult {
+    agentid: string;
+    package: string;
+    version: string;
+    binarypath: string;
+    installedat: string;
+    source: string;
+}
+
 export class AgentServiceType {
     waveEnv: WaveEnv;
 
     constructor(waveEnv?: WaveEnv) {
         this.waveEnv = waveEnv;
+    }
+
+    // list ACP agents from agents.json (detected/install metadata)
+    PanelAgents(): Promise<AgentCatalogEntry[]> {
+        return callBackendService(this?.waveEnv, "agent", "PanelAgents", Array.from(arguments));
+    }
+
+    // explicitly install one agent's ACP npm component into Terminal's managed directory
+    PanelInstallAgentComponent(agentId: string, confirm: boolean): Promise<AgentComponentInstallResult> {
+        return callBackendService(this?.waveEnv, "agent", "PanelInstallAgentComponent", Array.from(arguments));
+    }
+
+    // explicitly uninstall one agent's managed ACP npm component (rollback-safe)
+    PanelUninstallAgentComponent(agentId: string, confirm: boolean): Promise<void> {
+        return callBackendService(this?.waveEnv, "agent", "PanelUninstallAgentComponent", Array.from(arguments));
+    }
+
+    // start one panel's ACP session with the selected catalog agent
+    PanelStartFor(panelId: string, agentId: string, cwd: string): Promise<void> {
+        return callBackendService(this?.waveEnv, "agent", "PanelStartFor", Array.from(arguments));
+    }
+
+    // send a prompt to one panel's ACP session
+    PanelPromptFor(panelId: string, text: string): Promise<void> {
+        return callBackendService(this?.waveEnv, "agent", "PanelPromptFor", Array.from(arguments));
     }
 
     // cancel the active agent turn
