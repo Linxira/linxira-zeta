@@ -114,7 +114,9 @@ describe("plugin --dry-run beyond install, uninstall and link", () => {
 		await writeMarketplace(marketplaceDir, "fixmkt", "1.0.0");
 		await writeMarketplace(otherMarketplaceDir, "othermkt", "1.0.0");
 		await runPluginCommand({ action: "marketplace", args: ["add", marketplaceDir], flags: {} });
-		await runPluginCommand({ action: "install", args: [PLUGIN_ID], flags: {} });
+		// Explicit user scope: these preview tests exercise the existing user-scope
+		// collision behavior; the CLI default (project scope) is covered separately.
+		await runPluginCommand({ action: "install", args: [PLUGIN_ID], flags: { scope: "user" } });
 		// A newer version is now available, so upgrade and marketplace update have real work to do.
 		await writeMarketplace(marketplaceDir, "fixmkt", "2.0.0");
 	});

@@ -1,0 +1,10 @@
+{
+	"name": "@linxiraos/zeta-plugin-voice-realtime",
+	"version": "0.0.1",
+	"description": "Realtime voice fixture plugin",
+	"type": "module",
+	"zeta": {
+		"version": "0.0.1",
+		"extensions": ["./index.ts"]
+	}
+}

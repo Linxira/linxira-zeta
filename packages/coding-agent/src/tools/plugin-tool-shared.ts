@@ -11,6 +11,16 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { ToolError } from "./tool-errors";
 import { getPluginsPackageJson, isEnoent } from "@linxiraos/pi-utils";
+import { clearPluginRootsAndCaches, resolveOrDefaultProjectRegistryPath } from "../discovery/helpers";
+import {
+	getInstalledPluginsRegistryPath,
+	getMarketplacesCacheDir,
+	getMarketplacesRegistryPath,
+	getPluginsCacheDir,
+	MarketplaceManager,
+	parsePluginId,
+} from "../extensibility/plugins/marketplace";
+import { activeSessionPluginScope, type SessionPluginScope } from "../extensibility/plugins/session-scope";
 import type { InstalledPlugin } from "../extensibility/plugins/types";
 
 /**
@@ -76,4 +86,62 @@ export interface PluginSummary {
 	ownership?: "global" | "session";
 	/** Owning live session id when ownership is "session". */
 	sessionId?: string;
+}
+
+/** The live scope a tool session owns (or the tool-call ALS scope when unset). */
+export function resolveSessionPluginScope(session: {
+	pluginScope?: SessionPluginScope;
+}): SessionPluginScope | undefined {
+	return session.pluginScope ?? activeSessionPluginScope();
+}
+
+/**
+ * Build a MarketplaceManager for a main-agent tool with the same paths as the
+ * CLI/TUI and an explicit scope (`null` forces global behavior). Built-in
+ * plugins are materialized disabled so the agent can inspect/enable them
+ * without first opening `/marketplace`.
+ */
+export async function createScopedMarketplaceManager(
+	cwd: string,
+	pluginScope: SessionPluginScope | null,
+): Promise<MarketplaceManager> {
+	const manager = new MarketplaceManager({
+		marketplacesRegistryPath: getMarketplacesRegistryPath(),
+		installedRegistryPath: getInstalledPluginsRegistryPath(),
+		projectInstalledRegistryPath: await resolveOrDefaultProjectRegistryPath(cwd),
+		marketplacesCacheDir: getMarketplacesCacheDir(),
+		pluginsCacheDir: getPluginsCacheDir(),
+		clearPluginRootsCache: clearPluginRootsAndCaches,
+		pluginScope,
+	});
+	try {
+		await manager.ensureBuiltinPluginsInstalled();
+	} catch {
+		// A broken seed must not block listing/inspecting existing installs.
+	}
+	return manager;
+}
+
+/**
+ * Resolve a target to an installed marketplace plugin ID. Accepts an exact
+ * `name@marketplace` ID or a bare name when exactly one installed marketplace
+ * supplies it (matching the CLI's enable/disable precedence). Returns
+ * `"ambiguous"` when several marketplaces supply the bare name.
+ */
+export function resolveInstalledMarketplacePluginId(
+	target: string,
+	installedIds: ReadonlyArray<string>,
+): { id: string; name: string; marketplace: string } | "ambiguous" | undefined {
+	const parsed = parsePluginId(target);
+	if (parsed) {
+		const id = `${parsed.name}@${parsed.marketplace}`;
+		return installedIds.includes(id) ? { ...parsed, id } : undefined;
+	}
+	if (target.includes("@")) return undefined;
+	const matches = [...new Set(installedIds.filter(id => parsePluginId(id)?.name === target))];
+	if (matches.length > 1) return "ambiguous";
+	const id = matches[0];
+	if (!id) return undefined;
+	const match = parsePluginId(id);
+	return match ? { ...match, id } : undefined;
 }

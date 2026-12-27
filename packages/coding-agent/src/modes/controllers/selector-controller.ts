@@ -1731,6 +1731,8 @@ export class SelectorController {
 	}
 
 	async showPluginSelector(mode: "install" | "uninstall" = "install"): Promise<void> {
+		const pluginScope = (this.ctx.session as typeof this.ctx.session & { pluginScope?: SessionPluginScope })
+			.pluginScope;
 		const mgr = new MarketplaceManager({
 			marketplacesRegistryPath: getMarketplacesRegistryPath(),
 			installedRegistryPath: getInstalledPluginsRegistryPath(),
@@ -1738,9 +1740,25 @@ export class SelectorController {
 			marketplacesCacheDir: getMarketplacesCacheDir(),
 			pluginsCacheDir: getPluginsCacheDir(),
 			clearPluginRootsCache: clearPluginRootsAndCaches,
+			...(pluginScope ? { pluginScope } : {}),
 		});
+		try {
+			await mgr.ensureBuiltinPluginsInstalled();
+		} catch {
+			// A broken seed must not prevent browsing existing catalogs.
+		}
+		let warning: string | undefined;
+		try {
+			const sync = await mgr.syncOfficialMarketplace();
+			warning = sync?.warning;
+		} catch (err) {
+			warning = err instanceof Error ? err.message : String(err);
+		}
 
-		const [marketplaces, installed] = await Promise.all([mgr.listMarketplaces(), mgr.listInstalledPlugins()]);
+		const [marketplaces, installed] = await Promise.all([
+			mgr.listAvailableMarketplaces(),
+			mgr.listInstalledPlugins(),
+		]);
 		const installedIds = new Set(installed.map(p => p.id));
 
 		if (mode === "uninstall") {
@@ -1756,6 +1774,7 @@ export class SelectorController {
 					scope: p.scope,
 				};
 			});
+			if (warning) this.ctx.showWarning(warning);
 			this.#showInEditorArea(done =>
 				PluginSelector({
 					marketplaceCount: marketplaces.length,
@@ -1768,7 +1787,9 @@ export class SelectorController {
 							this.ctx.showStatus(`Uninstalling ${pluginId}...`);
 							try {
 								await mgr.uninstallPlugin(pluginId, scope);
-								this.ctx.showStatus(`Uninstalled ${pluginId}`);
+								this.ctx.showStatus(
+									`Uninstalled ${pluginId}. Restart the session to apply plugin changes; /reload-plugins refreshes skills, commands, and task agents.`,
+								);
 							} catch (err) {
 								this.ctx.showStatus(`Uninstall failed: ${err}`);
 							}
@@ -1780,17 +1801,26 @@ export class SelectorController {
 			return;
 		}
 
-		// Install mode: show all available plugins from all marketplaces
+		// Install mode: show all available plugins from built-in, official, and added marketplaces.
 		const allPlugins: Array<{
 			plugin: { name: string; version?: string; description?: string };
 			marketplace: string;
 		}> = [];
 		for (const mkt of marketplaces) {
-			const plugins = await mgr.listAvailablePlugins(mkt.name);
-			for (const plugin of plugins) {
-				allPlugins.push({ plugin, marketplace: mkt.name });
+			// An official entry without a cached catalog could not be refreshed above;
+			// skip it instead of retrying the network inside the picker.
+			if (mkt.official && !mkt.updatedAt) continue;
+			try {
+				const plugins = await mgr.listAvailablePlugins(mkt.name);
+				for (const plugin of plugins) {
+					allPlugins.push({ plugin, marketplace: mkt.name });
+				}
+			} catch (err) {
+				const message = err instanceof Error ? err.message : String(err);
+				warning = warning ? `${warning}\n${mkt.name}: ${message}` : `${mkt.name}: ${message}`;
 			}
 		}
+		if (warning) this.ctx.showWarning(warning);
 
 		this.#showInEditorArea(done =>
 			PluginSelector({
@@ -1803,8 +1833,11 @@ export class SelectorController {
 						this.ctx.showStatus(`Installing ${name} from ${marketplace}...`);
 						try {
 							const force = installedIds.has(`${name}@${marketplace}`);
-							await mgr.installPlugin(name, marketplace, { force });
-							this.ctx.showStatus(`Installed ${name} from ${marketplace}`);
+							const entry = await mgr.installPlugin(name, marketplace, { force });
+							const scopeNote = entry.sessionId ? " for this session" : "";
+							this.ctx.showStatus(
+								`Installed ${name} from ${marketplace}${scopeNote}. Restart the session to load new tools and extensions; /reload-plugins refreshes skills, commands, and task agents.`,
+							);
 						} catch (err) {
 							this.ctx.showStatus(`Install failed: ${err}`);
 						}

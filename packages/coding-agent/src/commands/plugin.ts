@@ -58,7 +58,7 @@ export default class Plugin extends Command {
 		disable: Flags.string({ description: "Disable a feature" }),
 		set: Flags.string({ description: "Set plugin config (key=value)" }),
 		scope: Flags.string({
-			description: 'Install scope: "user" (default) or "project"',
+			description: 'Install scope: "project" (default, current workspace) or "user" (global, all projects)',
 			options: ["user", "project"],
 		}),
 	};

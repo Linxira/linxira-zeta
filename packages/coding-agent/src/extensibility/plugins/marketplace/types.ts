@@ -181,6 +181,12 @@ export interface MarketplaceRegistryEntry {
 	catalogPath: string;
 	addedAt: string;
 	updatedAt: string;
+	/**
+	 * Set only on the default official marketplace entry synthesized by the
+	 * manager from the built-in `Linxira/zeta-plugins` source. It is never
+	 * persisted to `marketplaces.json`.
+	 */
+	official?: true;
 }
 
 // ── Installed plugins registry ───────────────────────────────────────

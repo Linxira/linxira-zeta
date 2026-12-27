@@ -5,3 +5,5 @@ export * from "./builtin-catalog";
 export * from "./registry";
 export * from "./source-resolver";
 export * from "./types";
+
+export * from "./official";

@@ -21,16 +21,28 @@ function err(rest: string) {
 // ── Success paths ─────────────────────────────────────────────────────────────
 
 describe("parseMarketplaceInstallArgs — success", () => {
-	it("bare spec → defaults force=false scope=user", () => {
-		expect(ok("hello@market")).toEqual({ force: false, scope: "user", installSpec: "hello@market" });
+	it("bare spec → defaults force=false scope=session", () => {
+		expect(ok("hello@market")).toEqual({ force: false, scope: "session", installSpec: "hello@market" });
 	});
 
 	it("--force flag", () => {
-		expect(ok("--force hello@market")).toEqual({ force: true, scope: "user", installSpec: "hello@market" });
+		expect(ok("--force hello@market")).toEqual({ force: true, scope: "session", installSpec: "hello@market" });
+	});
+
+	it("--scope session", () => {
+		expect(ok("--scope session hello@market")).toEqual({
+			force: false,
+			scope: "session",
+			installSpec: "hello@market",
+		});
 	});
 
 	it("--scope user", () => {
 		expect(ok("--scope user hello@market")).toEqual({ force: false, scope: "user", installSpec: "hello@market" });
+	});
+
+	it("--scope all is the global user alias", () => {
+		expect(ok("--scope all hello@market")).toEqual({ force: false, scope: "user", installSpec: "hello@market" });
 	});
 
 	it("--scope project", () => {
@@ -42,7 +54,7 @@ describe("parseMarketplaceInstallArgs — success", () => {
 	});
 
 	it("flags after the positional", () => {
-		expect(ok("hello@market --force")).toEqual({ force: true, scope: "user", installSpec: "hello@market" });
+		expect(ok("hello@market --force")).toEqual({ force: true, scope: "session", installSpec: "hello@market" });
 	});
 
 	it("positional between flags", () => {
@@ -54,7 +66,7 @@ describe("parseMarketplaceInstallArgs — success", () => {
 	});
 
 	it("extra whitespace is tolerated", () => {
-		expect(ok("  hello@market  ")).toEqual({ force: false, scope: "user", installSpec: "hello@market" });
+		expect(ok("  hello@market  ")).toEqual({ force: false, scope: "session", installSpec: "hello@market" });
 	});
 });
 

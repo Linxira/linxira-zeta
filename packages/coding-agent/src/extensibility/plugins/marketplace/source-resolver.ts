@@ -16,6 +16,7 @@ import * as path from "node:path";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { directoryExists, directoryIsMissing, pathIsWithin } from "@linxiraos/pi-utils";
 
+import { normalizeMarketplaceRef } from "./fetcher";
 import {
 	isBarePluginSourceName,
 	isFullCommitSha,
@@ -195,6 +196,14 @@ async function assertCheckedOutPin(dir: string, sha: string): Promise<void> {
 
 // ── Object source variants ──────────────────────────────────────────
 
+/** Split a `#ref` suffix off a repository URL when no explicit ref was given. */
+function splitSourceUrlRef(url: string, ref: string | undefined): { url: string; ref?: string } {
+	const hash = url.indexOf("#");
+	const embedded = hash > 0 ? url.slice(hash + 1) : undefined;
+	const base = hash > 0 ? url.slice(0, hash) : url;
+	return { url: base, ref: normalizeMarketplaceRef(ref ?? embedded) };
+}
+
 async function resolveObjectSource(
 	source: Exclude<PluginSource, string>,
 	context: ResolveContext,
@@ -202,28 +211,32 @@ async function resolveObjectSource(
 	switch (source.source) {
 		case "url": {
 			// { source: "url", url: "https://github.com/owner/repo.git" }
-			// Despite the name, this is typically a git clone URL
+			// Despite the name, this is typically a git clone URL; a `#ref` suffix
+			// is honored when the explicit `ref` field is absent.
+			const split = splitSourceUrlRef(source.url, source.ref);
 			const targetDir = path.join(context.tmpDir, `plugin-${crypto.randomUUID()}`);
-			await clonePinnedRepo(source.url, targetDir, source.ref, source.sha);
+			await clonePinnedRepo(split.url, targetDir, split.ref, source.sha);
 			return { dir: targetDir, tempCloneRoot: targetDir };
 		}
 
 		case "github": {
 			// { source: "github", repo: "owner/repo" }
-			const url = `https://github.com/${source.repo}.git`;
+			const split = splitSourceUrlRef(source.repo, source.ref);
+			const url = `https://github.com/${split.url}.git`;
 			const targetDir = path.join(context.tmpDir, `plugin-${crypto.randomUUID()}`);
-			await clonePinnedRepo(url, targetDir, source.ref, source.sha);
+			await clonePinnedRepo(url, targetDir, split.ref, source.sha);
 			return { dir: targetDir, tempCloneRoot: targetDir };
 		}
 
 		case "git-subdir": {
 			// { source: "git-subdir", url: "owner/repo" | "https://...", path: "plugins/foo" }
+			const split = splitSourceUrlRef(source.url, source.ref);
 			const url =
-				source.url.includes("://") || source.url.startsWith("git@")
-					? source.url
-					: `https://github.com/${source.url}.git`;
+				split.url.includes("://") || split.url.startsWith("git@")
+					? split.url
+					: `https://github.com/${split.url}.git`;
 			const cloneDir = path.join(context.tmpDir, `plugin-repo-${crypto.randomUUID()}`);
-			await clonePinnedRepo(url, cloneDir, source.ref, source.sha);
+			await clonePinnedRepo(url, cloneDir, split.ref, source.sha);
 
 			const subdirPath = path.resolve(cloneDir, source.path);
 			if (!pathIsWithin(cloneDir, subdirPath, { throughMissing: true })) {

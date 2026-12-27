@@ -154,13 +154,41 @@ export async function runPluginCommand(cmd: PluginCommandArgs): Promise<void> {
 // =============================================================================
 
 async function makeMarketplaceManager(): Promise<MarketplaceManager> {
-	return new MarketplaceManager({
+	const manager = new MarketplaceManager({
 		marketplacesRegistryPath: getMarketplacesRegistryPath(),
 		installedRegistryPath: getInstalledPluginsRegistryPath(),
 		projectInstalledRegistryPath: await resolveOrDefaultProjectRegistryPath(getProjectDir()),
 		marketplacesCacheDir: getMarketplacesCacheDir(),
 		pluginsCacheDir: getPluginsCacheDir(),
 	});
+	try {
+		await manager.ensureBuiltinPluginsInstalled();
+	} catch {
+		// A broken built-in seed must not break marketplace/plugin commands.
+	}
+	return manager;
+}
+
+/** Best-effort official catalog refresh; returns a message when refresh failed. */
+async function syncOfficialNotice(manager: MarketplaceManager): Promise<string | undefined> {
+	try {
+		const result = await manager.syncOfficialMarketplace();
+		return result?.warning;
+	} catch (err) {
+		return err instanceof Error ? err.message : String(err);
+	}
+}
+
+function formatMarketplaceLine(mp: {
+	name: string;
+	sourceUri: string;
+	sourceType: string;
+	official?: true;
+	updatedAt: string;
+}): string {
+	const tag = mp.sourceType === "builtin" ? "  (built-in)" : mp.official ? "  (official)" : "";
+	const cached = mp.official && !mp.updatedAt ? "  (not cached yet)" : "";
+	return `  ${chalk.cyan(mp.name)}  ${chalk.dim(mp.sourceUri)}${tag}${cached}`;
 }
 
 async function handleMarketplace(args: string[], flags: PluginCommandArgs["flags"]): Promise<void> {
@@ -176,8 +204,11 @@ async function handleMarketplace(args: string[], flags: PluginCommandArgs["flags
 			}
 			refuseDryRun(flags, "marketplace add");
 			try {
-				await manager.addMarketplace(source);
-				console.log(chalk.green(`${currentTheme().symbols.symbol("status.success")} Added marketplace: ${source}`));
+				const entry = await manager.addMarketplace(source);
+				const label = entry.official
+					? `Official marketplace ready: ${entry.name} (${entry.sourceUri})`
+					: `Added marketplace: ${entry.name}`;
+				console.log(chalk.green(`${currentTheme().symbols.symbol("status.success")} ${label}`));
 			} catch (err) {
 				console.error(
 					chalk.red(`${currentTheme().symbols.symbol("status.error")} Failed to add marketplace: ${err}`),
@@ -237,15 +268,17 @@ async function handleMarketplace(args: string[], flags: PluginCommandArgs["flags
 				process.exit(1);
 			}
 			try {
-				const marketplaces = await manager.listMarketplaces();
+				const warning = await syncOfficialNotice(manager);
+				if (warning) console.error(chalk.yellow(`Warning: ${warning}`));
+				const marketplaces = await manager.listAvailableMarketplaces();
 				if (marketplaces.length === 0) {
-					console.log(chalk.dim("No marketplaces configured"));
+					console.log(chalk.dim("No marketplaces available"));
 					console.log(chalk.dim(`\nAdd one with: ${CLI_BIN_NAME} plugin marketplace add <source>`));
 					return;
 				}
-				console.log(chalk.bold("Configured Marketplaces:\n"));
+				console.log(chalk.bold("Available Marketplaces:\n"));
 				for (const mp of marketplaces) {
-					console.log(`  ${chalk.cyan(mp.name)}  ${chalk.dim(mp.sourceUri)}`);
+					console.log(formatMarketplaceLine(mp));
 				}
 			} catch (err) {
 				console.error(
@@ -262,6 +295,10 @@ async function handleDiscover(args: string[], _flags: PluginCommandArgs["flags"]
 	const marketplace = args[0];
 	const manager = await makeMarketplaceManager();
 	try {
+		if (!marketplace) {
+			const warning = await syncOfficialNotice(manager);
+			if (warning) console.error(chalk.yellow(`Warning: ${warning}`));
+		}
 		const plugins = await manager.listAvailablePlugins(marketplace);
 
 		if (plugins.length === 0) {
@@ -454,9 +491,9 @@ async function handleInstall(
 		process.exit(1);
 	}
 
-	// Build known marketplace set for classification
+	// Build known marketplace set for classification (includes built-in and official)
 	const mktMgr = await makeMarketplaceManager();
-	const knownMarketplaces = new Set((await mktMgr.listMarketplaces()).map(m => m.name));
+	const knownMarketplaces = new Set((await mktMgr.listAvailableMarketplaces()).map(m => m.name));
 
 	// Validate every spec before mutating anything: npm and local-path installs
 	// always land in the user plugin registry, so a project destination cannot be honored.
@@ -486,11 +523,14 @@ async function handleInstall(
 		const target = classifyInstallTarget(spec, knownMarketplaces);
 
 		if (target.type === "marketplace") {
+			// Install into the current workspace/project by default; `--scope user`
+			// remains the explicit opt-in for a global install.
+			const installScope = flags.scope ?? "project";
 			try {
 				const handled = await handleMarketplaceInstall(
 					mktMgr,
 					target,
-					{ dryRun: flags.dryRun ?? false, force: flags.force, scope: flags.scope },
+					{ dryRun: flags.dryRun ?? false, force: flags.force, scope: installScope },
 					preview => {
 						if (flags.json) {
 							console.log(JSON.stringify(preview, null, 2));
@@ -509,11 +549,11 @@ async function handleInstall(
 			try {
 				const entry = await mktMgr.installPlugin(target.name, target.marketplace, {
 					force: flags.force,
-					scope: flags.scope,
+					scope: installScope,
 				});
 				console.log(
 					chalk.green(
-						`${currentTheme().symbols.symbol("status.success")} Installed ${target.name} from ${target.marketplace} (${entry.version})`,
+						`${currentTheme().symbols.symbol("status.success")} Installed ${target.name} from ${target.marketplace} (${entry.version}) [${installScope} scope]`,
 					),
 				);
 			} catch (err) {
