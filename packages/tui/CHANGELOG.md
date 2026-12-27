@@ -1,10 +1,8 @@
 ## [Unreleased]
 
+## [1.5.44] - 2026-12-27
+
 - Fullscreen transcript pointer and wheel mapping account for fixed header rows; TSP `rate` units normalize with a single `/s`; SIXEL/iTerm2 images keep their restoration sequence beside the side rail.
-
-## [1.5.43] - 2026-12-26
-
-- No user-visible changes.
 
 ## [19.3.0] - 2026-11-28
 
@@ -155,6 +153,10 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.43] - 2026-12-26
+
+- No user-visible changes.
 
 ## [1.5.43] - 2026-12-26
 

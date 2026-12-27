@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.44] - 2026-12-27
+
 ### Added
 
 - Personal Harness surfaces (ADR-0216): `/chat [message]` enters the general conversation chat box with a strict `web_search`/`read` (+ opt-in `present`) tool whitelist and restores the previous tools when leaving; `/role`/`/persona` replays `PERSONA.md` or a Team persona read-only and stays isolated from Team workers; `/bind <repo>` explicitly rebinds the session to a repository and returns to Coding Agent. No new `ModeId` or storage.
@@ -22,29 +24,6 @@
 - Markdown content blocks now expose a whole-block Copy action outside the rendered body; SVG blocks can copy source/SVG/PNG/JPG and Mermaid diagrams copy source/SVG/PNG/JPG through the TSP React renderer, with MyGo native Markdown/Mermaid/SVG-source copy actions wired to the shell clipboard.
 - Whole-turn collapse now starts a fresh fold for an automatic background or todo continuation after a settled final answer, so a report already shown to the user is never hidden by later work. `TodoTracker` honors an explicit user handoff such as `Waiting for your input.` or `等待你的指示。` without auto-continuing, while ordinary waits on external work still remind.
 - TSP `rate` nodes use the terminal painter's rounding and unit normalization (`42.34` → `42.3`, `142.5` → `143`, `tok` → `tok/s`); the native MyGo rate renderer matches.
-
-## [1.5.43] - 2026-12-26
-
-- No user-visible changes.
-
-### Added
-
-- A finished turn's footer now carries OMP telemetry between Copy and Fork: the end time in local `YYYY-MM-DD HH:mm:ss`, `Δ` elapsed, `↓` input, `↑` output, `💾` context, `⏱` final-request time, `⚡` final-request throughput, plus cost and steps. Retry and Rewind are visible beside Fork and run the same turn actions as the hold menu. Every field and button has its own `display.turnFooter.*` switch (all on by default), and the master `display.turnFooter` hides the row.
-
-### Fixed
-
-- Marketplace plugins pinned to a branch, tag, or plain ref now resolve to an exact commit before recording the installed revision; a moving branch can no longer silently change an approved plugin.
-- The browser relay answers extension CORS requests from the loopback origin it actually serves instead of a fixed origin, so `/ext` registration reaches the relay from the served page.
-- LSP rename refuses to apply edits whose target lines changed since `textDocument/rename`, reporting the stale range instead of corrupting the file.
-- A partially invalid `models.yml` keeps every valid provider instead of discarding the whole file; the invalid entries are reported and the valid providers stay available.
-- Compaction failures keep their `errorId` in the persisted error status, so the error remains traceable after the failed turn.
-- DeepSeek web search accepts queries up to 10,000 characters, matching the documented provider limit.
-- The hosted TUI sidebar keeps its screenshot rail, open/close controls, and title row when the host supplies its own chrome.
-
-### Removed
-
-- The duplicate composer telemetry row under the input (turn elapsed, session tokens, prompt-cache hit rate), the composer's own context meter above the field, and the separate start-screen context gauge. The first screen now uses the same configurable status band as a live session; the clickable terminal status line keeps the configurable context/cost/elapsed facts, and the removed widgets were hard-wired.
-- `statusLine.turnTelemetry` and the never-rendered `turn_stats` status-line segment; the per-turn numbers now live in the turn footer.
 
 ## [19.3.0] - 2026-11-28
 
@@ -204,6 +183,29 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.43] - 2026-12-26
+
+- No user-visible changes.
+
+### Added
+
+- A finished turn's footer now carries OMP telemetry between Copy and Fork: the end time in local `YYYY-MM-DD HH:mm:ss`, `Δ` elapsed, `↓` input, `↑` output, `💾` context, `⏱` final-request time, `⚡` final-request throughput, plus cost and steps. Retry and Rewind are visible beside Fork and run the same turn actions as the hold menu. Every field and button has its own `display.turnFooter.*` switch (all on by default), and the master `display.turnFooter` hides the row.
+
+### Fixed
+
+- Marketplace plugins pinned to a branch, tag, or plain ref now resolve to an exact commit before recording the installed revision; a moving branch can no longer silently change an approved plugin.
+- The browser relay answers extension CORS requests from the loopback origin it actually serves instead of a fixed origin, so `/ext` registration reaches the relay from the served page.
+- LSP rename refuses to apply edits whose target lines changed since `textDocument/rename`, reporting the stale range instead of corrupting the file.
+- A partially invalid `models.yml` keeps every valid provider instead of discarding the whole file; the invalid entries are reported and the valid providers stay available.
+- Compaction failures keep their `errorId` in the persisted error status, so the error remains traceable after the failed turn.
+- DeepSeek web search accepts queries up to 10,000 characters, matching the documented provider limit.
+- The hosted TUI sidebar keeps its screenshot rail, open/close controls, and title row when the host supplies its own chrome.
+
+### Removed
+
+- The duplicate composer telemetry row under the input (turn elapsed, session tokens, prompt-cache hit rate), the composer's own context meter above the field, and the separate start-screen context gauge. The first screen now uses the same configurable status band as a live session; the clickable terminal status line keeps the configurable context/cost/elapsed facts, and the removed widgets were hard-wired.
+- `statusLine.turnTelemetry` and the never-rendered `turn_stats` status-line segment; the per-turn numbers now live in the turn footer.
 
 ## [1.5.42] - 2026-12-26
 
