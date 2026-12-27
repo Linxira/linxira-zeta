@@ -215,6 +215,15 @@ type App struct {
 	gitDiffStaged        *ui.Signal[bool]
 	gitSelectedCommit    *ui.Signal[string]
 	gitPaneOpen          *ui.Signal[bool]
+	agentPanelOpen       *ui.Signal[bool]
+	agentPanelRev        *ui.Signal[int]
+	agentPanels          []*agentPanelState
+	agentActivePanelID   string
+	agentPanelSeq        int
+	agentCatalog         []agentPanelAgent
+	agentCatalogLoaded   bool
+	agentCatalogLoading  bool
+	agentCatalogErr      string
 	gitPaneTab           *ui.Signal[string]
 	layout               *ui.Signal[string]
 	leftRailOpen         *ui.Signal[bool]
@@ -381,6 +390,8 @@ func NewApp(client *wavesrv.Client) *App {
 		gitDiffStaged:        ui.NewSignal(false),
 		gitSelectedCommit:    ui.NewSignal(""),
 		gitPaneOpen:          ui.NewSignal(false),
+		agentPanelOpen:       ui.NewSignal(false),
+		agentPanelRev:        ui.NewSignal(0),
 		gitPaneTab:           ui.NewSignal("history"),
 		layout:               ui.NewSignal(layoutTiled),
 		leftRailOpen:         ui.NewSignal(false),
@@ -518,6 +529,9 @@ func (a *App) loop(ctx context.Context) {
 			for _, ev := range []string{"waveobj:update", "workspace:update", "config", "blockclose", "controllerstatus", "block:jobstatus"} {
 				_ = rpc.Subscribe(subCtx, ev, nil, true)
 			}
+			for _, ev := range agentPanelEventNames {
+				_ = rpc.Subscribe(subCtx, ev, []string{agentPanelEventWildcard}, false)
+			}
 			cancel()
 			go a.refreshConfig(rpc)
 			a.requestRefresh()
@@ -546,6 +560,8 @@ func (a *App) loop(ctx context.Context) {
 				a.requestRefresh()
 			case "block:jobstatus":
 				a.handleBlockJobStatusEvent(ev)
+			case "agent:update", "agent:status", "agent:permission", "agent:permissiondone", "agent:config":
+				a.handleAgentEvent(ev)
 			}
 		}
 	}

@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+    PanelAgents: vi.fn(async () => [] as unknown[]),
     PanelConfig: vi.fn(async () => ({
         blockid: "",
         sessionid: "panel-session-123456",
@@ -25,6 +26,7 @@ import { AcpPanelChat } from "./useacpchat";
 describe("AISessionPicker render", () => {
     beforeEach(() => {
         AcpPanelChat.resetInstance();
+        mocks.PanelAgents.mockClear();
         mocks.PanelConfig.mockClear();
         mocks.PanelPendingPermissions.mockClear();
         mocks.PanelStart.mockClear();

@@ -552,6 +552,11 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 					const part = parts().get("error");
 					if (part?.kind === "error" && part.error.kind === "failed") model.onAction?.(act, part.error.text);
 				} else if (act === "copy-answer") {
+					const turnText = usage()?.copyText;
+					if (turnText !== undefined) {
+						model.onAction?.(act, turnText);
+						return;
+					}
 					const blocks = reply()?.answer.content.flatMap(block =>
 						block.type === "text" && hasVisibleText(block) ? [block.text.trim()] : [],
 					);

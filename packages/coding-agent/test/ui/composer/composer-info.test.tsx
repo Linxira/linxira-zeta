@@ -1,7 +1,10 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 import { afterEach, describe, expect, it } from "bun:test";
-import { signal, type UiNode } from "@linxiraos/pi-tui";
+import { createRoot, isUiNode, signal, type UiNode } from "@linxiraos/pi-tui";
+import { paintNode } from "@linxiraos/pi-tui/term/paint";
+import { corpusEnvironment, describeTree } from "@linxiraos/pi-tui/testing/corpus";
 import type { StatusLineSettings } from "../../../src/modes/view-model/status-line/types";
+import { ComposerInfo } from "../../../src/ui/composer";
 import type { ComposerBarRoutes } from "../../../src/ui/status/composer-facts";
 import type { StatusFacts } from "../../../src/ui/status/facts";
 import { createModeTerminal, type ModeTerminal } from "../../helpers/mode-terminal";
@@ -64,8 +67,88 @@ function interactiveDescendant(node: UiNode): boolean {
 	return node.children().some(interactiveDescendant);
 }
 
+function findRole(value: unknown, wanted: string): { k: string; p: Record<string, unknown> } | undefined {
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			const found = findRole(item, wanted);
+			if (found) return found;
+		}
+		return undefined;
+	}
+	if (!value || typeof value !== "object") return undefined;
+	const record = value as { k?: string; p?: Record<string, unknown>; c?: unknown };
+	if (record.p?.role === wanted && record.k !== undefined) return { k: record.k, p: record.p };
+	return findRole(record.c, wanted);
+}
+
 describe("composer info row", () => {
-	it.skip("shows turn elapsed, tokens and cache rate without a hit target", async () => {
+	it("shows only the live composer rate when provided and keeps non-rate telemetry", () => {
+		const env = corpusEnvironment("dark");
+		const facts = signal<StatusFacts>({ ...infoFacts(), tokensPerSecond: 99 });
+		const rate = signal<number | undefined>(undefined);
+		createRoot(dispose => {
+			try {
+				const node = ComposerInfo({ facts, rate });
+				if (!isUiNode(node)) throw new Error("Expected a composer info node");
+				const tree = () => describeTree(node, env);
+				const rows = () =>
+					paintNode(env, node, 120)
+						.rows.map(row => Bun.stripANSI(row))
+						.join("\n");
+
+				expect(rows()).toContain("3.0s");
+				expect(rows()).toContain("8.5K tok");
+				expect(rows()).toContain("cache 87.5%");
+				expect(rows()).not.toContain("tok/s");
+				expect(rows()).not.toContain("99");
+				expect(findRole(tree(), "zeta.composer.info.elapsed")).toBeDefined();
+				expect(findRole(tree(), "zeta.composer.info.tokens")).toBeDefined();
+				expect(findRole(tree(), "zeta.composer.info.cache")).toBeDefined();
+				expect(findRole(tree(), "zeta.composer.info.rate")).toBeUndefined();
+
+				rate.set(42.54);
+				expect(rows()).toContain("42.5 tok/s");
+				expect(rows()).not.toContain("99");
+				expect(findRole(tree(), "zeta.composer.info.rate")).toMatchObject({
+					k: "rate",
+					p: { role: "zeta.composer.info.rate", value: 42.5, unit: "tok/s", title: "Generation rate" },
+				});
+
+				rate.set(undefined);
+				expect(rows()).not.toContain("tok/s");
+				expect(findRole(tree(), "zeta.composer.info.rate")).toBeUndefined();
+				expect(rows()).toContain("cache 87.5%");
+			} finally {
+				dispose();
+			}
+		});
+	});
+
+	it("shows the live rate even before any other telemetry accumulates", () => {
+		const env = corpusEnvironment("dark");
+		const facts = signal<StatusFacts>({
+			...infoFacts(),
+			turnStartedAt: undefined,
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, premiumRequests: 0, cost: 0 },
+			tokensPerSecond: 99,
+		});
+		const rate = signal<number | undefined>(17.3);
+		createRoot(dispose => {
+			try {
+				const node = ComposerInfo({ facts, rate });
+				if (!isUiNode(node)) throw new Error("Expected a composer info node");
+				const rows = paintNode(env, node, 120)
+					.rows.map(row => Bun.stripANSI(row))
+					.join("\n");
+				expect(rows).toContain("17.3 tok/s");
+				expect(rows).not.toContain("99");
+			} finally {
+				dispose();
+			}
+		});
+	});
+
+	it("shows turn elapsed, tokens and cache rate without a hit target", async () => {
 		term = createModeTerminal({ columns: 120, rows: 24 });
 		term.frame.setShape("pi");
 		const seen: string[] = [];

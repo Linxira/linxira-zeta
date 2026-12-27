@@ -2418,12 +2418,13 @@ func (v *Goal) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
-// Session goal mode; `mode` is `"exiting"` while a completed goal unwinds.
+// Session goal mode; `mode` is `"exiting"` while a completed goal unwinds; `origin` is `"plan"` for Plan → Goal.
 type GoalModeState struct {
 	Enabled bool                 `json:"enabled"`
 	Mode    GoalModeStateMode    `json:"mode"`
 	Goal    Goal                 `json:"goal"`
 	Reason  *GoalModeStateReason `json:"reason,omitempty"`
+	Origin  *GoalModeStateOrigin `json:"origin,omitempty"`
 }
 
 func (v *GoalModeState) UnmarshalJSON(data []byte) error {
@@ -2437,6 +2438,7 @@ func (v *GoalModeState) decodeFrom(raw map[string]json.RawMessage) error {
 	d.required("mode", &out.Mode)
 	d.required("goal", &out.Goal)
 	d.optional("reason", &out.Reason)
+	d.optional("origin", &out.Origin)
 	if d.err != nil {
 		return d.err
 	}
@@ -2481,6 +2483,25 @@ func (v *GoalModeStateReason) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	return unknownValue("GoalModeStateReason", s)
+}
+
+type GoalModeStateOrigin string
+
+const (
+	GoalModeStateOriginPlan GoalModeStateOrigin = "plan"
+)
+
+func (v *GoalModeStateOrigin) UnmarshalJSON(data []byte) error {
+	s, err := decodeString(data, "GoalModeStateOrigin")
+	if err != nil {
+		return err
+	}
+	switch value := GoalModeStateOrigin(s); value {
+	case GoalModeStateOriginPlan:
+		*v = value
+		return nil
+	}
+	return unknownValue("GoalModeStateOrigin", s)
 }
 
 // Outcome of every `goal` op; both fields are null when the session has no goal.

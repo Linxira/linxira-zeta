@@ -263,13 +263,15 @@ function modeSeg(input: SegInput): SegView | null {
 	const accent = lookAccent(input, "accent");
 	const plan = facts.plan;
 	if (plan && (plan.enabled || plan.paused)) {
+		const planLabel =
+			plan.workflow === "ultra" ? "Ultra Plan" : plan.workflow === "iterative" ? "Iterative Plan" : "Plan";
 		if (plan.paused) {
 			return view(
 				input,
-				[span("Plan (paused)", "warning")],
+				[span(`${planLabel} (paused)`, "warning")],
 				[
 					{ icon: "plan", s: "warning" },
-					{ t: "Plan", s: "warning" },
+					{ t: planLabel, s: "warning" },
 					{ icon: "pause", s: "warning", space: "before", else: " (paused)" },
 				],
 				"plan",
@@ -278,10 +280,10 @@ function modeSeg(input: SegInput): SegView | null {
 		}
 		return view(
 			input,
-			[span("Plan", nativeAccent(input, "accent"))],
+			[span(planLabel, nativeAccent(input, "accent"))],
 			[
 				{ icon: "plan", s: accent },
-				{ t: "Plan", s: accent },
+				{ t: planLabel, s: accent },
 			],
 			"plan",
 		);
@@ -308,7 +310,7 @@ function modeSeg(input: SegInput): SegView | null {
 			dropped: { icon: ["status.aborted"], native: "aborted", color: "dim" },
 		};
 		const goalLook = looks[status] ?? looks.active!;
-		let label = "Goal";
+		let label = goal.origin === "plan" ? "Plan → Goal" : "Goal";
 		if (goal.showBudget && goal.tokensUsed !== undefined) {
 			label += ` ${formatNumber(goal.tokensUsed)}${goal.tokenBudget !== undefined ? `/${formatNumber(goal.tokenBudget)}` : ""}`;
 		}
@@ -717,6 +719,34 @@ export function segmentView(
 			return modelSeg(input);
 		case "mode":
 			return modeSeg(input);
+		case "team": {
+			if (!facts.team) return null;
+			const accent = nativeAccent(input, "accent");
+			return view(
+				input,
+				[span("Team", accent)],
+				[
+					{ icon: "agents", s: accent },
+					{ t: "Team", s: accent },
+				],
+				"agents",
+			);
+		}
+		case "collab": {
+			const collab = facts.collab;
+			if (!collab) return null;
+			const accent = nativeAccent(input, "accent");
+			const label = `${collab.role === "host" ? "hosting" : "joined"} ${collab.participantCount}`;
+			return view(
+				input,
+				[span(label, accent)],
+				[
+					{ icon: "collab", s: accent },
+					{ t: label, s: accent },
+				],
+				"collab",
+			);
+		}
 		case "path":
 			return pathSeg(input);
 		case "git":

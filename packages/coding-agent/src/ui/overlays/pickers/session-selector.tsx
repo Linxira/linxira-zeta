@@ -1107,12 +1107,12 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		facts.push({ k: [{ t: M.ssMode, s: "muted" }], v: previewMode });
 		if (shown.model) facts.push({ k: [{ t: M.ssModel, s: "muted" }], v: shown.model });
 		if (shown.continuationCount && shown.continuationCount > 0) {
+			// `continuationCount` counts only the files added after the original;
+			// the picker row names the total transcript segment count (ADR-0144).
+			const segmentCount = shown.continuationCount + 1;
 			facts.push({
 				k: [{ t: M.ssRotations, s: "muted" }],
-				v:
-					shown.continuationCount === 1
-						? M.ssRotationsOne
-						: M.ssRotationsFmt.replace("%d", String(shown.continuationCount)),
+				v: segmentCount === 1 ? M.ssRotationsOne : M.ssRotationsFmt.replace("%d", String(segmentCount)),
 			});
 		}
 		if (shown.cwd) facts.push({ k: [{ t: M.ssFolder, s: "muted" }], v: cwdSpans(shown.cwd) });

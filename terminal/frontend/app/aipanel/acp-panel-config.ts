@@ -21,12 +21,19 @@ export type AcpConfigOption = {
     options: AcpConfigChoice[];
 };
 
+export type AcpAvailableCommand = {
+    name: string;
+    description: string;
+    hint?: string;
+};
+
 export type AcpPanelConfig = {
     sessionId: string | null;
     model: AcpConfigOption | null;
     thinking: AcpConfigOption | null;
     mode: AcpConfigOption | null;
     language: AcpConfigOption | null;
+    availableCommands: AcpAvailableCommand[];
 };
 
 export const EMPTY_ACP_PANEL_CONFIG: AcpPanelConfig = {
@@ -35,6 +42,7 @@ export const EMPTY_ACP_PANEL_CONFIG: AcpPanelConfig = {
     thinking: null,
     mode: null,
     language: null,
+    availableCommands: [],
 };
 
 // Config ids advertised by zetacode's ACP server (pkg/acp/types.go).
@@ -45,6 +53,7 @@ export const ACP_CONFIG_LANGUAGE = "language";
 type ConfigDataLike = {
     sessionid?: unknown;
     configoptions?: unknown;
+    availablecommands?: unknown;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -94,17 +103,45 @@ export function parseAcpConfigOptions(raw: unknown): AcpConfigOption[] {
     return options;
 }
 
+export function parseAcpAvailableCommands(raw: unknown): AcpAvailableCommand[] {
+    if (!Array.isArray(raw)) {
+        return [];
+    }
+    const commands: AcpAvailableCommand[] = [];
+    for (const item of raw) {
+        const record = asRecord(item);
+        if (!record || typeof record.name !== "string" || record.name.trim() === "") {
+            continue;
+        }
+        const command: AcpAvailableCommand = {
+            name: record.name.trim(),
+            description: typeof record.description === "string" ? record.description : "",
+        };
+        const input = asRecord(record.input);
+        if (input && typeof input.hint === "string" && input.hint !== "") {
+            command.hint = input.hint;
+        }
+        commands.push(command);
+    }
+    return commands;
+}
+
 export function findAcpConfigOption(options: AcpConfigOption[], id: string): AcpConfigOption | null {
     return options.find((option) => option.id === id) ?? null;
 }
 
-export function acpPanelConfigFrom(options: AcpConfigOption[], sessionId: string | null | undefined): AcpPanelConfig {
+export function acpPanelConfigFrom(
+    options: AcpConfigOption[],
+    sessionId: string | null | undefined,
+    availableCommands: AcpAvailableCommand[] = []
+): AcpPanelConfig {
     return {
         sessionId: sessionId || null,
         model: findAcpConfigOption(options, ACP_CONFIG_MODEL),
         thinking: findAcpConfigOption(options, ACP_CONFIG_THINKING),
         mode: findAcpConfigOption(options, "mode"),
         language: findAcpConfigOption(options, ACP_CONFIG_LANGUAGE),
+        availableCommands,
     };
 }
 
@@ -126,10 +163,18 @@ export function mergeAcpPanelConfig(previous: AcpPanelConfig, data: ConfigDataLi
         return previous;
     }
     const sessionId = typeof data.sessionid === "string" && data.sessionid !== "" ? data.sessionid : previous.sessionId;
-    if (!Array.isArray(data.configoptions)) {
+    const hasOptions = Array.isArray(data.configoptions);
+    const hasCommands = Array.isArray(data.availablecommands);
+    if (!hasOptions && !hasCommands) {
         return sessionId === previous.sessionId ? previous : { ...previous, sessionId };
     }
-    return acpPanelConfigFrom(parseAcpConfigOptions(data.configoptions), sessionId);
+    const next = hasOptions
+        ? acpPanelConfigFrom(parseAcpConfigOptions(data.configoptions), sessionId)
+        : { ...previous, sessionId };
+    next.availableCommands = hasCommands
+        ? parseAcpAvailableCommands(data.availablecommands)
+        : previous.availableCommands;
+    return next;
 }
 
 export function acpChoiceName(option: AcpConfigOption | null, fallback: string): string {

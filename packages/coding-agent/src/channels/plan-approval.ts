@@ -225,7 +225,7 @@ export async function approveRemotePlan(
 		// replace) must not fail the approval — the plan is executed either way.
 		if (goalObjective && cfgGoalEnabled.get(session.settings)) {
 			try {
-				await session.enterGoalMode({ objective: goalObjective });
+				await session.enterGoalMode({ objective: goalObjective, origin: "plan" });
 			} catch (error) {
 				logger.warn("Remote plan approval could not start goal mode", {
 					error: error instanceof Error ? error.message : String(error),

@@ -16,16 +16,34 @@ Plan mode has three workflows. The entry command picks one, and the `mode` tool
 can arm the same workflow (`enter plan workflow=parallel|iterative|ultra`); the
 mode only restricts, so the agent never leaves a user-armed plan mode.
 
-| Entry | Workflow | What changes |
-| --- | --- | --- |
-| `/plan <task>` | `parallel` (default) | scouting and plan writing proceed in one pass |
-| `/plan-ultra <task>` | `ultra` | fan-out `scout` subagents (one per distinct area), incremental plan-file writes as findings land, and the deepest decision floor: every plan step names the verb, exact target, and new behavior — no "update/handle <area>" steps |
-| `mode` tool / session API | `iterative` | plan is revised round by round instead of written once (no slash entry) |
+`/plan` and `/plan-ultra` are ordinary builtin slash commands with one shared
+headless handler, so the TUI, ACP/RPC clients, the `serve` web gateway and IM
+request prefixes (`!plan`/`@plan`/`/plan` and `!plan-ultra`/`@plan-ultra`/`/plan-ultra`)
+take the same entry path. A task argument arms plan mode and submits the task
+as the objective; a bare command toggles plan mode off. The agent `mode` tool
+accepts `workflow: "parallel" | "iterative" | "ultra"`; `iterative` has no
+slash entry.
+
+| Entry | Workflow | Tools | Artifact | Approval | Exit |
+| --- | --- | --- | --- | --- | --- |
+| `/plan <task>` (TUI, ACP/RPC, gateway, IM); `mode enter workflow=parallel` | `parallel` (default) | Plan read-only toolset plus `write` for the plan artifact; code writes stay blocked while plan mode is active | One plan file at `local://<slug>-plan.md` (promoted to state on `xd://propose`), mirrored to tracking on approval | Plan Review overlay (TUI), PlanApproval card (web), `!plan` reply menu (IM): preserve/compact/fresh execute under Goal with `origin: "plan"`; refine keeps plan mode | Bare `/plan` again, `exitPlanMode`, or approval; restores the pre-plan tools and model |
+| `mode enter workflow=iterative` (session API; no slash entry) | `iterative` | Same plan read-only toolset + plan-file `write` | Same plan file, revised round by round instead of written once | Same approval choices and goal handoff; no separate UI | Same as `parallel`; toggle exits without approving |
+| `/plan-ultra <task>` (TUI, ACP/RPC, gateway, IM); `mode enter workflow=ultra` | `ultra` | Same plan read-only toolset + plan-file `write`; fan-out `scout` subagents per distinct area | Same plan file, written incrementally as findings land; every step names verb, exact target, and new behavior | Same approval choices and goal handoff (`Plan → Goal`) | Same as `parallel`; resuming a paused ultra plan keeps `ultra` |
 
 Ultra planning is about decision completeness, not length: a one-file fix stays
 short, a cross-cutting change gets ordered behavior steps. The plan file is an
 artifact, not a worktree file, and code stays read-only until the plan is
 approved. Approval itself is unchanged and described below.
+
+### Plan → Goal state (Hub and status bar)
+
+The active workflow and stated objective are carried in `SessionModeState.plan`
+(`workflow`, `objective`) and shown in status/start-screen mode labels (`Ultra
+Plan`, `Iterative Plan`). Approving a plan sets `GoalModeState.origin = "plan"`
+for both the TUI approval path and remote/IM `approveRemotePlan`; the status
+line and start screen show `Plan → Goal` for that goal, and the Pages Hub
+snapshot exposes `PlanState.workflow`/`objective` and `GoalState.origin:
+"plan"` alongside `activeMode: "goal"`.
 
 ## The approval choices
 

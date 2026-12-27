@@ -287,10 +287,8 @@ function listRows(
 		if (row.age) facts += ` ${dot} ${dim(row.age)}`;
 		if (row.size) facts += ` ${dot} ${dim(row.size)}`;
 		if (row.continuationCount && row.continuationCount > 0) {
-			const segments =
-				row.continuationCount === 1
-					? M.ssRotationsOne
-					: M.ssRotationsFmt.replace("%d", String(row.continuationCount));
+			const segmentCount = row.continuationCount + 1;
+			const segments = segmentCount === 1 ? M.ssRotationsOne : M.ssRotationsFmt.replace("%d", String(segmentCount));
 			facts += ` ${dot} ${dim(segments)}`;
 		}
 		if (row.current) facts += ` ${dot} ${theme.style("accent", M.resumeCurrentLabel)}`;

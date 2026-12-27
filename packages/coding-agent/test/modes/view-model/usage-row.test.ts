@@ -36,13 +36,30 @@ function assistant(
 describe("TurnUsageTally", () => {
 	test("sums a tool loop and rates the final request separately from the turn", () => {
 		const tally = new TurnUsageTally();
-		expect(tally.add(assistant("toolUse", { input: 1_000, output: 10 }, { duration: 200 }), AT)).toBeUndefined();
+		expect(
+			tally.add(
+				assistant(
+					"toolUse",
+					{ input: 1_000, output: 10 },
+					{
+						duration: 200,
+						content: [{ type: "text", text: "Intro ```ts\nconst x = 1;\n```" }],
+					},
+				),
+				AT,
+			),
+		).toBeUndefined();
 		expect(tally.add(assistant("toolUse", { input: 2_000, output: 20 }, { duration: 400 }), AT)).toBeUndefined();
 		const summary = tally.add(
 			assistant(
 				"stop",
 				{ input: 3_000, output: 60 },
-				{ duration: 600, completedAt: AT + 4_000, usage: usage(3_000, 60, 0.08) },
+				{
+					duration: 600,
+					completedAt: AT + 4_000,
+					usage: usage(3_000, 60, 0.08),
+					content: [{ type: "text", text: "Final answer" }],
+				},
 			),
 			AT,
 		);
@@ -61,6 +78,7 @@ describe("TurnUsageTally", () => {
 			tokensPerSecond: 100,
 			// Whole turn: 90 tokens over 4s.
 			turnTokensPerSecond: 22.5,
+			copyText: "Intro ```ts\nconst x = 1;\n```\n\nFinal answer",
 		});
 	});
 

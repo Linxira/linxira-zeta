@@ -38,9 +38,54 @@ import { parseStrategyProfiles, STRATEGY_PROFILES } from "../session/strategy-mo
 import { cfgPrewalkFrom, cfgPrewalkInto, cfgSkillful } from "../session/settings";
 import { formatSlowModeResetClock } from "../session/anthropic-slow-mode";
 import { cfgExtendedContext } from "../session/context-settings";
-import { cfgGoalEnabled } from "../goals/settings";
 import { cfgPlanEnabled } from "../plan-mode/settings";
+import type { PlanWorkflow } from "../plan-mode/state";
+import { cfgGoalEnabled } from "../goals/settings";
 import { formatKeyHint } from "../ui/keys/hints";
+
+/** Shared headless/core `/plan` and `/plan-ultra` entry used by ACP, gateway and IM. */
+async function runPlanModeSlash(
+	command: { readonly args: string },
+	runtime: {
+		readonly session: AgentSession;
+		readonly settings: Settings;
+		readonly output: (text: string) => Promise<void> | void;
+	},
+	workflow: PlanWorkflow,
+) {
+	const task = command.args.trim();
+	if (!cfgPlanEnabled.get(runtime.settings)) {
+		await runtime.output("Plan mode is disabled in settings (plan.enabled).");
+		return commandConsumed({ failed: true });
+	}
+	const state = runtime.session.getPlanModeState();
+	if (state?.enabled && !task) {
+		try {
+			await runtime.session.exitPlanMode();
+			await runtime.output("Plan mode disabled.");
+			return commandConsumed();
+		} catch (error) {
+			await runtime.output(`Cannot exit plan mode: ${errorMessage(error)}`);
+			return commandConsumed({ failed: true });
+		}
+	}
+	try {
+		await runtime.session.enterPlanMode(task || undefined, {
+			workflow,
+			...(task ? { objective: task } : {}),
+		});
+		const enabled = runtime.session.getPlanModeState();
+		const label = workflow === "ultra" ? "Ultra plan" : workflow === "iterative" ? "Iterative plan" : "Plan";
+		await runtime.output(
+			`${label} mode enabled (workflow: ${enabled?.workflow ?? workflow})` +
+				`${enabled?.planFilePath ? ` — ${enabled.planFilePath}` : ""}.`,
+		);
+		return commandConsumed();
+	} catch (error) {
+		await runtime.output(`Cannot enter plan mode: ${errorMessage(error)}`);
+		return commandConsumed({ failed: true });
+	}
+}
 
 export function refreshStatusLine(ctx: InteractiveModeContext): void {
 	ctx.statusLine.refresh();
@@ -355,7 +400,9 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "plan",
 		icon: "plan",
-		description: "Toggle plan mode (agent plans before executing)",
+		description: () => M.cmdPlan,
+		acpDescription: () => M.cmdPlan,
+		acpInputHint: "[prompt]",
 		inlineHint: "[prompt]",
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
@@ -367,9 +414,36 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			if (runtime.ctx.goalModeEnabled) return M.acPlanBlockedByGoalMode;
 			return M.acPlanOff;
 		},
+		handle: async (command, runtime) => runPlanModeSlash(command, runtime, "parallel"),
 		handleTui: async (command, runtime) => {
 			await runWithDetachedDraft(command, runtime, () =>
 				runtime.ctx.handlePlanModeCommand(command.args || undefined, runtime.input),
+			);
+		},
+	},
+	{
+		name: "plan-ultra",
+		icon: "plan",
+		description: () => M.cmdPlanUltra,
+		acpDescription: () => M.cmdPlanUltra,
+		acpInputHint: "[prompt]",
+		inlineHint: "[prompt]",
+		allowArgs: true,
+		getTuiAutocompleteDescription: runtime => {
+			if (!cfgPlanEnabled.get(runtime.ctx.settings)) return M.acPlanUltraDisabledInSettings;
+			if (runtime.ctx.planModeEnabled) {
+				const planFile = runtime.ctx.planModePlanFilePath;
+				return runtime.ctx.session.getPlanModeState()?.workflow === "ultra"
+					? M.acPlanUltraOnFmt.replace("%s", planFile ? ` (${path.basename(planFile)})` : "")
+					: M.acPlanUltraAlreadyActive;
+			}
+			if (runtime.ctx.goalModeEnabled) return M.acPlanUltraBlockedByGoalMode;
+			return M.acPlanUltraOff;
+		},
+		handle: async (command, runtime) => runPlanModeSlash(command, runtime, "ultra"),
+		handleTui: async (command, runtime) => {
+			await runWithDetachedDraft(command, runtime, () =>
+				runtime.ctx.handlePlanUltraCommand(command.args || undefined, runtime.input),
 			);
 		},
 	},

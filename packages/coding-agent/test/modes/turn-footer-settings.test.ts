@@ -34,7 +34,9 @@ describe("turn footer settings", () => {
 	});
 
 	it("documents every switch in the settings reference", () => {
-		const doc = fs.readFileSync(path.join(import.meta.dir, "../../../../docs/settings.md"), "utf8");
+		const doc = ["settings.md", "settings-catalog.md", "settings-catalog-ui.md"]
+			.map(file => fs.readFileSync(path.join(import.meta.dir, "../../../../docs", file), "utf8"))
+			.join("\n");
 		for (const id of ["display.turnFooter", ...FOOTER_FIELDS]) expect(doc).toContain(`\`${id}\``);
 	});
 

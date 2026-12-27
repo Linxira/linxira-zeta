@@ -34,13 +34,17 @@ const adr = await read("document/adr/0102-layered-model-control-provider-fallbac
 if (adr && !adr.includes("Layer 1 — provider/fallback kernel")) {
 	findings.push("ADR-0102 lost the Layer 1 section");
 }
-const adrIndex = await read("document/adr/README.md");
+const adrIndex = [await read("document/adr/README.md"), await read("document/adr/archive.md")]
+	.filter(Boolean)
+	.join("\n");
 if (adrIndex && !adrIndex.includes("0102-layered-model-control-provider-fallback.md")) {
-	findings.push("document/adr/README.md is missing the ADR-0102 row");
+	findings.push("document/adr/README.md/archive.md is missing the ADR-0102 row");
 }
-const roadmap = await read("document/roadmap.md");
+const roadmap = [await read("document/roadmap.md"), await read("document/roadmap-archive.md")]
+	.filter(Boolean)
+	.join("\n");
 if (roadmap && !roadmap.includes("P0 — Model control, layer by layer")) {
-	findings.push("document/roadmap.md is missing the model-control P0 phase");
+	findings.push("document/roadmap.md/archive is missing the model-control P0 phase");
 }
 const ledger = await read("document/requirements-ledger.md");
 if (ledger && !ledger.includes("| REQ-152 |")) {

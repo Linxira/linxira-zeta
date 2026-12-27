@@ -42,7 +42,7 @@ import { adaptFromReactOrNativeKeyEvent } from "@/util/keyutil";
 import zetaLogoUrl from "@/app/asset/logo.svg?url";
 import { useI18n, type MessageKey } from "../../../../i18n";
 import { tspComponent } from "./components";
-import { MarkdownView, linkAttrs, safeHref, spanClasses } from "./markdown";
+import { MarkdownView, MarkdownCopyButton, linkAttrs, safeHref, spanClasses } from "./markdown";
 import { MathTex } from "./math";
 import {
 	ANNOTATOR_FEATURE,
@@ -1174,6 +1174,7 @@ function MdNodeView({ node, ctx }: NodeProps) {
 					error: ctx.tt("tsp.mermaid.error"),
 				}}
 			/>
+			<MarkdownCopyButton text={asString(props.text)} visible={props.stream !== true} />
 		</div>
 	);
 }

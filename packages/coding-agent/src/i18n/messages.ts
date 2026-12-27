@@ -2340,6 +2340,9 @@ export interface Messages {
 	bmSkillListingFmt: string; // Skill listing: %s., %s = on|off
 	cmdShakeAcp: string;
 	cmdMemoryAcp: string;
+	cmdChat: string;
+	cmdRole: string;
+	cmdBind: string;
 	cmdCdAcp: string;
 	cmdMoveAcp: string;
 	cmdAddDirAcp: string;

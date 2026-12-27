@@ -16,6 +16,8 @@ interface PointerWindow {
 	readonly rows: number;
 	/** Actual visible document rows, excluding padding, indicator and dock. */
 	readonly content: number;
+	/** Fixed screen rows above the transcript window (header/tabs/corner toggle). */
+	readonly headerRows: number;
 	readonly scrollbar: boolean;
 }
 
@@ -332,8 +334,9 @@ export class TranscriptPointer {
 	}
 
 	/** Continue the existing press before hit-testing the current pointer location. */
-	capture(mouse: MouseEvent, row: number): boolean {
+	capture(mouse: MouseEvent, viewportRow: number): boolean {
 		if (!this.#view || (!this.#press && this.#grab === undefined)) return false;
+		const row = viewportRow - this.#view.headerRows;
 		if (mouse.action === "press" && !mouse.button.startsWith("wheel-")) {
 			this.reset(); // A new press without a release supersedes the previous gesture.
 			return false;
@@ -365,9 +368,10 @@ export class TranscriptPointer {
 	}
 
 	/** A report not consumed by a widget or layer. Only unmodified left presses start a drag; a right press copies a selection. */
-	input(mouse: MouseEvent, row: number): void {
+	input(mouse: MouseEvent, viewportRow: number): void {
 		const view = this.#view;
 		if (!view || mouse.action !== "press") return;
+		const row = viewportRow - view.headerRows;
 		if (mouse.button === "right") {
 			// No selection: nothing to copy and no toast. A right press never starts a drag or moves the selection.
 			if (this.#active) this.copy();

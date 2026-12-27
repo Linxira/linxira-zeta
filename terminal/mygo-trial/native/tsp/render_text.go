@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 	"github.com/egoist/mygo/ui/syntax"
 
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/i18n"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/widgets"
 )
@@ -149,7 +150,15 @@ func (rc *renderContext) elImageSource(raw string) ui.ImageSource {
 	return nil
 }
 
+func (rc *renderContext) copyText(text string) {
+	if text == "" || rc.opts.OnCopy == nil {
+		return
+	}
+	rc.opts.OnCopy(text)
+}
+
 func (rc *renderContext) mermaidBlock(b *markdown.CodeBlockView) {
+	code := strings.TrimRight(b.Code(), "\n")
 	ui.Column().Style(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS),
 		s.Padding(spaceSM), s.Radius(radiusMD), s.Background(codeBg),
@@ -158,8 +167,13 @@ func (rc *renderContext) mermaidBlock(b *markdown.CodeBlockView) {
 		ui.Row().Style(rowCenterStyle).Children(func() {
 			ui.Text("Mermaid diagram").Style(s.Of(monoSmallStyle, s.FontWeight(s.Semibold)))
 			ui.Text("source").Style(smallMutedStyle)
+			if rc.opts.OnCopy != nil {
+				label := rc.t(i18n.TspCopySource)
+				ui.Button(label).Style(buttonQuietStyle, buttonSmallStyle).Label(label).
+					OnClick(func() { rc.copyText(code) })
+			}
 		})
-		ui.Text(func() string { return strings.TrimRight(b.Code(), "\n") }).
+		ui.Text(func() string { return code }).
 			Style(s.Of(monoSmallStyle, s.NoWrap(true)))
 	})
 }
@@ -183,17 +197,27 @@ func (rc *renderContext) mathBlock(tex string, display bool) {
 func (rc *renderContext) mdView(n *Node) {
 	props := n.Props
 	text := asString(props["text"])
+	streaming := asBoolOr(props["stream"], false)
 	opts := rc.markdownOptions(n)
-	var viewEl ui.Element
-	if asBoolOr(props["stream"], false) {
-		opts.Reveal = &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
-		viewEl = markdown.Stream(text, false, opts).Element
-	} else {
-		viewEl = markdown.View(text, opts).Element
-	}
-	viewEl = viewEl.Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch))))
-	viewEl = rc.applyNodeMeta(n, viewEl, firstString(props["aria"], props["title"]), true)
-	_ = viewEl
+	root := ui.Column().Style(rc.styleFor(n, s.Of(
+		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS),
+	)))
+	root = rc.applyNodeMeta(n, root, firstString(props["aria"], props["title"]), true)
+	root.Children(func() {
+		if streaming {
+			opts.Reveal = &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
+			markdown.Stream(text, false, opts)
+		} else {
+			view := markdown.View(text, opts)
+			view.Element.Style(s.Of(s.Direction(s.Vertical), s.Align(s.Stretch)))
+		}
+		if !streaming && strings.TrimSpace(text) != "" && rc.opts.OnCopy != nil {
+			ui.Row().Style(s.Of(s.Direction(s.Horizontal), s.Justify(s.End), s.Width(s.Fill))).Children(func() {
+				label := rc.t(i18n.TspCopyMarkdown)
+				ui.Button(label).Style(buttonSmallStyle).Label(label).OnClick(func() { rc.copyText(text) })
+			})
+		}
+	})
 }
 
 func (rc *renderContext) docView(n *Node) {

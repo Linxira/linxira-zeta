@@ -641,6 +641,56 @@
     min-width: 0;
 }
 
+.tsp-md-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 2px;
+}
+
+.tsp-md-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+    margin-top: 4px;
+}
+
+.tsp-md-copy {
+    appearance: none;
+    border: 1px solid var(--border-color);
+    border-radius: var(--tsp-radius);
+    background: transparent;
+    color: var(--grey-text-color);
+    cursor: pointer;
+    font: inherit;
+    font-size: 11px;
+    line-height: 1.4;
+    padding: 2px 6px;
+}
+
+.tsp-md-copy:hover {
+    color: var(--main-text-color);
+    background: var(--block-bg-color);
+}
+
+.tsp-md-copy[data-state="copied"] {
+    color: var(--success-color);
+}
+
+.tsp-md-copy[data-state="failed"] {
+    color: var(--error-color);
+}
+
+.tsp-md-svg-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tsp-md-svg-card .tsp-md-svg {
+    margin: 0.55em 0 0;
+}
+
 .tsp-md {
     min-width: 0;
     line-height: 1.55;

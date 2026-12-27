@@ -179,9 +179,13 @@ func (a *App) openInZetaIDE(path string) bool {
 	return true
 }
 
-// findZetaIDEBinary returns the bundled zetaide beside the current executable
-// first (packaging places zetaide.exe/zetaide there), falling back to PATH.
+// findZetaIDEBinary returns the active managed zetaide first, then the bundled
+// zetaide beside the current executable (packaging places zetaide.exe/zetaide
+// there), falling back to PATH.
 func findZetaIDEBinary(exeDir string, lookPath func(string) (string, error)) string {
+	if managed := managedActiveToolPath("zetaide"); managed != "" {
+		return managed
+	}
 	names := []string{"zetaide", "zetaide.exe"}
 	if runtime.GOOS == "windows" {
 		names = []string{"zetaide.exe", "zetaide"}

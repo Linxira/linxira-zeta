@@ -28,6 +28,12 @@ import { handleTeamSubcommand } from "../team/config-ops";
 import { cfgLanguage } from "../zeta-settings";
 import { restoreDetachedDraft } from "./helpers/draft";
 import { commandConsumed, usage } from "./helpers/parse";
+import {
+	bindPersonalHarnessRepository,
+	enterPersonalHarnessChat,
+	personalHarnessChatAllowedTools,
+	switchPersonalHarnessRole,
+} from "../personal-harness";
 import type { ParsedSlashCommand, SlashCommandRuntime, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
 
 /**
@@ -128,6 +134,53 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		subcommandOptional: true,
 		allowArgs: true,
 		handle: handleDesignCommand,
+	},
+	{
+		name: "chat",
+		description: () => M.cmdChat,
+		acpDescription: () => M.cmdChat,
+		acpInputHint: "[message]",
+		inlineHint: "[message]",
+		allowArgs: true,
+		handle: async (command, runtime) => {
+			const result = await enterPersonalHarnessChat(runtime.session);
+			const tools = personalHarnessChatAllowedTools(runtime.settings).join(", ");
+			const prompt = command.args.trim();
+			await runtime.output(
+				result.changed
+					? `Personal Harness chat surface active (tools: ${tools}).`
+					: `Personal Harness chat surface already active (tools: ${tools}). Use /bind <repo> to return to Coding Agent.`,
+			);
+			return prompt ? { prompt } : commandConsumed();
+		},
+	},
+	{
+		name: "role",
+		aliases: ["persona"],
+		description: () => M.cmdRole,
+		acpDescription: () => M.cmdRole,
+		acpInputHint: "[name|default|off]",
+		inlineHint: "[name|default|off]",
+		allowArgs: true,
+		handle: async (command, runtime) => {
+			const result = await switchPersonalHarnessRole(runtime.session, command.args);
+			await runtime.output(result.message);
+			return result.ok ? commandConsumed() : commandConsumed({ failed: true });
+		},
+	},
+	{
+		name: "bind",
+		description: () => M.cmdBind,
+		acpDescription: () => M.cmdBind,
+		acpInputHint: "<repo>",
+		inlineHint: "<repo>",
+		allowArgs: true,
+		handle: async (command, runtime) => {
+			if (!command.args.trim()) return usage("Usage: /bind <repo>", runtime);
+			const result = await bindPersonalHarnessRepository(runtime.session, command.args, runtime.changeCwd);
+			await runtime.output(result.message);
+			return result.ok ? commandConsumed() : commandConsumed({ failed: true });
+		},
 	},
 	{
 		name: "team",

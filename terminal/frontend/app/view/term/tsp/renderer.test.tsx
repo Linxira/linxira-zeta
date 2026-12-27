@@ -107,6 +107,22 @@ describe("TspSurface text and spans", () => {
 	});
 });
 
+describe("TspSurface rate", () => {
+	it("renders rate values and units like the terminal painter", () => {
+		const markup = render([
+			node("r1", "rate", { value: 42.34, unit: "tok/s", title: "Generation rate" }),
+			node("r2", "rate", { value: 142.5, unit: "tok/s" }),
+			node("r3", "rate", { value: 12.5, unit: "tok" }),
+		]);
+		expect(markup).toContain(">42.3</span>");
+		expect(markup).toContain(">143</span>");
+		expect(markup).not.toContain("42.34");
+		expect(markup).not.toContain("142.5");
+		expect(markup).toContain('title="Generation rate"');
+		expect(markup.match(/>tok\/s<\/span>/g)).toHaveLength(3);
+	});
+});
+
 describe("TspSurface turn footer", () => {
 	it("renders the turn footer row with its exact title, metrics and Copy action", () => {
 		const markup = render([

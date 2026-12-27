@@ -146,9 +146,16 @@ export function startScreenMeta(facts: StatusFacts | undefined): StartScreenMeta
 			: (facts.thinkingLevel ?? "off")
 		: undefined;
 	let mode: string | undefined;
-	if (facts?.plan?.enabled || facts?.plan?.paused) mode = facts.plan.paused ? "Plan (paused)" : "Plan";
-	else if (facts?.prewalk) mode = "Prewalk";
-	else if (facts?.goal?.enabled || facts?.goal?.paused) mode = "Goal";
+	if (facts?.plan?.enabled || facts?.plan?.paused) {
+		const planLabel =
+			facts.plan.workflow === "ultra"
+				? "Ultra Plan"
+				: facts.plan.workflow === "iterative"
+					? "Iterative Plan"
+					: "Plan";
+		mode = facts.plan.paused ? `${planLabel} (paused)` : planLabel;
+	} else if (facts?.prewalk) mode = "Prewalk";
+	else if (facts?.goal?.enabled || facts?.goal?.paused) mode = facts.goal.origin === "plan" ? "Plan → Goal" : "Goal";
 	else if (facts?.team) mode = "Team";
 	else if (facts?.vibe) mode = "Vibe";
 	else if (facts?.loop) mode = "Loop";

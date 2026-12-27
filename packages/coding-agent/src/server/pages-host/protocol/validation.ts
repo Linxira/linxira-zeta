@@ -583,7 +583,7 @@ export function parseOperatorStateSnapshot(value: unknown): OperatorStateSnapsho
 
 	if (input.plan !== undefined) {
 		const plan = record(input.plan, "$snapshot.snapshot.plan");
-		exactKeys(plan, ["status", "planReference", "title", "body"], "$snapshot.snapshot.plan");
+		exactKeys(plan, ["status", "planReference", "title", "body", "workflow", "objective"], "$snapshot.snapshot.plan");
 		if (!["off", "active", "paused", "review"].includes(plan.status as string)) {
 			throw new ContractValidationError("unsupported plan status", "$snapshot.snapshot.plan.status");
 		}
@@ -591,16 +591,26 @@ export function parseOperatorStateSnapshot(value: unknown): OperatorStateSnapsho
 		if (plan.title !== undefined)
 			boundedInteractionString(plan.title, "$snapshot.snapshot.plan.title", INTERACTION_LIMITS.TITLE_MAX_CHARS);
 		if (plan.body !== undefined) boundedInteractionString(plan.body, "$snapshot.snapshot.plan.body", 32 * 1024);
+		if (plan.workflow !== undefined && !["parallel", "iterative", "ultra"].includes(plan.workflow as string)) {
+			throw new ContractValidationError("unsupported plan workflow", "$snapshot.snapshot.plan.workflow");
+		}
+		optionalString(plan.objective, "$snapshot.snapshot.plan.objective");
 	}
 	if (input.goal !== undefined) {
 		const goal = record(input.goal, "$snapshot.snapshot.goal");
-		exactKeys(goal, ["status", "objective", "tokenBudget", "tokensUsed"], "$snapshot.snapshot.goal");
+		exactKeys(goal, ["status", "objective", "tokenBudget", "tokensUsed", "origin"], "$snapshot.snapshot.goal");
 		if (!["off", "active", "paused", "complete"].includes(goal.status as string)) {
 			throw new ContractValidationError("unsupported goal status", "$snapshot.snapshot.goal.status");
 		}
 		optionalString(goal.objective, "$snapshot.snapshot.goal.objective");
 		if (goal.tokenBudget !== undefined) nonNegativeInteger(goal.tokenBudget, "$snapshot.snapshot.goal.tokenBudget");
 		if (goal.tokensUsed !== undefined) nonNegativeInteger(goal.tokensUsed, "$snapshot.snapshot.goal.tokensUsed");
+		if (goal.origin !== undefined && goal.origin !== "plan") {
+			throw new ContractValidationError(
+				'unsupported goal origin (expected "plan")',
+				"$snapshot.snapshot.goal.origin",
+			);
+		}
 	}
 	if (input.vibe !== undefined) {
 		const vibe = record(input.vibe, "$snapshot.snapshot.vibe");

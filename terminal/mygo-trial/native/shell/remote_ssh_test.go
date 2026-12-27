@@ -461,6 +461,7 @@ func TestRemoteSSHRemoveAsksForConfirmationThenUsesScope(t *testing.T) {
 	if got := strings.Join(<-calls, " "); got != "remote remove prod --scope project" {
 		t.Fatalf("remove argv = %q", got)
 	}
+	waitForShellTestUI(t, tt, "remove dialog close", func() bool { return app.remoteSSHRemove.Peek().Name == "" })
 	if app.remoteSSHRemove.Peek().Name != "" {
 		t.Fatal("remove dialog stayed open after success")
 	}

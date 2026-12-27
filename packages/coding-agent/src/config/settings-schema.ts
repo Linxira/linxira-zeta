@@ -740,6 +740,17 @@ export const SETTINGS_SCHEMA = {
 			options: "runtime",
 		},
 	},
+	"composer.tokenRate": {
+		type: "boolean",
+		default: false,
+		ui: {
+			tab: "appearance",
+			group: "Composer",
+			label: "Generation Rate",
+			description:
+				"Show a live generation tok/s readout: on the working row next to the session title, or in the editor bar right after the thinking level, where the last reading stays between turns. Estimated from streamed deltas and corrected by the provider's billed output count as each message completes.",
+		},
+	},
 
 	// Status line
 	"statusLine.preset": {
@@ -1270,16 +1281,17 @@ export const SETTINGS_SCHEMA = {
 	},
 	"tui.titleSpinner": {
 		type: "enum",
-		values: ["braille", "pulse", "dots", "line"] as const,
-		default: "braille",
+		values: ["centered", "braille", "pulse", "dots", "line"] as const,
+		default: "centered",
 		ui: {
 			tab: "appearance",
 			group: "Display",
 			label: "Terminal Title Spinner",
 			description:
-				"Glyph set for the working-state spinner in the terminal title — braille sweep, filling moon, single-dot cycle, or ASCII-safe line",
+				"Glyph set for the working-state spinner in the terminal title — centered braille, braille sweep, filling moon, single-dot cycle, or ASCII-safe line",
 			options: [
-				{ value: "braille", label: "Braille", description: "Classic ⠋⠙⠹ sweep (default)" },
+				{ value: "centered", label: "Centered", description: "Centered braille dots (default)" },
+				{ value: "braille", label: "Braille", description: "Classic ⠋⠙⠹ sweep" },
 				{ value: "pulse", label: "Pulse", description: "Moon filling ○◑● then emptying" },
 				{ value: "dots", label: "Dots", description: "Single braille dots cycling" },
 				{ value: "line", label: "Line", description: "ASCII - \\ | / for fonts without braille coverage" },
@@ -1297,6 +1309,17 @@ export const SETTINGS_SCHEMA = {
 			label: "Terminal Hyperlinks",
 			description:
 				"Wrap paths and URLs in OSC 8 hyperlinks for terminal-native click-to-open (auto: detect support; off: never; always: unconditional)",
+		},
+	},
+	"tui.showLinkUrl": {
+		type: "boolean",
+		default: true,
+		ui: {
+			tab: "appearance",
+			group: "Display",
+			label: "Show Link URLs",
+			description:
+				"Show the target URL in parentheses after named Markdown links. Off hides it only where the label is an OSC 8 hyperlink; without terminal hyperlinks the suffix stays so the target remains visible",
 		},
 	},
 	"tui.mouse": {
@@ -2253,6 +2276,18 @@ export const SETTINGS_SCHEMA = {
 			group: "Startup & Updates",
 			label: "Quiet Startup",
 			description: "Skip welcome screen and startup status messages",
+		},
+	},
+
+	"startup.modelScopeNotice": {
+		type: "boolean",
+		default: false,
+		ui: {
+			tab: "interaction",
+			group: "Startup & Updates",
+			label: "Model Scope Notice",
+			description:
+				"List the models Ctrl+P cycles through on startup when --models or enabledModels scopes them. Quiet Startup still suppresses it",
 		},
 	},
 

@@ -2,6 +2,20 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.44
+
+- Personal Harness 表面（ADR-0216）：`/chat` 聊天盒（通用对话提示词，工具白名单 `web_search`/`read`/可选 `present`），`/role`/`/persona` 回放 `PERSONA.md` 或只读复用 Team persona，`/bind <repo>` 显式绑定仓库回到 Coding Agent；不新增 ModeId 或存储。
+- Ultra Plan 补齐（ADR-0217）：`/plan` 与 `/plan-ultra` 在 TUI/ACP/RPC/网关门禁/IM 入口共用同一个 headless handler；三套 workflow 差异表补齐；Plan → Goal 以 `origin: "plan"` 在状态栏/首屏/Pages Hub 可读。
+- Waiting 序列组件（ADR-0218）：`zeta.waiting` / `zeta.waiting.item` 两行起步、可展开全部后台 job，数据复用 `wakeSources` + async job 快照；TSP 字段 `jobId`/`description`/`artifact`/`expanded`/`project`。
+- 外部 agent catalog/broker/launcher（ADR-0214）：Codex/Claude/OpenCode/Antigravity 一等 ACP，OMP 可选，Pi/DeepSeek Harness/Gemini CLI 适配器；逐消息 Deny/Allow once/Always allow 并审计/可撤销；凭据按引用通过 AuthStorage/auth-broker/auth-gateway 解析，启动只注入私有 env；走现有 task/Team 闭环。
+- Zeta Terminal ACP catalog 与瘦身（ADR-0215/0219）：`agents.json` catalog、每 panel 选择、`initialize.authMethods` 协商认证、`secretstore` env 引用且不传 `os.Environ()`、显式确认的受管 npm 组件安装/卸载与回滚、`zetacode`/`zetaide` 从 npm 或 GitHub Release 原子自取（失败不留半装状态）。
+- Zeta Terminal ACP 面板与版本管理（ADR-0219）：MyGo 原生 ACP 面板与 React 面板共用 per-panel RPC，支持多 agent 选择、`available_commands_update` 命令条与独立关闭；Settings → Agents 受管工具速度/版本管理页覆盖 `zetacode`/`zetaide` 与 ACP 组件；外部 adapter 原始 CLI 启动与 E2E fixture 修复。
+- 视觉回归修复：普通页面输入框恢复原背景（仅首屏使用 `selectedBg`）；鼠标选择/复制扣除顶部 header 行；composer info 测试不再 skip。
+- TSP/终端复制：Markdown 内容块在渲染体之外提供整块 Copy；React TSP renderer 的 SVG 块提供 source/SVG/PNG/JPG、Mermaid 提供 source/SVG/PNG/JPG；MyGo native renderer 提供 Markdown 整块 Copy、Mermaid Copy source 与 SVG Copy SVG 源，二者均接入剪贴板并补齐中英文文案与回归测试。
+- 状态栏死配置清理：预设与自定义默认移除无渲染的 `team` 段，默认预设恢复 `collab`；`team`/`collab` 段在自定义状态下可正常渲染。
+- TUI 图像与侧栏合成修复：全屏溢出时保留锚定 SIXEL/iTerm2 图像序列，侧栏后缀改为在图像恢复序列前合成，避免图片空白与侧栏文字压到正文区域。
+- Terminal PTY 启动网格修复：视图在 wavesrv shell controller 尚未就绪时上报的 termsize 不再丢失/锁存；失败后按退避后台重试最新尺寸，`controllerresync` 与 resize 串行校正，避免 PTY 停在默认 `80x24` 导致 nushell 等 shell 在 24 行后停止刷新、右侧提示错位。
+
 ### Zeta 1.5.42
 
 - 输入框背景：status band / Claude Code / Pi / borderless / top-rule 形状的 prompt 行统一铺主题 `selectedBg` 灰底，`field`/`rail` 同步；输入位置不再和终端背景混在一起。

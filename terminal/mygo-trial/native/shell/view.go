@@ -256,6 +256,11 @@ func (a *App) renderShellContent() {
 					a.renderGitDock()
 				})
 			})
+			ui.Show(a.agentPanelOpen, func() {
+				ui.Column().Style(agentDockStyle).Children(func() {
+					a.renderAgentDock()
+				})
+			})
 			a.renderRightRail()
 		})
 		a.renderHelpDialog()
@@ -685,6 +690,7 @@ func (a *App) renderRightRail() {
 			_ = a.Snapshot.Get()
 			_ = a.focusedNode.Get()
 			gitOpen := a.gitPaneOpen.Get()
+			agentOpen := a.agentPanelOpen.Get()
 			settingsOpen := a.settingsDialogOpen.Get()
 			view, meta := a.focusedBlockViewMeta()
 			followCwd := false
@@ -706,6 +712,7 @@ func (a *App) renderRightRail() {
 				view == "processviewer", func() {
 					a.createBlockOfView("processviewer")
 				})
+			widgets.RailButton(widgets.Icons.Sparkle, a.t(i18n.RailAgent), a.t(i18n.AgentPanelOpen), agentOpen, a.toggleAgentPanel)
 			widgets.RailButton(widgets.Icons.Commit, a.t(i18n.RailGit), a.t(i18n.RailGit), gitOpen, func() {
 				a.toggleGitPane("changes")
 			})

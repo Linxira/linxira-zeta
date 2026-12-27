@@ -240,6 +240,12 @@ export interface TspCommonProps {
 	};
 	/** Addressed action used by the host's dialog close control. */
 	closeAction?: TspAction;
+	/** Waiting sequence (`zeta.waiting`, `zeta.waiting.item`) facts. */
+	jobId?: string;
+	description?: string;
+	artifact?: string;
+	expanded?: boolean;
+	project?: string;
 	title?: string;
 	/** Accessible name for icon-only or visual-only nodes. */
 	aria?: string;

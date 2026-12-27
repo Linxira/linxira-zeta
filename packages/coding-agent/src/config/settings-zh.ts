@@ -304,6 +304,11 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "编辑栏形状",
 		description: "编辑栏和状态行的视觉布局",
 	},
+	"composer.tokenRate": {
+		label: "生成速率",
+		description:
+			"显示实时生成 tok/s 读数：位于会话标题旁的工作行，或编辑栏中思考级别之后；轮次之间保留上次读数。依据流式增量估算，并在每条消息完成时按服务商的计费输出数校正",
+	},
 	"composer.recallClearedDrafts": {
 		label: "找回已清除的草稿",
 		description: "用 Ctrl+C 清除的草稿在退出前仍可通过本地上/下方向键找回；关闭后影响后续清除操作",
@@ -624,7 +629,12 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	},
 	"tui.titleSpinner": {
 		label: "终端标题加载符",
-		description: "终端标题中工作状态加载符使用的字形集——盲文扫掠、月相填充、单点循环或 ASCII 安全线条",
+		description: "终端标题中工作状态加载符使用的字形集——居中盲文、盲文扫掠、月相填充、单点循环或 ASCII 安全线条",
+	},
+	"tui.showLinkUrl": {
+		label: "显示链接地址",
+		description:
+			"在命名 Markdown 链接后以括号显示目标 URL。关闭仅在标签是 OSC 8 超链接时隐藏；没有终端超链接时仍保留后缀以便看见目标",
 	},
 	"tui.hyperlinks": {
 		label: "终端超链接",
@@ -986,6 +996,10 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"startup.quiet": {
 		label: "静默启动",
 		description: "跳过欢迎界面和启动状态消息",
+	},
+	"startup.modelScopeNotice": {
+		label: "模型范围提示",
+		description: "当 --models 或 enabledModels 限定范围时，在启动时列出 Ctrl+P 循环的模型。静默启动仍会抑制它",
 	},
 	"startup.showSplash": {
 		label: "显示启动画面",
@@ -3070,6 +3084,10 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	"tui.vimStartMode::normal": {
 		label: "普通",
 		description: "从 Vim 命令开始；按 i、a、o 等进入输入",
+	},
+	"tui.titleSpinner::centered": {
+		label: "居中盲文",
+		description: "居中盲文点（默认）",
 	},
 	"tui.titleSpinner::braille": {
 		label: "盲文",

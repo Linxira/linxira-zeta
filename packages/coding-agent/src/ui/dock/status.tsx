@@ -20,6 +20,7 @@
 import { type Accessor, computed, type JSXNode, signal } from "@linxiraos/pi-tui";
 import "../styles/dock";
 import { TodoChecklist, type TodoHudModel } from "./todo";
+import { WaitingSequence, type WaitingSpec } from "./waiting";
 import { RetryHint, WorkingRow, type WorkingSpec } from "./working";
 
 /** What occupies the status row. */
@@ -57,6 +58,14 @@ export function backgroundSpec(run: BackgroundRun): WorkingSpec {
 /** What the activity line shows; the controller feeds it. */
 export class StatusHudModel {
 	readonly row = signal<StatusRow | undefined>(undefined);
+	/** The expandable waiting sequence shown while the run is paused on background jobs. */
+	readonly waiting = signal<WaitingSpec | undefined>(undefined);
+	/** Whether the waiting sequence shows every job or only the primary (2-line) row. */
+	readonly waitingExpanded = signal(false);
+	/** Key hint shown on the waiting sequence; undefined hides the stop hint. */
+	readonly waitingInterruptKey = signal<string | undefined>(undefined);
+	/** True while a maintenance/compaction/retry row holds the activity line; waiting returns when it clears. */
+	readonly waitingSuppressed = signal(false);
 	readonly background = new BackgroundCompactionModel();
 	/** Terminal only: the idle stand-in for the working row's trailer, already styled (`⚡ 41.2 tok/s`). */
 	readonly idleTrailer = signal<string | undefined>(undefined);
@@ -73,6 +82,18 @@ export class StatusHudModel {
 		this.todo = todo;
 	}
 
+	/** Whether the expandable waiting sequence (not a plain working label) holds the activity row. */
+	readonly waitingVisible: Accessor<boolean> = () => {
+		if (this.waitingSuppressed()) return false;
+		const waiting = this.waiting();
+		return waiting !== undefined && waiting.jobs.length > 0;
+	};
+
+	/** Fold/unfold the waiting sequence between the primary job and all running jobs. */
+	toggleWaiting(): void {
+		this.waitingExpanded.set(!this.waitingExpanded.peek());
+	}
+
 	/** The row shown: the status row, else a background compaction in view (reactive). */
 	readonly current: Accessor<StatusRow | undefined> = computed(() => {
 		const row = this.row();
@@ -83,6 +104,7 @@ export class StatusHudModel {
 
 	/** Whether the text terminal's status row draws anything (the editor gap closes under it). */
 	readonly occupied: Accessor<boolean> = () =>
+		this.waitingVisible() ||
 		this.current() !== undefined ||
 		this.idleTrailer() !== undefined ||
 		(this.todo?.compact() === true && this.todo.window() !== undefined);
@@ -91,9 +113,21 @@ export class StatusHudModel {
 /** See the module docs. */
 export function StatusHud(props: { readonly model: StatusHudModel }): JSXNode {
 	const model = props.model;
+	const waiting = (
+		<WaitingSequence
+			spec={() => {
+				const current = model.waiting();
+				return current ? { ...current, expanded: model.waitingExpanded() } : undefined;
+			}}
+			onToggle={() => model.toggleWaiting()}
+			interruptKey={model.waitingInterruptKey()}
+			onInterrupt={() => model.onInterrupt?.()}
+		/>
+	);
 	const status = (
 		<col key="status" role="zeta.hud.status">
 			{() => {
+				if (model.waitingVisible()) return waiting;
 				const row = model.current();
 				if (!row) return undefined;
 				return row.kind === "working" ? (
@@ -105,7 +139,7 @@ export function StatusHud(props: { readonly model: StatusHudModel }): JSXNode {
 		</col>
 	);
 	const caption = (): JSXNode => {
-		const text = model.current() ? undefined : model.trayCaption();
+		const text = model.waitingVisible() || model.current() ? undefined : model.trayCaption();
 		return (
 			text !== undefined && <text key="caption" role="zeta.tray.caption" text={text} wrap="none" truncate="end" />
 		);
@@ -114,6 +148,7 @@ export function StatusHud(props: { readonly model: StatusHudModel }): JSXNode {
 	return (
 		<row
 			role={() =>
+				model.waitingVisible() ||
 				model.current() !== undefined ||
 				model.trayCaption() !== undefined ||
 				model.todo?.window() !== undefined ||
@@ -125,7 +160,7 @@ export function StatusHud(props: { readonly model: StatusHudModel }): JSXNode {
 			gap="sm"
 			term={{ status: model, role: "zeta.hud.activity" }}
 		>
-			{() => model.current() !== undefined && status}
+			{() => (model.waitingVisible() || model.current() !== undefined) && status}
 			{caption}
 			{todo}
 		</row>

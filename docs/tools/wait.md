@@ -30,6 +30,12 @@
 
 ## Related surfaces
 
+- While a yielded run is paused on background jobs, the activity row shows the
+  expandable waiting sequence (`zeta.waiting`): `⎋ Waiting for background job
+  <id>` plus `└─ ⟳ Running <description> ▸ <artifact>` and a project/session
+  title, expanding to every running job through the shared `waiting.toggle`
+  action. It is fed by `session.wakeSources` and the async-job snapshot; the
+  existing `wait`/`jobs` and tray/card states stay unchanged.
 - `read proc://` lists caller-visible jobs and project services; `read proc://<id>` inspects state/output without consuming delivery.
 - `write proc://<id>/kill` cancels a job or owned subagent, or stops a service; send empty `content`. Bare `proc://<id>` writes send stdin only to a service, including empty input.
 - `write agent://<id>` sends a peer message; `agent://all` broadcasts to visible live peers from the main agent only. Bare `read history://` discovers registered agent transcripts. The final result of a subagent is delivered to its parent automatically.

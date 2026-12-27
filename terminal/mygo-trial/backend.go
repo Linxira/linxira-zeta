@@ -85,11 +85,12 @@ func startBackendWithAgentDir(ctx context.Context, executable, dist, profile, ag
 	hideConsole(b.cmd)
 	b.cmd.Dir = filepath.Join(profile, "home")
 	env, err := buildBackendEnv(os.Environ(), backendLaunch{
-		Key:      b.key,
-		Dist:     dist,
-		Profile:  profile,
-		AgentDir: agentDir,
-		CLI:      os.Getenv("ZETACODE_PATH"),
+		Key:        b.key,
+		Dist:       dist,
+		Profile:    profile,
+		AgentDir:   agentDir,
+		CLI:        backendZetcodeOverride(),
+		BundledCLI: autoBundledZetcodePath,
 	})
 	if err != nil {
 		return nil, err
@@ -152,13 +153,16 @@ func startBackendWithAgentDir(ctx context.Context, executable, dist, profile, ag
 
 // backendLaunch carries resolved inputs for buildBackendEnv. AgentDir and CLI
 // hold the explicit trial choices; empty values fall back to the shared user
-// agent store and the inherited ZETACODE_PATH respectively.
+// agent store and the inherited ZETACODE_PATH respectively. BundledCLI is the
+// host-injected sidecar path, forwarded separately so managed active versions
+// still resolve ahead of it.
 type backendLaunch struct {
-	Key      string
-	Dist     string
-	Profile  string
-	AgentDir string
-	CLI      string
+	Key        string
+	Dist       string
+	Profile    string
+	AgentDir   string
+	CLI        string
+	BundledCLI string
 }
 
 // buildBackendEnv applies the trial profile overrides to an ambient environment.
@@ -196,6 +200,16 @@ func buildBackendEnv(base []string, launch backendLaunch) ([]string, error) {
 		// of the PATH entry. Packaged builds keep acp.BundledZetcode() first
 		// when no ZETACODE_PATH is set.
 		overrides = append(overrides, "ZETACODE_PATH="+cli)
+	} else if strings.TrimSpace(launch.BundledCLI) != "" {
+		// The host exported ZETACODE_PATH for its own sidecar; clear it for
+		// wavesrv so it does not look like an explicit user override.
+		overrides = append(overrides, "ZETACODE_PATH=")
+	}
+	if bundled := strings.TrimSpace(launch.BundledCLI); bundled != "" {
+		// The host-injected sidecar stays available to wavesrv without looking
+		// like an explicit ZETACODE_PATH override, so a managed active version
+		// still resolves ahead of the bundled CLI.
+		overrides = append(overrides, "ZETA_TERMINAL_BUNDLED_ZETACODE_PATH="+bundled)
 	}
 	return withEnvOverrides(base, overrides), nil
 }

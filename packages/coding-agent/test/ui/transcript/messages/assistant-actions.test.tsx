@@ -161,6 +161,36 @@ test("one Copy glyph and one trailing Fork glyph run copy-answer and fork-turn",
 	});
 });
 
+test("footer Copy uses the whole-turn text when the summary carries it", () => {
+	const message = reply("Only the post-tool tail");
+	const seen: { act: string; copyText?: string }[] = [];
+	createRoot(dispose => {
+		try {
+			const node = single(
+				<AssistantMessageBlock
+					model={{
+						message,
+						finalized: true,
+						actions: true,
+						turnUsage: { ...SUMMARY, copyText: "Whole turn markdown\n\nOnly the post-tool tail" },
+						onAction: (act, copyText) => seen.push({ act, copyText }),
+					}}
+				/>,
+			);
+			const term = createTestTerminal(() => ({ main: [node] }), { columns: 100, rows: 12, theme: THEME });
+			try {
+				const { row, copy } = footerRow(term);
+				term.mouse({ row, col: copy, button: "left", action: "press", mods: [] });
+				expect(seen).toEqual([{ act: "copy-answer", copyText: "Whole turn markdown\n\nOnly the post-tool tail" }]);
+			} finally {
+				term.dispose();
+			}
+		} finally {
+			dispose();
+		}
+	});
+});
+
 test("the footer and its telemetry show only on a completed, answered, non-rewound turn", () => {
 	const message = reply("Done.");
 	const finalized = signal(false);

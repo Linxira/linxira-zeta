@@ -74,8 +74,9 @@ Open Settings with the gear button at the bottom of the right widget rail (`Ctrl
 
 - **General**: start at login, close to tray, interface language and window layout (`window:layout`: Tiled, Sidebar or Studio; Floating and Dock are reserved).
 - **Appearance / Editor / Terminal**: native theme, editor and terminal behavior such as scrollback and inline images.
-- **Agent**: agent renderer (`tui` or `tsp`) and related Zeta Code options.
+- **Agent**: agent renderer (`tui` or `tsp`), ACP agent catalog with explicit Install/Uninstall of managed npm components, and related Zeta Code options.
 - **Models**: edits the agent files in `ZETA_CODING_AGENT_DIR` or `~/.zeta/agent`: `models.yml` as text and `.env` one row per key. Stored values are masked; **Replace** sets a new one. Untouched lines keep their bytes; **Save files** is atomic per file. `zetacode` and `serve` read the same files.
+- **Version Management**: quick entry from Settings to check updates and manage explicit versions of Zeta Code, Zeta IDE and Zeta Terminal; installs/activations are user-triggered, version-verified and rollback-safe.
 - **Settings**: raw `settings.json` access for advanced keys; only known keys are shown with labels in the regular sections.
 
 `app:language` accepts `en` or `zh-CN`; it applies to the native UI and tray, and is shared with configured agent sessions. `agent:renderer` selects `tui` or `tsp` for new agent panes. The built-in Help guide and welcome tutorial can be switched between English and Simplified Chinese. Native MyGo surfaces currently use opaque theme surfaces; window acrylic/translucency is disabled.
@@ -113,7 +114,7 @@ Open Settings with the gear button at the bottom of the right widget rail (`Ctrl
 - **Browser automation**: on Linux use an external Chromium/CDP browser; WebKitGTK automation is not available.
 - **Cwd shells**: shells without OSC 7 integration fall back to workspace/block cwd metadata; they do not invent a cwd.
 - **Resource limits**: hard CPU/memory caps are available only for local Linux (user systemd) and Windows (Job Object) terminals. macOS, SSH and WSL are read-only: the panel shows the reason and disables Apply. A Linux terminal that was started without a scope must be restarted once after saving a limit; the panel provides the restart action. These caps are operational limits, not a security sandbox.
-- **Package updates** are disabled in the current beta packaging line. Use the package manager or a new build to update.
+- **Package updates**: Terminal does not silently self-update. Use **Settings → Version Management** to check releases and explicitly stage/download updates or manage Zeta Code / Zeta IDE versions; finish Terminal updates through the installer or your package manager.
 - **Headless or remote sessions**: open files in the connected terminal or IDE; remote preview is not rendered natively.
 ## Help and feedback
 Open the user guide with `F1` (or from the workspace/Help menu). The **About Zeta Terminal** button in the guide shows version, build and platform information. Report Zeta Terminal issues to the Zeta maintainers at <https://github.com/Linxira-OS/linxira-zeta/issues>; do not report Zeta-specific issues to the upstream Wave Terminal project.

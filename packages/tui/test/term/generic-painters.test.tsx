@@ -110,6 +110,13 @@ describe("generic painters", () => {
 		expect(paint(KINDS.list!(), 30)).toEqual(["❯ alpha  first               1", "… 2 more"]);
 	});
 
+	test("rate formats one decimal below 100 and accepts tok or tok/s units", () => {
+		expect(paint(KINDS.rate!(), 20)).toEqual(["42.3 tok/s"]);
+		expect(paint(<rate value={42.34} unit="tok/s" />, 20)).toEqual(["42.3 tok/s"]);
+		expect(paint(<rate value={142.5} unit="tok/s" />, 20)).toEqual(["143 tok/s"]);
+		expect(paint(<rate value={42.34} />, 20)).toEqual(["42.3/s"]);
+	});
+
 	test("tree folds closed nodes", () => {
 		expect(paint(KINDS.tree!(), 30)).toEqual(["├─ ▾ src", "│  └─ a.ts", "└─ ▸ test"]);
 	});

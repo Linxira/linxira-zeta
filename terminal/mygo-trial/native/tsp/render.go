@@ -54,6 +54,9 @@ type RenderOptions struct {
 	// Locale selects the native message catalog for the renderer's own chrome.
 	// Empty reads as English.
 	Locale string
+	// OnCopy receives copied Markdown/Mermaid source text for the shell's
+	// clipboard. Nil hides copy actions.
+	OnCopy func(string)
 }
 
 // DocumentEqual compares two document snapshots by identity. The host

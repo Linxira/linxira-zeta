@@ -12,6 +12,8 @@
 
 import type mermaid from "mermaid";
 import { useEffect, useRef, useState } from "react";
+import { t as translate } from "../../../../i18n";
+import { copyPlainText, copySvgBitmap } from "./svg-clipboard";
 
 export interface MermaidLabels {
     readonly label: string;
@@ -43,8 +45,8 @@ function prefersDark(host: HTMLElement): boolean {
     return globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
 }
 
-/** Render `code` into `host`; returns false when Mermaid rejected the diagram. */
-async function renderInto(host: HTMLElement, code: string): Promise<boolean> {
+/** Render `code` into `host`; returns the sanitized SVG source, or null when Mermaid rejected the diagram. */
+async function renderInto(host: HTMLElement, code: string): Promise<string | null> {
     const mermaid = await loadMermaid();
     mermaid.initialize({
         startOnLoad: false,
@@ -59,29 +61,67 @@ async function renderInto(host: HTMLElement, code: string): Promise<boolean> {
     const id = `tsp-mermaid-${++diagramSequence}`;
     const { svg } = await mermaid.render(id, code);
     host.innerHTML = svg;
-    return true;
+    return svg;
+}
+
+function CopyAction({ label, onCopy }: { label: string; onCopy: () => Promise<void> | void }) {
+    const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+    const text =
+        state === "copied"
+            ? translate("tsp.markdown.copied")
+            : state === "failed"
+              ? translate("tsp.markdown.copyFailed")
+              : label;
+    return (
+        <button
+            type="button"
+            className="tsp-md-copy"
+            title={label}
+            aria-label={label}
+            data-state={state}
+            onClick={(event) => {
+                event.stopPropagation();
+                void Promise.resolve()
+                    .then(onCopy)
+                    .then(
+                        () => setState("copied"),
+                        () => setState("failed"),
+                    );
+            }}
+        >
+            {text}
+        </button>
+    );
 }
 
 /** A Mermaid fence with an escaped source fallback for SSR and errors. */
 export function MermaidDiagram({ code, labels }: MermaidDiagramProps) {
     const hostRef = useRef<HTMLDivElement>(null);
     const [state, setState] = useState<MermaidState>("loading");
+    const [svgMarkup, setSvgMarkup] = useState<string | undefined>(undefined);
     const label = labels?.label ?? "mermaid";
 
     useEffect(() => {
         const host = hostRef.current;
         if (!host || code.trim() === "") {
             setState("error");
+            setSvgMarkup(undefined);
             return;
         }
         let cancelled = false;
         setState("loading");
+        setSvgMarkup(undefined);
         void renderInto(host, code)
             .then((rendered) => {
-                if (!cancelled) setState(rendered ? "ready" : "error");
+                if (cancelled) return;
+                setSvgMarkup(rendered ?? undefined);
+                setState(rendered ? "ready" : "error");
             })
             .catch(() => {
-                if (!cancelled) setState("error");
+                if (!cancelled) {
+                    setSvgMarkup(undefined);
+                    setState("error");
+                }
             });
         return () => {
             cancelled = true;
@@ -105,6 +145,25 @@ export function MermaidDiagram({ code, labels }: MermaidDiagramProps) {
                 </pre>
             )}
             {state === "error" && labels ? <p className="tsp-md-mermaid-error">{labels.error}</p> : null}
+            <div className="tsp-md-actions">
+                <CopyAction label={translate("tsp.markdown.copySource")} onCopy={() => copyPlainText(code)} />
+                {svgMarkup ? (
+                    <>
+                        <CopyAction
+                            label={translate("tsp.markdown.copySvg")}
+                            onCopy={() => copyPlainText(svgMarkup)}
+                        />
+                        <CopyAction
+                            label={translate("tsp.markdown.copyPng")}
+                            onCopy={() => copySvgBitmap(svgMarkup, "image/png")}
+                        />
+                        <CopyAction
+                            label={translate("tsp.markdown.copyJpg")}
+                            onCopy={() => copySvgBitmap(svgMarkup, "image/jpeg")}
+                        />
+                    </>
+                ) : null}
+            </div>
         </figure>
     );
 }

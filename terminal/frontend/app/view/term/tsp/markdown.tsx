@@ -15,6 +15,7 @@ import { t as translate, useI18n } from "../../../../i18n";
 import { MathTex } from "./math";
 import { MermaidDiagram, type MermaidLabels } from "./mermaid";
 import type { TspSpan } from "./render-types";
+import { copyPlainText, copySvgBitmap } from "./svg-clipboard";
 
 /** URL schemes a rendered link may use. */
 const SAFE_PROTOCOLS: Readonly<Record<string, true>> = {
@@ -1766,6 +1767,79 @@ function CalloutBlock({
     );
 }
 
+function CopyActionButton({
+    label,
+    title,
+    onCopy,
+}: {
+    label: string;
+    title?: string;
+    onCopy: () => Promise<void> | void;
+}) {
+    const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+    const handleClick = (event: ReactMouseEvent) => {
+        event.stopPropagation();
+        void Promise.resolve()
+            .then(onCopy)
+            .then(
+                () => setState("copied"),
+                () => setState("failed"),
+            );
+    };
+    const text =
+        state === "copied"
+            ? translate("tsp.markdown.copied")
+            : state === "failed"
+              ? translate("tsp.markdown.copyFailed")
+              : label;
+    return (
+        <button
+            type="button"
+            className="tsp-md-copy"
+            title={title ?? label}
+            aria-label={title ?? label}
+            data-state={state}
+            onClick={handleClick}
+        >
+            {text}
+        </button>
+    );
+}
+
+function SvgBlockActions({ source, imageSource }: { source: string; imageSource?: string }) {
+    return (
+        <div className="tsp-md-actions">
+            <CopyActionButton label={translate("tsp.markdown.copySource")} onCopy={() => copyPlainText(source)} />
+            {imageSource !== undefined ? (
+                <>
+                    <CopyActionButton
+                        label={translate("tsp.markdown.copySvg")}
+                        onCopy={() => copyPlainText(imageSource)}
+                    />
+                    <CopyActionButton
+                        label={translate("tsp.markdown.copyPng")}
+                        onCopy={() => copySvgBitmap(imageSource, "image/png")}
+                    />
+                    <CopyActionButton
+                        label={translate("tsp.markdown.copyJpg")}
+                        onCopy={() => copySvgBitmap(imageSource, "image/jpeg")}
+                    />
+                </>
+            ) : null}
+        </div>
+    );
+}
+
+/** Copy the whole Markdown node from outside its rendered body. */
+export function MarkdownCopyButton({ text, visible = true }: { text: string; visible?: boolean }) {
+    if (!visible || text.trim() === "") return null;
+    return (
+        <div className="tsp-md-toolbar">
+            <CopyActionButton label={translate("tsp.markdown.copy")} onCopy={() => copyPlainText(text)} />
+        </div>
+    );
+}
+
 function MarkdownBlocks({
     blocks,
     marks,
@@ -1792,13 +1866,15 @@ function MarkdownBlocks({
                             );
                         }
                         return (
-                            <div
-                                key={key}
-                                className="tsp-md-svg"
-                                role="img"
-                                aria-label="inline SVG"
-                                dangerouslySetInnerHTML={{ __html: sanitized }}
-                            />
+                            <div key={key} className="tsp-md-svg-card">
+                                <div
+                                    className="tsp-md-svg"
+                                    role="img"
+                                    aria-label="inline SVG"
+                                    dangerouslySetInnerHTML={{ __html: sanitized }}
+                                />
+                                <SvgBlockActions source={block.text} imageSource={sanitized} />
+                            </div>
                         );
                     }
                     case "diff":

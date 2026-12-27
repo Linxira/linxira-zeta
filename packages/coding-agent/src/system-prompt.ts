@@ -32,6 +32,7 @@ import { loadSkills, type Skill } from "./extensibility/skills";
 import { InternalUrlRouter } from "./internal-urls/router";
 import type { SchemeHost } from "./internal-urls/types";
 import activeRepoContextTemplate from "./prompts/system/active-repo-context.md" with { type: "text" };
+import chatSurfaceTemplate from "./prompts/system/chat-surface.md" with { type: "text" };
 import customSystemPromptTemplate from "./prompts/system/custom-system-prompt.md" with { type: "text" };
 import defaultPersonality from "./prompts/system/personalities/default.md" with { type: "text" };
 import friendlyPersonality from "./prompts/system/personalities/friendly.md" with { type: "text" };
@@ -524,6 +525,14 @@ export function projectSystemPromptToolMetadata(
 	return metadata;
 }
 
+export type SystemPromptSurface = "coding" | "chat";
+
+/** A Personal Harness role simulation layer, sourced from PERSONA.md or a Team persona record. */
+export interface SystemPromptRolePersona {
+	readonly label: string;
+	readonly text: string;
+}
+
 export interface BuildSystemPromptOptions {
 	/** Custom system prompt (replaces default). */
 	customPrompt?: string;
@@ -531,6 +540,13 @@ export interface BuildSystemPromptOptions {
 	resolvedCustomPrompt?: string;
 	/** Raw Handlebars template rendered with the default prompt's live context. */
 	systemPromptTemplate?: string;
+	/**
+	 * Prompt surface: `coding` (default) or Personal Harness `chat`. The chat surface uses
+	 * the general conversation template and omits project rules/context.
+	 */
+	surface?: SystemPromptSurface;
+	/** Optional Personal Harness role simulation block appended after the workspace persona. */
+	rolePersona?: SystemPromptRolePersona;
 	/**
 	 * Compiled `systemPromptTemplates` setting, matched against `model`. The selected file replaces
 	 * only the bundled default and is read only then: explicit and discovered (`SYSTEM.md`/
@@ -743,6 +759,8 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	const {
 		customPrompt,
 		resolvedCustomPrompt: providedResolvedCustomPrompt,
+		surface = "coding",
+		rolePersona,
 		tools,
 		appendSystemPrompt,
 		inlineToolDescriptors: providedInlineToolDescriptors,
@@ -795,6 +813,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	const mountedCommands = providedMountedCommands.length > 0 ? providedMountedCommands : (options.xdevTools ?? []);
 	const toolCommandDocs = providedToolCommandDocs.length > 0 ? providedToolCommandDocs : (options.xdevDocs ?? "");
 	const inlineToolDescriptors = providedInlineToolDescriptors ?? false;
+	const chatSurface = surface === "chat";
 	const resolvedCwd = cwd ?? getProjectDir();
 	let resolvedSystemPromptTemplate = options.systemPromptTemplate;
 	let resolvedCustomPromptInput = providedResolvedCustomPrompt;
@@ -962,8 +981,8 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		resolvedCustomPrompt,
 		resolvedAppendPrompt,
 		systemPromptCustomization,
-		contextFiles,
-		skills,
+		loadedContextFiles,
+		loadedSkills,
 		workspaceTree,
 		activeRepoContext,
 		personalityBlock,
@@ -994,6 +1013,8 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		withDeadline("loadWorkspacePersona", workspacePersonaPromise, null),
 	]);
 	clearTimeout(deadlineTimer);
+	const contextFiles = chatSurface ? [] : loadedContextFiles;
+	const skills = chatSurface ? [] : loadedSkills;
 	const agentsMdFiles = noContextFiles
 		? []
 		: Array.from(new Set(workspaceTree.agentsMdFiles)).sort().slice(0, AGENTS_MD_LIMIT);
@@ -1128,7 +1149,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	];
 	const selectedTemplate = resolvedCustomPrompt
 		? customSystemPromptTemplate
-		: (resolvedSystemPromptTemplate ?? systemPromptTemplate);
+		: (resolvedSystemPromptTemplate ?? (chatSurface ? chatSurfaceTemplate : systemPromptTemplate));
 	const environment = getEnvironmentInfo();
 	const data = {
 		systemPromptCustomization: effectiveSystemPromptCustomization,
@@ -1199,10 +1220,13 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 			error: String(error),
 		});
 		resolvedSystemPromptTemplate = undefined;
-		rendered = prompt.renderTracked(systemPromptTemplate, data, sourceItems);
+		rendered = prompt.renderTracked(chatSurface ? chatSurfaceTemplate : systemPromptTemplate, data, sourceItems);
 	}
 	const systemPrompt = [rendered.text];
 	if (workspacePersona) systemPrompt.push(`## Persona (default workspace)\n\n${workspacePersona}`);
+	if (rolePersona?.text.trim()) {
+		systemPrompt.push(`## Persona (Personal Harness role: ${rolePersona.label})\n\n${rolePersona.text.trim()}`);
+	}
 	const sources = trackedSources(rendered, 0, sourceIdentities);
 	for (const prelude of evalPreludes) {
 		const guidance = prelude.guidance?.trim();
@@ -1212,14 +1236,22 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	// tree/roots, active repo) and session append text form one trailing
 	// `<project-context>` block after every static block, so sessions in
 	// different directories share the static prefix and the Anthropic head
-	// cache breakpoint lands right before this block.
-	const projectPrompt = trimTracked(
-		prompt.renderTracked(projectPromptTemplate, { ...data, activeRepoContext: activeRepoContextPrompt }, sourceItems),
-	);
+	// cache breakpoint lands right before this block. The chat surface keeps
+	// the conversation template free of repository/coding rules.
+	const projectPrompt = chatSurface
+		? { text: "", ranges: [] }
+		: trimTracked(
+				prompt.renderTracked(
+					projectPromptTemplate,
+					{ ...data, activeRepoContext: activeRepoContextPrompt },
+					sourceItems,
+				),
+			);
 	if (projectPrompt.text) {
 		sources.push(...trackedSources(projectPrompt, systemPrompt.length, sourceIdentities));
 		systemPrompt.push(projectPrompt.text);
 	}
+	if (chatSurface && resolvedAppendPrompt?.trim()) systemPrompt.push(resolvedAppendPrompt.trim());
 
 	// Claim delivery only when the rendered block 0 actually carries the tool-command
 	// catalog, so a template that references {{toolCommandDocs}} keeps mount-notice

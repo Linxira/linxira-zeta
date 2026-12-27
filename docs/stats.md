@@ -77,7 +77,7 @@ Each page revalidates when the live data version changes, so there is no
 manual refresh button. Tracking (`#/tracking`) is documented in
 [zeta-tracking.md](./zeta-tracking.md); Spotlight presents the shaping
 experiment metrics served by `/api/stats/spotlight` (see
-[settings.md](./settings.md#spotlight-experiment)).
+[settings.md](./settings-catalog-ui.md#spotlight-experiment)).
 
 ### Cost estimates and unpriced usage
 

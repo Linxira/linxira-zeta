@@ -220,6 +220,110 @@ func TestConnResizeSkipsUnchangedGrid(t *testing.T) {
 	}
 }
 
+func TestConnResizeRetriesAfterFailedRPC(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	rpc := &resizeFailingRPC{failures: 3}
+	c, err := NewConn(ConnConfig{
+		FileURL:   srv.URL + "/wave/file?name=term&zoneid=block-1",
+		BlockID:   "block-1",
+		RPC:       rpc,
+		PollDelay: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	if err := c.Resize(132, 43); err != nil {
+		t.Fatalf("Resize should buffer a transient controller failure: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	var calls int
+	var sizes []string
+	for {
+		calls, sizes = rpc.snapshot()
+		if len(sizes) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("termsize was never retried after controller became ready (calls=%d)", calls)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if calls != 4 || len(sizes) != 1 || !strings.Contains(sizes[0], `"cols":132,"rows":43`) {
+		t.Fatalf("after retries calls=%d sizes=%q, want 4 attempts and one 132x43 termsize", calls, sizes)
+	}
+	if err := c.Resize(132, 43); err != nil {
+		t.Fatalf("unchanged Resize after successful retry: %v", err)
+	}
+	time.Sleep(40 * time.Millisecond)
+	if calls, sizes = rpc.snapshot(); calls != 4 || len(sizes) != 1 {
+		t.Fatalf("unchanged Retry sent duplicate termsize: calls=%d sizes=%q", calls, sizes)
+	}
+
+	// A resync captured before layout carries the default grid; once the
+	// controller is attached, the current view grid must be applied.
+	resyncs := 0
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := c.ResyncWithGrid(ctx, func(context.Context) error {
+		resyncs++
+		return nil
+	}, 80, 24, func() (int, int) { return 132, 43 }); err != nil {
+		t.Fatalf("ResyncWithGrid stale payload: %v", err)
+	}
+	calls, sizes = rpc.snapshot()
+	if resyncs != 1 || calls != 5 || len(sizes) != 2 || !strings.Contains(sizes[1], `"cols":132,"rows":43`) {
+		t.Fatalf("after stale resync resyncs=%d calls=%d sizes=%q, want one extra 132x43 termsize", resyncs, calls, sizes)
+	}
+
+	// When the resync already used the current grid, do not send a duplicate
+	// termsize (it would deliver a second SIGWINCH on startup).
+	if err := c.ResyncWithGrid(ctx, func(context.Context) error {
+		resyncs++
+		return nil
+	}, 132, 43, func() (int, int) { return 132, 43 }); err != nil {
+		t.Fatalf("ResyncWithGrid current payload: %v", err)
+	}
+	calls, sizes = rpc.snapshot()
+	if resyncs != 2 || calls != 5 || len(sizes) != 2 {
+		t.Fatalf("after current resync resyncs=%d calls=%d sizes=%q, want no second termsize", resyncs, calls, sizes)
+	}
+}
+
+type resizeFailingRPC struct {
+	mu       sync.Mutex
+	failures int
+	calls    int
+	sizes    []string
+}
+
+func (f *resizeFailingRPC) ControllerInput(context.Context, string, []byte) error {
+	return nil
+}
+
+func (f *resizeFailingRPC) ControllerInputRaw(_ context.Context, _ string, extra map[string]any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.failures > 0 {
+		f.failures--
+		return errors.New("no terminal controller attached")
+	}
+	b, _ := json.Marshal(extra)
+	f.sizes = append(f.sizes, string(b))
+	return nil
+}
+
+func (f *resizeFailingRPC) snapshot() (int, []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls, append([]string(nil), f.sizes...)
+}
+
 func TestConnContinuesAfterResponseBodyEOF(t *testing.T) {
 	chunks := map[string]string{"": "first-", "0": "first-", "6": "second"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

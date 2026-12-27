@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import type { AgentMessage, AgentTool } from "@linxiraos/pi-agent-core";
 import type { AssistantMessage, ImageContent } from "@linxiraos/pi-ai";
 import * as AIError from "@linxiraos/pi-ai/error";
@@ -50,6 +51,7 @@ import { vocalizer } from "../../tts/vocalizer";
 import type { TranscriptBlock } from "../../ui/shell";
 import { fleetRowId } from "../../ui/fleet/types";
 import { toolEditMode } from "../../ui/tools/edit";
+import { waitingArtifact, waitingDescription } from "../../ui/dock/waiting";
 import { PREVIEW_LIMITS, previewLine, TRUNCATE_LENGTHS } from "../../utils/render-utils";
 import { type RunFlowStatus, setRunStatus } from "../../utils/run-status";
 import { reportProgramResume } from "../../utils/program-resume";
@@ -1461,6 +1463,7 @@ export class EventController {
 		// A new loop must not inherit a tool intent or an outside-work label.
 		if (this.#workingIntentCallId !== undefined || this.#showingAsyncWait) this.ctx.setWorkingMessage();
 		this.#showingAsyncWait = false;
+		this.#clearWaitingSequence();
 		this.#resetToolIntents();
 		this.#readToolCallArgs.clear();
 		this.#readToolCallAssistantComponents.clear();
@@ -2570,6 +2573,7 @@ export class EventController {
 	 */
 	markViewIdle(): void {
 		this.#stoppedWaiting = false;
+		this.#clearWaitingSequence();
 		this.ctx.clearWorking("turn");
 		setRunStatus({ state: "idle" });
 	}
@@ -2585,10 +2589,43 @@ export class EventController {
 	 */
 	showAsyncWait(): void {
 		const session = this.ctx.session;
-		if (this.ctx.viewSession !== session || !this.isAwaitingAsyncWork()) return;
+		if (this.ctx.viewSession !== session || !this.isAwaitingAsyncWork()) {
+			this.#clearWaitingSequence();
+			return;
+		}
 		this.#showingAsyncWait = true;
 		this.ctx.ensureWorkingRow();
-		this.ctx.setWorkingMessage(() => formatAsyncWaitLabel(session.wakeSources));
+		const sources = session.wakeSources;
+		const label = () => formatAsyncWaitLabel(session.wakeSources);
+		const running = session.getAsyncJobSnapshot()?.running ?? [];
+		const byId = new Map(running.map(job => [job.id, job]));
+		const jobs = (sources?.jobs ?? []).map(id => {
+			const job = byId.get(id);
+			return {
+				jobId: id,
+				description: job ? waitingDescription(job) : `job ${id}`,
+				artifact: job ? waitingArtifact(job) : `proc://${id}`,
+			};
+		});
+		if (jobs.length > 0) {
+			const project =
+				session.sessionManager.getSessionName() || path.basename(session.sessionManager.getCwd() || ".");
+			this.ctx.hud.status.waitingInterruptKey.set(this.ctx.maintenanceInterruptKey());
+			this.ctx.hud.status.waiting.set({ jobs, ...(project ? { project } : {}) });
+			// Keep the existing live label as the fallback for non-native rows/tests while the waiting
+			// sequence is the visible component; it reads wakeSources so a cancelled job disappears.
+			this.ctx.setWorkingMessage(label);
+			return;
+		}
+		this.ctx.hud.status.waiting.set(undefined);
+		if (sources !== undefined) this.ctx.setWorkingMessage(label);
+	}
+
+	#clearWaitingSequence(): void {
+		const status = this.ctx.hud.status;
+		status.waiting.set(undefined);
+		status.waitingExpanded.set(false);
+		status.waitingInterruptKey.set(undefined);
 	}
 
 	/**
@@ -2645,6 +2682,7 @@ export class EventController {
 		options?: { interrupted?: boolean },
 	): Promise<void> {
 		this.#showingAsyncWait = false;
+		this.#clearWaitingSequence();
 		this.#setTerminalProgress(false);
 		this.ctx.statusLine.markActivityEnd();
 		this.#lastAgentEndAt = Date.now();

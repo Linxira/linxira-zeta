@@ -2,11 +2,99 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { AgentService, type AgentCatalogEntry } from "@/store/services";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { t } from "../../i18n";
 
 interface AgentsSettingsProps {
     onClose?: () => void;
+    model?: AgentsSettingsModel;
+}
+
+function errorMessage(value: unknown): string {
+    return value instanceof Error ? value.message : String(value);
+}
+
+type ConfirmFn = (message: string) => boolean;
+
+function defaultConfirm(message: string): boolean {
+    return window.confirm(message);
+}
+
+/**
+ * State and explicit install/uninstall actions for the Agents settings page.
+ * Kept separate from the view so catalog loading, confirmation, and error
+ * handling are testable without a DOM.
+ */
+export class AgentsSettingsModel {
+    private agents: AgentCatalogEntry[] = [];
+    private busyId: string | null = null;
+    private error: string | null = null;
+    private listeners = new Set<() => void>();
+
+    subscribe = (listener: () => void): (() => void) => {
+        this.listeners.add(listener);
+        return () => {
+            this.listeners.delete(listener);
+        };
+    };
+
+    getAgents = (): AgentCatalogEntry[] => this.agents;
+
+    getBusyId = (): string | null => this.busyId;
+
+    getError = (): string | null => this.error;
+
+    load = async (): Promise<void> => {
+        this.error = null;
+        this.emit();
+        try {
+            const list = await AgentService.PanelAgents();
+            this.agents = Array.isArray(list) ? list : [];
+        } catch (err) {
+            this.error = errorMessage(err);
+        }
+        this.emit();
+    };
+
+    install = async (entry: AgentCatalogEntry, confirm: ConfirmFn = defaultConfirm): Promise<void> => {
+        if (!entry.installPackage) return;
+        const packageSpec = `${entry.installPackage}@${entry.installVersion ?? "latest"}`;
+        const ok = confirm(t("settings.agents.confirmInstall", { package: packageSpec }));
+        if (!ok) return;
+        this.busyId = entry.id;
+        this.error = null;
+        this.emit();
+        try {
+            await AgentService.PanelInstallAgentComponent(entry.id, true);
+        } catch (err) {
+            this.error = errorMessage(err);
+        } finally {
+            this.busyId = null;
+            this.emit();
+        }
+    };
+
+    uninstall = async (entry: AgentCatalogEntry, confirm: ConfirmFn = defaultConfirm): Promise<void> => {
+        const ok = confirm(t("settings.agents.confirmUninstall", { name: entry.installPackage ?? entry.name }));
+        if (!ok) return;
+        this.busyId = entry.id;
+        this.error = null;
+        this.emit();
+        try {
+            await AgentService.PanelUninstallAgentComponent(entry.id, true);
+        } catch (err) {
+            this.error = errorMessage(err);
+        } finally {
+            this.busyId = null;
+            this.emit();
+        }
+    };
+
+    private emit(): void {
+        for (const listener of this.listeners) {
+            listener();
+        }
+    }
 }
 
 /**
@@ -15,51 +103,19 @@ interface AgentsSettingsProps {
  * preinstalled and every action asks for confirmation first; the backend
  * performs version/platform validation and rollback-safe atomic replacement.
  */
-const AgentsSettings = ({ onClose }: AgentsSettingsProps) => {
-    const [agents, setAgents] = useState<AgentCatalogEntry[]>([]);
-    const [busy, setBusy] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
-
-    const refresh = () => {
-        AgentService.PanelAgents()
-            .then(setAgents)
-            .catch(err => setError(err instanceof Error ? err.message : String(err)));
-    };
+const AgentsSettings = ({ onClose, model: providedModel }: AgentsSettingsProps) => {
+    const modelRef = useRef<AgentsSettingsModel | null>(null);
+    if (!modelRef.current) {
+        modelRef.current = providedModel ?? new AgentsSettingsModel();
+    }
+    const model = modelRef.current;
+    const agents = useSyncExternalStore(model.subscribe, model.getAgents, model.getAgents);
+    const busy = useSyncExternalStore(model.subscribe, model.getBusyId, model.getBusyId);
+    const error = useSyncExternalStore(model.subscribe, model.getError, model.getError);
 
     useEffect(() => {
-        refresh();
-    }, []);
-
-    const install = async (entry: AgentCatalogEntry) => {
-        if (!entry.installPackage) return;
-        const ok = window.confirm(
-            `Install ${entry.installPackage}@${entry.installVersion ?? "latest"} into Terminal's managed ACP directory?`,
-        );
-        if (!ok) return;
-        setBusy(entry.id);
-        setError(null);
-        try {
-            await AgentService.PanelInstallAgentComponent(entry.id, true);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : String(err));
-        } finally {
-            setBusy(null);
-        }
-    };
-
-    const uninstall = async (entry: AgentCatalogEntry) => {
-        const ok = window.confirm(`Uninstall ${entry.installPackage ?? entry.name} from Terminal's managed ACP directory?`);
-        if (!ok) return;
-        setBusy(entry.id);
-        setError(null);
-        try {
-            await AgentService.PanelUninstallAgentComponent(entry.id, true);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : String(err));
-        } finally {
-            setBusy(null);
-        }
-    };
+        void model.load();
+    }, [model]);
 
     return (
         <div className="flex flex-col w-full h-full min-h-0" data-testid="agents-settings">
@@ -77,9 +133,13 @@ const AgentsSettings = ({ onClose }: AgentsSettingsProps) => {
                     </button>
                 )}
             </div>
-            {error && <div className="px-4 py-2 text-error text-sm">{error}</div>}
+            {error && (
+                <div role="alert" className="px-4 py-2 text-error text-sm">
+                    {error}
+                </div>
+            )}
             <div className="flex-1 min-h-0 overflow-auto px-4 py-3 flex flex-col gap-2">
-                {agents.map(entry => (
+                {agents.map((entry) => (
                     <div
                         key={entry.id}
                         className="flex items-center justify-between gap-3 rounded border border-border px-3 py-2"
@@ -102,17 +162,17 @@ const AgentsSettings = ({ onClose }: AgentsSettingsProps) => {
                                     type="button"
                                     className="tsp-button tsp-button-sm"
                                     disabled={busy === entry.id}
-                                    onClick={() => void install(entry)}
+                                    onClick={() => void model.install(entry)}
                                 >
-                                    {busy === entry.id ? "Working…" : "Install"}
+                                    {busy === entry.id ? t("settings.agents.working") : t("settings.agents.install")}
                                 </button>
                                 <button
                                     type="button"
                                     className="tsp-button tsp-button-sm"
                                     disabled={busy === entry.id}
-                                    onClick={() => void uninstall(entry)}
+                                    onClick={() => void model.uninstall(entry)}
                                 >
-                                    Uninstall
+                                    {t("settings.agents.uninstall")}
                                 </button>
                             </div>
                         )}

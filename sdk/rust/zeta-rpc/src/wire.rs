@@ -3169,7 +3169,7 @@ pub struct Goal {
 	pub token_budget: Option<i64>,
 }
 
-/// Session goal mode; `mode` is `"exiting"` while a completed goal unwinds.
+/// Session goal mode; `mode` is `"exiting"` while a completed goal unwinds; `origin` is `"plan"` for Plan → Goal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GoalModeState {
 	pub enabled: bool,
@@ -3177,6 +3177,8 @@ pub struct GoalModeState {
 	pub goal: Goal,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub reason: Option<LitCompleted>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub origin: Option<LitPlan>,
 }
 
 /// Outcome of every `goal` op; both fields are null when the session has no goal.
@@ -6501,6 +6503,27 @@ impl<'de> Deserialize<'de> for LitCompleted {
 			Ok(Self)
 		} else {
 			Err(D::Error::custom(format!("expected \"completed\", got {value}")))
+		}
+	}
+}
+
+/// The constant `"plan"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct LitPlan;
+
+impl Serialize for LitPlan {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		serializer.serialize_str("plan")
+	}
+}
+
+impl<'de> Deserialize<'de> for LitPlan {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let value = Value::deserialize(deserializer)?;
+		if value.as_str() == Some("plan") {
+			Ok(Self)
+		} else {
+			Err(D::Error::custom(format!("expected \"plan\", got {value}")))
 		}
 	}
 }

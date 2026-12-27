@@ -20,6 +20,16 @@ status table is [Product status](../rep-docs/product.md#product-status).
 > **PLANNED** means no shipped behavior yet — the text describes the target
 > only, never current behavior.
 
+## Plan and Goal workflows
+
+`/plan` (parallel, default) and `/plan-ultra` are builtin slash commands with a
+shared entry handler across TUI, ACP/RPC, the `serve` gateway and IM request
+prefixes; a task becomes the plan objective, and `goal` mode starts on approval
+with `origin: "plan"`, shown as `Plan → Goal` in the status bar and Pages Hub.
+`mode` (`workflow: parallel|iterative|ultra`) and the `mode` tool remain the
+session/agent entry points; details and the five-column workflow difference
+table are in [plan-approval.md](./plan-approval.md).
+
 ## Naming glossary
 
 - **Team mode** — Vibe-backed main/worker coordination entered with `/team`; currently partial. See [Vibe and Team mode](./vibe-mode.md).
@@ -69,9 +79,27 @@ The Personal Harness is for a person rather than a repository.
 - It does not own a project. A session stays in the default workspace unless
   it is explicitly bound to a repository; a bound session then runs with that
   repository's cwd and lives under its session directory.
-- It is the personal/chatbox surface: broad tools, notes, quick tasks, and
-  optional computer control through the `computer` Eval prelude
-  (`computer.enabled`, off by default; see [computer-use.md](./computer-use.md)).
+- **Surfaces (ADR-0216):** these are workspace-role surfaces, not new `ModeId`s
+  or new stores.
+  - `/chat [message]` — enter the chat box: general conversation system prompt
+    (no coding/engineering rules or project context), tool whitelist
+    `web_search` + optional `read` (+ `present` when `present.enabled`), while
+    keeping SVG/embeds, attachments and multimodal input. Other tools are
+    disabled through a runtime `tools.disabled` override and restored on exit.
+  - `/role [name|default|off]` (alias `/persona`) — with no argument, report
+    the active role and `PERSONA.md` content; `default` uses
+    `<workspace>/PERSONA.md`; `off` clears the override; a Team persona id/role
+    reuses that enabled Team persona's instructions read-only (main-only
+    personas refused); a markdown file path loads that file. Role switching
+    changes only this session's in-memory prompt overlay and is isolated from
+    Team workers and other sessions.
+  - `/bind <repo>` — validate an existing repository directory, reuse the
+    session cwd switch/rescope path (rollback on failure), leave chat, clear
+    the role overlay, and return to Coding Agent. Without a binding the session
+    stays in the default workspace.
+- The personal/chatbox surface keeps optional computer control through the
+  `computer` Eval prelude (`computer.enabled`, off by default; see
+  [computer-use.md](./computer-use.md)) when not narrowed by `/chat`.
 - It is designed to host several main agents at once. Each main agent has its
   own session, transcript, and mailbox, and may be reached through a different
   external chat. The relay plus bot sessions already coexist this way in the

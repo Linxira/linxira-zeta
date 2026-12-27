@@ -661,11 +661,12 @@ class Goal:
 
 @dataclass(slots=True, frozen=True, kw_only=True)
 class GoalModeState:
-    """Session goal mode; `mode` is `"exiting"` while a completed goal unwinds."""
+    """Session goal mode; `mode` is `"exiting"` while a completed goal unwinds; `origin` is `"plan"` for Plan → Goal."""
     enabled: bool
     mode: Literal["active", "exiting"]
     goal: Goal
     reason: Literal["completed"] | None = None
+    origin: Literal["plan"] | None = None
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -2232,6 +2233,7 @@ def parse_goal_mode_state(value: object, path: str = "GoalModeState") -> GoalMod
         mode=required(payload, "mode", cast('Decoder[Literal["active", "exiting"]]', literal(frozenset({"active", "exiting"}))), path),
         goal=required(payload, "goal", parse_goal, path),
         reason=optional(payload, "reason", cast('Decoder[Literal["completed"]]', literal(frozenset({"completed"}))), path),
+        origin=optional(payload, "origin", cast('Decoder[Literal["plan"]]', literal(frozenset({"plan"}))), path),
     )
 
 

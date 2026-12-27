@@ -50,6 +50,8 @@ export interface GoalModeEntryOptions {
 	tokenBudget?: number;
 	resume?: boolean;
 	silent?: boolean;
+	/** `plan` marks a goal armed by plan approval so Hub/status can show `Plan → Goal`. */
+	origin?: "plan";
 }
 export interface GoalModeExitOptions {
 	silent?: boolean;
@@ -701,7 +703,12 @@ import { StallGuard, stalledWaiters } from "./stalled-waiters";
 import { createPetStateWriter } from "./pet-state";
 import { SessionProviderBoundary, type SessionProviderBoundaryHost } from "./session-provider-boundary";
 import { SessionStatsTracker, type SessionStatsTrackerHost } from "./session-stats";
-import { promptDigestOfEntry, SessionTools, type SessionToolsHost } from "./session-tools";
+import {
+	promptDigestOfEntry,
+	SessionTools,
+	type PersonalHarnessPromptUpdate,
+	type SessionToolsHost,
+} from "./session-tools";
 import { resolveWebsocketPreference } from "./settings-stream-fn";
 import type { ShakeMode, ShakeResult } from "./shake-types";
 import { ToolChoiceQueue } from "./tool-choice-queue";
@@ -3167,7 +3174,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			? await this.goalRuntime.resumeGoal()
 			: await this.goalRuntime.createGoal({ objective: options.objective ?? "", tokenBudget: options.tokenBudget });
 		await this.setActiveToolsByName(goalTools);
-		this.setGoalModeState(state);
+		this.setGoalModeState(options.origin ? { ...state, origin: options.origin } : state);
 		if (this.isStreaming) {
 			await this.sendGoalModeContext({ deliverAs: "steer" });
 		}
@@ -10918,6 +10925,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Selects enabled tools, ignoring names absent from the registry. */
 	setActiveToolsByName(toolNames: string[]): Promise<void> {
 		return this.#tools.setActiveToolsByName(toolNames);
+	}
+
+	/** Update the in-memory Personal Harness surface/role prompt overlay and rebuild the base prompt. */
+	async setPersonalHarnessPrompt(update: PersonalHarnessPromptUpdate): Promise<void> {
+		this.#tools.setPersonalHarnessPrompt(update);
+		await this.refreshBaseSystemPrompt();
 	}
 
 	/** Restores an exact top-level versus `xd://` tool partition. */

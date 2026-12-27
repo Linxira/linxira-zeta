@@ -7,6 +7,8 @@ export interface GoalModeState {
 	enabled: boolean;
 	mode: "active" | "exiting";
 	reason?: "completed";
+	/** Set when approving a plan armed this goal (`Plan → Goal`). */
+	origin?: "plan";
 	goal: Goal;
 }
 

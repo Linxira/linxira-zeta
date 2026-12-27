@@ -42,6 +42,9 @@ type AgentCatalogEntry struct {
 	InstallVersion    string        `json:"installVersion,omitempty"`
 	Binary            string        `json:"binary,omitempty"`
 	PathEnv           string        `json:"pathEnv,omitempty"`
+	// Installed is computed after loading: a managed npm component exists
+	// under ManagedAgentsRoot for this agent. It is never read from agents.json.
+	Installed bool `json:"installed,omitempty"`
 }
 
 // DefaultAgentCatalog is the catalog used when no agents.json overrides it.
@@ -305,12 +308,25 @@ func LoadAgentCatalog(path ...string) ([]AgentCatalogEntry, error) {
 		}
 	}
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
-	for _, entry := range entries {
-		if err := validateCatalogEntry(entry); err != nil {
+	for i := range entries {
+		if err := validateCatalogEntry(entries[i]); err != nil {
 			return nil, err
 		}
+		entries[i].Installed = managedAgentComponentInstalled(entries[i])
 	}
 	return entries, nil
+}
+
+func managedAgentComponentInstalled(entry AgentCatalogEntry) bool {
+	if strings.TrimSpace(entry.InstallPackage) == "" {
+		return false
+	}
+	dir := ManagedAgentDir(entry.ID)
+	if dir == "" {
+		return false
+	}
+	info, err := os.Stat(dir)
+	return err == nil && info.IsDir()
 }
 
 // FindAgentCatalogEntry returns one entry by id.
@@ -344,7 +360,13 @@ func ResolveAgentACPCommand(entry AgentCatalogEntry, managedDir string) (string,
 			}
 			return custom, []string{"acp"}, nil
 		}
-		if path, ok := BundledZetcode(); ok {
+		if command, args, ok, err := resolveManagedZetcodeACP(ManagedToolsRoot()); ok {
+			if err != nil {
+				return "", nil, err
+			}
+			return command, args, nil
+		}
+		if path, ok := bundledZetcodeExecutable(); ok {
 			return path, []string{"acp"}, nil
 		}
 		for _, name := range []string{"zetacode", "zetacode.exe"} {
@@ -387,6 +409,20 @@ func ResolveAgentACPCommand(entry AgentCatalogEntry, managedDir string) (string,
 		}
 	}
 	return "", nil, fmt.Errorf("agent %q is not installed (%s not found); install it explicitly — Zeta never runs npx implicitly", entry.ID, binary)
+}
+
+// BundledZetcodeEnvVar carries the host-injected sidecar path to wavesrv.
+// It is a lower-priority bundled fallback, not an explicit ZETACODE_PATH
+// override, so a managed active version still resolves first.
+const BundledZetcodeEnvVar = "ZETA_TERMINAL_BUNDLED_ZETACODE_PATH"
+
+func bundledZetcodeExecutable() (string, bool) {
+	if path := strings.TrimSpace(os.Getenv(BundledZetcodeEnvVar)); path != "" {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return path, true
+		}
+	}
+	return BundledZetcode()
 }
 
 func executableNames(binary string) []string {

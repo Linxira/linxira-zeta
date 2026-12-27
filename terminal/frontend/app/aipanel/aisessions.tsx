@@ -5,11 +5,11 @@ import { cn } from "@/util/util";
 import { memo, useEffect, useState, useSyncExternalStore } from "react";
 import { useI18n } from "../../i18n";
 import { sessionDisplayTitle, sessionUpdatedLabel, shortSessionId } from "./acp-panel-sessions";
-import { AcpPanelChat } from "./useacpchat";
+import { useAcpPanelChat } from "./acp-panel-context";
 
 export const AISessionPicker = memo(() => {
     const { t } = useI18n();
-    const chat = AcpPanelChat.getInstance();
+    const chat = useAcpPanelChat();
     const config = useSyncExternalStore(chat.subscribe, chat.getConfig, chat.getConfig);
     const sessions = useSyncExternalStore(chat.subscribe, chat.getSessions, chat.getSessions);
     const sessionsLoading = useSyncExternalStore(chat.subscribe, chat.getSessionsLoading, chat.getSessionsLoading);

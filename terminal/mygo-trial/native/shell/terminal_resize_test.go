@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -110,6 +111,9 @@ func newTerminalResizeTest(t *testing.T) (*App, *shellRPCFake, *ui.Tester, *term
 	t.Helper()
 	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
 		return nil, nil
+	})
+	fake.setFileHandler(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
 	})
 	app := NewApp(client)
 	t.Cleanup(app.Close)
@@ -341,5 +345,54 @@ func TestTerminalForwardsRealCellSize(t *testing.T) {
 	tt.Frame()
 	if got := host.Snapshot().Cell; got != (tsp.CellSize{W: 9, H: 18}) {
 		t.Fatalf("TSP host cell = %+v, want 9x18", got)
+	}
+}
+
+// TestTerminalResyncReconcilesViewGrid pins the attach race that left the PTY
+// at the default 80x24 grid: controllerresync runs with the pre-layout grid,
+// while the view reports its real grid after the resync request starts. The
+// controller must receive that current grid once resync succeeds or nushell
+// stops refreshing after row 24 and its right prompt is drawn at 80 columns.
+func TestTerminalResyncReconcilesViewGrid(t *testing.T) {
+	app, fake, _, tb := newTerminalResizeTest(t)
+	cols, rows := tb.Terminal().Size()
+	if cols == defaultTermCols && rows == defaultTermRows {
+		t.Fatalf("terminal grid stayed at default %dx%d", cols, rows)
+	}
+
+	fake.mu.Lock()
+	previous := fake.handler
+	fake.handler = func(cmd string, raw json.RawMessage) (any, error) {
+		if cmd == "controllerresync" {
+			// The view laid out after the resync payload was captured.
+			app.rememberTermSize("block-1", cols, rows)
+		}
+		if previous != nil {
+			return previous(cmd, raw)
+		}
+		return nil, nil
+	}
+	fake.mu.Unlock()
+
+	app.termSizeMu.Lock()
+	app.termSizes["block-1"] = termSize{cols: defaultTermCols, rows: defaultTermRows}
+	app.termSizeMu.Unlock()
+	delete(app.termRPCs, "block-1")
+
+	before := len(terminalTermsizes(fake))
+	app.maybeResyncTerminal("block-1", "tab-1")
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(terminalTermsizes(fake)) > before {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	sizes := terminalTermsizes(fake)
+	if len(sizes) <= before {
+		t.Fatalf("resync did not send the current view grid %dx%d (sizes=%v)", cols, rows, sizes)
+	}
+	if got := sizes[len(sizes)-1]; got != (terminalGrid{cols: cols, rows: rows}) {
+		t.Fatalf("last termsize after resync = %v, want %dx%d (all %v)", got, cols, rows, sizes)
 	}
 }

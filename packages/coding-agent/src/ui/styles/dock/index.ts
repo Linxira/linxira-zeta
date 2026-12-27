@@ -2,6 +2,7 @@
 import "./covering";
 import "./bottom-hud";
 import "./working";
+import "./waiting";
 import "./status";
 import "./todo";
 import "./subagents";

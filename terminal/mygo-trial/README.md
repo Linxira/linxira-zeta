@@ -9,7 +9,7 @@ the P1 React renderer in a system WebView. See
 [ADR-0160](../../document/adr/0160-terminal-native-go-ui.md). MyGo upstream
 gaps are tracked in [document/mygo-upstream-gaps.md](../../document/mygo-upstream-gaps.md).
 
-Current MyGo upstream pin: `v1.0.0-beta.16` (Go module
+Current MyGo upstream pin: `v1.0.0-beta.17` (Go module
 `github.com/egoist/mygo` in `go.mod`/`go.sum`). Before a
 `zeta-terminal-vX.Y.Z` tag, run `bun scripts/check-mygo-pin.ts --online` from
 the repository root (REQ-245): for a newer compatible release, bump
@@ -64,13 +64,14 @@ Terminal and Zeta Code options with human labels, exposes Start at login,
 Close to tray and the window layout, and loads the Zeta Code model catalog
 through the `agent.ListModels` backend service. The live performance block uses
 the native `sysmon` package on Windows and Linux and never fabricates
-unavailable metrics. Full packages place a matching `zetacode`/`zetacode.exe`
-beside the host; when the host finds it, it sets `ZETACODE_PATH` for the
-backend, so model discovery prefers the bundled CLI over a system
-installation. Pure packages do not bundle it and use a separately installed CLI
-(for example a system package). In development, `-cli <path>` (or an exported
-`ZETACODE_PATH`) pins the CLI every agent pane launches; without either,
-`acp.BundledZetcode()` stays ahead of PATH for packaged builds.
+unavailable metrics. Settings also exposes the **Agents** page (catalog ACP
+components, per-panel agent selection) and a quick **version manager** for
+`zetacode`/`zetaide` activation. Host-only packages do not bundle
+`zetacode`/`zetaide`; the host detects an installed matching CLI (or one fetched
+through the managed version manager) and sets `ZETACODE_PATH` for the backend,
+so model discovery prefers that CLI. In development, `-cli <path>` (or an
+exported `ZETACODE_PATH`) pins the CLI every agent pane launches; without
+either, `acp.BundledZetcode()` stays ahead of PATH for packaged builds.
 
 Terminal layouts follow `window:layout`: **Tiled** (default) keeps terminal tabs
 in the top strip and opens the left rail only for workspaces and conversations;
@@ -117,48 +118,37 @@ duplicate URLs and blocks, and ignores foreign, non-page, or already-claimed
 targets. On Linux, WebKitGTK has no CDP endpoint, so tabs keep an empty
 `targetid` and sessions use the external Chromium/CDP fallback.
 
-`scripts/package-terminal-mygo.ts` supports `--variant full|pure` (default
-`full`). Windows and Linux full packages are family bundles: the MyGo host plus
-the matching `zetacode` CLI and `zetaide` binary staged beside it as
-`zetacode[.exe]`/`zetaide[.exe]`. Full Windows produces zip + NSIS; full Linux
-produces zip + tar.zst. Pure Terminal-only packages stage neither `zetacode`
-nor `zetaide`, need no CLI/IDE/NSIS inputs, and produce zip + tar.zst on Linux
-or zip-only on Windows. Full output names keep
-`linxira-zeta-terminal-<platform>-<version>` (`linxira-zeta-terminal-<platform>-<version>.exe`
-for the Windows installer); pure adds `-pure` before the extension.
+`scripts/package-terminal-mygo.ts` builds one host-only thin package per
+platform: the MyGo host plus the target platform's `dist/` runtime payload,
+with no `zetacode`, `zetaide`, ACP agent components, or other-platform
+binaries. Windows produces zip + NSIS; Linux produces zip + tar.zst. Output
+names are `linxira-zeta-terminal-<platform>-<version>`
+(`linxira-zeta-terminal-<platform>-<version>.exe` for the Windows installer).
+The removed full/pure variants, `--cli`, `--ide`, and `--variant` flags are
+rejected with a clear error. Companion tools are managed from Terminal's
+Settings → Version Management page (explicit update checks, downloads, and
+version activation).
 
 Validation happens before staging: `dist/frontend/index.html` must be the Zeta
 Terminal build, the target platform's `dist/bin/wavesrv` and versioned
 `wsh-<version>-<os>.<arch>` binaries (when wsh payloads are present) must
 report that `--version` in their linked `main.WaveVersion`, and the Terminal
-manifest must agree with `--version`. Full packages additionally require a
-matching `zetacode` CLI and a `zetaide` binary; Terminal/Zetacode manifests
-must agree, the CLI must report the root Zetacode package version, and both
-binaries must have standalone native executable shape for the target platform
-(`zetaide` is validated without executing cross-platform binaries). The
-copied `dist/` payload is platform-filtered: only the target platform's
-`wavesrv` and `wsh` binaries are kept, so Windows packages exclude Linux
-binaries and vice versa; Electron-only `dist/main` and `dist/preload` are not
-packaged. The package copies both user guides plus
-`docs/runtime-prerequisites.md`, which describes the full/pure variant and the
-Arch/system-package choice (full duplicate-carry bundle or pure plus system
-dependencies); the Windows NSIS installer installs `zetacode.exe` and
-`zetaide.exe` and carries matching WebView2 and Nushell/PowerShell 7+
-prerequisite guidance.
+manifest must agree with `--version`. The copied `dist/` payload is
+platform-filtered: only the target platform's `wavesrv` and `wsh` binaries are
+kept, so Windows packages exclude Linux binaries and vice versa; Electron-only
+`dist/main` and `dist/preload` are not packaged. The package copies both user
+guides plus `docs/runtime-prerequisites.md`, which documents the host-only
+payload and that `zetacode`/`zetaide`/ACP agents are explicit on-demand
+downloads or system packages; the Windows NSIS installer carries matching
+WebView2 and Nushell/PowerShell 7+ prerequisite guidance.
 
-For full packages, the CLI must be a standalone compiled binary, not a
-`node_modules/.bin` or Bun shim/wrapper (a Bun `.exe` shim works in the
-repository but fails once packaged with `could not find bin metadata file`).
-The packager rejects package-manager shims, `node_modules/.bin` entries and
-script wrappers, probes the CLI from an isolated temporary copy to confirm it
-runs outside the checkout, then probes the staged `zetacode` again before
-writing the zip (on non-Windows the staged copy is made executable first). On
-Windows, normal full packaging still requires `makensis` and fails if it is
+On Windows, host-only packaging requires `makensis` and fails if it is
 missing. Pass `--skip-installer` to stage and write only the zip for a
 non-publishing packaged smoke on a host without NSIS; no installer is produced
-and no installer is claimed. Pure packages never invoke NSIS.
+and no installer is claimed. `--ghostty-vt <file>` and the pinned library cache
+behavior are unchanged.
 
-Packages bundle the pinned MyGo `v1.0.0-beta.16` `libghostty-vt` native library
+Packages bundle the pinned MyGo `v1.0.0-beta.17` `libghostty-vt` native library
 beside the host executable (`ghostty-vt.dll` on Windows, `libghostty-vt.so` on
 Linux; x64 and arm64) so terminal blocks load it locally and never download it
 at runtime. The mapping and SHA-256 hashes come from MyGo's
@@ -168,5 +158,5 @@ otherwise it downloads the pinned GitHub release asset into
 `temp/mygo-natives/<sha256>/<name>` (override the cache root with
 `ZETA_MYGO_NATIVE_CACHE`), verifies the SHA-256, and fails rather than
 packaging without a verified library. On non-Windows the library is marked
-executable alongside the host, bundled tools (full packages) and `dist/bin/`
+executable alongside the host, any staged local tool binaries, and `dist/bin/`
 binaries.

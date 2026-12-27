@@ -72,7 +72,7 @@ func toolPackageName(tool string) (string, error) {
 	case ToolZetcode:
 		return "@linxiraos/zeta", nil
 	case ToolZetaide:
-		return "@linxiraos/zetaide", nil
+		return "@linxiraos/ide", nil
 	default:
 		return "", fmt.Errorf("unsupported tool %q (expected zetacode or zetaide)", tool)
 	}
@@ -219,6 +219,11 @@ func FetchTool(ctx context.Context, opts ToolFetchOptions) (*ToolInstallRecord, 
 	if version == "" {
 		return nil, fmt.Errorf("version is required for %s fetch", tool)
 	}
+	normalizedVersion, err := NormalizeToolVersion(version)
+	if err != nil {
+		return nil, fmt.Errorf("%s fetch: %w", tool, err)
+	}
+	version = normalizedVersion
 	source := opts.Source
 	if source == "" {
 		source = ToolSourceGitHub
@@ -297,19 +302,39 @@ func FetchTool(ctx context.Context, opts ToolFetchOptions) (*ToolInstallRecord, 
 	if err := verify(ctx, binary, version); err != nil {
 		return nil, fmt.Errorf("%s@%s verification failed: %w; rolled back", packageName, version, err)
 	}
-	finalBinary := filepath.Join(destDir, filepath.Base(binary))
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
-		return nil, fmt.Errorf("creating tool destination: %w", err)
-	}
-	// Copy binary into destination temp then rename atomically; keep staging
-	// cleanup on any failure.
-	tmpTarget := finalBinary + fmt.Sprintf(".tmp-%d", time.Now().UnixNano())
-	if err := copyFile(binary, tmpTarget); err != nil {
-		return nil, fmt.Errorf("staging %s binary: %w", tool, err)
-	}
-	if err := os.Rename(tmpTarget, finalBinary); err != nil {
-		_ = os.Remove(tmpTarget)
-		return nil, fmt.Errorf("activating %s binary: %w", tool, err)
+	var finalBinary string
+	if source == ToolSourceNPM {
+		// npm installs are a package tree (.bin shim plus node_modules payload).
+		// Copy the verified launcher to the tree root and promote the whole tree
+		// atomically so the shim's relative paths still resolve after staging is
+		// removed.
+		base := filepath.Base(binary)
+		stagedRootBinary := filepath.Join(staging, base)
+		if filepath.Clean(binary) != filepath.Clean(stagedRootBinary) {
+			if err := copyFile(binary, stagedRootBinary); err != nil {
+				return nil, fmt.Errorf("staging %s binary: %w", tool, err)
+			}
+		}
+		if err := promoteStagedTree(staging, destDir); err != nil {
+			return nil, fmt.Errorf("activating %s: %w", tool, err)
+		}
+		staging = ""
+		finalBinary = filepath.Join(destDir, base)
+	} else {
+		finalBinary = filepath.Join(destDir, filepath.Base(binary))
+		if err := os.MkdirAll(destDir, 0o755); err != nil {
+			return nil, fmt.Errorf("creating tool destination: %w", err)
+		}
+		// Copy binary into destination temp then rename atomically; keep staging
+		// cleanup on any failure.
+		tmpTarget := finalBinary + fmt.Sprintf(".tmp-%d", time.Now().UnixNano())
+		if err := copyFile(binary, tmpTarget); err != nil {
+			return nil, fmt.Errorf("staging %s binary: %w", tool, err)
+		}
+		if err := os.Rename(tmpTarget, finalBinary); err != nil {
+			_ = os.Remove(tmpTarget)
+			return nil, fmt.Errorf("activating %s binary: %w", tool, err)
+		}
 	}
 	record := &ToolInstallRecord{
 		Tool:        tool,
@@ -322,6 +347,36 @@ func FetchTool(ctx context.Context, opts ToolFetchOptions) (*ToolInstallRecord, 
 		record.SHA256 = opts.SHA256
 	}
 	return record, nil
+}
+
+// promoteStagedTree atomically replaces destDir with staging. A previous
+// installation is moved aside first and restored when the swap fails, so a
+// failed npm fetch never leaves a half-installed tree.
+func promoteStagedTree(staging string, destDir string) error {
+	parent := filepath.Dir(destDir)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return fmt.Errorf("creating tools directory: %w", err)
+	}
+	backup := filepath.Join(parent, "."+filepath.Base(destDir)+".backup-"+fmt.Sprintf("%d", time.Now().UnixNano()))
+	hadDest := false
+	if _, err := os.Stat(destDir); err == nil {
+		if err := os.Rename(destDir, backup); err != nil {
+			return fmt.Errorf("backing up previous installation: %w", err)
+		}
+		hadDest = true
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("checking previous installation: %w", err)
+	}
+	if err := os.Rename(staging, destDir); err != nil {
+		if hadDest {
+			_ = os.Rename(backup, destDir)
+		}
+		return err
+	}
+	if hadDest {
+		_ = os.RemoveAll(backup)
+	}
+	return nil
 }
 
 func copyFile(source string, target string) error {

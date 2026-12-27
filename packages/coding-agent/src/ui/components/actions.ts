@@ -39,6 +39,9 @@ export const HUD_BOTTOM_AGENTS_TOGGLE = "hud.bottom.agents.toggle";
 /** The pinned-agents HUD's `… n more` expander. */
 export const HUD_SUBAGENTS_TOGGLE = "hud.subagents.toggle";
 
+/** Fold or unfold the expandable waiting sequence row (`zeta.waiting`). */
+export const WAITING_TOGGLE_ACTION = "waiting.toggle";
+
 /** Open one agent's page in the Agent Hub. */
 export function agentOpenAction(id: string): string {
 	return `${AGENTS_AGENT_PREFIX}${id}`;

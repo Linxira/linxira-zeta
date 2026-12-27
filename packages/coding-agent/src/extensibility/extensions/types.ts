@@ -1609,9 +1609,20 @@ export type SessionModeRequest =
 
 /** Detached snapshot of the built-in session modes. `paused` states come from the slash commands or a goal pause. */
 export interface SessionModeState {
-	plan: { status: "inactive" | "active" | "paused"; planFilePath?: string };
+	plan: {
+		status: "inactive" | "active" | "paused";
+		planFilePath?: string;
+		workflow?: "parallel" | "iterative" | "ultra";
+		objective?: string;
+	};
 	vibe: { status: "inactive" | "active" };
-	goal: { status: "inactive" | "active" | "paused"; objective?: string; tokenBudget?: number };
+	goal: {
+		status: "inactive" | "active" | "paused";
+		objective?: string;
+		tokenBudget?: number;
+		/** Set when the goal was armed by approving a plan (`Plan → Goal`). */
+		origin?: "plan";
+	};
 	loop: { status: "inactive" | "active" | "paused" };
 }
 

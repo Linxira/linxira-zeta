@@ -40,6 +40,8 @@ export type ComposerTerm = {
 	readonly status?: ComposerStatus;
 	/** The border's color: a theme color key or a `#rrggbb` hex (a session accent). */
 	readonly border?: string;
+	/** Theme background key for the start-screen card; normal pages keep their shape's own surface. */
+	readonly surface?: string;
 	/** Dim the border (the view is proxied at a focused subagent). */
 	readonly borderFaint?: boolean;
 	/** Dim every cell. */
@@ -94,7 +96,7 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 			return term.borderFaint ? `\x1b[2m${drawn}\x1b[22m` : drawn;
 		},
 		accent: text => theme.fg("accent", text),
-		surface: text => cx.theme.bgFill("selectedBg", text),
+		surface: text => cx.theme.bgFill(term.surface ?? "userMessageBg", text),
 		box,
 		...(status ? { status } : {}),
 	};
@@ -155,6 +157,18 @@ function paintComposer(node: UiNode, cx: PaintContext): Block {
 	}
 	const bottom = shape.bottom?.(chrome);
 	if (bottom !== undefined) rows.push(bottom);
+
+	// The start screen paints its live composer on the selected surface; every
+	// other page keeps the shape's original look (box/chrome unfilled, field and
+	// rail on the user-message surface).
+	if (term.surface !== undefined) {
+		for (let i = 0; i < rows.length; i++) rows[i] = cx.theme.bgFill(term.surface, rows[i]!);
+	}
+
+	// The telemetry info row sits under the shape, outside its chrome: text
+	// only, never a hit target and never the field's caret.
+	const info = node.children().find(child => child.key() === "info");
+	if (info) rows.push(...cx.paint(info, cx.width).rows);
 
 	// The popup covers the transcript above the composer rather than taking room from it.
 	const popup = node.children().find(child => {

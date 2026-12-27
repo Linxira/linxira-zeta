@@ -13,7 +13,7 @@ tools:
    format: minimax
 ```
 
-`tools.format: minimax` forces this owned dialect for the session. In `auto` mode, Zeta keeps provider-native tool calling unless the selected model explicitly has `supportsTools: false`; for a MiniMax-family model id, that fallback resolves to `minimax`. See [`tools.format`](../settings.md#tools-and-approvals).
+`tools.format: minimax` forces this owned dialect for the session. In `auto` mode, Zeta keeps provider-native tool calling unless the selected model explicitly has `supportsTools: false`; for a MiniMax-family model id, that fallback resolves to `minimax`. See [`tools.format`](../settings-catalog.md#tools-and-approvals).
 
 `PI_DIALECT=minimax` also selects it when configuration resolves to no owned
 dialect. Unset that environment variable when choosing `native`: the agent

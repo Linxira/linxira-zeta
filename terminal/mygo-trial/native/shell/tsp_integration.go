@@ -245,6 +245,7 @@ func (a *App) tspRenderOptions(host *tsp.Host, surface tsp.Surface, snapshot tsp
 		Cell:    snapshot.Cell,
 		BaseDir: baseDir,
 		Locale:  a.Locale(),
+		OnCopy:  a.copyText,
 		Emit: func(ev tsp.Event) {
 			if host != nil {
 				host.SendSurfaceEvent(surface.ID, ev)

@@ -143,7 +143,15 @@ type Conn struct {
 	// the view's last reported cell size, which the shell forwards to TSP.
 	sizeMu             sync.Mutex
 	sentCols, sentRows int
+	viewCols, viewRows int
 	cellW, cellH       int
+
+	// resizeMu serializes termsize RPCs so a failure never latches a size
+	// that was not delivered and a later resize can retry it. The retry
+	// worker coalesces failures while wavesrv is still attaching its shell.
+	resizeMu        sync.Mutex
+	resizeRetryCh   chan struct{}
+	resizeRetryOnce sync.Once
 
 	// inputMu serializes input sends so retries and buffered keystrokes keep
 	// their order. pending holds bytes typed while the controller was
@@ -191,7 +199,15 @@ func NewConn(cfg ConnConfig) (*Conn, error) {
 		ctx = context.Background()
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	c := &Conn{cfg: cfg, ctx: ctx, cancel: cancel, parser: NewParser(), osc7: NewOSC7Scanner(), notify: NewOSCNotifyScanner()}
+	c := &Conn{
+		cfg:           cfg,
+		ctx:           ctx,
+		cancel:        cancel,
+		parser:        NewParser(),
+		osc7:          NewOSC7Scanner(),
+		notify:        NewOSCNotifyScanner(),
+		resizeRetryCh: make(chan struct{}, 1),
+	}
 	c.osc7.OnCwd = c.emitCwd
 	c.notify.OnNotify = cfg.OnNotification
 	if cfg.Filter == nil {
@@ -629,26 +645,172 @@ func (c *Conn) flushPendingInput() {
 }
 
 // Resize tells wavesrv/PTY the new grid size. MyGo calls this via its Conn
-// optional interface when the native view is sized or resized.
+// optional interface when the native view is sized or resized. Resize is
+// accepted even when wavesrv is still attaching the shell controller (which
+// answers "no shell input chan" before ShellInputCh exists); a failed send is
+// retried in the background so the PTY does not stay at wavesrv's 80x24
+// default.
 func (c *Conn) Resize(cols, rows int) error {
 	if cols <= 0 || rows <= 0 {
 		return fmt.Errorf("term: invalid size %dx%d", cols, rows)
 	}
+	c.sizeMu.Lock()
+	c.viewCols, c.viewRows = cols, rows
+	c.sizeMu.Unlock()
+	if c.cfg.RPC == nil {
+		return nil
+	}
+	if err := c.tryResizeCurrent(); err != nil {
+		if c.ctx.Err() != nil {
+			return c.contextError()
+		}
+		c.scheduleResizeRetry()
+	}
+	return nil
+}
+
+func (c *Conn) tryResizeCurrent() error {
+	c.resizeMu.Lock()
+	defer c.resizeMu.Unlock()
+	return c.tryResizeCurrentLocked()
+}
+
+func (c *Conn) tryResizeCurrentLocked() error {
 	if c.cfg.RPC == nil {
 		return nil
 	}
 	c.sizeMu.Lock()
-	if c.sentCols == cols && c.sentRows == rows {
-		c.sizeMu.Unlock()
+	cols, rows := c.viewCols, c.viewRows
+	sentCols, sentRows := c.sentCols, c.sentRows
+	c.sizeMu.Unlock()
+	if cols <= 0 || rows <= 0 || (cols == sentCols && rows == sentRows) {
 		return nil
 	}
-	c.sentCols, c.sentRows = cols, rows
-	c.sizeMu.Unlock()
 	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
 	defer cancel()
-	return c.cfg.RPC.ControllerInputRaw(ctx, c.cfg.BlockID, map[string]any{
+	return c.sendSizeLocked(ctx, cols, rows)
+}
+
+func (c *Conn) scheduleResizeRetry() {
+	if c.ctx.Err() != nil {
+		return
+	}
+	c.resizeRetryOnce.Do(func() { go c.resizeRetryLoop() })
+	select {
+	case c.resizeRetryCh <- struct{}{}:
+	default:
+	}
+}
+
+func (c *Conn) resizeRetryLoop() {
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-c.resizeRetryCh:
+		}
+		backoff := 25 * time.Millisecond
+		for {
+			if c.ctx.Err() != nil {
+				return
+			}
+			if err := c.tryResizeCurrent(); err == nil {
+				break
+			}
+			if c.ctx.Err() != nil {
+				return
+			}
+			timer := time.NewTimer(backoff)
+			select {
+			case <-c.ctx.Done():
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				return
+			case <-c.resizeRetryCh:
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				backoff = 25 * time.Millisecond
+			case <-timer.C:
+			}
+			if backoff < 500*time.Millisecond {
+				backoff *= 2
+			}
+		}
+	}
+}
+
+// ResyncWithGrid runs a controllerresync RPC under the resize lock, then
+// reconciles the controller with the view's current grid. The resync payload
+// is captured before the first view layout (often 80x24) and a durable
+// controller may be reset to that old grid; any Resize concurrent with the
+// resync cannot be ordered against it. The latest view grid is recorded by
+// Resize before it waits for the lock, so sending it here guarantees the PTY
+// ends at the real view size without a duplicate termsize when the resync
+// already used it.
+func (c *Conn) ResyncWithGrid(
+	ctx context.Context,
+	resync func(context.Context) error,
+	resyncCols, resyncRows int,
+	fallback func() (int, int),
+) error {
+	if resync == nil {
+		return nil
+	}
+	c.resizeMu.Lock()
+	if err := resync(ctx); err != nil {
+		c.resizeMu.Unlock()
+		return err
+	}
+	if c.cfg.RPC == nil {
+		c.resizeMu.Unlock()
+		return nil
+	}
+	c.sizeMu.Lock()
+	cols, rows := c.viewCols, c.viewRows
+	c.sizeMu.Unlock()
+	if (cols <= 0 || rows <= 0) && fallback != nil {
+		cols, rows = fallback()
+	}
+	if cols <= 0 || rows <= 0 {
+		c.markSent(resyncCols, resyncRows)
+		c.resizeMu.Unlock()
+		return nil
+	}
+	if cols == resyncCols && rows == resyncRows {
+		c.markSent(cols, rows)
+		c.resizeMu.Unlock()
+		return nil
+	}
+	err := c.sendSizeLocked(ctx, cols, rows)
+	c.resizeMu.Unlock()
+	if err != nil && c.ctx.Err() == nil {
+		c.scheduleResizeRetry()
+	}
+	return err
+}
+
+func (c *Conn) sendSizeLocked(ctx context.Context, cols, rows int) error {
+	if err := c.cfg.RPC.ControllerInputRaw(ctx, c.cfg.BlockID, map[string]any{
 		"termsize": map[string]int{"rows": rows, "cols": cols},
-	})
+	}); err != nil {
+		return err
+	}
+	c.markSent(cols, rows)
+	return nil
+}
+
+func (c *Conn) markSent(cols, rows int) {
+	c.sizeMu.Lock()
+	c.sentCols, c.sentRows = cols, rows
+	c.sizeMu.Unlock()
 }
 
 // ResizePixels implements MyGo's optional pixel-aware resize interface. The

@@ -13,6 +13,7 @@ import {
     acpConfigValueIsKnown,
     acpPanelConfigFrom,
     mergeAcpPanelConfig,
+    parseAcpAvailableCommands,
     parseAcpConfigOptions,
 } from "./acp-panel-config";
 
@@ -161,5 +162,42 @@ describe("ACP panel config mapping", () => {
         expect(parseAcpConfigOptions({ id: "model" })).toEqual([]);
         expect(mergeAcpPanelConfig(EMPTY_ACP_PANEL_CONFIG, null)).toBe(EMPTY_ACP_PANEL_CONFIG);
         expect(mergeAcpPanelConfig(EMPTY_ACP_PANEL_CONFIG, { configoptions: [] })).toEqual(EMPTY_ACP_PANEL_CONFIG);
+    });
+
+    it("parses advertised available commands and merges them from config snapshots", () => {
+        const commands = parseAcpAvailableCommands([
+            null,
+            { name: "", description: "Empty name" },
+            { name: "help", description: "Show help", input: { hint: "[topic]" } },
+            { name: "model", description: "Choose a model", input: "bad" },
+            { name: "compact" },
+        ]);
+
+        expect(commands).toEqual([
+            { name: "help", description: "Show help", hint: "[topic]" },
+            { name: "model", description: "Choose a model" },
+            { name: "compact", description: "" },
+        ]);
+        expect(parseAcpAvailableCommands(undefined)).toEqual([]);
+
+        const previous = mergeAcpPanelConfig(EMPTY_ACP_PANEL_CONFIG, {
+            sessionid: "session-1",
+            configoptions: MODEL_OPTIONS,
+            availablecommands: [{ name: "help", description: "Show help" }],
+        });
+        expect(previous.availableCommands).toEqual([{ name: "help", description: "Show help" }]);
+
+        const optionsOnly = mergeAcpPanelConfig(previous, {
+            sessionid: "session-1",
+            configoptions: MODEL_OPTIONS,
+        });
+        expect(optionsOnly.availableCommands).toEqual(previous.availableCommands);
+
+        const commandsOnly = mergeAcpPanelConfig(optionsOnly, {
+            sessionid: "session-1",
+            availablecommands: [{ name: "reload", description: "Reload plugins" }],
+        });
+        expect(commandsOnly.model?.currentValue).toBe("fake/advanced");
+        expect(commandsOnly.availableCommands).toEqual([{ name: "reload", description: "Reload plugins" }]);
     });
 });

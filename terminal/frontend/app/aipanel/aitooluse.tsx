@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n";
 import { cn } from "@/util/util";
 import { memo, useState } from "react";
 import { WaveUIMessagePart } from "./aitypes";
+import { useAcpPanelId } from "./acp-panel-context";
 import { WaveAIModel } from "./waveai-model";
 
 interface ToolDescLineProps {
@@ -142,6 +143,7 @@ interface AIToolUseBatchProps {
 
 const AIToolUseBatch = memo(({ parts, isStreaming }: AIToolUseBatchProps) => {
     const { t } = useI18n();
+    const panelId = useAcpPanelId();
     const [userApprovalOverride, setUserApprovalOverride] = useState<string | null>(null);
 
     const firstTool = parts[0].data;
@@ -151,14 +153,14 @@ const AIToolUseBatch = memo(({ parts, isStreaming }: AIToolUseBatchProps) => {
     const handleApprove = () => {
         setUserApprovalOverride("user-approved");
         parts.forEach((part) => {
-            WaveAIModel.getInstance().toolUseSendApproval(part.data.toolcallid, "user-approved");
+            WaveAIModel.getInstance().toolUseSendApproval(part.data.toolcallid, "user-approved", panelId);
         });
     };
 
     const handleDeny = () => {
         setUserApprovalOverride("user-denied");
         parts.forEach((part) => {
-            WaveAIModel.getInstance().toolUseSendApproval(part.data.toolcallid, "user-denied");
+            WaveAIModel.getInstance().toolUseSendApproval(part.data.toolcallid, "user-denied", panelId);
         });
     };
 
@@ -188,6 +190,7 @@ interface AIToolUseProps {
 
 const AIToolUse = memo(({ part, isStreaming }: AIToolUseProps) => {
     const { t } = useI18n();
+    const panelId = useAcpPanelId();
     const toolData = part.data;
     const [userApprovalOverride, setUserApprovalOverride] = useState<string | null>(null);
 
@@ -200,12 +203,12 @@ const AIToolUse = memo(({ part, isStreaming }: AIToolUseProps) => {
 
     const handleApprove = () => {
         setUserApprovalOverride("user-approved");
-        WaveAIModel.getInstance().toolUseSendApproval(toolData.toolcallid, "user-approved");
+        WaveAIModel.getInstance().toolUseSendApproval(toolData.toolcallid, "user-approved", panelId);
     };
 
     const handleDeny = () => {
         setUserApprovalOverride("user-denied");
-        WaveAIModel.getInstance().toolUseSendApproval(toolData.toolcallid, "user-denied");
+        WaveAIModel.getInstance().toolUseSendApproval(toolData.toolcallid, "user-denied", panelId);
     };
 
     return (

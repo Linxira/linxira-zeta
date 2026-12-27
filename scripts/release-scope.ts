@@ -36,6 +36,7 @@ export const RELEASE_SCOPE_PATH = "release-scope.json";
 export const LEDGER_PATH = "document/requirements-ledger.md";
 export const ADR_DIR = "document/adr";
 export const ADR_INDEX_PATH = "document/adr/README.md";
+export const ADR_ARCHIVE_PATH = "document/adr/archive.md";
 const ID_PATTERN = /^REQ-\d{3}$/;
 
 /** Product line a scope check applies to. */
@@ -213,7 +214,7 @@ export function evaluateScope(input: EvaluateScopeInput): ReleaseScopeReport {
 			if (!adr.indexed) {
 				problems.push({
 					code: "adr-unindexed",
-					message: `ADR-${adr.id} is missing from or disagrees with ${ADR_INDEX_PATH}`,
+					message: `ADR-${adr.id} is missing from or disagrees with ${ADR_INDEX_PATH} / ${ADR_ARCHIVE_PATH}`,
 				});
 			}
 		}
@@ -340,7 +341,15 @@ export function checkReleaseScope(
 ): ReleaseScopeReport {
 	const root = options.root ?? ".";
 	const ledger = parseLedger(readFileSync(join(root, LEDGER_PATH), "utf8"));
-	const adrs = parseAdrs(readAdrFiles(root), readFileSync(join(root, ADR_INDEX_PATH), "utf8"));
+	const readmeIndex = readFileSync(join(root, ADR_INDEX_PATH), "utf8");
+	const archiveIndex = (() => {
+		try {
+			return readFileSync(join(root, ADR_ARCHIVE_PATH), "utf8");
+		} catch {
+			return "";
+		}
+	})();
+	const adrs = parseAdrs(readAdrFiles(root), `${readmeIndex}\n${archiveIndex}`);
 	const manifest = readReleaseScope(root);
 	return evaluateScope({
 		version,

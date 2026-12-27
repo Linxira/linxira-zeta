@@ -227,7 +227,10 @@ interface LiveAgentState {
 	readonly steeringCount: number;
 	readonly followUpCount: number;
 	readonly planContent?: string;
+	readonly planWorkflow?: "parallel" | "iterative" | "ultra";
+	readonly planObjective?: string;
 	readonly goal?: GoalSnapshot;
+	readonly goalOrigin?: "plan";
 	readonly vibe: boolean;
 	readonly loop?: LoopSnapshot;
 }
@@ -283,7 +286,15 @@ function parseAgentState(value: unknown): LiveAgentState {
 	const modelId = modelRecord === undefined ? undefined : stringField(modelRecord, "modelId");
 	const queued = isRecord(value.queuedMessages) ? value.queuedMessages : undefined;
 	const modes = isRecord(value.modes) ? value.modes : undefined;
+	const planRecord = modes === undefined ? undefined : modes.plan;
+	const planWorkflowRaw = isRecord(planRecord) ? stringField(planRecord, "workflow") : undefined;
+	const planWorkflow =
+		planWorkflowRaw === "parallel" || planWorkflowRaw === "iterative" || planWorkflowRaw === "ultra"
+			? planWorkflowRaw
+			: undefined;
+	const planObjective = isRecord(planRecord) ? nonEmptyString(stringField(planRecord, "objective")) : undefined;
 	const goalRecord = modes === undefined ? undefined : modes.goal;
+	const goalOrigin = isRecord(goalRecord) && stringField(goalRecord, "origin") === "plan" ? "plan" : undefined;
 	const goal =
 		isRecord(goalRecord) && booleanField(goalRecord, "enabled") === true ? parseGoal(goalRecord.goal) : undefined;
 	const vibeRecord = modes === undefined ? undefined : modes.vibe;
@@ -305,7 +316,10 @@ function parseAgentState(value: unknown): LiveAgentState {
 		steeringCount: queued === undefined ? 0 : stringArray(queued.steering).length,
 		followUpCount: queued === undefined ? 0 : stringArray(queued.followUp).length,
 		...(planContent === undefined ? {} : { planContent }),
+		...(planWorkflow === undefined ? {} : { planWorkflow }),
+		...(planObjective === undefined ? {} : { planObjective }),
 		...(goal === undefined ? {} : { goal }),
+		...(goalOrigin === undefined ? {} : { goalOrigin }),
 		vibe,
 		...(loop === undefined ? {} : { loop }),
 	};
@@ -330,7 +344,7 @@ function sessionModelState(
 	};
 }
 
-function goalState(goal: GoalSnapshot): GoalState | undefined {
+function goalState(goal: GoalSnapshot, origin?: "plan"): GoalState | undefined {
 	const status =
 		goal.status === "active"
 			? ("active" as const)
@@ -345,6 +359,7 @@ function goalState(goal: GoalSnapshot): GoalState | undefined {
 		...(goal.objective === undefined ? {} : { objective: goal.objective }),
 		...(goal.tokenBudget === undefined ? {} : { tokenBudget: goal.tokenBudget }),
 		...(goal.tokensUsed === undefined ? {} : { tokensUsed: goal.tokensUsed }),
+		...(origin === undefined ? {} : { origin }),
 	};
 }
 
@@ -370,10 +385,15 @@ function buildSnapshot(
 	agents: readonly PagesAgentSnapshot[],
 ): OperatorStateSnapshot {
 	const model = state.model === undefined ? undefined : sessionModelState(state.model, state.thinkingLevel);
-	const goal = state.goal === undefined ? undefined : goalState(state.goal);
+	const goal = state.goal === undefined ? undefined : goalState(state.goal, state.goalOrigin);
 	const loop = state.loop === undefined ? undefined : loopState(state.loop);
 	const plan: PlanState = state.planModeEnabled
-		? { status: "active", ...(state.planContent === undefined ? {} : { body: state.planContent }) }
+		? {
+				status: "active",
+				...(state.planContent === undefined ? {} : { body: state.planContent }),
+				...(state.planWorkflow === undefined ? {} : { workflow: state.planWorkflow }),
+				...(state.planObjective === undefined ? {} : { objective: state.planObjective }),
+			}
 		: { status: "off" };
 	return {
 		runtimeId: runtimeId(),

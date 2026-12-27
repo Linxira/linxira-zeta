@@ -1,6 +1,7 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 import { afterEach, describe, expect, it } from "bun:test";
 import { signal, type UiNode } from "@linxiraos/pi-tui";
+import { anchoredRows } from "@linxiraos/pi-tui/driver/images/anchor";
 import { createTestTerminal, type TestTerminal } from "@linxiraos/pi-tui/testing/terminal";
 
 let term: TestTerminal | undefined;
@@ -95,6 +96,52 @@ describe("plain terminal side rail", () => {
 		show.set(false);
 		term.render();
 		expect(term.screen()[0]).toBe("MAIN");
+	});
+
+	it("keeps an anchored image row and places the rail after it in fullscreen overflow", () => {
+		const bytes = "\x1b]1337;File=inline=1;width=2;height=3:AA==\x07";
+		const image = anchoredRows(bytes, 3);
+		const main = [
+			...Array.from({ length: 7 }, (_, i) => `m${i}`),
+			...image,
+			"t0",
+			"t1",
+		];
+		const rail = Array.from({ length: 12 }, (_, i) => `RAIL-${i}`);
+		term = createTestTerminal(
+			() => ({
+				main: <rows lines={main} />,
+				side: (
+					<col basis={20}>
+						<rows lines={rail} />
+					</col>
+				),
+			}),
+			{ columns: 60, rows: 10, screen: () => "fullscreen" },
+		);
+		const draw = term.rows().find(row => row.includes("RAIL-") && row.includes(image.at(-1)!));
+		expect(draw).toBeDefined();
+		expect(draw!.endsWith(image.at(-1)!)).toBe(true);
+		expect(draw!.indexOf("RAIL-")).toBeLessThan(draw!.indexOf(image.at(-1)!));
+	});
+
+	it("does not append rail padding after an anchored image's restore sequence", () => {
+		const bytes = "\x1b]1337;File=inline=1;width=2;height=3:AA==\x07";
+		const image = anchoredRows(bytes, 3);
+		term = createTestTerminal(
+			() => ({
+				main: <rows lines={["m0", ...image, "m1"]} />,
+				side: (
+					<col basis={20}>
+						<rows lines={["RAIL-0", "RAIL-1", "RAIL-2", "RAIL-3", "RAIL-4"]} />
+					</col>
+				),
+			}),
+			{ columns: 60, rows: 8 },
+		);
+		const draw = term.rows().find(row => row.includes("RAIL-") && row.includes(image.at(-1)!));
+		expect(draw).toBeDefined();
+		expect(draw!.endsWith(image.at(-1)!)).toBe(true);
 	});
 
 	it("scrolls a tall rail as one surface with the wheel and shows a scrollbar", () => {

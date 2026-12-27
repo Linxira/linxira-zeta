@@ -320,6 +320,7 @@ import {
 	cfgComposerPredictionAlternatives,
 	cfgComposerPredictions,
 	cfgComposerShape,
+	cfgComposerTokenRate,
 	cfgDisplayAdvisorCollapsedLines,
 	cfgDisplayCacheMissMarker,
 	cfgDisplayCollapseCompacted,
@@ -371,6 +372,7 @@ import {
 	cfgTuiResizeScrollback,
 	cfgTuiScreen,
 	cfgTuiScrollbar,
+	cfgTuiShowLinkUrl,
 	cfgTuiSidebar,
 	cfgTuiWheelLines,
 	cfgTuiTextSizing,
@@ -514,6 +516,7 @@ const cfgLiveUiSettings = combine({
 	"tui.wheelLines": cfgTuiWheelLines,
 	"tui.exitTranscript": cfgTuiExitTranscript,
 	"tui.imeSafeCursor": cfgTuiImeSafeCursor,
+	"tui.showLinkUrl": cfgTuiShowLinkUrl,
 	"tui.sidebar": cfgTuiSidebar,
 	"display.chatStyle": cfgDisplayChatStyle,
 	autocompleteMaxVisible: cfgAutocompleteMaxVisible,
@@ -772,6 +775,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		readPreview: signal(true),
 		turnFooter: signal(DEFAULT_TURN_FOOTER_FIELDS),
 	};
+	/** `composer.tokenRate` as toggled live; gates every live rate surface. */
+	readonly #composerRateShown = signal(false);
 
 	isInitialized = false;
 	initialChatRendered = false;
@@ -926,7 +931,9 @@ export class InteractiveMode implements InteractiveModeContext {
 	streamingMessage: AssistantMessage | undefined = undefined;
 	lastAssistantUsage: Usage | undefined = undefined;
 	servedModelTracker = new ServedModelTracker();
-	/** Live gen tok/s for the viewed session: the status line's runtime rate. */
+	/** Live gen tok/s for the working row: the viewed session's own meter, so a
+	 * focused subagent shows its own reading and the main session's survives
+	 * focus round-trips. */
 	get tokenRate(): TokenRateMeter {
 		return this.viewSession.tokenRate;
 	}
@@ -946,6 +953,22 @@ export class InteractiveMode implements InteractiveModeContext {
 		const pin = this.#sessionPinned ? theme.symbols.symbol("icon.pin") : undefined;
 		const title = `\x1b[2;3m${sanitizeStatusText(name)}\x1b[23;22m`;
 		return pin ? `${theme.fg("accent", pin)} ${title}` : title;
+	}
+	/** Generation tok/s: live while streaming, the last reading between
+	 * turns, blank until a run has produced enough tokens to measure. */
+	#tokenRateLabel(): string | undefined {
+		if (!this.#composerRateShown()) return undefined;
+		const rate = this.tokenRate.rate();
+		if (rate === null) return undefined;
+		const theme = currentTheme();
+		return theme.fg("dim", `${theme.symbols.symbol("icon.throughput")} ${rate.toFixed(1)} tok/s`);
+	}
+	/** Right-docked suffix of the working row, styled: the tok/s readout, then the band-mode title. */
+	#workingRowTrailer(): string | undefined {
+		const rate = this.#tokenRateLabel();
+		const title = this.#workingTitleTrailer();
+		if (rate && title) return `${rate}  ${title}`;
+		return rate ?? title;
 	}
 	/** The interrupt key id, or undefined while Esc would not cancel a maintenance run (a focused subagent). */
 	maintenanceInterruptKey(): KeyId | undefined {
@@ -976,6 +999,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	#jobWidgetsListener: { registry: JobWidgetRegistry; unsubscribe: () => void } | undefined;
 	/** The job manager whose settled jobs update the running counts, and how to stop listening to it. */
 	#jobSettleListener: { manager: AsyncJobManagerApi; unsubscribe: () => void } | undefined;
+	/** The job manager whose progress/cancel changes refresh the waiting sequence. */
+	#jobChangeListener: { manager: AsyncJobManagerApi; unsubscribe: () => void } | undefined;
 	/** Follow the root job manager's widget registry and settled jobs (the pills, the status line's job count). */
 	#syncJobWidgetsListener(): void {
 		const manager = this.session.asyncJobManager;
@@ -992,6 +1017,12 @@ export class InteractiveMode implements InteractiveModeContext {
 				? { manager, unsubscribe: manager.onJobSettled(() => this.#queueHudPillsSync()) }
 				: undefined;
 		}
+		if (this.#jobChangeListener?.manager !== manager) {
+			this.#jobChangeListener?.unsubscribe();
+			this.#jobChangeListener = manager
+				? { manager, unsubscribe: manager.onJobsChanged(() => this.#queueHudPillsSync()) }
+				: undefined;
+		}
 	}
 	#hudPillsSyncQueued = false;
 	#queueHudPillsSync(): void {
@@ -1000,6 +1031,9 @@ export class InteractiveMode implements InteractiveModeContext {
 		queueMicrotask(() => {
 			this.#hudPillsSyncQueued = false;
 			this.#syncHudPills();
+			if (this.#eventController.isAwaitingAsyncWork() && this.hud.status.waiting.peek() !== undefined) {
+				this.#eventController.showAsyncWait();
+			}
 			if (this.#trayShown()) this.#scheduleTraySync();
 		});
 	}
@@ -1840,7 +1874,7 @@ export class InteractiveMode implements InteractiveModeContext {
 					: undefined;
 			},
 			shimmer: () => cfgMotionResolved.get(this.settings).shimmer,
-			trailer: () => this.#workingTitleTrailer(),
+			trailer: () => this.#workingRowTrailer(),
 			runStartedAt: () => this.viewSession.runStartedAt,
 			retryHintWanted: () =>
 				!this.collabGuest && !this.viewSession.isStreaming && this.viewSession.hasAbortedToolCallTail,
@@ -2072,12 +2106,13 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#extensionUiController.composerAsk();
 			untrack(() => this.#syncComposerState());
 		});
-		// Idle, the terminal's status row keeps the working row's trailer (the band-mode title
-		// with its pin): the status facts follow renames, pins and session events.
+		// Idle, the terminal's status row keeps the working row's trailer (band title with its pin,
+		// tok/s): the status facts follow renames, pins and session events.
 		this.#effect(() => {
 			this.statusLine.facts();
+			this.#composerRateShown();
 			const working = this.hud.status.row()?.kind === "working";
-			const trailer = working ? undefined : untrack(() => this.#workingTitleTrailer());
+			const trailer = working ? undefined : untrack(() => this.#workingRowTrailer());
 			untrack(() => this.hud.status.idleTrailer.set(trailer));
 		});
 		this.composer.setPredictions({
@@ -2108,8 +2143,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		});
 	}
 
-	/** Show the session's status line in the composer chrome. */
+	/** Show the session's status line in the composer chrome, with the generation-rate readout. */
 	#attachStatusLine(): void {
+		this.#composerRateShown.set(cfgComposerTokenRate.get(this.settings));
+		this.#eventBusUnsubscribers.push(
+			cfgComposerTokenRate.listen(this.settings, on => this.#composerRateShown.set(on)),
+		);
 		const showUsage = () => void this.handleUsageCommand();
 		this.#frame.setStatusLine(this.statusLine, {
 			actions: {
@@ -2126,6 +2165,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				"thinking.set": value => this.#inputController.setThinkingFromComposer(value),
 				"dictation.toggle": () => void this.#toggleComposerDictation(),
 			},
+			rate: () => (this.#composerRateShown() ? this.statusLine.composerRate() : undefined),
 		});
 	}
 
@@ -2782,6 +2822,8 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#jobWidgetsListener = undefined;
 			this.#jobSettleListener?.unsubscribe();
 			this.#jobSettleListener = undefined;
+			this.#jobChangeListener?.unsubscribe();
+			this.#jobChangeListener = undefined;
 		});
 
 		this.#eventBusUnsubscribers.push(
@@ -3484,12 +3526,22 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	#getSessionModeState(): SessionModeState {
 		const goalState = this.session.getGoalModeState();
+		const planState = this.session.getPlanModeState();
+		const planWorkflow = planState?.workflow ?? (this.planModePaused ? this.#planModePausedWorkflow : undefined);
 		// A completed goal keeps its tool until the turn ends; it stays active until #exitGoalMode tears it down.
 		const goalActive = this.goalModeEnabled || goalState?.mode === "exiting";
 		return {
 			plan: this.planModeEnabled
-				? { status: "active", planFilePath: this.session.getPlanModeState()?.planFilePath }
-				: { status: this.planModePaused ? "paused" : "inactive" },
+				? {
+						status: "active",
+						planFilePath: planState?.planFilePath,
+						...(planWorkflow ? { workflow: planWorkflow } : {}),
+						...(planState?.objective ? { objective: planState.objective } : {}),
+					}
+				: {
+						status: this.planModePaused ? "paused" : "inactive",
+						...(this.planModePaused && planWorkflow ? { workflow: planWorkflow } : {}),
+					},
 			vibe: { status: this.vibeModeEnabled ? "active" : "inactive" },
 			goal:
 				goalActive || this.goalModePaused
@@ -3497,6 +3549,7 @@ export class InteractiveMode implements InteractiveModeContext {
 							status: goalActive ? "active" : "paused",
 							objective: goalState?.goal.objective,
 							tokenBudget: goalState?.goal.tokenBudget,
+							...(goalState?.origin ? { origin: goalState.origin } : {}),
 						}
 					: { status: "inactive" },
 			loop: { status: !this.loopModeEnabled ? "inactive" : this.loopModePaused ? "paused" : "active" },
@@ -4011,7 +4064,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		setMarkdownLook({
 			colorful: cfgTuiColorfulMarkdown.get(this.settings),
 			mermaid: cfgTuiRenderMermaid.get(this.settings),
-			linkUrls: true,
+			linkUrls: cfgTuiShowLinkUrl.get(this.settings),
 		});
 	}
 
@@ -4110,7 +4163,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#display.turnFooter.set(cfgDisplayTurnFooterFields.get(this.settings));
 			rebuildChat = true;
 		}
-		if (any("tui.colorfulMarkdown", "tui.renderMermaid", "tui.renderSvg", "tui.renderEmbeds")) {
+		if (any("tui.colorfulMarkdown", "tui.renderMermaid", "tui.renderSvg", "tui.renderEmbeds", "tui.showLinkUrl")) {
 			this.#syncTranscriptDisplaySettings();
 			resetDisplay = true;
 		}
@@ -4773,11 +4826,15 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	#updatePlanModeStatus(): void {
+		const planState = this.session.getPlanModeState();
+		const workflow = planState?.workflow ?? (this.planModePaused ? this.#planModePausedWorkflow : undefined);
 		const status =
 			this.planModeEnabled || this.planModePaused
 				? {
 						enabled: this.planModeEnabled,
 						paused: this.planModePaused,
+						...(workflow ? { workflow } : {}),
+						...(planState?.objective ? { objective: planState.objective } : {}),
 					}
 				: undefined;
 		this.statusLine.setModes({ plan: status });
@@ -4843,9 +4900,14 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	#updateGoalModeStatus(): void {
+		const goalState = this.session.getGoalModeState();
 		const status =
 			this.goalModeEnabled || this.goalModePaused
-				? { enabled: this.goalModeEnabled, paused: this.goalModePaused }
+				? {
+						enabled: this.goalModeEnabled,
+						paused: this.goalModePaused,
+						...(goalState?.origin ? { origin: goalState.origin } : {}),
+					}
 				: undefined;
 		this.statusLine.setModes({ goal: status });
 		this.#notifyModeChanged();
@@ -5530,6 +5592,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		tokenBudget?: number;
 		resume?: boolean;
 		silent?: boolean;
+		origin?: "plan";
 	}): Promise<void> {
 		using _hold = this.#holdModeChanges();
 		if (this.goalModeEnabled) {
@@ -5580,7 +5643,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			throw error;
 		}
 		this.goalModePaused = false;
-		this.session.setGoalModeState(state);
+		this.session.setGoalModeState(options.origin && state ? { ...state, origin: options.origin } : state);
 		this.goalModeEnabled = true;
 		this.#askRemovedByMode = enabledTools.includes("ask");
 		this.#resetGoalContinuationSuppression();
@@ -6302,7 +6365,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		});
 		if (goalObjective && cfgGoalEnabled.get(this.session.settings) && !this.goalModeEnabled) {
 			try {
-				await this.#enterGoalMode({ objective: goalObjective, silent: true });
+				await this.#enterGoalMode({ objective: goalObjective, silent: true, origin: "plan" });
 			} catch (error) {
 				this.showWarning(
 					`Plan approved without goal mode: ${error instanceof Error ? error.message : String(error)}`,

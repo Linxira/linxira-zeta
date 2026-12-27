@@ -95,8 +95,13 @@ interface ActiveMeter {
 
 /** Modes and badges the interactive mode pushes. */
 export interface StatusModes {
-	plan?: { enabled: boolean; paused: boolean };
-	goal?: { enabled: boolean; paused: boolean };
+	plan?: {
+		enabled: boolean;
+		paused: boolean;
+		workflow?: "parallel" | "iterative" | "ultra";
+		objective?: string;
+	};
+	goal?: { enabled: boolean; paused: boolean; origin?: "plan" };
 	vibe?: boolean;
 	team?: boolean;
 	loop?: { state: "waiting" | "running" | "paused"; limit?: LoopLimitRuntime; condition?: LoopConditionConfig };
@@ -235,6 +240,15 @@ export class SessionStatusLine implements StatusLineModel {
 		this.#toolRevision();
 		this.#clock();
 		return this.#tokensPerSecond(this.#modes());
+	});
+
+	/** The composer's live meter, independent of whether any status-bar segment changed. */
+	readonly composerRate = computed(() => {
+		this.#revision();
+		this.#streamRevision();
+		this.#clock();
+		const rate = this.#session.tokenRate.rate();
+		return rate === null ? undefined : Math.round(rate * 10) / 10;
 	});
 
 	// Compaction boundaries depend on capacity, not on the growing token count.

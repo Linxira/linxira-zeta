@@ -207,18 +207,32 @@ export interface SettingsGatedToolDelta {
  */
 export type PromptPhase = "core" | "full";
 
+/** Personal Harness session-level prompt overlay (in-memory; no new storage). */
+export interface PersonalHarnessPromptContext {
+	readonly surface?: "coding" | "chat";
+	readonly rolePersona?: { readonly label: string; readonly text: string };
+}
+
+export interface PersonalHarnessPromptUpdate {
+	readonly surface?: "coding" | "chat";
+	/** `null` clears a role simulation override; undefined leaves it unchanged. */
+	readonly rolePersona?: { readonly label: string; readonly text: string } | null;
+}
+
 /**
  * Renders the base prompt for an active tool set. `toolCommands` is the tool
  * command state to render: the live state, or a frozen prefix's committed
  * roster when a rebuild re-renders it. `phase` is the progressive phase the
- * session is in; omitted means `full`. Supplied by `sdk.ts`; called on every
- * prompt rebuild.
+ * session is in; omitted means `full`. `personalHarness` carries the session's
+ * in-memory Personal Harness surface/role overlay. Supplied by `sdk.ts`; called
+ * on every prompt rebuild.
  */
 export type SystemPromptRebuilder = (
 	toolNames: string[],
 	tools: Map<string, AgentTool>,
 	toolCommands: ToolCommandState | undefined,
 	phase?: PromptPhase,
+	personalHarness?: PersonalHarnessPromptContext,
 ) => Promise<BuildSystemPromptResult>;
 
 interface SessionToolsOptions {
@@ -638,6 +652,8 @@ export class SessionTools {
 	/** `systemPromptTemplates` path selected for the model the base prompt was rendered for. */
 	#promptTemplate: string | undefined;
 	#rebuildSystemPrompt: SessionToolsOptions["rebuildSystemPrompt"];
+	#personalHarnessSurface: "coding" | "chat" = "coding";
+	#personalHarnessRolePersona: { readonly label: string; readonly text: string } | undefined;
 	#progressivePrompt: SessionToolsOptions["progressivePrompt"];
 	/** Phase the next prompt rebuild renders; see {@link SessionToolsOptions.progressivePrompt}. */
 	#promptPhase: PromptPhase = "full";
@@ -2085,7 +2101,13 @@ export class SessionTools {
 					const built = await untilAborted(
 						signal,
 						this.#promptSurfaceScope.run(candidate, () =>
-							rebuildSystemPrompt(validToolNames, this.#toolRegistry, this.#toolCommands, this.#promptPhase),
+							rebuildSystemPrompt(
+								validToolNames,
+								this.#toolRegistry,
+								this.#toolCommands,
+								this.#promptPhase,
+								this.#personalHarnessPromptContext(),
+							),
 						),
 					);
 					rebuiltSystemPrompt = built.systemPrompt;
@@ -2886,6 +2908,26 @@ export class SessionTools {
 		}
 	}
 
+	/** Update the in-memory Personal Harness prompt overlay (surface and/or role persona). */
+	setPersonalHarnessPrompt(update: PersonalHarnessPromptUpdate): void {
+		if (update.surface !== undefined) this.#personalHarnessSurface = update.surface;
+		if (update.rolePersona !== undefined) {
+			this.#personalHarnessRolePersona = update.rolePersona ?? undefined;
+		}
+	}
+
+	/** Current Personal Harness prompt overlay. */
+	getPersonalHarnessPrompt(): PersonalHarnessPromptContext {
+		return this.#personalHarnessPromptContext();
+	}
+
+	#personalHarnessPromptContext(): PersonalHarnessPromptContext {
+		return {
+			surface: this.#personalHarnessSurface,
+			...(this.#personalHarnessRolePersona ? { rolePersona: this.#personalHarnessRolePersona } : {}),
+		};
+	}
+
 	/** Selects enabled tools, ignoring names absent from the registry. */
 	setActiveToolsByName(toolNames: string[]): Promise<void> {
 		return this.runToolRegistryMutation(async () => {
@@ -3225,7 +3267,13 @@ export class SessionTools {
 		// winner.
 		const candidate = this.#derivePromptSurface();
 		const built = await this.#promptSurfaceScope.run(candidate, () =>
-			rebuildSystemPrompt(activeToolNames, this.#toolRegistry, this.#toolCommands, this.#promptPhase),
+			rebuildSystemPrompt(
+				activeToolNames,
+				this.#toolRegistry,
+				this.#toolCommands,
+				this.#promptPhase,
+				this.#personalHarnessPromptContext(),
+			),
 		);
 		const promptTools = activeToolNames
 			.map(name => this.#toolRegistry.get(name))
@@ -3297,7 +3345,13 @@ export class SessionTools {
 			perCallModelAdvertisement: this.#promptSurface.perCallModelAdvertisement,
 		};
 		const built = await this.#promptSurfaceScope.run(candidate, () =>
-			rebuildSystemPrompt(roster.toolNames, roster.tools, roster.toolCommands, this.#promptPhase),
+			rebuildSystemPrompt(
+				roster.toolNames,
+				roster.tools,
+				roster.toolCommands,
+				this.#promptPhase,
+				this.#personalHarnessPromptContext(),
+			),
 		);
 		if (!samePromptBlocks(built.systemPrompt, previousBaseSystemPrompt)) return undefined;
 		return {
@@ -3477,7 +3531,7 @@ export class SessionTools {
 			.map(tool => tool.name)
 			.sort()
 			.join("\u0002");
-		return `${nameSegment}\u0003${descriptionSegment}\u0007${instructionsSegment}\u0008${mountedMCPRouteSegment}\u0009${mountedReaderSegment}`;
+		return `${nameSegment}\u0003${descriptionSegment}\u0007${instructionsSegment}\u0008${mountedMCPRouteSegment}\u0009${mountedReaderSegment}\u000a${this.#personalHarnessSurface}\u000b${this.#personalHarnessRolePersona?.label ?? ""}\u000c${this.#personalHarnessRolePersona?.text ?? ""}`;
 	}
 
 	/**

@@ -316,16 +316,33 @@ describe("extension hooks", () => {
 		expect(rows.find(row => row.includes("one"))?.startsWith("╭─")).toBe(true);
 		expect(rows.find(row => row.includes("two"))?.startsWith("│")).toBe(true);
 	});
-	test("filled composer shapes paint the selected background", () => {
+	test("only the start-screen composer paints the selected background", () => {
 		const theme = loadThemeSync("dark");
-		const styled = theme.bgFill("selectedBg", "one");
-		const bg = styled.slice(0, styled.indexOf("one"));
-		for (const shape of ["band", "claude", "pi", "borderless", "rule", "field", "rail"]) {
+		const selected = theme.bgFill("selectedBg", "one");
+		const selectedBg = selected.slice(0, selected.indexOf("one"));
+		const user = theme.bgFill("userMessageBg", "one");
+		const userBg = user.slice(0, user.indexOf("one"));
+		for (const shape of ["band", "claude", "pi", "borderless", "rule", "box"]) {
 			const { composer } = make({ shape, text: "one" });
 			const row = paintNode(corpusEnvironment("dark"), composer.node, 40).rows.find(candidate =>
 				candidate.includes("one"),
 			);
-			expect(row ?? "").toContain(bg);
+			expect(row ?? "").not.toContain(selectedBg);
+		}
+		for (const shape of ["field", "rail"]) {
+			const { composer } = make({ shape, text: "one" });
+			const row = paintNode(corpusEnvironment("dark"), composer.node, 40).rows.find(candidate =>
+				candidate.includes("one"),
+			);
+			expect(row ?? "").toContain(userBg);
+			expect(row ?? "").not.toContain(selectedBg);
+		}
+		for (const shape of ["band", "claude", "pi", "borderless", "rule", "box", "field", "rail"]) {
+			const { composer } = make({ shape, text: "one", surface: () => "selectedBg" });
+			const row = paintNode(corpusEnvironment("dark"), composer.node, 40).rows.find(candidate =>
+				candidate.includes("one"),
+			);
+			expect(row ?? "").toContain(selectedBg);
 		}
 	});
 });

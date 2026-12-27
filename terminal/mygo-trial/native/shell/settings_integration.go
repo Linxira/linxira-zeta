@@ -219,6 +219,10 @@ var (
 		{ID: "zeta-agent", Label: i18n.SettingsNavZetaAgent, Section: "agent"},
 		{ID: "zeta-models", Label: i18n.SettingsNavZetaModels, Section: "models"},
 	}
+	settingsManageNav = []settingsNavItem{
+		{ID: "manage-versions", Label: i18n.SettingsNavVersionManager, Section: "versions"},
+		{ID: "manage-agents", Label: i18n.SettingsNavZetaAgents, Section: "agents"},
+	}
 )
 
 type settingsState struct {
@@ -255,6 +259,9 @@ type settingsState struct {
 	agentNotice  string
 	modelsPath   string
 	envPath      string
+
+	versions *versionManagerState
+	agents   *agentsSettingsState
 }
 
 func newSettingsState() *settingsState {
@@ -274,6 +281,8 @@ func newSettingsState() *settingsState {
 		newEnvValue: ui.NewSignal(""),
 		modelsDirty: ui.NewSignal(false),
 		envDirty:    ui.NewSignal(false),
+		versions:    newVersionManagerState(),
+		agents:      newAgentsSettingsState(),
 	}
 }
 
@@ -649,6 +658,11 @@ func (a *App) renderSettingsDialog() {
 					s.FontSize(theme.FontXS), muted, s.SingleLine(true),
 				)
 			})
+			widgets.PrimaryButton(a.t(i18n.SettingsVersionManagerQuick), func() {
+				st.section.Set("manage-versions")
+				st.query.Set("")
+				a.bumpSettingsRev()
+			})
 			widgets.CompactIconButton(widgets.Icons.Reload, a.t(i18n.SettingsReload), func() {
 				a.reloadSettings(st)
 				a.reloadAgentConfigFiles(st)
@@ -712,6 +726,12 @@ func (a *App) renderSettingsNav(st *settingsState) {
 						s.Padding(theme.SpaceMD, theme.SpaceSM, theme.SpaceXS, theme.SpaceSM),
 					)
 					for _, item := range settingsZetaNav {
+						a.renderSettingsNavItem(st, item)
+					}
+					widgets.SectionLabel(a.t(i18n.SettingsNavManage)).Style(
+						s.Padding(theme.SpaceMD, theme.SpaceSM, theme.SpaceXS, theme.SpaceSM),
+					)
+					for _, item := range settingsManageNav {
 						a.renderSettingsNavItem(st, item)
 					}
 				})
@@ -787,7 +807,11 @@ func (a *App) renderSettingsContent(st *settingsState) {
 		return
 	}
 	section := st.section.Get()
-	for _, item := range append(append([]settingsNavItem{}, settingsTerminalNav...), settingsZetaNav...) {
+	allNav := make([]settingsNavItem, 0, len(settingsTerminalNav)+len(settingsZetaNav)+len(settingsManageNav))
+	allNav = append(allNav, settingsTerminalNav...)
+	allNav = append(allNav, settingsZetaNav...)
+	allNav = append(allNav, settingsManageNav...)
+	for _, item := range allNav {
 		if item.ID != section {
 			continue
 		}
@@ -799,11 +823,18 @@ func (a *App) renderSettingsContent(st *settingsState) {
 
 func (a *App) renderSettingsSection(st *settingsState, item settingsNavItem) {
 	title := a.t(item.Label)
-	subtitle := ""
+	groupLabel := a.t(i18n.SettingsNavZeta)
+	subtitle := a.t(i18n.SettingsZetaSectionDesc)
 	if strings.HasPrefix(item.ID, "terminal-") {
+		groupLabel = a.t(i18n.SettingsNavTerminal)
 		subtitle = a.t(i18n.SettingsTerminalSectionDesc)
-	} else {
-		subtitle = a.t(i18n.SettingsZetaSectionDesc)
+	} else if item.Section == "versions" || item.Section == "agents" {
+		groupLabel = a.t(i18n.SettingsNavManage)
+		if item.Section == "versions" {
+			subtitle = a.t(i18n.SettingsVersionManagerDesc)
+		} else {
+			subtitle = a.t(i18n.SettingsAgentsDescription)
+		}
 	}
 	ui.ScrollView().Style(
 		s.Grow(1), s.Width(s.Fill), s.MinHeight(s.Px(0)), s.MinWidth(s.Px(0)),
@@ -813,12 +844,18 @@ func (a *App) renderSettingsSection(st *settingsState, item settingsNavItem) {
 			s.Padding(theme.SpaceXL, theme.SpaceXL, theme.SpaceLG, theme.SpaceXL),
 			s.Gap(theme.SpaceMD), s.Align(s.Stretch),
 		).Children(func() {
-			widgets.SectionLabel(strings.ToUpper(a.t(i18n.SettingsNavTerminal) + " · " + title))
+			widgets.SectionLabel(strings.ToUpper(groupLabel + " · " + title))
 			ui.Text(title).Style(
 				s.FontSize(theme.Font2XL), s.FontWeight(s.Semibold), s.SingleLine(true),
 			)
 			ui.Text(subtitle).Style(s.FontSize(theme.FontSM), muted, s.Wrap(true))
 			switch item.Section {
+			case "versions":
+				a.renderVersionManager(st)
+				return
+			case "agents":
+				a.renderAgentsSettings(st)
+				return
 			case "models":
 				a.renderAgentConfigFiles(st)
 				return

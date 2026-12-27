@@ -137,11 +137,17 @@ export interface StatusFacts {
 	readonly hostname?: string;
 	/** Wall clock (ms since epoch) for the `time` segment. */
 	readonly now: number;
-	readonly plan?: { readonly enabled: boolean; readonly paused: boolean };
+	readonly plan?: {
+		readonly enabled: boolean;
+		readonly paused: boolean;
+		readonly workflow?: "parallel" | "iterative" | "ultra";
+		readonly objective?: string;
+	};
 	readonly prewalk?: boolean;
 	readonly goal?: {
 		readonly enabled: boolean;
 		readonly paused: boolean;
+		readonly origin?: "plan";
 		readonly status?: "active" | "paused" | "complete" | "budget-limited" | "dropped";
 		readonly tokensUsed?: number;
 		readonly tokenBudget?: number;

@@ -11,6 +11,7 @@ export function formatRate(value: number): string {
 
 definePainter("rate", (node, cx) => {
 	const props = node.props() as TspRateProps & { tone?: TspTone };
-	const unit = props.unit ? ` ${props.unit}/s` : "/s";
+	const raw = props.unit?.trim();
+	const unit = raw ? (raw.endsWith("/s") ? ` ${raw}` : ` ${raw}/s`) : "/s";
 	return lineBlock(cx.theme.style(props.tone ?? "muted", `${formatRate(props.value)}${unit}`), cx);
 });

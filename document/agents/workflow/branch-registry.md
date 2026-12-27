@@ -48,9 +48,15 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | 分支 | 类别 | 内容 | 负责人 | 建立 | 何时删 |
 |---|---|---|---|---|---|
 | `fix/chat-column-ci` | fix | Chat column CI fix；worktree `temp/chat-column-fix` | parent | 2026-12-25 | 合入 main 后删 |
-| `fix/ci-owner-1.5.43` | fix | 1.5.43 CI repairs for npm publish；worktree `temp/ci-owner` | parent | 2026-12-26 | 合入 main 后删 |
 | `fix/history-segment-scans` | fix | Session/history segment scans；worktree `temp/history-segments-fix` | parent | 2026-12-25 | 合入 main 后删 |
+| `fix/token-rate-live-display` | fix | Restore live token-rate display surfaces (`composer.tokenRate`)；无 worktree | parent | 2026-12-27 | 合入 main 后删 |
 | `fix/revert-chat-column` | fix | Chat column revert；无 worktree | parent | 2026-12-25 | 合入 main 后删 |
+| `feat/terminal-acp-panel` | feat | Native MyGo ACP panel / per-panel sessions；worktree `temp/terminal-acp-panel` | parent | 2026-12-27 | 合入 main 后删 |
+| `feat/terminal-react-acp` | feat | React per-panel ACP wiring + Agents settings；worktree `temp/terminal-react-acp` | parent | 2026-12-27 | 合入 main 后删 |
+| `feat/terminal-thin-package` | feat | Host-only Terminal packaging + tool fetch；worktree `temp/terminal-thin-package` | parent | 2026-12-27 | 合入 main 后删 |
+| `fix/terminal-acp-e2e` | fix | External ACP adapter E2E fixes；worktree `temp/terminal-acp-e2e` | parent | 2026-12-27 | 合入 main 后删 |
+| `feat/terminal-versions` | feat | Terminal tool version manager + native Agents settings；worktree `temp/terminal-versions` | parent | 2026-12-27 | 合入 main 后删 |
+| `feat/official-marketplace` | feat | Official GitHub marketplace default + TUI/example exposure；worktree `temp/official-marketplace` | parent | 2026-12-27 | 合入 main 后删 |
 
 
 
@@ -213,6 +219,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `fix/omp-compaction-errorid` | `8db8c469c35da29c5b388139033770093dec4ac7` | 2026-12-26 | merged in 1.5.42 |
 | `fix/deepseek-search-limit` | `ac36988b0f2492bc4eae95b5ce496d95de2144a8` | 2026-12-26 | merged in 1.5.42 |
 | `fix/tui-sidebar-hosted` | `ace19ca3f811b9103b04d9ebc265a94b51dc41be` | 2026-12-26 | merged in 1.5.42 |
+| `fix/ci-owner-1.5.43` | `4e2e9efa393e161b8b32fb8abb0da0ef9585a405` | 2026-12-27 | 1.5.43 CI repairs 已并入 main；worktree temp/ci-owner 已清理 |
 
 ## 2026-11-21 审计快照
 

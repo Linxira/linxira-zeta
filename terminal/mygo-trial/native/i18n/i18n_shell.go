@@ -15,6 +15,48 @@ const (
 	RailResources Key = "rail.resources"
 	RailGit       Key = "rail.git"
 	RailSettings  Key = "rail.settings"
+	RailAgent     Key = "rail.agent"
+
+	// Native ACP agent panel.
+	AgentPanelTitle                   Key = "agentPanel.title"
+	AgentPanelOpen                    Key = "agentPanel.open"
+	AgentPanelClose                   Key = "agentPanel.close"
+	AgentPanelNew                     Key = "agentPanel.new"
+	AgentPanelTabFormat               Key = "agentPanel.tabFormat"
+	AgentPanelChangeAgent             Key = "agentPanel.changeAgent"
+	AgentPanelNoAgents                Key = "agentPanel.noAgents"
+	AgentPanelCatalogLoading          Key = "agentPanel.catalogLoading"
+	AgentPanelCatalogError            Key = "agentPanel.catalogError"
+	AgentPanelUnavailable             Key = "agentPanel.unavailable"
+	AgentPanelWorkingDirectory        Key = "agentPanel.workingDirectory"
+	AgentPanelCwdPlaceholder          Key = "agentPanel.cwdPlaceholder"
+	AgentPanelStart                   Key = "agentPanel.start"
+	AgentPanelStop                    Key = "agentPanel.stop"
+	AgentPanelStatusNotStarted        Key = "agentPanel.statusNotStarted"
+	AgentPanelStatusStarting          Key = "agentPanel.statusStarting"
+	AgentPanelStatusIdle              Key = "agentPanel.statusIdle"
+	AgentPanelStatusRunning           Key = "agentPanel.statusRunning"
+	AgentPanelStatusWaitingPermission Key = "agentPanel.statusWaitingPermission"
+	AgentPanelStatusError             Key = "agentPanel.statusError"
+	AgentPanelStatusStopped           Key = "agentPanel.statusStopped"
+	AgentPanelCommands                Key = "agentPanel.commands"
+	AgentPanelNoCommands              Key = "agentPanel.noCommands"
+	AgentPanelPromptLabel             Key = "agentPanel.promptLabel"
+	AgentPanelPromptPlaceholder       Key = "agentPanel.promptPlaceholder"
+	AgentPanelSend                    Key = "agentPanel.send"
+	AgentPanelAllowOnce               Key = "agentPanel.allowOnce"
+	AgentPanelAllowAlways             Key = "agentPanel.allowAlways"
+	AgentPanelDeny                    Key = "agentPanel.deny"
+	AgentPanelPermissionTitle         Key = "agentPanel.permissionTitle"
+	AgentPanelPermissionFallback      Key = "agentPanel.permissionFallback"
+	AgentPanelThought                 Key = "agentPanel.thought"
+	AgentPanelToolFallback            Key = "agentPanel.toolFallback"
+	AgentPanelEmptyTitle              Key = "agentPanel.emptyTitle"
+	AgentPanelEmptyBody               Key = "agentPanel.emptyBody"
+	AgentPanelEmptyPrompt             Key = "agentPanel.emptyPrompt"
+	AgentPanelApprovalNeeds           Key = "agentPanel.approvalNeeds"
+	AgentPanelApprovalApproved        Key = "agentPanel.approvalApproved"
+	AgentPanelApprovalDenied          Key = "agentPanel.approvalDenied"
 
 	// Terminal-owned left rail.
 	LeftRailLabel                      Key = "leftRail.label"
@@ -174,6 +216,93 @@ const (
 	CanvasLimitReached      Key = "canvas.limitReached"
 	CanvasUntitled          Key = "canvas.untitled"
 	CanvasItemCountFormat   Key = "canvas.itemCountFormat"
+
+	// Version manager and native agents settings.
+	SettingsNavManage                    Key = "settings.nav.manage"
+	SettingsNavVersionManager            Key = "settings.nav.versionManager"
+	SettingsNavZetaAgents                Key = "settings.nav.zetaAgents"
+	SettingsVersionManagerQuick          Key = "settings.versionManager.quick"
+	SettingsVersionManagerDesc           Key = "settings.versionManager.desc"
+	SettingsVersionsRefresh              Key = "settings.versions.refresh"
+	SettingsVersionsLoading              Key = "settings.versions.loading"
+	SettingsVersionsUnavailable          Key = "settings.versions.unavailable"
+	SettingsVersionsNoInstalled          Key = "settings.versions.noInstalled"
+	SettingsVersionsCurrentNone          Key = "settings.versions.currentNone"
+	SettingsVersionsCurrentFormat        Key = "settings.versions.currentFormat"
+	SettingsVersionsVersionUnknown       Key = "settings.versions.versionUnknown"
+	SettingsVersionsSourceManaged        Key = "settings.versions.sourceManaged"
+	SettingsVersionsSourceEnv            Key = "settings.versions.sourceEnv"
+	SettingsVersionsSourceBundled        Key = "settings.versions.sourceBundled"
+	SettingsVersionsSourcePath           Key = "settings.versions.sourcePath"
+	SettingsVersionsSourceApp            Key = "settings.versions.sourceApp"
+	SettingsVersionsSourceMissing        Key = "settings.versions.sourceMissing"
+	SettingsVersionsActiveFormat         Key = "settings.versions.activeFormat"
+	SettingsVersionsNoActive             Key = "settings.versions.noActive"
+	SettingsVersionsNotChecked           Key = "settings.versions.notChecked"
+	SettingsVersionsChecking             Key = "settings.versions.checking"
+	SettingsVersionsCheckFailed          Key = "settings.versions.checkFailed"
+	SettingsVersionsUpdateAvailable      Key = "settings.versions.updateAvailable"
+	SettingsVersionsUpToDate             Key = "settings.versions.upToDate"
+	SettingsVersionsLatestFormat         Key = "settings.versions.latestFormat"
+	SettingsVersionsCheckUpdates         Key = "settings.versions.checkUpdates"
+	SettingsVersionsCheckUpdatesLabel    Key = "settings.versions.checkUpdatesLabel"
+	SettingsVersionsVersionLabel         Key = "settings.versions.versionLabel"
+	SettingsVersionsVersionPlaceholder   Key = "settings.versions.versionPlaceholder"
+	SettingsVersionsVersionRequired      Key = "settings.versions.versionRequired"
+	SettingsVersionsInstallLatest        Key = "settings.versions.installLatest"
+	SettingsVersionsInstallLatestLabel   Key = "settings.versions.installLatestLabel"
+	SettingsVersionsInstall              Key = "settings.versions.install"
+	SettingsVersionsInstallLabel         Key = "settings.versions.installLabel"
+	SettingsVersionsInstalling           Key = "settings.versions.installing"
+	SettingsVersionsActivating           Key = "settings.versions.activating"
+	SettingsVersionsUpdating             Key = "settings.versions.updating"
+	SettingsVersionsActivate             Key = "settings.versions.activate"
+	SettingsVersionsActivateLabel        Key = "settings.versions.activateLabel"
+	SettingsVersionsActiveBadge          Key = "settings.versions.activeBadge"
+	SettingsVersionsConfirmInstall       Key = "settings.versions.confirmInstall"
+	SettingsVersionsConfirmInstallButton Key = "settings.versions.confirmInstallButton"
+	SettingsVersionsCancelConfirm        Key = "settings.versions.cancelConfirm"
+	SettingsVersionsInstalled            Key = "settings.versions.installed"
+	SettingsVersionsInstallFailed        Key = "settings.versions.installFailed"
+	SettingsVersionsActivated            Key = "settings.versions.activated"
+	SettingsVersionsActivateFailed       Key = "settings.versions.activateFailed"
+	SettingsVersionsConfirmTerminal      Key = "settings.versions.confirmTerminalUpdate"
+	SettingsVersionsConfirmTerminalBtn   Key = "settings.versions.confirmTerminalUpdateButton"
+	SettingsVersionsOpenRelease          Key = "settings.versions.openRelease"
+	SettingsVersionsOpenReleaseLabel     Key = "settings.versions.openReleaseLabel"
+	SettingsVersionsTerminalNote         Key = "settings.versions.terminalNote"
+	SettingsVersionsReleaseOpened        Key = "settings.versions.releaseOpened"
+	SettingsVersionsTerminalNoRelease    Key = "settings.versions.terminalNoRelease"
+	SettingsVersionsUpdateFailed         Key = "settings.versions.updateFailed"
+	SettingsVersionsToolZetcode          Key = "settings.versions.toolZetcode"
+	SettingsVersionsToolZetaide          Key = "settings.versions.toolZetaide"
+	SettingsVersionsToolTerminal         Key = "settings.versions.toolTerminal"
+	SettingsAgentsDescription            Key = "settings.agents.description"
+	SettingsAgentsLoading                Key = "settings.agents.loading"
+	SettingsAgentsUnavailable            Key = "settings.agents.unavailable"
+	SettingsAgentsEmpty                  Key = "settings.agents.empty"
+	SettingsAgentsAvailable              Key = "settings.agents.available"
+	SettingsAgentsUnavailablePlatform    Key = "settings.agents.unavailablePlatform"
+	SettingsAgentsInstalled              Key = "settings.agents.installed"
+	SettingsAgentsNotInstalled           Key = "settings.agents.notInstalled"
+	SettingsAgentsBuiltIn                Key = "settings.agents.builtIn"
+	SettingsAgentsNoPackage              Key = "settings.agents.noPackage"
+	SettingsAgentsPlatformsFormat        Key = "settings.agents.platformsFormat"
+	SettingsAgentsAllPlatforms           Key = "settings.agents.allPlatforms"
+	SettingsAgentsWorking                Key = "settings.agents.working"
+	SettingsAgentsInstall                Key = "settings.agents.install"
+	SettingsAgentsInstallLabel           Key = "settings.agents.installLabel"
+	SettingsAgentsUninstall              Key = "settings.agents.uninstall"
+	SettingsAgentsUninstallLabel         Key = "settings.agents.uninstallLabel"
+	SettingsAgentsConfirmInstall         Key = "settings.agents.confirmInstall"
+	SettingsAgentsConfirmUninstall       Key = "settings.agents.confirmUninstall"
+	SettingsAgentsConfirmInstallButton   Key = "settings.agents.confirmInstallButton"
+	SettingsAgentsConfirmUninstallButton Key = "settings.agents.confirmUninstallButton"
+	SettingsAgentsCancelConfirm          Key = "settings.agents.cancelConfirm"
+	SettingsAgentsInstalledNotice        Key = "settings.agents.installedNotice"
+	SettingsAgentsUninstalledNotice      Key = "settings.agents.uninstalledNotice"
+	SettingsAgentsInstallFailed          Key = "settings.agents.installFailed"
+	SettingsAgentsUninstallFailed        Key = "settings.agents.uninstallFailed"
 )
 
 func init() {
@@ -187,6 +316,48 @@ func init() {
 		RailResources: {"Resources", "资源"},
 		RailGit:       {"Git", "Git"},
 		RailSettings:  {"Settings", "设置"},
+		RailAgent:     {"Agent", "智能体"},
+
+		// Native ACP agent panel.
+		AgentPanelTitle:                   {"Agent", "智能体"},
+		AgentPanelOpen:                    {"Open agent panel", "打开智能体面板"},
+		AgentPanelClose:                   {"Close agent panel", "关闭智能体面板"},
+		AgentPanelNew:                     {"New agent panel", "新建智能体面板"},
+		AgentPanelTabFormat:               {"Agent %d", "智能体 %d"},
+		AgentPanelChangeAgent:             {"Change agent", "更换智能体"},
+		AgentPanelNoAgents:                {"No agents available", "没有可用的智能体"},
+		AgentPanelCatalogLoading:          {"Loading agents…", "正在加载智能体…"},
+		AgentPanelCatalogError:            {"Could not load agents", "无法加载智能体"},
+		AgentPanelUnavailable:             {"The terminal backend is not connected.", "终端后端未连接。"},
+		AgentPanelWorkingDirectory:        {"Working directory", "工作目录"},
+		AgentPanelCwdPlaceholder:          {"Leave empty to use the home directory", "留空则使用主目录"},
+		AgentPanelStart:                   {"Start", "启动"},
+		AgentPanelStop:                    {"Stop", "停止"},
+		AgentPanelStatusNotStarted:        {"Not started", "未启动"},
+		AgentPanelStatusStarting:          {"Starting…", "正在启动…"},
+		AgentPanelStatusIdle:              {"Idle", "空闲"},
+		AgentPanelStatusRunning:           {"Running", "运行中"},
+		AgentPanelStatusWaitingPermission: {"Waiting for approval", "等待批准"},
+		AgentPanelStatusError:             {"Error", "错误"},
+		AgentPanelStatusStopped:           {"Stopped", "已停止"},
+		AgentPanelCommands:                {"Commands", "命令"},
+		AgentPanelNoCommands:              {"No commands advertised", "暂无可用命令"},
+		AgentPanelPromptLabel:             {"Prompt", "提示词"},
+		AgentPanelPromptPlaceholder:       {"Ask the agent…", "向智能体提问…"},
+		AgentPanelSend:                    {"Send", "发送"},
+		AgentPanelAllowOnce:               {"Allow once", "允许一次"},
+		AgentPanelAllowAlways:             {"Always", "始终允许"},
+		AgentPanelDeny:                    {"Deny", "拒绝"},
+		AgentPanelPermissionTitle:         {"Permission required", "需要批准"},
+		AgentPanelPermissionFallback:      {"Tool call", "工具调用"},
+		AgentPanelThought:                 {"Thought", "思考"},
+		AgentPanelToolFallback:            {"Tool call", "工具调用"},
+		AgentPanelEmptyTitle:              {"No agent panel", "还没有智能体面板"},
+		AgentPanelEmptyBody:               {"Open a new panel to select an agent and start chatting.", "新建面板以选择智能体并开始对话。"},
+		AgentPanelEmptyPrompt:             {"Send a prompt to start chatting.", "发送提示词开始对话。"},
+		AgentPanelApprovalNeeds:           {"needs approval", "需要批准"},
+		AgentPanelApprovalApproved:        {"approved", "已允许"},
+		AgentPanelApprovalDenied:          {"denied", "已拒绝"},
 
 		// Left rail.
 		LeftRailLabel:                      {"Left rail", "左侧栏"},
@@ -361,6 +532,93 @@ func init() {
 		CanvasLimitReached:      {"This canvas has reached its item or size limit.", "此画布已达到项目数或大小上限。"},
 		CanvasUntitled:          {"Untitled", "未命名"},
 		CanvasItemCountFormat:   {"Items: %d", "项目：%d"},
+
+		// Version manager and native agents settings.
+		SettingsNavManage:                    {"MANAGE", "管理"},
+		SettingsNavVersionManager:            {"Version Manager", "版本管理"},
+		SettingsNavZetaAgents:                {"Agents", "智能体"},
+		SettingsVersionManagerQuick:          {"Manage versions", "管理版本"},
+		SettingsVersionManagerDesc:           {"Check for updates and switch versions of Zeta Code, Zeta IDE, and Zeta Terminal. Installs and switches only run when you confirm them.", "检查 Zeta Code、Zeta IDE 与 Zeta Terminal 的更新并切换版本。安装与切换只会在你确认后执行。"},
+		SettingsVersionsRefresh:              {"Refresh", "刷新"},
+		SettingsVersionsLoading:              {"Loading versions…", "正在加载版本信息…"},
+		SettingsVersionsUnavailable:          {"Could not load version information: %s", "无法读取版本信息：%s"},
+		SettingsVersionsNoInstalled:          {"No managed versions installed yet.", "尚未安装受管理的版本。"},
+		SettingsVersionsCurrentNone:          {"Current: not detected", "当前：未检测到可执行文件"},
+		SettingsVersionsCurrentFormat:        {"Current: %s (%s)", "当前版本：%s（%s）"},
+		SettingsVersionsVersionUnknown:       {"version unknown", "版本未知"},
+		SettingsVersionsSourceManaged:        {"managed", "受管理"},
+		SettingsVersionsSourceEnv:            {"environment override", "环境变量覆盖"},
+		SettingsVersionsSourceBundled:        {"bundled", "随应用附带"},
+		SettingsVersionsSourcePath:           {"PATH", "PATH"},
+		SettingsVersionsSourceApp:            {"this app", "当前应用"},
+		SettingsVersionsSourceMissing:        {"missing", "未找到"},
+		SettingsVersionsActiveFormat:         {"Active managed version: %s", "已启用受管理版本：%s"},
+		SettingsVersionsNoActive:             {"No managed version active", "未启用受管理版本"},
+		SettingsVersionsNotChecked:           {"Updates not checked yet", "尚未检查更新"},
+		SettingsVersionsChecking:             {"Checking for updates…", "正在检查更新…"},
+		SettingsVersionsCheckFailed:          {"Could not check for updates: %s", "检查更新失败：%s"},
+		SettingsVersionsUpdateAvailable:      {"Update available: %s", "有可用更新：%s"},
+		SettingsVersionsUpToDate:             {"Up to date · latest %s", "已是最新：%s"},
+		SettingsVersionsLatestFormat:         {"Latest version: %s", "最新版本：%s"},
+		SettingsVersionsCheckUpdates:         {"Check updates", "检查更新"},
+		SettingsVersionsCheckUpdatesLabel:    {"Check updates for %s", "检查 %s 的更新"},
+		SettingsVersionsVersionLabel:         {"%s version", "%s 版本"},
+		SettingsVersionsVersionPlaceholder:   {"e.g. 1.5.44", "例如 1.5.44"},
+		SettingsVersionsVersionRequired:      {"Enter a version or use Install latest.", "请输入版本号或使用“安装最新版”。"},
+		SettingsVersionsInstallLatest:        {"Install latest", "安装最新版"},
+		SettingsVersionsInstallLatestLabel:   {"Install the latest %s", "安装最新版 %s"},
+		SettingsVersionsInstall:              {"Install", "安装"},
+		SettingsVersionsInstallLabel:         {"Install a specific %s version", "安装 %s 的指定版本"},
+		SettingsVersionsInstalling:           {"Installing…", "正在安装…"},
+		SettingsVersionsActivating:           {"Switching…", "正在切换…"},
+		SettingsVersionsUpdating:             {"Preparing update…", "正在准备更新…"},
+		SettingsVersionsActivate:             {"Activate", "启用"},
+		SettingsVersionsActivateLabel:        {"Activate %s %s", "启用 %s %s"},
+		SettingsVersionsActiveBadge:          {"Active", "当前启用"},
+		SettingsVersionsConfirmInstall:       {"Install %s %s from npm into Terminal's managed directory?", "确认从 npm 安装 %s %s 到终端的受管理目录？"},
+		SettingsVersionsConfirmInstallButton: {"Confirm install", "确认安装"},
+		SettingsVersionsCancelConfirm:        {"Cancel", "取消"},
+		SettingsVersionsInstalled:            {"Installed %s %s.", "已安装 %s %s。"},
+		SettingsVersionsInstallFailed:        {"Could not install: %s", "安装失败：%s"},
+		SettingsVersionsActivated:            {"Activated %s %s.", "已启用 %s %s。"},
+		SettingsVersionsActivateFailed:       {"Could not switch version: %s", "切换版本失败：%s"},
+		SettingsVersionsConfirmTerminal:      {"Open the Zeta Terminal release page in your browser? The running Terminal is not replaced automatically.", "在浏览器中打开 Zeta Terminal 发布页面？不会自动替换正在运行的 Terminal。"},
+		SettingsVersionsConfirmTerminalBtn:   {"Confirm and open", "确认并打开"},
+		SettingsVersionsOpenRelease:          {"Open release page", "打开发布页面"},
+		SettingsVersionsOpenReleaseLabel:     {"Open the Zeta Terminal release page", "打开 Zeta Terminal 发布页面"},
+		SettingsVersionsTerminalNote:         {"Updates open the official release page; the running Terminal executable is never overwritten.", "更新会打开官方发布页面；正在运行的 Terminal 可执行文件不会被覆盖。"},
+		SettingsVersionsReleaseOpened:        {"Opened the release page in your browser; download and install it manually.", "已在浏览器中打开发布页面；请手动下载并安装。"},
+		SettingsVersionsTerminalNoRelease:    {"No release page URL is available.", "没有可用的发布页面地址。"},
+		SettingsVersionsUpdateFailed:         {"Could not prepare the update: %s", "更新操作失败：%s"},
+		SettingsVersionsToolZetcode:          {"Zeta Code", "Zeta Code"},
+		SettingsVersionsToolZetaide:          {"Zeta IDE", "Zeta IDE"},
+		SettingsVersionsToolTerminal:         {"Zeta Terminal", "Zeta 终端"},
+		SettingsAgentsDescription:            {"ACP agents from agents.json: review availability, then explicitly install or uninstall Terminal's managed npm components.", "管理 agents.json 中的 ACP 智能体目录：查看可用性，并显式安装或卸载终端受管理的 npm 组件。"},
+		SettingsAgentsLoading:                {"Loading agents…", "正在加载智能体…"},
+		SettingsAgentsUnavailable:            {"Could not load the agent catalog: %s", "无法读取智能体目录：%s"},
+		SettingsAgentsEmpty:                  {"No agents are available.", "没有可用的智能体。"},
+		SettingsAgentsAvailable:              {"Available", "可用"},
+		SettingsAgentsUnavailablePlatform:    {"Unavailable on this platform", "当前平台不可用"},
+		SettingsAgentsInstalled:              {"Installed", "已安装"},
+		SettingsAgentsNotInstalled:           {"Not installed", "未安装"},
+		SettingsAgentsBuiltIn:                {"Built-in", "内置"},
+		SettingsAgentsNoPackage:              {"No managed npm package; install its CLI separately.", "没有受管理的 npm 包；请单独安装其 CLI。"},
+		SettingsAgentsPlatformsFormat:        {"Platforms: %s", "平台：%s"},
+		SettingsAgentsAllPlatforms:           {"All platforms", "所有平台"},
+		SettingsAgentsWorking:                {"Working…", "处理中…"},
+		SettingsAgentsInstall:                {"Install", "安装"},
+		SettingsAgentsInstallLabel:           {"Install %s", "安装 %s"},
+		SettingsAgentsUninstall:              {"Uninstall", "卸载"},
+		SettingsAgentsUninstallLabel:         {"Uninstall %s", "卸载 %s"},
+		SettingsAgentsConfirmInstall:         {"Install %s (%s) into Terminal's managed ACP directory?", "确认将 %s（%s）安装到终端的受管理 ACP 目录？"},
+		SettingsAgentsConfirmUninstall:       {"Uninstall %s from Terminal's managed ACP directory?", "确认从终端的受管理 ACP 目录卸载 %s？"},
+		SettingsAgentsConfirmInstallButton:   {"Confirm install", "确认安装"},
+		SettingsAgentsConfirmUninstallButton: {"Confirm uninstall", "确认卸载"},
+		SettingsAgentsCancelConfirm:          {"Cancel", "取消"},
+		SettingsAgentsInstalledNotice:        {"Installed %s.", "已安装 %s。"},
+		SettingsAgentsUninstalledNotice:      {"Uninstalled %s.", "已卸载 %s。"},
+		SettingsAgentsInstallFailed:          {"Could not install the agent component: %s", "安装智能体组件失败：%s"},
+		SettingsAgentsUninstallFailed:        {"Could not uninstall the agent component: %s", "卸载智能体组件失败：%s"},
 	}
 	for key, pair := range messages {
 		catalog[LocaleEnglish][key] = pair[0]

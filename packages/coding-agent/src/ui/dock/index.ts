@@ -10,5 +10,6 @@ export * from "./subagents";
 export * from "./tape";
 export * from "./todo";
 export * from "./tray";
+export * from "./waiting";
 export * from "./widgets";
 export * from "./working";

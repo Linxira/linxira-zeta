@@ -249,7 +249,7 @@ pi.registerTranscriptPresenter(block => {
 - Expanded blocks (`Ctrl+O`, Tern's toggle) always draw in full; display only, the session and model context are untouched. `block.args` and `block.result` are Zeta's live objects: read them, never mutate them.
 - Changing a block that already scrolled into terminal scrollback replays the whole scrollback once; avoid changing old blocks often.
 
-Details: [transcript presenter](../extensions.md#transcript-presenter).
+Details: [transcript presenter](../extensions-ui.md#transcript-presenter).
 
 ## Extension vs hook — when to use which
 

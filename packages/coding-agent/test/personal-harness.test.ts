@@ -1,0 +1,204 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { getBundledModel } from "@linxiraos/pi-catalog/models";
+import { ModelRegistry } from "@linxiraos/zeta/config/model-registry";
+import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings";
+import { createAgentSession } from "@linxiraos/zeta/sdk";
+import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { createPersona, readPersona, resolveEnabledPersona } from "@linxiraos/zeta/team/personas";
+import { writeTeamMarker } from "@linxiraos/zeta/team/paths";
+import { buildSystemPrompt } from "@linxiraos/zeta/system-prompt";
+import { TempDir } from "@linxiraos/pi-utils";
+import {
+	bindPersonalHarnessRepository,
+	enterPersonalHarnessChat,
+	leavePersonalHarnessChat,
+	personalHarnessState,
+	planPersonalHarnessChatTools,
+	switchPersonalHarnessRole,
+} from "../src/personal-harness";
+import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
+
+const EMPTY_TREE = {
+	rootPath: "",
+	rendered: "",
+	truncated: false,
+	totalLines: 0,
+	agentsMdFiles: [],
+};
+
+describe("Personal Harness surfaces", () => {
+	let registry: ModelRegistry;
+	const cleanups: Array<() => Promise<void> | void> = [];
+
+	beforeEach(() => {
+		resetSettingsForTest();
+		registry = new ModelRegistry(createInMemoryAuthStorage());
+		registry.authStorage.keys.setRuntime("openai", "test-key");
+	});
+
+	afterEach(async () => {
+		for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+		resetSettingsForTest();
+	});
+
+	async function tempDir(prefix: string): Promise<string> {
+		const dir = TempDir.createSync(prefix);
+		cleanups.push(() => dir.removeSync());
+		return path.resolve(dir.path());
+	}
+
+	async function createSession(cwd: string, settings: Record<string, unknown> = {}) {
+		await Settings.init({ inMemory: true, cwd });
+		const { session } = await createAgentSession({
+			cwd,
+			agentDir: cwd,
+			modelRegistry: registry,
+			model: getBundledModel("openai", "gpt-4o-mini"),
+			sessionManager: SessionManager.create(cwd, cwd),
+			settings: Settings.isolated({
+				"tools.profile": "full",
+				...settings,
+			}),
+			disableExtensionDiscovery: true,
+			extensions: [],
+			skills: [],
+			contextFiles: [],
+			promptTemplates: [],
+			slashCommands: [],
+			rules: [],
+			enableMCP: false,
+			enableLsp: false,
+			cacheWarming: "off",
+			workspaceTree: { ...EMPTY_TREE, rootPath: cwd },
+		});
+		cleanups.push(() => session.dispose());
+		return session;
+	}
+
+	it("chat prompt uses general conversation template without coding rules or project context", async () => {
+		const dir = await tempDir("zeta-chat-prompt-");
+		const { systemPrompt } = await buildSystemPrompt({
+			cwd: dir,
+			contextFiles: [
+				{
+					path: path.join(dir, "AGENTS.md"),
+					content: "PROJECT_CODING_RULES_MARKER",
+				},
+			],
+			skills: [],
+			rules: [],
+			toolNames: ["web_search", "read"],
+			surface: "chat",
+			rolePersona: { label: "Coach", text: "ROLE_PERSONA_MARKER: speak like a coach." },
+			workspaceTree: { ...EMPTY_TREE, rootPath: dir },
+		});
+		const text = systemPrompt.join("\n\n");
+		expect(text).toContain("Personal Harness chat surface");
+		expect(text).toContain("web_search");
+		expect(text).toContain("ROLE_PERSONA_MARKER: speak like a coach.");
+		expect(text).not.toContain("You are Zeta's trusted coding assistant");
+		expect(text).not.toContain("# Engineering");
+		expect(text).not.toContain("PROJECT_CODING_RULES_MARKER");
+	});
+
+	it("computes a strict chat tool whitelist while retaining web_search, read and enabled present", () => {
+		const settings = Settings.isolated({ "tools.disabled": ["bash"], "present.enabled": true });
+		const plan = planPersonalHarnessChatTools(
+			settings,
+			["read", "write", "bash", "web_search", "todo", "present"],
+			["bash"],
+		);
+		expect(plan.allowed).toEqual(["web_search", "read", "present"]);
+		expect(plan.disabled).toContain("write");
+		expect(plan.disabled).toContain("bash");
+		expect(plan.disabled).toContain("todo");
+		expect(plan.disabled).not.toContain("web_search");
+		expect(plan.disabled).not.toContain("read");
+		expect(plan.disabled).not.toContain("present");
+	});
+
+	it("switches to chat tools/prompt and restores coding behavior on bind", async () => {
+		const workspace = await tempDir("zeta-chat-workspace-");
+		const repo = await tempDir("zeta-chat-repo-");
+		const session = await createSession(workspace);
+		await session.setActiveToolsByName(session.getEnabledToolNames());
+		const codingPrompt = session.systemPrompt.join("\n");
+		expect(codingPrompt).toContain("You are Zeta's trusted coding assistant");
+		const initialTools = session.getEnabledToolNames();
+		expect(initialTools.length).toBeGreaterThan(0);
+
+		await enterPersonalHarnessChat(session);
+		expect(personalHarnessState(session).surface).toBe("chat");
+		expect(session.getEnabledToolNames()).not.toContain("bash");
+		expect(session.getEnabledToolNames()).not.toContain("write");
+		expect(session.getEnabledToolNames()).toContain("web_search");
+		expect(session.getEnabledToolNames()).toContain("read");
+		const chatPrompt = session.systemPrompt.join("\n");
+		expect(chatPrompt).toContain("Personal Harness chat surface");
+		expect(chatPrompt).not.toContain("You are Zeta's trusted coding assistant");
+
+		const bound = await bindPersonalHarnessRepository(session, repo);
+		expect(bound).toMatchObject({ ok: true });
+		expect(path.resolve(session.sessionManager.getCwd())).toBe(path.resolve(repo));
+		expect(personalHarnessState(session).surface).toBe("coding");
+		expect(session.systemPrompt.join("\n")).toContain("You are Zeta's trusted coding assistant");
+		expect([...session.getEnabledToolNames()].sort()).toEqual([...initialTools].sort());
+	});
+
+	it("replays PERSONA.md as a role and clears it on off", async () => {
+		const workspace = await tempDir("zeta-role-persona-");
+		await fs.writeFile(path.join(workspace, "PERSONA.md"), "PERSONA_MARKER: patient tutor.\n");
+		const session = await createSession(workspace);
+
+		const applied = await switchPersonalHarnessRole(session, "default");
+		expect(applied.ok).toBe(true);
+		expect(session.systemPrompt.join("\n")).toContain("PERSONA_MARKER: patient tutor.");
+		expect(personalHarnessState(session).role?.label).toBe("PERSONA.md");
+
+		const listed = await switchPersonalHarnessRole(session, "");
+		expect(listed.ok).toBe(true);
+		expect(listed.message).toContain("PERSONA_MARKER: patient tutor.");
+
+		const cleared = await switchPersonalHarnessRole(session, "off");
+		expect(cleared.ok).toBe(true);
+		expect(session.systemPrompt.join("\n")).not.toContain("PERSONA_MARKER: patient tutor.");
+		expect(personalHarnessState(session).role).toBeUndefined();
+	});
+
+	it("reuses Team personas read-only and keeps them isolated from other sessions", async () => {
+		const teamRoot = await tempDir("zeta-role-team-");
+		await writeTeamMarker(teamRoot, { schemaVersion: 1, kind: "team", teamId: "team-1", name: "Acme" });
+		const created = createPersona({
+			teamRoot,
+			id: "coach",
+			role: "coach",
+			name: "Coach",
+			instructions: "TEAM_PERSONA_MARKER: stay concise and direct.",
+			actor: "test",
+		});
+		const session = await createSession(teamRoot);
+		const other = await createSession(teamRoot);
+
+		const result = await switchPersonalHarnessRole(session, "coach");
+		expect(result.ok).toBe(true);
+		expect(session.systemPrompt.join("\n")).toContain("TEAM_PERSONA_MARKER: stay concise and direct.");
+		expect(other.systemPrompt.join("\n")).not.toContain("TEAM_PERSONA_MARKER");
+		expect(readPersona(teamRoot, "coach")?.revision).toBe(created.revision);
+		expect(resolveEnabledPersona(teamRoot, "coach")?.identity.instructions).toBe(
+			"TEAM_PERSONA_MARKER: stay concise and direct.",
+		);
+	});
+
+	it("leavePersonalHarnessChat restores the previous tools.disabled layer", async () => {
+		const workspace = await tempDir("zeta-chat-restore-");
+		const session = await createSession(workspace, { "tools.disabled": ["todo"] });
+		const before = session.getEnabledToolNames();
+		await enterPersonalHarnessChat(session);
+		expect(session.getEnabledToolNames()).not.toContain("todo");
+		await leavePersonalHarnessChat(session);
+		expect([...session.getEnabledToolNames()].sort()).toEqual([...before].sort());
+		expect(personalHarnessState(session).surface).toBe("coding");
+	});
+});

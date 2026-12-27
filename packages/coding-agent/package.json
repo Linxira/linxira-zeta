@@ -69,6 +69,18 @@
       "types": "./src/async/*.ts",
       "import": "./src/async/*.ts"
     },
+    "./external-agents": {
+      "types": "./src/external-agents/index.ts",
+      "import": "./src/external-agents/index.ts"
+    },
+    "./external-agents/*": {
+      "types": "./src/external-agents/*.ts",
+      "import": "./src/external-agents/*.ts"
+    },
+    "./personal-harness": {
+      "types": "./src/personal-harness/index.ts",
+      "import": "./src/personal-harness/index.ts"
+    },
     "./autoresearch": {
       "types": "./src/autoresearch/index.ts",
       "import": "./src/autoresearch/index.ts"

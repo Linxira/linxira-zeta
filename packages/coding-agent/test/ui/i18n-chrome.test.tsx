@@ -211,17 +211,17 @@ describe("Chinese chrome", () => {
 		}
 	});
 
-	it("shows singular English transcript segment copy", () => {
+	it("shows the total transcript segment count, including the original file", () => {
 		initTheme();
 		setLanguage("en");
 		const picker = mountSessionSelector({
-			sessions: [sessionEntry("one-segment", "First prompt", "2024-01-03T00:00:00Z", { continuationCount: 1 })],
+			sessions: [sessionEntry("two-segments", "First prompt", "2024-01-03T00:00:00Z", { continuationCount: 1 })],
 		});
 		try {
-			expect(picker.screen()).toContain("1 segment");
-			expect(picker.screen()).not.toContain("1 segments");
+			expect(picker.screen()).toContain("2 segments");
+			expect(picker.screen()).not.toContain("1 segment");
 			setLanguage("zh");
-			expect(picker.screen()).toContain("1 个分段");
+			expect(picker.screen()).toContain("2 个分段");
 		} finally {
 			picker.term.dispose();
 		}

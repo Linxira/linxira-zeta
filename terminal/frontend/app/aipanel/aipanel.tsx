@@ -20,11 +20,13 @@ import { useDrop } from "react-dnd";
 import { useI18n } from "../../i18n";
 import { formatFileSizeError, isAcceptableFile, validateFileSize } from "./ai-utils";
 import { AIDroppedFiles } from "./aidroppedfiles";
+import { AICommandsBar } from "./aicommands";
 import { AIModeDropdown } from "./aimode";
 import { AIPanelHeader } from "./aipanelheader";
 import { AIPanelInput } from "./aipanelinput";
 import { AIPanelMessages } from "./aipanelmessages";
 import { AIQueuedPrompts } from "./aiqueuedprompts";
+import { AcpPanelProvider } from "./acp-panel-context";
 import { useAcpChat } from "./useacpchat";
 import { WaveAIModel } from "./waveai-model";
 
@@ -217,14 +219,19 @@ AIErrorMessage.displayName = "AIErrorMessage";
 
 type AIPanelComponentInnerProps = {
     roundTopLeft: boolean;
+    panelId?: string;
 };
 
-const AIPanelComponentInner = memo(({ roundTopLeft }: AIPanelComponentInnerProps) => {
+const AIPanelComponentInner = memo(({ roundTopLeft, panelId }: AIPanelComponentInnerProps) => {
     const { t } = useI18n();
     const [isDragOver, setIsDragOver] = useState(false);
     const [isReactDndDragOver, setIsReactDndDragOver] = useState(false);
     const [initialLoadDone, setInitialLoadDone] = useState(false);
     const model = WaveAIModel.getInstance();
+    // Each mounted assistant surface owns its own ACP panel session. Callers can
+    // override the window-derived id explicitly; direct useAcpChat() calls
+    // without a panelId still use the legacy process-wide default panel.
+    const resolvedPanelId = panelId ?? (model.inBuilder ? "builder" : "workspace");
     const containerRef = useRef<HTMLDivElement>(null);
     const waveEnv = useWaveEnv();
     const isLayoutMode = jotai.useAtomValue(atoms.controlShiftDelayAtom);
@@ -235,12 +242,14 @@ const AIPanelComponentInner = memo(({ roundTopLeft }: AIPanelComponentInnerProps
     const tabModel = useTabModelMaybe();
     const [tabBorderColor, tabActiveBorderColor] = useTabBackground(waveEnv, tabModel?.tabId);
 
-    const { messages, sendMessage, status, setMessages, stop, queuedPrompts, removeQueuedPrompt } = useAcpChat({
-        onError: (error) => {
-            console.error("AI Chat error:", error);
-            model.setError(error.message || t("ai.errorOccurred"));
-        },
-    });
+    const { messages, sendMessage, status, setMessages, stop, queuedPrompts, removeQueuedPrompt, availableCommands } =
+        useAcpChat({
+            panelId: resolvedPanelId,
+            onError: (error) => {
+                console.error("AI Chat error:", error);
+                model.setError(error.message || t("ai.errorOccurred"));
+            },
+        });
 
     model.registerUseChatData(sendMessage, setMessages, stop);
 
@@ -270,11 +279,11 @@ const AIPanelComponentInner = memo(({ roundTopLeft }: AIPanelComponentInnerProps
 
     useEffect(() => {
         const loadChat = async () => {
-            await model.uiLoadInitialChat();
+            await model.uiLoadInitialChat(resolvedPanelId);
             setInitialLoadDone(true);
         };
         loadChat();
-    }, [model]);
+    }, [model, resolvedPanelId]);
 
     useEffect(() => {
         const updateWidth = () => {
@@ -468,60 +477,63 @@ const AIPanelComponentInner = memo(({ roundTopLeft }: AIPanelComponentInnerProps
     const borderColor = isFocused ? (tabActiveBorderColor ?? null) : (tabBorderColor ?? null);
 
     return (
-        <div
-            ref={containerRef}
-            data-waveai-panel="true"
-            className={cn(
-                "@container bg-zinc-900/70 flex flex-col relative",
-                model.inBuilder ? "mt-0 h-full" : "mt-1 h-[calc(100%-4px)]",
-                (isDragOver || isReactDndDragOver) && "bg-zinc-800 border-accent",
-                isFocused && !borderColor ? "border-2 border-accent" : "border-2 border-transparent"
-            )}
-            style={{
-                borderTopLeftRadius: roundTopLeft ? 10 : 0,
-                borderTopRightRadius: model.inBuilder ? 0 : 10,
-                borderBottomRightRadius: model.inBuilder ? 0 : 10,
-                borderBottomLeftRadius: 10,
-                borderColor: borderColor ?? undefined,
-            }}
-            onFocusCapture={handleFocusCapture}
-            onPointerEnter={handlePointerEnter}
-            onDragOver={handleDragOver}
-            onDragEnter={handleDragEnter}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            onClick={handleClick}
-            inert={!isPanelVisible ? true : undefined}
-            data-aipanel="true"
-        >
-            {(isDragOver || isReactDndDragOver) && <AIDragOverlay />}
-            {showBlockMask && <AIBlockMask />}
-            <AIPanelHeader />
-
-            <div key="main-content" className="flex-1 flex flex-col min-h-0">
-                {messages.length === 0 && initialLoadDone ? (
-                    <div
-                        className="flex-1 overflow-y-auto p-2 relative"
-                        onContextMenu={(e) => handleWaveAIContextMenu(e, true)}
-                    >
-                        <div className="absolute top-2 left-2 z-10">
-                            <AIModeDropdown />
-                        </div>
-                        {model.inBuilder ? <AIBuilderWelcomeMessage /> : <AIWelcomeMessage />}
-                    </div>
-                ) : (
-                    <AIPanelMessages
-                        messages={messages}
-                        status={status}
-                        onContextMenu={(e) => handleWaveAIContextMenu(e, true)}
-                    />
+        <AcpPanelProvider panelId={resolvedPanelId}>
+            <div
+                ref={containerRef}
+                data-waveai-panel="true"
+                className={cn(
+                    "@container bg-zinc-900/70 flex flex-col relative",
+                    model.inBuilder ? "mt-0 h-full" : "mt-1 h-[calc(100%-4px)]",
+                    (isDragOver || isReactDndDragOver) && "bg-zinc-800 border-accent",
+                    isFocused && !borderColor ? "border-2 border-accent" : "border-2 border-transparent"
                 )}
-                <AIErrorMessage />
-                <AIDroppedFiles model={model} />
-                <AIQueuedPrompts prompts={queuedPrompts} onRemove={removeQueuedPrompt} />
-                <AIPanelInput onSubmit={handleSubmit} status={status} model={model} />
+                style={{
+                    borderTopLeftRadius: roundTopLeft ? 10 : 0,
+                    borderTopRightRadius: model.inBuilder ? 0 : 10,
+                    borderBottomRightRadius: model.inBuilder ? 0 : 10,
+                    borderBottomLeftRadius: 10,
+                    borderColor: borderColor ?? undefined,
+                }}
+                onFocusCapture={handleFocusCapture}
+                onPointerEnter={handlePointerEnter}
+                onDragOver={handleDragOver}
+                onDragEnter={handleDragEnter}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                onClick={handleClick}
+                inert={!isPanelVisible ? true : undefined}
+                data-aipanel="true"
+            >
+                {(isDragOver || isReactDndDragOver) && <AIDragOverlay />}
+                {showBlockMask && <AIBlockMask />}
+                <AIPanelHeader />
+
+                <div key="main-content" className="flex-1 flex flex-col min-h-0">
+                    {messages.length === 0 && initialLoadDone ? (
+                        <div
+                            className="flex-1 overflow-y-auto p-2 relative"
+                            onContextMenu={(e) => handleWaveAIContextMenu(e, true)}
+                        >
+                            <div className="absolute top-2 left-2 z-10">
+                                <AIModeDropdown />
+                            </div>
+                            {model.inBuilder ? <AIBuilderWelcomeMessage /> : <AIWelcomeMessage />}
+                        </div>
+                    ) : (
+                        <AIPanelMessages
+                            messages={messages}
+                            status={status}
+                            onContextMenu={(e) => handleWaveAIContextMenu(e, true)}
+                        />
+                    )}
+                    <AIErrorMessage />
+                    <AIDroppedFiles model={model} />
+                    <AIQueuedPrompts prompts={queuedPrompts} onRemove={removeQueuedPrompt} />
+                    <AICommandsBar commands={availableCommands} />
+                    <AIPanelInput onSubmit={handleSubmit} status={status} model={model} />
+                </div>
             </div>
-        </div>
+        </AcpPanelProvider>
     );
 });
 
@@ -529,12 +541,13 @@ AIPanelComponentInner.displayName = "AIPanelInner";
 
 type AIPanelComponentProps = {
     roundTopLeft: boolean;
+    panelId?: string;
 };
 
-const AIPanelComponent = ({ roundTopLeft }: AIPanelComponentProps) => {
+const AIPanelComponent = ({ roundTopLeft, panelId }: AIPanelComponentProps) => {
     return (
         <ErrorBoundary>
-            <AIPanelComponentInner roundTopLeft={roundTopLeft} />
+            <AIPanelComponentInner roundTopLeft={roundTopLeft} panelId={panelId} />
         </ErrorBoundary>
     );
 };

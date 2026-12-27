@@ -1,33 +1,30 @@
 #!/usr/bin/env bun
 /**
- * Package the MyGo Zeta Terminal host.
+ * Package the thin, host-only MyGo Zeta Terminal host.
  *
  * The payload is the Go host, the target-platform `dist/` runtime payload
  * (renderer, matching wavesrv and versioned wsh, schema, zeta-pages; Electron
  * main/preload directories are excluded), bundled built-in plugins (when
  * supplied), the runtime prerequisites note, the user guides, and the license
- * files. It comes in two variants:
+ * files. There is one host-only package per platform:
  *
- * - `full` (default): the family bundle. Requires a valid standalone
- *   `--cli <zetacode>` matching the root Zetacode package version and a valid
- *   `--ide <zetaide>` binary for the target platform; both are staged beside
- *   the host as `zetacode[.exe]` and `zetaide[.exe]`. Windows gets a zip plus
- *   the NSIS installer; Linux gets a zip and a tar.zst.
- * - `pure`: the Terminal-only payload. Does not require or stage the CLI or
- *   IDE. Linux gets a zip and a tar.zst; Windows gets a zip (no installer).
+ * - Windows: host executable + payload in a zip, plus the NSIS installer
+ *   (unless `--skip-installer`).
+ * - Linux: host executable + payload in a zip and a tar.zst.
  *
- * Full output names keep `linxira-zeta-terminal-<platform>-<version>`; pure
- * adds `-pure` before the extension. Packaging copies only the target
- * platform's `wavesrv`/`wsh` binaries from `dist/bin`, so Windows packages
- * never carry Linux binaries (or vice versa).
+ * Terminal is thin: `zetacode`, `zetaide`, and ACP agent components are never
+ * bundled or staged. Zeta Terminal downloads or installs matching components
+ * explicitly on demand (GitHub Releases or npm) or uses system packages.
+ * Packaging copies only the target platform's `wavesrv`/`wsh` binaries from
+ * `dist/bin`, so Windows packages never carry Linux binaries (or vice versa).
+ *
+ * Output names are `linxira-zeta-terminal-<platform>-<version>` (zip, plus the
+ * Windows `.exe` installer and Linux `.tar.zst`). The retired full/pure
+ * family-bundle variants and `--cli`/`--ide` options are rejected clearly.
  *
  * Payload validation happens before anything is staged: the frontend title,
- * target `wavesrv`/`wsh` binaries and their embedded `WaveVersion`, and (for
- * full) the Terminal/Zetacode manifests, CLI presence, standalone binary
- * shape for the target platform, and the CLI `--version` from an isolated
- * copy. After staging, the staged CLI is probed again before the zip is
- * written. The zetaide binary is validated as a regular executable with the
- * target platform's binary format without executing cross-platform binaries.
+ * target `wavesrv`/`wsh` binaries and their embedded `WaveVersion`, and the
+ * Terminal manifest version.
  *
  * The pinned MyGo `libghostty-vt` native library for the target platform is
  * verified by SHA-256 and copied beside the host executable in every package;
@@ -38,18 +35,15 @@
  *
  * Usage:
  *   bun scripts/package-terminal-mygo.ts --platform win-x64 --version 1.6.0 \
- *     --variant full --host <zeta-terminal.exe> --dist terminal/dist \
- *     --cli <zetacode.exe> --ide <zetaide.exe> \
+ *     --host <zeta-terminal.exe> --dist terminal/dist \
  *     --builtin-plugins packages/coding-agent/dist/builtin-plugins \
  *     --out terminal/make [--makensis makensis] [--ghostty-vt <file>] [--skip-installer]
  *
- * `--variant full|pure` defaults to `full`. `--skip-installer` (Windows full)
- * produces only the zip for non-publishing packaged smoke on hosts without
- * NSIS; normal Windows full packaging still requires `makensis` and fails
- * when it is missing. Pure packages never require NSIS.
+ * `--skip-installer` (Windows) produces only the zip for non-publishing
+ * packaged smoke on hosts without NSIS; normal Windows packaging still
+ * requires `makensis` and fails when it is missing.
  */
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { writeZip, type ZipEntry } from "./packaging/zip";
 
@@ -58,20 +52,10 @@ const ROOT = path.resolve(import.meta.dir, "..");
 export const GUIDE_FILES = ["user-guide.md", "user-guide.zh-CN.md"] as const;
 export const RUNTIME_PREREQUISITES_FILE = "runtime-prerequisites.md";
 
-export const PACKAGE_VARIANTS = ["full", "pure"] as const;
-export type PackageVariant = (typeof PACKAGE_VARIANTS)[number];
-
-/** Parse `--variant`; full (the Windows/Linux default family bundle) when omitted. */
-export function parsePackageVariant(value: string | undefined): PackageVariant {
-	if (value === undefined || value === "") return "full";
-	if (value === "full" || value === "pure") return value;
-	throw new Error(`invalid --variant ${JSON.stringify(value)}; expected full or pure`);
-}
-
-/** Archive base name without extension: full keeps the historical name, pure adds `-pure`. */
-export function packageArtifactBaseName(platform: string, version: string, variant: PackageVariant = "full"): string {
+/** Archive base name without extension: `linxira-zeta-terminal-<platform>-<version>`. */
+export function packageArtifactBaseName(platform: string, version: string): string {
 	const normalized = version.replace(/^v/, "");
-	return `linxira-zeta-terminal-${platform}-${normalized}${variant === "pure" ? "-pure" : ""}`;
+	return `linxira-zeta-terminal-${platform}-${normalized}`;
 }
 
 const GHOSTTY_VT_RELEASE_BASE = "https://github.com/egoist/mygo/releases/download/libghostty-vt-befcdfd2c3a1";
@@ -115,29 +99,6 @@ export function ghosttyVtArtifact(platform: string): GhosttyVtArtifact {
 	return artifact;
 }
 
-const CLI_HEAD_BYTES = 64 * 1024;
-const WRAPPER_EXTENSIONS: Record<string, true> = {
-	".bat": true,
-	".bunx": true,
-	".cjs": true,
-	".cmd": true,
-	".js": true,
-	".mjs": true,
-	".ps1": true,
-	".sh": true,
-	".ts": true,
-};
-const BUN_SHIM_MARKERS = ["bun_shim_impl", "could not find bin metadata file", "Bun failed to remap this bin"] as const;
-const STANDALONE_BINARY_MAGICS: readonly Buffer[] = [
-	Buffer.from("MZ", "latin1"), // Windows PE
-	Buffer.from([0x7f, 0x45, 0x4c, 0x46]), // ELF
-	Buffer.from([0xfe, 0xed, 0xfa, 0xce]), // Mach-O 32
-	Buffer.from([0xce, 0xfa, 0xed, 0xfe]),
-	Buffer.from([0xfe, 0xed, 0xfa, 0xcf]), // Mach-O 64
-	Buffer.from([0xcf, 0xfa, 0xed, 0xfe]),
-	Buffer.from([0xca, 0xfe, 0xba, 0xbe]), // Mach-O universal
-];
-
 function arg(name: string): string | undefined {
 	const index = process.argv.indexOf(`--${name}`);
 	if (index >= 0) return process.argv[index + 1];
@@ -166,8 +127,6 @@ export interface PlatformBinaryNames {
 	goos: "windows" | "linux";
 	ext: "" | ".exe";
 	hostBinary: string;
-	cliName: string;
-	ideName: string;
 	wavesrvName: string;
 	wshName: string;
 }
@@ -183,8 +142,6 @@ export function platformBinaryNames(platform: string, version: string): Platform
 		goos,
 		ext,
 		hostBinary: `zeta-terminal${ext}`,
-		cliName: `zetacode${ext}`,
-		ideName: `zetaide${ext}`,
 		wavesrvName: `wavesrv.${arch}${ext}`,
 		wshName: `wsh-${version}-${goos}.${arch}${ext}`,
 	};
@@ -308,21 +265,6 @@ export async function validateTerminalVersion(root: string, version: string): Pr
 	}
 }
 
-export async function validatePackageVersions(root: string, version: string): Promise<string> {
-	await validateTerminalVersion(root, version);
-	return readPackageVersion(root, "packages/coding-agent/package.json");
-}
-
-export function parseCliVersionOutput(output: string): string | undefined {
-	const trimmed = output.trim();
-	if (!trimmed) return undefined;
-	const token = trimmed.split(/\s+/u).at(-1) ?? "";
-	const slash = token.lastIndexOf("/");
-	const raw = slash >= 0 ? token.slice(slash + 1) : token;
-	const version = raw.replace(/^v/u, "");
-	return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u.test(version) ? version : undefined;
-}
-
 async function pathExists(file: string): Promise<boolean> {
 	try {
 		await fs.stat(file);
@@ -418,220 +360,17 @@ export async function resolveGhosttyVt(options: ResolveGhosttyVtOptions): Promis
 	return { path: cached, name: artifact.name, sha256: expected };
 }
 
-async function readHead(file: string, size: number, maxBytes = CLI_HEAD_BYTES): Promise<Buffer> {
-	const length = Math.min(size, maxBytes);
-	const handle = await fs.open(file, "r");
-	try {
-		const buffer = Buffer.alloc(length);
-		const { bytesRead } = await handle.read(buffer, 0, length, 0);
-		return buffer.subarray(0, bytesRead);
-	} finally {
-		await handle.close();
-	}
-}
-
-async function ensureExecutable(file: string): Promise<void> {
-	if (process.platform === "win32") return;
-	const stat = await fs.stat(file);
-	if ((stat.mode & 0o111) !== 0) return;
-	await fs.chmod(file, stat.mode | 0o755);
-}
-
-interface StandaloneExecutableSpec {
-	what: string;
-	product: string;
-	passHint: string;
-}
-
-const CLI_EXECUTABLE: StandaloneExecutableSpec = {
-	what: "zetacode CLI",
-	product: "zetacode",
-	passHint: "compiled zetacode CLI",
-};
-
-const IDE_EXECUTABLE: StandaloneExecutableSpec = {
-	what: "zetaide binary",
-	product: "zetaide",
-	passHint: "zetaide binary for the target platform",
-};
-
-function platformExecutableExpectation(platform: string): { magic: Buffer; label: string } {
-	if (platform.startsWith("win")) {
-		return { magic: Buffer.from("MZ", "latin1"), label: "Windows PE executable" };
-	}
-	if (platform.startsWith("linux")) {
-		return { magic: Buffer.from([0x7f, 0x45, 0x4c, 0x46]), label: "Linux ELF executable" };
-	}
-	throw new Error(`unsupported platform for executable validation: ${platform}`);
-}
-
-/**
- * Reject package-manager launchers before probing. A Bun `node_modules/.bin`
- * `.exe` is an 8 KB shim that finds its `.bunx` metadata relative to the
- * repository path; copied alone into a zip it fails with "could not find bin
- * metadata file". Script wrappers (`.cmd`, `.bat`, `#!...`) are not standalone
- * binaries either. When a target platform is supplied, the binary must also
- * have that platform's native executable magic so a Linux package never gets a
- * Windows `.exe` (or vice versa).
- */
-async function assertStandaloneExecutable(
-	file: string,
-	spec: StandaloneExecutableSpec,
-	platform?: string,
-): Promise<void> {
-	const resolved = path.resolve(file);
-	const size = await requireRegularFile(file, spec.what);
-	if (/(?:^|[\\/])node_modules[\\/]\.bin[\\/]/iu.test(resolved)) {
-		throw new Error(
-			`${spec.what} ${file} points into node_modules/.bin, which is a package-manager shim, not a standalone ${spec.product} binary; pass the ${spec.passHint}`,
-		);
-	}
-	const extension = path.extname(resolved).toLowerCase();
-	if (WRAPPER_EXTENSIONS[extension]) {
-		throw new Error(
-			`${spec.what} ${file} is a ${extension} wrapper/shim, not a standalone ${spec.product} binary; pass the ${spec.passHint}`,
-		);
-	}
-	const sidecar = path.join(path.dirname(resolved), `${path.basename(resolved, path.extname(resolved))}.bunx`);
-	if (await pathExists(sidecar)) {
-		throw new Error(
-			`${spec.what} ${file} is a Bun bin shim (found sidecar ${sidecar}), not a standalone ${spec.product} binary; pass the ${spec.passHint}`,
-		);
-	}
-	const head = await readHead(resolved, size);
-	const magic = STANDALONE_BINARY_MAGICS.some(
-		marker => head.length >= marker.length && head.subarray(0, marker.length).equals(marker),
+function removedOptionsError(removed: readonly string[]): Error {
+	const flags = removed.map(name => `--${name}`);
+	return new Error(
+		`${flags.join(", ")} ${flags.length === 1 ? "is" : "are"} not supported: Zeta Terminal packages are host-only; zetacode/zetaide are downloaded on demand in Terminal, not bundled`,
 	);
-	if (!magic) {
-		throw new Error(
-			`${spec.what} ${file} is not a standalone executable binary (wrapper scripts and launchers are rejected); pass the ${spec.passHint}`,
-		);
-	}
-	if (BUN_SHIM_MARKERS.some(marker => head.includes(marker, 0, "latin1"))) {
-		throw new Error(
-			`${spec.what} ${file} is a Bun bin shim (${size} B launcher), not a standalone ${spec.product} binary; pass the ${spec.passHint}`,
-		);
-	}
-	if (platform) {
-		const expected = platformExecutableExpectation(platform);
-		const matches =
-			head.length >= expected.magic.length && head.subarray(0, expected.magic.length).equals(expected.magic);
-		if (!matches) {
-			throw new Error(
-				`${spec.what} ${file} is not a ${expected.label} for target ${platform}; pass the matching ${spec.passHint}`,
-			);
-		}
-	}
 }
 
-async function assertStandaloneCLI(cli: string, platform?: string): Promise<void> {
-	await assertStandaloneExecutable(cli, CLI_EXECUTABLE, platform);
-}
-
-/**
- * Validate the zetaide binary shape without executing it: cross-platform
- * packages may stage a binary for another OS, so only the regular-file shape,
- * standalone executable magic, and target platform format are checked.
- */
-export async function validateIDE(options: { ide: string; platform: string }): Promise<string> {
-	const resolved = path.resolve(options.ide);
-	await assertStandaloneExecutable(options.ide, IDE_EXECUTABLE, options.platform);
-	return resolved;
-}
-
-async function spawnCLIVersion(cliPath: string): Promise<{ stdout: string; stderr: string; code: number }> {
-	const proc = Bun.spawn([path.resolve(cliPath), "--version"], {
-		stdout: "pipe",
-		stderr: "pipe",
-		timeout: 15_000,
-		windowsHide: true,
-	});
-	const [stdout, stderr, code] = await Promise.all([
-		new Response(proc.stdout).text(),
-		new Response(proc.stderr).text(),
-		proc.exited,
-	]);
-	return { stdout, stderr, code };
-}
-
-export async function probeCLIVersion(cliPath: string): Promise<string> {
-	let result: { stdout: string; stderr: string; code: number };
-	try {
-		result = await spawnCLIVersion(cliPath);
-	} catch (error) {
-		throw new Error(
-			`CLI version check failed (${cliPath} --version): ${error instanceof Error ? error.message : String(error)}`,
-		);
-	}
-	if (result.code !== 0) {
-		throw new Error(`CLI version check failed (${cliPath} --version exited ${result.code}): ${result.stderr.trim()}`);
-	}
-	const version = parseCliVersionOutput(result.stdout);
-	if (!version) {
-		throw new Error(`CLI ${cliPath} --version did not report a version: ${JSON.stringify(result.stdout.trim())}`);
-	}
-	return version;
-}
-
-async function probeIsolatedCLI(cli: string, probe: (cliPath: string) => Promise<string>): Promise<string> {
-	const isolatedDir = await fs.mkdtemp(path.join(os.tmpdir(), "zeta-terminal-cli-"));
-	const baseName = path.basename(cli);
-	const isolatedName =
-		process.platform === "win32" && !baseName.toLowerCase().endsWith(".exe") ? `${baseName}.exe` : baseName;
-	const isolated = path.join(isolatedDir, isolatedName);
-	try {
-		await fs.copyFile(cli, isolated);
-		await ensureExecutable(isolated);
-		try {
-			return await probe(isolated);
-		} catch (error) {
-			const detail = error instanceof Error ? error.message : String(error);
-			throw new Error(
-				`CLI isolated run failed (${cli} copied to ${isolated}): ${detail}; pass a standalone zetacode binary that runs outside the repository (not a Bun shim or wrapper)`,
-			);
-		}
-	} finally {
-		await fs.rm(isolatedDir, { recursive: true, force: true });
-	}
-}
-
-export async function validateCLI(options: {
-	cli: string;
-	expectedVersion: string;
-	probe?: (cliPath: string) => Promise<string>;
-	platform?: string;
-}): Promise<string> {
-	const { cli, expectedVersion } = options;
-	await assertStandaloneCLI(cli, options.platform);
-	const reported = await probeIsolatedCLI(cli, options.probe ?? probeCLIVersion);
-	if (reported !== expectedVersion) {
-		throw new Error(
-			`${cli}: CLI reports ${reported}, expected ${expectedVersion} from packages/coding-agent/package.json; build the matching zetacode CLI`,
-		);
-	}
-	return reported;
-}
-
-export async function verifyStagedCLI(
-	stagedCli: string,
-	expectedVersion: string,
-	probe: (cliPath: string) => Promise<string> = probeCLIVersion,
-): Promise<string> {
-	await requireRegularFile(stagedCli, "staged zetacode CLI");
-	await ensureExecutable(stagedCli);
-	let reported: string;
-	try {
-		reported = await probe(stagedCli);
-	} catch (error) {
-		const detail = error instanceof Error ? error.message : String(error);
-		throw new Error(`staged CLI verification failed (${stagedCli}): ${detail}; refusing to write package`);
-	}
-	if (reported !== expectedVersion) {
-		throw new Error(
-			`staged CLI verification failed (${stagedCli}): CLI reports ${reported}, expected ${expectedVersion}; refusing to write package`,
-		);
-	}
-	return reported;
+function assertNoRemovedOptions(options: object): void {
+	const raw = options as Record<string, unknown>;
+	const found = (["variant", "cli", "ide"] as const).filter(name => raw[name] !== undefined);
+	if (found.length > 0) throw removedOptionsError(found);
 }
 
 export interface ValidatePayloadOptions {
@@ -639,54 +378,19 @@ export interface ValidatePayloadOptions {
 	platform: string;
 	version: string;
 	dist: string;
-	/** Packaging variant; full (default) requires a matching CLI and zetaide binary. */
-	variant?: PackageVariant;
-	cli?: string;
-	ide?: string;
-	probeCLI?: (cliPath: string) => Promise<string>;
 }
 
-export interface ValidatedPayload extends DistPayloadInfo {
-	variant: PackageVariant;
-	expectedCliVersion?: string;
-	cliVersion?: string;
-	idePath?: string;
-}
+export type ValidatedPayload = DistPayloadInfo;
 
 export async function validatePayload(options: ValidatePayloadOptions): Promise<ValidatedPayload> {
+	assertNoRemovedOptions(options);
 	const root = options.root ?? ROOT;
-	const variant = parsePackageVariant(options.variant);
-	if (variant === "pure") {
-		// Pure packages are Terminal-only: the CLI/IDE lines are not required
-		// and their manifests or binaries are never inspected.
-		await validateTerminalVersion(root, options.version);
-		const dist = await validateDistPayload({
-			platform: options.platform,
-			version: options.version,
-			dist: options.dist,
-		});
-		return { ...dist, variant };
-	}
-	const expectedCliVersion = await validatePackageVersions(root, options.version);
-	const dist = await validateDistPayload({
+	await validateTerminalVersion(root, options.version);
+	return validateDistPayload({
 		platform: options.platform,
 		version: options.version,
 		dist: options.dist,
 	});
-	if (!options.cli) {
-		throw new Error("full package requires --cli <zetacode binary>; pass it or build --variant pure");
-	}
-	if (!options.ide) {
-		throw new Error("full package requires --ide <zetaide binary>; pass it or build --variant pure");
-	}
-	const cliVersion = await validateCLI({
-		cli: options.cli,
-		expectedVersion: expectedCliVersion,
-		probe: options.probeCLI,
-		platform: options.platform,
-	});
-	const idePath = await validateIDE({ ide: options.ide, platform: options.platform });
-	return { ...dist, variant, expectedCliVersion, cliVersion, idePath };
 }
 
 export async function validateBuiltinPlugins(pluginsDir: string): Promise<void> {
@@ -717,6 +421,8 @@ export function distCopyFilter(version: string, platform?: string): (source: str
 	return source => {
 		const name = path.basename(source);
 		if (source.endsWith(".map") || source.endsWith(".bak") || name === "builder-debug.yml") return false;
+		// Thin host-only packages never carry companion zetacode/zetaide binaries.
+		if (/^(?:zetacode|zetaide)(?:\.exe)?$/iu.test(name)) return false;
 		const segments = distRelativePath(source).split("/").filter(Boolean);
 		// The MyGo host serves dist/frontend and launches dist/bin; Electron's
 		// main/preload bundles are rollback-only and are not shipped.
@@ -732,18 +438,10 @@ export function distCopyFilter(version: string, platform?: string): (source: str
 	};
 }
 
-export function runtimePrerequisitesText(version: string, variant: PackageVariant = "full"): string {
-	const payloadDescription =
-		variant === "full"
-			? `This full family bundle ships the native MyGo host with its matching \`zetacode\` CLI and \`zetaide\` binary beside it, plus the \`dist/\` runtime payload.`
-			: `This pure Terminal-only package ships the native MyGo host and the \`dist/\` runtime payload. It does not bundle \`zetacode\` or \`zetaide\`; install them separately, for example from system packages, or use the full family bundle.`;
-	const bundledTools =
-		variant === "full"
-			? "- The bundled `zetacode` CLI and `zetaide` binary beside the host are preferred over separate PATH installations."
-			: "- This pure package includes no `zetacode` or `zetaide`; provide them through your system packages or PATH.";
+export function runtimePrerequisitesText(version: string): string {
 	return `# Zeta Terminal runtime prerequisites
 
-Zeta Terminal ${version} — ${payloadDescription}
+Zeta Terminal ${version} — this thin, host-only package ships the native MyGo host and the \`dist/\` runtime payload. It does not bundle \`zetacode\`, \`zetaide\`, or ACP agent components.
 
 ## Windows 10/11 x64
 
@@ -762,9 +460,8 @@ Zeta Terminal ${version} — ${payloadDescription}
 - Nushell is recommended; Bash, Zsh and Fish are also supported.
 - WebKitGTK has no CDP endpoint, so agent browser automation uses the external
   Chromium/CDP fallback.
-- On Arch Linux, system-package consumers can choose the full duplicate-carried
-  bundle or the pure package paired with system \`zetacode\` and \`zetaide\`
-  packages.
+- On Arch Linux, install \`zetacode\`/\`zetaide\` as system packages or let Zeta
+  Terminal download matching components on demand; neither is bundled here.
 
 ## Runtime payload
 
@@ -775,29 +472,27 @@ Zeta Terminal ${version} — ${payloadDescription}
 - The pinned \`libghostty-vt\` native library (\`ghostty-vt.dll\` on Windows,
   \`libghostty-vt.so\` on Linux) is bundled beside the host executable.
   Terminal blocks load it locally; no download is attempted at runtime.
-${bundledTools}
+
+## Components on demand
+
+- \`zetacode\` and \`zetaide\` are not preinstalled. Zeta Terminal downloads or
+  installs matching versions explicitly on demand (GitHub Releases or npm), or
+  you can provide them through system packages or \`PATH\`.
+- ACP agent components are downloaded per agent from npm on demand and are
+  never prebundled.
 - Package updates are disabled in this beta line; update through the package
   manager or install a new build.
 `;
 }
 
-export async function writePackagedDocs(
-	stageDir: string,
-	root: string = ROOT,
-	version = "",
-	variant: PackageVariant = "full",
-): Promise<string[]> {
+export async function writePackagedDocs(stageDir: string, root: string = ROOT, version = ""): Promise<string[]> {
 	const docsDir = path.join(stageDir, "docs");
 	await fs.mkdir(docsDir, { recursive: true });
 	const guideDir = path.join(root, "terminal/mygo-trial/guide");
 	for (const name of GUIDE_FILES) {
 		await fs.copyFile(path.join(guideDir, name), path.join(docsDir, name));
 	}
-	await fs.writeFile(
-		path.join(docsDir, RUNTIME_PREREQUISITES_FILE),
-		runtimePrerequisitesText(version, variant),
-		"utf8",
-	);
+	await fs.writeFile(path.join(docsDir, RUNTIME_PREREQUISITES_FILE), runtimePrerequisitesText(version), "utf8");
 	return [...GUIDE_FILES, RUNTIME_PREREQUISITES_FILE];
 }
 
@@ -817,11 +512,7 @@ export async function collectZipEntries(stage: string, names: PlatformBinaryName
 	const ghosttyVtName = ghosttyVtArtifact(`linux-${names.arch}`).name;
 	return entries.map(entry => {
 		const executable =
-			entry.name === names.hostBinary ||
-			entry.name === names.cliName ||
-			entry.name === names.ideName ||
-			entry.name === ghosttyVtName ||
-			entry.name.startsWith("dist/bin/");
+			entry.name === names.hostBinary || entry.name === ghosttyVtName || entry.name.startsWith("dist/bin/");
 		return executable ? { ...entry, mode: 0o755 } : entry;
 	});
 }
@@ -846,14 +537,8 @@ export interface PackageTerminalOptions {
 	root?: string;
 	platform: string;
 	version: string;
-	/** Packaging variant; full (default family bundle) requires `cli` and `ide`. */
-	variant?: PackageVariant;
 	host: string;
 	dist: string;
-	/** Required for full packages; ignored for pure Terminal-only packages. */
-	cli?: string;
-	/** Required for full packages; ignored for pure Terminal-only packages. */
-	ide?: string;
 	builtinPlugins?: string;
 	out: string;
 	makensis?: string;
@@ -862,30 +547,23 @@ export interface PackageTerminalOptions {
 	ghosttyVtCacheDir?: string;
 	ghosttyVtArtifact?: GhosttyVtArtifact;
 	fetchImpl?: (url: string) => Promise<Response>;
-	probeCLI?: (cliPath: string) => Promise<string>;
-	probeStagedCLI?: (cliPath: string) => Promise<string>;
 }
 
 export interface PackageTerminalResult {
 	stage: string;
-	variant: PackageVariant;
 	zipPath: string;
 	ghosttyVtPath: string;
 	installerPath?: string;
 	archivePath?: string;
-	expectedCliVersion?: string;
-	cliVersion?: string;
 }
 
 export async function packageTerminalMyGo(options: PackageTerminalOptions): Promise<PackageTerminalResult> {
+	assertNoRemovedOptions(options);
 	const root = path.resolve(options.root ?? ROOT);
 	const platform = options.platform;
 	const version = options.version.replace(/^v/, "");
-	const variant = parsePackageVariant(options.variant);
 	const host = path.resolve(options.host);
 	const dist = path.resolve(options.dist);
-	const cli = options.cli ? path.resolve(options.cli) : undefined;
-	const ide = options.ide ? path.resolve(options.ide) : undefined;
 	const builtinPlugins = options.builtinPlugins ? path.resolve(options.builtinPlugins) : undefined;
 	const out = path.resolve(options.out);
 	const skipInstaller = options.skipInstaller ?? false;
@@ -893,22 +571,15 @@ export async function packageTerminalMyGo(options: PackageTerminalOptions): Prom
 
 	await requireRegularFile(host, "MyGo host binary");
 	if (builtinPlugins) await validateBuiltinPlugins(builtinPlugins);
-	const payload = await validatePayload({
+	await validatePayload({
 		root,
 		platform,
 		version,
-		variant,
 		dist,
-		cli,
-		ide,
-		probeCLI: options.probeCLI,
 	});
-	// Pure packages are Terminal-only: they never need NSIS, and Windows pure
-	// builds are zip-only. Full Windows packages keep the zip + NSIS installer.
-	const installer =
-		variant === "full" && names.isWin && !skipInstaller
-			? await resolveMakensis(options.makensis ?? "makensis")
-			: undefined;
+	// Windows host-only packages ship the zip plus the NSIS installer. Linux
+	// packages ship the zip plus tar.zst and never require NSIS.
+	const installer = names.isWin && !skipInstaller ? await resolveMakensis(options.makensis ?? "makensis") : undefined;
 	const ghosttyVt = await resolveGhosttyVt({
 		root,
 		platform,
@@ -918,25 +589,11 @@ export async function packageTerminalMyGo(options: PackageTerminalOptions): Prom
 		fetchImpl: options.fetchImpl,
 	});
 
-	const stage = path.join(out, variant === "pure" ? `stage-${platform}-pure` : `stage-${platform}`);
+	const stage = path.join(out, `stage-${platform}`);
 	await fs.rm(stage, { recursive: true, force: true });
 	await fs.mkdir(stage, { recursive: true });
 	const stagedHost = path.join(stage, names.hostBinary);
 	await fs.copyFile(host, stagedHost);
-	let stagedCli: string | undefined;
-	let stagedIde: string | undefined;
-	if (variant === "full") {
-		if (!cli || !ide) {
-			throw new Error(
-				`full package requires ${!cli ? "--cli <zetacode binary>" : "--ide <zetaide binary>"} after validation; pass both or build --variant pure`,
-			);
-		}
-		stagedCli = path.join(stage, names.cliName);
-		stagedIde = path.join(stage, names.ideName);
-		await fs.copyFile(cli, stagedCli);
-		await fs.copyFile(ide, stagedIde);
-		await requireRegularFile(stagedIde, "staged zetaide binary");
-	}
 	const stagedGhosttyVt = path.join(stage, ghosttyVt.name);
 	await fs.copyFile(ghosttyVt.path, stagedGhosttyVt);
 	await fs.cp(dist, path.join(stage, "dist"), {
@@ -951,11 +608,9 @@ export async function packageTerminalMyGo(options: PackageTerminalOptions): Prom
 	for (const name of ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"]) {
 		await fs.copyFile(path.join(root, name), path.join(stage, name));
 	}
-	await writePackagedDocs(stage, root, version, variant);
+	await writePackagedDocs(stage, root, version);
 	if (!names.isWin && process.platform !== "win32") {
 		await fs.chmod(stagedHost, 0o755);
-		if (stagedCli) await fs.chmod(stagedCli, 0o755);
-		if (stagedIde) await fs.chmod(stagedIde, 0o755);
 		await fs.chmod(stagedGhosttyVt, 0o755);
 		const binDir = path.join(stage, "dist", "bin");
 		for (const entry of await fs.readdir(binDir, { withFileTypes: true })) {
@@ -963,21 +618,7 @@ export async function packageTerminalMyGo(options: PackageTerminalOptions): Prom
 		}
 	}
 
-	// Full packages probe the staged CLI before writing any archive: a shim
-	// that happened to pass pre-validation must never produce a zip that looks
-	// ready to ship. Pure packages stage no CLI and skip this probe.
-	if (variant === "full") {
-		if (!stagedCli || payload.expectedCliVersion === undefined) {
-			throw new Error("full package is missing staged CLI validation metadata; refusing to write package");
-		}
-		await verifyStagedCLI(
-			stagedCli,
-			payload.expectedCliVersion,
-			options.probeStagedCLI ?? options.probeCLI ?? probeCLIVersion,
-		);
-	}
-
-	const baseName = packageArtifactBaseName(platform, version, variant);
+	const baseName = packageArtifactBaseName(platform, version);
 	const zipPath = path.join(out, `${baseName}.zip`);
 	await writeZip(await collectZipEntries(stage, names), zipPath);
 
@@ -1008,27 +649,25 @@ export async function packageTerminalMyGo(options: PackageTerminalOptions): Prom
 
 	return {
 		stage,
-		variant,
 		zipPath,
 		ghosttyVtPath: stagedGhosttyVt,
 		installerPath,
 		archivePath,
-		expectedCliVersion: payload.expectedCliVersion,
-		cliVersion: payload.cliVersion,
 	};
 }
 
 async function main(): Promise<void> {
+	const removed = (["variant", "cli", "ide"] as const).filter(name =>
+		process.argv.some(value => value === `--${name}` || value.startsWith(`--${name}=`)),
+	);
+	if (removed.length > 0) throw removedOptionsError(removed);
 	const platform = required("platform");
 	const version = required("version");
 	const result = await packageTerminalMyGo({
 		platform,
 		version,
-		variant: parsePackageVariant(arg("variant")),
 		host: required("host"),
 		dist: required("dist"),
-		cli: arg("cli"),
-		ide: arg("ide"),
 		builtinPlugins: arg("builtin-plugins"),
 		out: arg("out") ?? "terminal/make",
 		makensis: arg("makensis"),

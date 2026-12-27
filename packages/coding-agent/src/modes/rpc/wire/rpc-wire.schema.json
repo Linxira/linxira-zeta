@@ -2676,6 +2676,9 @@
 				},
 				"reason": {
 					"const": "completed"
+				},
+				"origin": {
+					"const": "plan"
 				}
 			},
 			"required": [
@@ -2683,7 +2686,7 @@
 				"mode",
 				"goal"
 			],
-			"description": "Session goal mode; `mode` is `\"exiting\"` while a completed goal unwinds."
+			"description": "Session goal mode; `mode` is `\"exiting\"` while a completed goal unwinds; `origin` is `\"plan\"` for Plan → Goal."
 		},
 		"GoalResult": {
 			"type": "object",

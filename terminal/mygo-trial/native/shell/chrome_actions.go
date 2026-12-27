@@ -223,6 +223,7 @@ func (a *App) paletteCommands() []command.Item {
 		{ID: "pane.splitRight", Title: a.t(i18n.ChromeSplitRight), Keywords: "pane split vertical right", Shortcut: cmd(ui.Cmd, ui.KeyD)},
 		{ID: "pane.close", Title: a.t(i18n.MenuClosePane), Keywords: "pane close", Shortcut: cmd(ui.Cmd, ui.KeyW)},
 		{ID: "view.files", Title: a.t(i18n.RailFiles), Keywords: "files preview tree", Shortcut: cmd(ui.Cmd|ui.Shift, ui.KeyE)},
+		{ID: "view.agent", Title: a.t(i18n.AgentPanelTitle), Keywords: "agent ai acp chat panel"},
 		{ID: "view.git", Title: a.t(i18n.RailGit), Keywords: "git changes branches"},
 		{ID: "view.leftRail", Title: a.t(i18n.LeftRailTitle), Keywords: "left rail conversations sessions resume workspaces"},
 		{ID: "view.notes", Title: a.t(i18n.BlockNotes), Keywords: "notes markdown note"},
@@ -260,6 +261,8 @@ func (a *App) runPaletteCommand(id string) {
 		a.closeFocusedBlock()
 	case "view.files":
 		a.openFilesPreview()
+	case "view.agent":
+		a.toggleAgentPanel()
 	case "view.git":
 		a.toggleGitPane("changes")
 	case "view.leftRail":

@@ -2,12 +2,14 @@ name: Terminal release
 
 # Zeta Terminal is an independent product line on its own
 # `zeta-terminal-vX.Y.Z` tag. Since ADR-0124 the release ships the MyGo host
-# (system WebView2 / WebKitGTK) instead of Electron. ADR-0186 makes the default
-# Windows/Linux package a full family bundle (host + matching zetacode CLI +
-# zetaide, target-platform dist/bin only): Windows gets zip + NSIS and Linux
-# gets zip + tar.zst; Linux also produces `-pure` Terminal-only zip + tar.zst
-# for Arch/system-package consumers. Nothing attaches to the Zetacode `v*`
-# release, and publication remains behind the owner/tag gates (ADR-0161/0163).
+# (system WebView2 / WebKitGTK) instead of Electron. ADR-0186 (2026-12-26
+# amendment) makes the package thin and host-only: one host executable plus
+# the target-platform `dist` runtime payload, with no bundled `zetacode`,
+# `zetaide`, or ACP agent components (Terminal fetches matching components
+# explicitly on demand or uses system packages). Windows gets zip + NSIS and
+# Linux gets zip + tar.zst; one host-only artifact set per platform. Nothing
+# attaches to the Zetacode `v*` release, and publication remains behind the
+# owner/tag gates (ADR-0161/0163).
 on:
    push:
       tags: ["zeta-terminal-v*"]
@@ -84,32 +86,6 @@ jobs:
               task build:backend
               task build:tsunamiscaffold
            shell: bash
-         - name: Install root workspace dependencies
-           run: bun install --frozen-lockfile
-         - name: Install native addons for the CLI build
-           shell: bash
-           run: |
-              set -euo pipefail
-              if [ "${{ matrix.platform }}" = "win-x64" ]; then
-                 leaf=win32-x64
-              else
-                 leaf=linux-x64
-              fi
-              version="$(node -p "require('./packages/natives/package.json').version")"
-              tmp="$RUNNER_TEMP/native-leaf"
-              mkdir -p "$tmp" packages/natives/native
-              npm pack "@linxiraos/pi-natives-${leaf}@${version}" --pack-destination "$tmp"
-              ( cd "$tmp" && tar -xzf ./*.tgz )
-              cp "$tmp"/package/*.node packages/natives/native/
-         - name: Build matching Zeta Code CLI
-           shell: bash
-           run: |
-              set -euo pipefail
-              if [ "${{ matrix.platform }}" = "win-x64" ]; then
-                 CROSS_TARGET=win32-x64 bun --cwd=packages/coding-agent run build
-              else
-                 CROSS_TARGET=linux-x64 bun --cwd=packages/coding-agent run build
-              fi
          - name: Build built-in plugin payload
            shell: bash
            run: bun packages/coding-agent/scripts/builtin-plugins.ts packages/coding-agent/dist
@@ -140,40 +116,27 @@ jobs:
               tag="${{ inputs.tag || github.ref_name }}"
               version="${tag#zeta-terminal-v}"
               suffix=""
-              cli="packages/coding-agent/dist/zeta-cli-linux-x64"
-              ide="termide/npm/ide-linux-x64/bin/termide-linux-x64"
               if [ "${{ matrix.platform }}" = "win-x64" ]; then
                  suffix=".exe"
-                 cli="packages/coding-agent/dist/zeta-cli-win32-x64.exe"
-                 ide="termide/npm/ide-windows-x64/bin/termide.exe"
               fi
-              common=(--platform "${{ matrix.platform }}" --version "$version"
+              args=(--platform "${{ matrix.platform }}" --version "$version"
                 --host "terminal/make/zeta-terminal${suffix}" --dist terminal/dist
                 --builtin-plugins packages/coding-agent/dist/builtin-plugins
                 --out terminal/make)
-              full_args=("${common[@]}" --variant full --cli "$cli" --ide "$ide")
               if [ "${{ matrix.platform }}" = "win-x64" ]; then
                  # Chocolatey installs NSIS outside the step PATH; point the packager at it directly.
-                 full_args+=(--makensis "/c/Program Files (x86)/NSIS/makensis.exe")
+                 args+=(--makensis "/c/Program Files (x86)/NSIS/makensis.exe")
               fi
-              bun scripts/package-terminal-mygo.ts "${full_args[@]}"
-              if [ "${{ matrix.platform }}" != "win-x64" ]; then
-                 # Linux also produces the Terminal-only pure archive for Arch/system packages.
-                 pure_args=("${common[@]}" --variant pure)
-                 bun scripts/package-terminal-mygo.ts "${pure_args[@]}"
-              fi
+              bun scripts/package-terminal-mygo.ts "${args[@]}"
          - name: Upload Terminal package
            uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
            with:
               name: terminal-${{ matrix.platform }}
-              # Full archives keep linxira-zeta-terminal-<platform>-<version>;
-              # Linux pure archives add the `-pure` suffix.
+              # Thin host-only archives keep linxira-zeta-terminal-<platform>-<version>.
               path: |
                  terminal/make/linxira-zeta-terminal-*.zip
                  terminal/make/linxira-zeta-terminal-*.tar.zst
                  terminal/make/linxira-zeta-terminal-*.exe
-                 terminal/make/linxira-zeta-terminal-*-pure.zip
-                 terminal/make/linxira-zeta-terminal-*-pure.tar.zst
               if-no-files-found: error
 
    create_release:
@@ -201,8 +164,6 @@ jobs:
               expected=(
                 "linxira-zeta-terminal-linux-x64-${version}.zip"
                 "linxira-zeta-terminal-linux-x64-${version}.tar.zst"
-                "linxira-zeta-terminal-linux-x64-${version}-pure.zip"
-                "linxira-zeta-terminal-linux-x64-${version}-pure.tar.zst"
                 "linxira-zeta-terminal-win-x64-${version}.zip"
                 "linxira-zeta-terminal-win-x64-${version}.exe"
               )
@@ -213,7 +174,7 @@ jobs:
                  fi
               done
               for asset in terminal/make/linxira-zeta-terminal-*.zip terminal/make/linxira-zeta-terminal-*.tar.zst terminal/make/linxira-zeta-terminal-*.exe; do
-                 if ! echo "$asset" | grep -Eq -- "-${version}(-pure)?\.(zip|tar\.zst|exe)$"; then
+                 if ! echo "$asset" | grep -Eq -- "-${version}\.(zip|tar\.zst|exe)$"; then
                     echo "::error::Terminal asset $asset does not carry the tag version ${version}"
                     exit 1
                  fi
@@ -250,6 +211,12 @@ jobs:
                  THIRD-PARTY-NOTICES.txt
                  SHA256SUMS.txt
               generate_release_notes: true
+              body: |
+                 Thin, host-only Zeta Terminal package for the target platform.
+
+                 Each archive ships only the MyGo Terminal host and its `dist/` runtime payload. `zetacode`, `zetaide`, and ACP agent components are not bundled or preinstalled; Zeta Terminal downloads or installs matching components explicitly on demand (GitHub Releases or npm), or uses system packages.
+
+                 Assets cover Linux x64 (zip + tar.zst) and Windows x64 (zip + NSIS installer).
               make_latest: false
 
    notify-packages:

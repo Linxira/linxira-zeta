@@ -159,11 +159,12 @@ export interface ComposerSlots {
 	readonly model?: JSXNode;
 	/** The thinking level's own chip (when the model chip does not carry it). */
 	readonly effort?: JSXNode;
+	readonly rate?: JSXNode;
 	/** The flexible status facts (a spacer keeps Send at the end without them). */
 	readonly extras?: JSXNode;
 	readonly usage?: JSXNode;
 	readonly dictation?: JSXNode;
-	/** The non-interactive telemetry row under the bar (turn elapsed, tokens, cache). */
+	/** The non-interactive telemetry row under the bar (turn elapsed, tokens, cache, rate). */
 	readonly info?: JSXNode;
 }
 
@@ -309,6 +310,8 @@ export interface ComposerOptions {
 	readonly placeholder?: TspText;
 	/** Where the terminal places the empty placeholder: right (default) or left on the start screen. */
 	readonly placeholderAlign?: Accessor<"left" | "right">;
+	/** Theme background key while the start screen owns the composer; undefined elsewhere. */
+	readonly surface?: Accessor<string | undefined>;
 	/** Shape id (`box` default; unknown ids draw as `box`). */
 	readonly shape?: string;
 	readonly paddingX?: number;
@@ -2436,6 +2439,7 @@ export class Composer {
 			...(this.#paddingX() !== undefined ? { paddingX: this.#paddingX() } : {}),
 			...(this.#status() ? { status: this.#status() } : {}),
 			...(this.#border() ? { border: this.#border() } : {}),
+			...(this.#options.surface?.() ? { surface: this.#options.surface() } : {}),
 			...(this.#borderFaint() ? { borderFaint: true } : {}),
 			...(this.#imeSafeCursor() && this.#caret() === "terminal" ? { imeSafeCursor: true } : {}),
 			...(this.#faint() ? { faint: true } : {}),
@@ -2842,6 +2846,7 @@ export class Composer {
 				<row key="bar" role="zeta.composer.bar" align="center" gap="sm">
 					{() => this.#slots().model}
 					{() => this.#slots().effort}
+					{() => this.#slots().rate}
 					{() => this.#slots().extras ?? <row key="gap" grow={1} />}
 					{() => this.#slots().usage}
 					{() => this.#slots().dictation}

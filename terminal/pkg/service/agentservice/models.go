@@ -6,11 +6,11 @@ package agentservice
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"sync"
 	"time"
 
+	"github.com/wavetermdev/waveterm/pkg/acp"
 	"github.com/wavetermdev/waveterm/pkg/tsgen/tsgenmeta"
 )
 
@@ -41,14 +41,22 @@ func (*AgentService) ListModels(ctx context.Context) (string, error) {
 	}
 	modelsCache.Unlock()
 
-	command := os.Getenv("ZETACODE_PATH")
-	if command == "" {
-		command = "zetacode"
+	entry, ok := acp.FindAgentCatalogEntry(acp.DefaultAgentCatalog(), "zetacode")
+	if !ok {
+		return "", fmt.Errorf("zetacode agent is missing from the default catalog")
 	}
+	command, prefixArgs, err := acp.ResolveAgentACPCommand(entry, acp.ManagedAgentsRoot())
+	if err != nil {
+		return "", err
+	}
+	if len(prefixArgs) > 0 && prefixArgs[len(prefixArgs)-1] == "acp" {
+		prefixArgs = prefixArgs[:len(prefixArgs)-1]
+	}
+	args := append(append([]string(nil), prefixArgs...), "models", "--json", "--kind", "chat")
 	const commandTimeout = 25 * time.Second
 	runCtx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, command, "models", "--json", "--kind", "chat")
+	cmd := exec.CommandContext(runCtx, command, args...)
 	hideConsoleWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {

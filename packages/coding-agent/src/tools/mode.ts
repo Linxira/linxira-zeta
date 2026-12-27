@@ -31,9 +31,9 @@ interface ModeToolDetails {
  * mode would walk out of the approval gate the user put it behind.
  */
 /** The user's own plan command, language-neutral. Natural language goes through ask consent. */
-const EXPLICIT_PLAN_COMMAND = /^(?:\/plan|\/ultra\s+plan)(?:\s|$)/i;
+const EXPLICIT_PLAN_COMMAND = /^(?:\/plan|\/plan-ultra|\/ultra\s+plan)(?:\s|$)/i;
 
-/** True only for the user's `/plan` or `/ultra plan` command. */
+/** True only for the user's `/plan`, `/plan-ultra` or `/ultra plan` command. */
 export function userAskedForPlanMode(text: string | undefined): boolean {
 	return text !== undefined && EXPLICIT_PLAN_COMMAND.test(text.trim());
 }

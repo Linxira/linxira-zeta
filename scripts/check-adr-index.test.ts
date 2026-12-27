@@ -144,6 +144,25 @@ describe("checkAdrIndex", () => {
 		).toBe(true);
 	});
 
+	it("accepts archive rows alongside README rows", () => {
+		const fixture = makeFixture();
+		addAdr(fixture, "0001", "old-decision");
+		addAdr(fixture, "0002", "recent-decision");
+		const oldRow = fixture.rows.shift()!;
+		writeIndex(fixture);
+		const header = [
+			"# ADR Index Archive",
+			"",
+			"| ID | Title | Status | Date | Supersedes / superseded by | Links |",
+			"| --- | --- | --- | --- | --- | --- |",
+		];
+		writeFileSync(join(fixture.dir, "archive.md"), [...header, oldRow, ""].join("\n"));
+
+		const result = checkAdrIndex(fixture.dir);
+		expect(result.problems).toEqual([]);
+		expect(result.count).toBe(2);
+	});
+
 	it("rejects an empty placeholder ADR", () => {
 		const fixture = makeFixture();
 		const file = "0002-empty-placeholder.md";

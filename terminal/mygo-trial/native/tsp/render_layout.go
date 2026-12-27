@@ -2011,9 +2011,17 @@ func (rc *renderContext) elView(n *Node, depth int) {
 		if strings.HasPrefix(strings.ToLower(source), "<svg") {
 			if svg, err := ui.ParseSVG([]byte(source)); err == nil {
 				if img := imageElement(svg); img != nil {
-					img.Fit(ui.Contain).Style(rc.styleFor(n,
-						s.Of(s.MaxWidth(s.Percent(100)), s.MaxHeight(240)),
-					))
+					ui.Column().Style(s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))).Children(func() {
+						img.Fit(ui.Contain).Style(rc.styleFor(n,
+							s.Of(s.MaxWidth(s.Percent(100)), s.MaxHeight(240)),
+						))
+						if rc.opts.OnCopy != nil {
+							ui.Row().Style(s.Of(s.Direction(s.Horizontal), s.Justify(s.End), s.Width(s.Fill))).Children(func() {
+								label := rc.t(i18n.TspCopySvg)
+								ui.Button(label).Style(buttonSmallStyle).Label(label).OnClick(func() { rc.copyText(source) })
+							})
+						}
+					})
 					return
 				}
 			}

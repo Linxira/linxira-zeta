@@ -36,7 +36,7 @@ import type {
 import { dropCutImages, holdsImage } from "../driver/images/anchor";
 import { DEFAULT_CELL } from "../driver/images/fit";
 import { KITTY_PLACEHOLDER } from "../driver/images/kitty";
-import { clipViewportImages, maskOverlayImages } from "../driver/images/viewport";
+import { clipViewportImages, maskOverlayImages, withImageGutter } from "../driver/images/viewport";
 import { HYPERLINK_CLOSE, SGR_RESET } from "../driver/output/ansi";
 import type { TspCommonProps } from "@linxiraos/pi-wire";
 import { bubbleEvent, bubbleKey, bubblePaste, keypathOf, pathTo } from "../dispatch";
@@ -110,6 +110,8 @@ interface SessionWindow {
 	readonly top: ScrollAnchor | undefined;
 	/** Transcript rows on screen (the indicator row included). */
 	readonly rows: number;
+	/** Fixed screen rows above the transcript window. */
+	readonly headerRows: number;
 	readonly width: number;
 	/** The wheel scrolls it: no modal sheet owns the pointer. */
 	readonly wheel: boolean;
@@ -744,7 +746,8 @@ export class TermBackend {
 		if (
 			event.type === "mouse" &&
 			event.mouse.action === "press" &&
-			event.mouse.row < (this.#window?.rows ?? 0) &&
+			event.mouse.row >= (this.#window?.headerRows ?? 0) &&
+			event.mouse.row < (this.#window?.headerRows ?? 0) + (this.#window?.rows ?? 0) &&
 			(event.mouse.button === "wheel-up" || event.mouse.button === "wheel-down")
 		) {
 			search.browse();
@@ -1023,9 +1026,9 @@ export class TermBackend {
 		if (!panel) return;
 		const sideRows = panel.block.rows;
 		for (let row = 0; row < rows.length; row++) {
-			const base = padTo(truncate(rows[row] ?? "", contentWidth, ""), contentWidth);
 			const side = sideRows[row];
-			rows[row] = side === undefined ? base : base + padTo(truncate(side, panel.width, ""), panel.width);
+			const suffix = side === undefined ? "" : padTo(truncate(side, panel.width, ""), panel.width);
+			rows[row] = withImageGutter(rows[row] ?? "", contentWidth, suffix);
 		}
 		for (const hit of panel.block.hits ?? []) hits.push({ hit, top: 0, left: contentWidth });
 	}
@@ -1871,6 +1874,7 @@ export class TermBackend {
 		this.#window = {
 			top: index < main.length ? { node: main[index]!, row: skip } : undefined,
 			rows: room,
+			headerRows,
 			width: docWidth,
 			wheel,
 		};
@@ -1882,6 +1886,7 @@ export class TermBackend {
 				rows: room,
 				content: Math.min(content, doc.rows - offset),
 				width: docWidth,
+				headerRows,
 				scrollbar: lane && room > 0 && doc.rows > room,
 			},
 			window,

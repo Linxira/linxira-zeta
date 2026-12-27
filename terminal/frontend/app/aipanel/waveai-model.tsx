@@ -309,9 +309,9 @@ export class WaveAIModel {
         this.clearFiles();
     }
 
-    async uiLoadInitialChat() {
+    async uiLoadInitialChat(panelId?: string) {
         globalStore.set(this.isLoadingChatAtom, true);
-        const messages = AcpPanelChat.getInstance().getMessages();
+        const messages = AcpPanelChat.getInstance(panelId).getMessages();
         this.useChatSetMessages?.(messages);
         globalStore.set(this.isChatEmptyAtom, messages.length === 0);
         globalStore.set(this.isLoadingChatAtom, false);
@@ -336,8 +336,8 @@ export class WaveAIModel {
         }
     }
 
-    toolUseSendApproval(toolcallid: string, approval: string) {
-        AcpPanelChat.getInstance().respondToToolApproval(toolcallid, approval);
+    toolUseSendApproval(toolcallid: string, approval: string, panelId?: string) {
+        AcpPanelChat.getInstance(panelId).respondToToolApproval(toolcallid, approval);
     }
 
     canCloseWaveAIPanel(): boolean {

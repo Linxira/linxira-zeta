@@ -1,11 +1,11 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { AgentService } from "@/app/store/services";
+import { AgentService, type AgentCatalogEntry } from "@/app/store/services";
 import { waveEventSubscribeSingle } from "@/app/store/wps";
 import type { ChatStatus } from "ai";
 import { useEffect, useSyncExternalStore } from "react";
-import { syncLocaleFromAgentLanguage } from "../../i18n";
+import { syncLocaleFromAgentLanguage, t } from "../../i18n";
 import {
     type UseChatSendMessageType,
     type UseChatSetMessagesType,
@@ -16,13 +16,27 @@ import {
     ACP_CONFIG_THINKING,
     EMPTY_ACP_PANEL_CONFIG,
     mergeAcpPanelConfig,
+    parseAcpAvailableCommands,
+    type AcpAvailableCommand,
     type AcpPanelConfig,
 } from "./acp-panel-config";
 import { replayAcpSessionUpdates } from "./acp-panel-replay";
 import { parseAcpSessionList, type AcpSessionInfo } from "./acp-panel-sessions";
 
-// Keep in sync with agentservice.PanelEventScope.
+// Keep in sync with agentservice.PanelEventScope. Non-default panels use
+// `agent:panel:<panelId>` (agentservice.panelForID).
 const PanelEventScope = "agent:panel";
+export const DEFAULT_ACP_PANEL_ID = "default";
+export const DEFAULT_ACP_AGENT_ID = "zetacode";
+
+// The legacy singleton panel is addressed by an empty panel id or "default".
+export function normalizeAcpPanelId(panelId?: string): string {
+    const trimmed = panelId?.trim();
+    if (!trimmed || trimmed === DEFAULT_ACP_PANEL_ID) {
+        return DEFAULT_ACP_PANEL_ID;
+    }
+    return trimmed;
+}
 
 export type AcpQueuedPrompt = {
     id: string;
@@ -38,6 +52,7 @@ type AcpSessionUpdate = {
     name?: string;
     kind?: string;
     status?: string;
+    availableCommands?: unknown;
 };
 
 type AcpToolState = {
@@ -134,8 +149,9 @@ function promptLabel(parts: WaveUIMessagePart[]): string {
 }
 
 export class AcpPanelChat {
-    private static instance: AcpPanelChat | null = null;
+    private static instances = new Map<string, AcpPanelChat>();
 
+    readonly panelId: string;
     private messages: WaveUIMessage[] = [];
     private status: ChatStatus = "ready";
     private error: Error | null = null;
@@ -146,6 +162,11 @@ export class AcpPanelChat {
     private sessionsLoading = false;
     private sessionError: Error | null = null;
     private switchingSessionId: string | null = null;
+    private agents: AgentCatalogEntry[] = [];
+    private agentsLoading = false;
+    private agentsError: Error | null = null;
+    private selectedAgentId = DEFAULT_ACP_AGENT_ID;
+    private agentSelectionDirty = false;
     private listeners = new Set<() => void>();
     private unsubs: (() => void)[] = [];
     private subscribed = false;
@@ -153,18 +174,42 @@ export class AcpPanelChat {
     private turn: AcpTurn | null = null;
     private pendingPermissions = new Map<string, PendingPermission>();
 
-    static getInstance(): AcpPanelChat {
-        if (!AcpPanelChat.instance) {
-            AcpPanelChat.instance = new AcpPanelChat();
-        }
-        return AcpPanelChat.instance;
+    private constructor(panelId: string) {
+        this.panelId = panelId;
     }
 
-    static resetInstance(): void {
-        if (AcpPanelChat.instance) {
-            AcpPanelChat.instance.dispose();
+    static getInstance(panelId?: string): AcpPanelChat {
+        const id = normalizeAcpPanelId(panelId);
+        let instance = AcpPanelChat.instances.get(id);
+        if (!instance) {
+            instance = new AcpPanelChat(id);
+            AcpPanelChat.instances.set(id, instance);
         }
-        AcpPanelChat.instance = null;
+        return instance;
+    }
+
+    static resetInstance(panelId?: string): void {
+        if (panelId === undefined) {
+            for (const instance of AcpPanelChat.instances.values()) {
+                instance.dispose();
+            }
+            AcpPanelChat.instances.clear();
+            return;
+        }
+        const id = normalizeAcpPanelId(panelId);
+        const instance = AcpPanelChat.instances.get(id);
+        if (instance) {
+            instance.dispose();
+            AcpPanelChat.instances.delete(id);
+        }
+    }
+
+    private get isLegacyPanel(): boolean {
+        return this.panelId === DEFAULT_ACP_PANEL_ID;
+    }
+
+    private eventScope(): string {
+        return this.isLegacyPanel ? PanelEventScope : `${PanelEventScope}:${this.panelId}`;
     }
 
     subscribe = (listener: () => void): (() => void) => {
@@ -173,6 +218,8 @@ export class AcpPanelChat {
             this.listeners.delete(listener);
         };
     };
+
+    getPanelId = (): string => this.panelId;
 
     getMessages = (): WaveUIMessage[] => this.messages;
 
@@ -184,6 +231,8 @@ export class AcpPanelChat {
 
     getConfigReady = (): boolean => this.configReady;
 
+    getAvailableCommands = (): AcpAvailableCommand[] => this.config.availableCommands;
+
     getQueuedPrompts = (): AcpQueuedPrompt[] => this.queuedPrompts;
 
     getSessions = (): AcpSessionInfo[] => this.sessions;
@@ -194,9 +243,18 @@ export class AcpPanelChat {
 
     getSwitchingSessionId = (): string | null => this.switchingSessionId;
 
+    getAgents = (): AgentCatalogEntry[] => this.agents;
+
+    getAgentsLoading = (): boolean => this.agentsLoading;
+
+    getAgentsError = (): Error | null => this.agentsError;
+
+    getSelectedAgentId = (): string => this.selectedAgentId;
+
     init(): Promise<void> {
         this.subscribeEvents();
-        return this.ensureStarted()
+        return this.loadAgents()
+            .then(() => this.ensureStarted())
             .then(async () => {
                 await Promise.all([this.loadConfig(), this.loadPendingPermissions()]);
             })
@@ -204,6 +262,162 @@ export class AcpPanelChat {
                 this.setError(toError(err));
                 throw err;
             });
+    }
+
+    loadAgents = async (): Promise<AgentCatalogEntry[]> => {
+        this.agentsLoading = true;
+        this.agentsError = null;
+        this.emit();
+        try {
+            const list = await AgentService.PanelAgents();
+            this.agents = Array.isArray(list) ? list : [];
+            const hasSelected = this.agents.some((agent) => agent.id === this.selectedAgentId);
+            if (!hasSelected && this.agents.length > 0) {
+                const fallback = this.agents.find((agent) => agent.id === DEFAULT_ACP_AGENT_ID) ?? this.agents[0];
+                if (fallback?.id && fallback.id !== this.selectedAgentId) {
+                    this.selectedAgentId = fallback.id;
+                    this.agentSelectionDirty = true;
+                }
+            }
+            return this.agents;
+        } catch (err) {
+            this.agentsError = toError(err);
+            return this.agents;
+        } finally {
+            this.agentsLoading = false;
+            this.emit();
+        }
+    };
+
+    selectAgent = async (agentId: string): Promise<void> => {
+        const target = agentId.trim();
+        if (!target || target === this.selectedAgentId) {
+            return;
+        }
+        if (
+            this.turn ||
+            this.switchingSessionId != null ||
+            this.status === "streaming" ||
+            this.status === "submitted" ||
+            this.queuedPrompts.length > 0
+        ) {
+            throw new Error(t("ai.agentSwitchBlocked"));
+        }
+        const previous = this.selectedAgentId;
+        this.selectedAgentId = target;
+        this.agentSelectionDirty = true;
+        // Force a fresh start with the newly selected agent on this panel.
+        this.startPromise = null;
+        this.subscribeEvents();
+        this.emit();
+        try {
+            await this.ensureStarted();
+            this.resetSessionState();
+            this.emit();
+            await Promise.all([this.loadConfig(), this.loadPendingPermissions()]);
+        } catch (err) {
+            this.selectedAgentId = previous;
+            this.startPromise = null;
+            this.setError(toError(err));
+            throw err;
+        }
+    };
+
+    close = async (): Promise<void> => {
+        this.unsubscribeEvents();
+        this.startPromise = null;
+        this.resetSessionState();
+        this.emit();
+        await AgentService.PanelCloseFor(this.panelId);
+    };
+
+    private resetSessionState(): void {
+        this.messages = [];
+        this.status = "ready";
+        this.error = null;
+        this.config = EMPTY_ACP_PANEL_CONFIG;
+        this.configReady = false;
+        this.queuedPrompts = [];
+        this.sessions = [];
+        this.sessionsLoading = false;
+        this.sessionError = null;
+        this.switchingSessionId = null;
+        this.turn = null;
+        this.pendingPermissions.clear();
+    }
+
+    private startPanel(): Promise<void> {
+        if (
+            this.isLegacyPanel &&
+            !this.agentSelectionDirty &&
+            this.selectedAgentId === DEFAULT_ACP_AGENT_ID
+        ) {
+            return AgentService.PanelStart("");
+        }
+        return AgentService.PanelStartFor(this.panelId, this.selectedAgentId, "");
+    }
+
+    private promptPanel(text: string): Promise<void> {
+        if (this.isLegacyPanel) {
+            return AgentService.PanelPrompt(text);
+        }
+        return AgentService.PanelPromptFor(this.panelId, text);
+    }
+
+    private cancelPanel(): Promise<void> {
+        if (this.isLegacyPanel) {
+            return AgentService.PanelCancel();
+        }
+        return AgentService.PanelCancelFor(this.panelId);
+    }
+
+    private loadPanelConfig(): Promise<ConfigData> {
+        if (this.isLegacyPanel) {
+            return AgentService.PanelConfig();
+        }
+        return AgentService.PanelConfigFor(this.panelId);
+    }
+
+    private loadPanelPendingPermissions(): Promise<PermissionRequestData[]> {
+        if (this.isLegacyPanel) {
+            return AgentService.PanelPendingPermissions();
+        }
+        return AgentService.PanelPendingPermissionsFor(this.panelId);
+    }
+
+    private listPanelSessions(): Promise<ListSessionsResponse> {
+        if (this.isLegacyPanel) {
+            return AgentService.PanelListSessions();
+        }
+        return AgentService.PanelListSessionsFor(this.panelId);
+    }
+
+    private loadPanelSession(sessionId: string): Promise<LoadSessionResult> {
+        if (this.isLegacyPanel) {
+            return AgentService.PanelLoadSession(sessionId);
+        }
+        return AgentService.PanelLoadSessionFor(this.panelId, sessionId);
+    }
+
+    private setPanelModel(modelId: string): Promise<void> {
+        if (this.isLegacyPanel) {
+            return AgentService.PanelSetModel(modelId);
+        }
+        return AgentService.PanelSetModelFor(this.panelId, modelId);
+    }
+
+    private setPanelConfigOption(configId: string, value: string): Promise<void> {
+        if (this.isLegacyPanel) {
+            return AgentService.PanelSetConfigOption(configId, value);
+        }
+        return AgentService.PanelSetConfigOptionFor(this.panelId, configId, value);
+    }
+
+    private respondPanelPermission(requestId: string, optionId: string): Promise<void> {
+        if (this.isLegacyPanel) {
+            return AgentService.PanelRespondPermission(requestId, optionId);
+        }
+        return AgentService.PanelRespondPermissionFor(this.panelId, requestId, optionId);
     }
 
     sendMessage = async (message?: Parameters<UseChatSendMessageType>[0]): Promise<void> => {
@@ -245,7 +459,7 @@ export class AcpPanelChat {
     setModel = async (modelId: string): Promise<void> => {
         try {
             await this.ensureStarted();
-            await AgentService.PanelSetModel(modelId);
+            await this.setPanelModel(modelId);
         } catch (err) {
             this.setError(toError(err));
             throw err;
@@ -255,7 +469,7 @@ export class AcpPanelChat {
     setThinking = async (value: string): Promise<void> => {
         try {
             await this.ensureStarted();
-            await AgentService.PanelSetConfigOption(ACP_CONFIG_THINKING, value);
+            await this.setPanelConfigOption(ACP_CONFIG_THINKING, value);
         } catch (err) {
             this.setError(toError(err));
             throw err;
@@ -276,7 +490,7 @@ export class AcpPanelChat {
         this.sessionError = null;
         this.emit();
         try {
-            this.sessions = parseAcpSessionList(await AgentService.PanelListSessions());
+            this.sessions = parseAcpSessionList(await this.listPanelSessions());
             return this.sessions;
         } catch (err) {
             this.sessionError = toError(err);
@@ -303,7 +517,7 @@ export class AcpPanelChat {
         this.sessionError = null;
         this.emit();
         try {
-            const result = await AgentService.PanelLoadSession(target);
+            const result = await this.loadPanelSession(target);
             const updates = Array.isArray(result?.updates) ? result.updates : [];
             this.messages = replayAcpSessionUpdates(updates);
             this.turn = null;
@@ -312,6 +526,7 @@ export class AcpPanelChat {
             this.config = mergeAcpPanelConfig(this.config, {
                 sessionid: typeof result?.sessionid === "string" ? result.sessionid : target,
                 configoptions: result?.configoptions,
+                availablecommands: (result as { availablecommands?: unknown } | null)?.availablecommands,
             });
             this.applyAgentLanguage(this.config);
             this.configReady = true;
@@ -354,7 +569,7 @@ export class AcpPanelChat {
 
         try {
             await this.ensureStarted();
-            await AgentService.PanelPrompt(prompt);
+            await this.promptPanel(prompt);
         } catch (err) {
             const error = toError(err);
             this.setError(error);
@@ -414,7 +629,7 @@ export class AcpPanelChat {
         this.turn = null;
         this.pendingPermissions.clear();
         this.setStatus("ready");
-        void AgentService.PanelCancel().catch(() => {
+        void this.cancelPanel().catch(() => {
             // The turn may already have completed; the status event is authoritative.
         });
         this.emit();
@@ -434,7 +649,7 @@ export class AcpPanelChat {
             tool.approval = approve ? "user-approved" : "user-denied";
             this.rebuildAssistant();
         }
-        void AgentService.PanelRespondPermission(pending.requestId, optionId).catch((err) => {
+        void this.respondPanelPermission(pending.requestId, optionId).catch((err) => {
             this.setError(toError(err));
         });
         return true;
@@ -442,7 +657,7 @@ export class AcpPanelChat {
 
     private ensureStarted(): Promise<void> {
         if (!this.startPromise) {
-            this.startPromise = AgentService.PanelStart("").catch((err) => {
+            this.startPromise = this.startPanel().catch((err) => {
                 this.startPromise = null;
                 throw err;
             });
@@ -455,39 +670,57 @@ export class AcpPanelChat {
             return;
         }
         this.subscribed = true;
+        const scope = this.eventScope();
         this.unsubs.push(
             waveEventSubscribeSingle({
                 eventType: "agent:update",
-                scope: PanelEventScope,
+                scope,
                 handler: (event) => this.handleUpdate(event.data),
             }),
             waveEventSubscribeSingle({
                 eventType: "agent:status",
-                scope: PanelEventScope,
+                scope,
                 handler: (event) => this.handleStatus(event.data),
             }),
             waveEventSubscribeSingle({
                 eventType: "agent:permission",
-                scope: PanelEventScope,
+                scope,
                 handler: (event) => this.handlePermission(event.data),
             }),
             waveEventSubscribeSingle({
                 eventType: "agent:permissiondone",
-                scope: PanelEventScope,
+                scope,
                 handler: (event) => this.handlePermissionDone(event.data),
             }),
             waveEventSubscribeSingle({
                 eventType: "agent:config",
-                scope: PanelEventScope,
+                scope,
                 handler: (event) => this.handleConfig(event.data),
             })
         );
     }
 
+    private unsubscribeEvents(): void {
+        for (const unsub of this.unsubs) {
+            unsub();
+        }
+        this.unsubs = [];
+        this.subscribed = false;
+    }
+
     private handleUpdate(data?: UpdateData): void {
         const update = data?.update as AcpSessionUpdate | undefined;
+        if (!update) {
+            return;
+        }
+        if (update.sessionUpdate === "available_commands_update") {
+            if (Array.isArray(update.availableCommands)) {
+                this.applyAvailableCommands(update.availableCommands);
+            }
+            return;
+        }
         const turn = this.turn;
-        if (!update || !turn) {
+        if (!turn) {
             return;
         }
         switch (update.sessionUpdate) {
@@ -638,7 +871,7 @@ export class AcpPanelChat {
 
     private async loadPendingPermissions(): Promise<void> {
         try {
-            const pending = await AgentService.PanelPendingPermissions();
+            const pending = await this.loadPanelPendingPermissions();
             for (const request of pending) {
                 this.handlePermission(request);
             }
@@ -655,7 +888,7 @@ export class AcpPanelChat {
             return;
         }
         try {
-            this.handleConfig(await AgentService.PanelConfig());
+            this.handleConfig(await this.loadPanelConfig());
         } catch {
             // The agent:config event carries the same snapshot once the session
             // reports its setup.
@@ -673,6 +906,12 @@ export class AcpPanelChat {
         this.config = next;
         this.applyAgentLanguage(next);
         this.configReady = true;
+        this.emit();
+    }
+
+    private applyAvailableCommands(raw: unknown[]): void {
+        const availableCommands = parseAcpAvailableCommands(raw);
+        this.config = { ...this.config, availableCommands };
         this.emit();
     }
 
@@ -782,33 +1021,33 @@ export class AcpPanelChat {
     }
 
     private dispose(): void {
-        for (const unsub of this.unsubs) {
-            unsub();
-        }
-        this.unsubs = [];
-        this.subscribed = false;
-        this.queuedPrompts = [];
-        this.sessions = [];
-        this.sessionsLoading = false;
-        this.sessionError = null;
-        this.switchingSessionId = null;
+        this.unsubscribeEvents();
+        this.resetSessionState();
+        this.agents = [];
+        this.agentsLoading = false;
+        this.agentsError = null;
+        this.startPromise = null;
         this.listeners.clear();
     }
 }
 
 export interface UseAcpChatOptions {
+    panelId?: string;
     onError?: (error: Error) => void;
 }
 
 export interface UseAcpChatResult {
+    panelId: string;
     messages: WaveUIMessage[];
     sendMessage: UseChatSendMessageType;
     status: ChatStatus;
     setMessages: UseChatSetMessagesType;
     error: Error | null;
     stop: () => void;
+    close: () => Promise<void>;
     config: AcpPanelConfig;
     configReady: boolean;
+    availableCommands: AcpAvailableCommand[];
     queuedPrompts: AcpQueuedPrompt[];
     setModel: (modelId: string) => Promise<void>;
     setThinking: (value: string) => Promise<void>;
@@ -819,15 +1058,26 @@ export interface UseAcpChatResult {
     switchingSessionId: string | null;
     listSessions: () => Promise<AcpSessionInfo[]>;
     switchSession: (sessionId: string) => Promise<void>;
+    agents: AgentCatalogEntry[];
+    agentsLoading: boolean;
+    agentsError: Error | null;
+    selectedAgentId: string;
+    selectAgent: (agentId: string) => Promise<void>;
 }
 
 export function useAcpChat(options?: UseAcpChatOptions): UseAcpChatResult {
-    const chat = AcpPanelChat.getInstance();
+    const chat = AcpPanelChat.getInstance(options?.panelId);
+    const panelId = chat.getPanelId();
     const messages = useSyncExternalStore(chat.subscribe, chat.getMessages, chat.getMessages);
     const status = useSyncExternalStore(chat.subscribe, chat.getStatus, chat.getStatus);
     const error = useSyncExternalStore(chat.subscribe, chat.getError, chat.getError);
     const config = useSyncExternalStore(chat.subscribe, chat.getConfig, chat.getConfig);
     const configReady = useSyncExternalStore(chat.subscribe, chat.getConfigReady, chat.getConfigReady);
+    const availableCommands = useSyncExternalStore(
+        chat.subscribe,
+        chat.getAvailableCommands,
+        chat.getAvailableCommands
+    );
     const queuedPrompts = useSyncExternalStore(chat.subscribe, chat.getQueuedPrompts, chat.getQueuedPrompts);
     const sessions = useSyncExternalStore(chat.subscribe, chat.getSessions, chat.getSessions);
     const sessionsLoading = useSyncExternalStore(chat.subscribe, chat.getSessionsLoading, chat.getSessionsLoading);
@@ -837,6 +1087,10 @@ export function useAcpChat(options?: UseAcpChatOptions): UseAcpChatResult {
         chat.getSwitchingSessionId,
         chat.getSwitchingSessionId
     );
+    const agents = useSyncExternalStore(chat.subscribe, chat.getAgents, chat.getAgents);
+    const agentsLoading = useSyncExternalStore(chat.subscribe, chat.getAgentsLoading, chat.getAgentsLoading);
+    const agentsError = useSyncExternalStore(chat.subscribe, chat.getAgentsError, chat.getAgentsError);
+    const selectedAgentId = useSyncExternalStore(chat.subscribe, chat.getSelectedAgentId, chat.getSelectedAgentId);
 
     useEffect(() => {
         void chat.init().catch(() => {
@@ -852,14 +1106,17 @@ export function useAcpChat(options?: UseAcpChatOptions): UseAcpChatResult {
     }, [error, onError]);
 
     return {
+        panelId,
         messages,
         sendMessage: chat.sendMessage,
         status,
         setMessages: chat.setMessages,
         error,
         stop: chat.stop,
+        close: chat.close,
         config,
         configReady,
+        availableCommands,
         queuedPrompts,
         setModel: chat.setModel,
         setThinking: chat.setThinking,
@@ -870,5 +1127,10 @@ export function useAcpChat(options?: UseAcpChatOptions): UseAcpChatResult {
         switchingSessionId,
         listSessions: chat.listSessions,
         switchSession: chat.switchSession,
+        agents,
+        agentsLoading,
+        agentsError,
+        selectedAgentId,
+        selectAgent: chat.selectAgent,
     };
 }

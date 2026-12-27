@@ -1,8 +1,8 @@
 /**
  * The status row's working row (see `WorkingKind` in ../types): which kind
  * holds it, the turn's live label, its session accent and its right-docked
- * trailer, the idle retry hint, and the idle trailer that keeps the band-mode
- * session title on screen between turns.
+ * trailer, the idle retry hint, and the idle trailer that keeps the last tok/s
+ * reading and band-mode session title on screen between turns.
  */
 import { adjustHsv } from "@linxiraos/pi-utils";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
@@ -22,7 +22,7 @@ export interface WorkingHost {
 	accentTitle(): string | undefined;
 	/** `display.shimmer` as resolved by the motion preset. */
 	shimmer(): WorkingSpec["shimmer"];
-	/** The turn's right-docked trailer (the band composer's session title). */
+	/** The turn's right-docked trailer (tok/s, the band composer's title). */
 	trailer(): string | undefined;
 	/** Epoch ms the viewed session's run started. */
 	runStartedAt(): number | undefined;
@@ -51,6 +51,7 @@ export class WorkingRows {
 	/** Put `spec` in the status row as `kind`, filling the app's defaults. */
 	show(kind: WorkingKind, spec: WorkingSpec): void {
 		this.#kind = kind;
+		this.#host.status.waitingSuppressed.set(kind !== "turn");
 		const accent = spec.accent ?? (() => this.#accent());
 		const shimmer = spec.shimmer ?? this.#host.shimmer();
 		const trailer = spec.trailer ?? (kind === "turn" ? () => this.#host.trailer() : undefined);
@@ -70,6 +71,7 @@ export class WorkingRows {
 		if (this.#kind === undefined || (kind !== undefined && this.#kind !== kind)) return false;
 		const wasTurn = this.#kind === "turn";
 		this.#kind = undefined;
+		this.#host.status.waitingSuppressed.set(false);
 		this.#host.status.row.set(undefined);
 		if (wasTurn) this.#message = DEFAULT_WORKING_MESSAGE;
 		this.syncRetryHint();

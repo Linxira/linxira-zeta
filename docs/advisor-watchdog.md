@@ -14,7 +14,7 @@ An advisor does not approve actions or mutate primary session state directly. It
 | Web Advisor panel | **NOT PRESENT** | The retired Work Studio pane is not served. Advisor configuration remains available through the TUI (`/advisor configure`) and the native API. |
 | TUI `/advisor …` | **IMPLEMENTED** | `on` / `off` / `status` / `dump` / `configure` work in the TUI. |
 
-Configuration keys live in [Settings → Advisor](./settings.md#advisor).
+Configuration keys live in [Settings → Advisor](./settings-catalog.md#advisor).
 
 ## Implementation files
 

@@ -1,6 +1,16 @@
 # ACP external agents: inventory and open gaps
 
-Status: internal record, 2026-12-24. Ships nothing; the pending row lives in
+Status: internal record, 2026-12-24; 1.5.44 implementation landed 2026-12-27
+under ADR-0214 and ADR-0215. The original inventory below is retained as the
+pre-implementation baseline; the implemented surfaces are in
+`packages/coding-agent/src/external-agents/` (catalog, consent/audit, credential
+broker, explicit launcher, task closed loop) and `terminal/pkg/acp/` (`agents.json`
+catalog, auth negotiation, private env from secretstore, per-panel sessions,
+managed npm component install/uninstall, and thin self-fetch of zetcode/zetaide).
+Remaining verification: live E2E against locally installed Codex/Claude/
+OpenCode/Antigravity adapters, plus the shared 1.5.44 push/CI gate. The native
+MyGo ACP panel (per-panel selection, commands, close) and version manager
+landed under ADR-0219. The pending row lives in
 [`pending-investigations.md`](./pending-investigations.md) and the user-facing
 summary in [`docs/acp.md`](../docs/acp.md#external-acp-agents).
 

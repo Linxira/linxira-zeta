@@ -75,7 +75,8 @@ export interface WorkspaceRouterDeps {
 
 const PREFIXES = ["@workspace", "!workspace"];
 const AGENT_PREFIXES = ["@agent", "!agent"];
-const PLAN_PREFIXES = ["@plan", "!plan"];
+const PLAN_ULTRA_PREFIXES = ["@plan-ultra", "!plan-ultra", "/plan-ultra"];
+const PLAN_PREFIXES = ["@plan", "!plan", "/plan"];
 const HELLO_PREFIXES = ["!hello", "!helo"];
 const SESSION_PREFIXES = ["!session", "@session"];
 const LANG_PREFIXES = ["!lang", "@lang"];
@@ -218,14 +219,21 @@ export async function routeWorkspaceCommand(body: string, _peer: string, deps: W
 		return true;
 	}
 
-	// `@plan` / `!plan <title>` — remote plan-mode request.
-	const planPrefix = PLAN_PREFIXES.find(p => lower.startsWith(p));
+	// `@plan` / `!plan <title>` — remote plan-mode request; `/plan-ultra` and
+	// `!plan-ultra` select the ultra workflow on the same path.
+	const planPrefixes = [...PLAN_ULTRA_PREFIXES, ...PLAN_PREFIXES];
+	const planPrefix = planPrefixes.find(p => lower === p || lower.startsWith(`${p} `));
 	if (planPrefix) {
 		const title = trimmed.slice(planPrefix.length).trim();
 		if (title) {
-			await deps.planRequest(title);
+			const workflow = PLAN_ULTRA_PREFIXES.includes(planPrefix) ? "ultra" : undefined;
+			await deps.planRequest(title, workflow);
 		} else {
-			await deps.sendText("Usage: !plan <task description>");
+			await deps.sendText(
+				PLAN_ULTRA_PREFIXES.includes(planPrefix)
+					? "Usage: !plan-ultra <task description>"
+					: "Usage: !plan <task description>",
+			);
 		}
 		return true;
 	}

@@ -480,12 +480,13 @@ export interface Goal {
 	tokenBudget?: number;
 }
 
-/** Session goal mode; `mode` is `"exiting"` while a completed goal unwinds. */
+/** Session goal mode; `mode` is `"exiting"` while a completed goal unwinds; `origin` is `"plan"` for Plan → Goal. */
 export interface GoalModeState {
 	enabled: boolean;
 	mode: "active" | "exiting";
 	goal: Goal;
 	reason?: "completed";
+	origin?: "plan";
 }
 
 /** Outcome of every `goal` op; both fields are null when the session has no goal. */

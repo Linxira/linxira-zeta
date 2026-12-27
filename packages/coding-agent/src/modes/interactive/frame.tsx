@@ -301,6 +301,7 @@ export class AppFrame {
 			caret: options.hardwareCursor === false ? "drawn" : "terminal",
 			imeSafeCursor: options.imeSafeCursor === true,
 			placeholderAlign: () => (this.startScreen.active() ? "left" : "right"),
+			surface: () => (this.startScreen.active() ? "selectedBg" : undefined),
 			dictating: () => {
 				const state = this.dictation();
 				return state === "recording" || state === "transcribing";
@@ -596,7 +597,10 @@ export class AppFrame {
 	}
 
 	/** Draw the bar. A startup prediction has no session routes, so it advertises no click actions. */
-	setStatusLine(statusLine: StatusLineView | undefined, live: { readonly actions: ComposerBarRoutes } | null): void {
+	setStatusLine(
+		statusLine: StatusLineView | undefined,
+		live: { readonly actions: ComposerBarRoutes; readonly rate?: Accessor<number | undefined> } | null,
+	): void {
 		this.#barRoutes = statusLine && live ? new Map(Object.entries(live.actions)) : undefined;
 		this.#statusLine.set(statusLine);
 		if (!statusLine) {
@@ -680,10 +684,19 @@ export class AppFrame {
 					</row>
 				);
 			},
+			rate: () => {
+				const value = live?.rate?.();
+				return value === undefined ? undefined : (
+					<rate key="rate" role="zeta.composer.rate" value={value} unit="tok/s" title="Generation rate" />
+				);
+			},
 			extras: facts.extras,
 			usage: facts.usage,
 			// Reading-only telemetry: no actions, never focused, and the clickable status line stays a row of its own below.
-			info: statusLine !== undefined ? <ComposerInfo facts={statusLine.facts} /> : undefined,
+			info:
+				statusLine !== undefined ? (
+					<ComposerInfo facts={statusLine.facts} {...(live?.rate ? { rate: live.rate } : {})} />
+				) : undefined,
 			dictation: () => {
 				const state = this.dictation();
 				if (state === undefined) return undefined;

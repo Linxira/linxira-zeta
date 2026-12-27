@@ -7,9 +7,13 @@ import { PanelShortcuts } from "@/app/aipanel/panel-shortcuts";
 import { ZetaAIIcon } from "@/app/element/zeta-ai-icon";
 import { memo } from "react";
 import { useI18n } from "../../i18n";
+import { useAcpPanelChat } from "./acp-panel-context";
+import { WaveAIModel } from "./waveai-model";
 
 export const AIPanelHeader = memo(() => {
     const { t } = useI18n();
+    const chat = useAcpPanelChat();
+    const model = WaveAIModel.getInstance();
 
     const handleKebabClick = (e: React.MouseEvent) => {
         handleWaveAIContextMenu(e, false);
@@ -17,6 +21,15 @@ export const AIPanelHeader = memo(() => {
 
     const handleContextMenu = (e: React.MouseEvent) => {
         handleWaveAIContextMenu(e, false);
+    };
+
+    const handleClose = () => {
+        // Preserve the existing workspace close behavior (hide the panel) and
+        // also shut down this panel's ACP session through PanelCloseFor.
+        model.closeWaveAIPanel();
+        void chat.close().catch(() => {
+            // The panel is already hidden; close errors are transient.
+        });
     };
 
     return (
@@ -31,6 +44,18 @@ export const AIPanelHeader = memo(() => {
 
             <div className="flex items-center flex-shrink-0 whitespace-nowrap">
                 <PanelShortcuts />
+
+                {model.canCloseWaveAIPanel() && (
+                    <button
+                        type="button"
+                        onClick={handleClose}
+                        className="text-gray-400 hover:text-white cursor-pointer transition-colors p-1 rounded flex-shrink-0 ml-1 focus:outline-none"
+                        title={t("ai.hideWaveAi")}
+                        aria-label={t("common.close")}
+                    >
+                        <i className="fa fa-xmark"></i>
+                    </button>
+                )}
 
                 <button
                     onClick={handleKebabClick}

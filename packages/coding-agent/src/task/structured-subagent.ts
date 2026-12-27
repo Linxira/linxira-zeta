@@ -45,6 +45,8 @@ import { buildOutputValidator } from "../tools/output-schema-validator";
 import { trackLateCleanup } from "../utils/late-cleanup";
 import { teamWriteLaunchGuard } from "../team/entry";
 import { type DiscoveryResult, discoverAgents, getAgent } from "./discovery";
+import { externalAgentIdFromSelector, getExternalAgentEntry } from "../external-agents/catalog";
+import { runExternalStructuredSubagent } from "../external-agents/task";
 import { resolveTaskAgentIdentity, taskAgentMode, teamTargetBaseAgent } from "./agent-identity";
 import { isReadOnlyAgent } from "./read-only-policy";
 import { renderStepPrompts } from "./steps";
@@ -519,6 +521,32 @@ export async function resolveEffectiveSubagentPolicy(
 	});
 	const spawnPolicy = resolveSpawnPolicy(request.session.getSessionSpawns());
 	const agentName = request.agent?.trim() || spawnPolicy.defaultAgent;
+	const externalId = externalAgentIdFromSelector(agentName);
+	const externalEntry = externalId ? getExternalAgentEntry(externalId) : undefined;
+	if (externalEntry) {
+		const externalAgent: AgentDefinition = {
+			name: externalEntry.id,
+			displayName: externalEntry.name,
+			description: externalEntry.description,
+			systemPrompt: "",
+			source: "bundled",
+			blocking: true,
+		};
+		return {
+			discovery: { agents: [externalAgent], projectAgentsDir: null },
+			agentName: externalAgent.name,
+			agent: externalAgent,
+			effectiveAgent: externalAgent,
+			structured: false,
+			schema: { schema: undefined, source: "none", mode: "permissive", outputSchemaOverridesAgent: false },
+			planMode: false,
+			isIsolated: false,
+			mergeMode: "branch",
+			applyChanges: false,
+			enableLsp: false,
+			enableIrc: false,
+		};
+	}
 	const agentMode = taskAgentMode(request.session);
 	// An explicit host/per-call model is an operator choice; identity fields must
 	// not reinterpret it. Configured `modelAgents` still conflicts with per-call.
@@ -1049,6 +1077,8 @@ function assertTeamSubagentWriteAllowed(request: StructuredSubagentRequest, poli
  * lease or child dispatch; callers keep responsibility for their result text.
  */
 export async function runStructuredSubagent(request: StructuredSubagentRequest): Promise<StructuredSubagentResult> {
+	const externalId = externalAgentIdFromSelector(request.agent);
+	if (externalId) return runExternalStructuredSubagent(request, externalId);
 	const policy = await applySpawnHook(request, await resolveEffectiveSubagentPolicy(request));
 	const lease = await leaseArtifacts(request.session, request.invocationKind);
 	let changesApplied: boolean | null = null;

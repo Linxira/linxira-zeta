@@ -40,7 +40,7 @@ export const CUSTOM_STATUS_LINE_DEFAULTS: {
 	readonly left: StatusLineSegmentId[];
 	readonly right: StatusLineSegmentId[];
 } = {
-	left: ["vim", "model", "mode", "team", "path", "git", "pr"],
+	left: ["vim", "model", "mode", "collab", "path", "git", "pr"],
 	right: ["session_name", "token_total", "cost", "context_pct"],
 };
 

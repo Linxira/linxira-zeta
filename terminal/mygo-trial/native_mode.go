@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -48,6 +49,10 @@ func runNative(dist, profile string, smoke bool, nativeTitlebar bool) error {
 	if err != nil {
 		return err
 	}
+	// Native shell lookups (managed zetaide) resolve the same tools directory
+	// wavesrv uses; buildBackendEnv overrides this for the child with the same
+	// value.
+	_ = os.Setenv("WAVETERM_CONFIG_HOME", filepath.Join(profile, "config"))
 	_ = nativeTitlebar // custom title bar is always used; flag kept for CLI compatibility
 	mygo.App.SetName("Zeta Terminal")
 	mygo.App.SetPath(mygo.PathUserData, filepath.Join(profile, "webview"))
@@ -194,6 +199,13 @@ func findBundledZetacode(hostExe string) string {
 	return ""
 }
 
+// autoBundledZetcodePath records a ZETACODE_PATH value preferBundledZetacode set
+// itself. It stays in the host environment for host-local CLI calls (Remote
+// SSH, page lookup) but is not forwarded to wavesrv as an explicit override:
+// wavesrv's resolver prefers managed active installs, then the bundled CLI,
+// then PATH, while a user-supplied ZETACODE_PATH or -cli still wins.
+var autoBundledZetcodePath string
+
 func preferBundledZetacode() {
 	if os.Getenv("ZETACODE_PATH") != "" {
 		return
@@ -203,8 +215,24 @@ func preferBundledZetacode() {
 		return
 	}
 	if bundled := findBundledZetacode(exe); bundled != "" {
-		_ = os.Setenv("ZETACODE_PATH", bundled)
+		if err := os.Setenv("ZETACODE_PATH", bundled); err == nil {
+			autoBundledZetcodePath = bundled
+		}
 	}
+}
+
+// backendZetcodeOverride returns the explicit ZetCode CLI override that
+// wavesrv should receive. An auto-injected bundled sidecar path is omitted so
+// the backend can resolve managed active versions first.
+func backendZetcodeOverride() string {
+	value := strings.TrimSpace(os.Getenv("ZETACODE_PATH"))
+	if value == "" {
+		return ""
+	}
+	if autoBundledZetcodePath != "" && value == autoBundledZetcodePath {
+		return ""
+	}
+	return value
 }
 
 func defaultDistNative() string {

@@ -143,30 +143,46 @@ stable boundary.
 
 ## External ACP agents
 
-The reverse direction: Zeta Terminal's AI panel is itself an ACP **client**, so
-the agent behind it does not have to be Zeta.
+The reverse direction: Zeta Terminal's AI panel is itself an ACP **client**, and
+it can drive both `zetacode` and external ACP agents from the catalog.
 
-Today the panel launches exactly one agent — a bundled `zetacode` (or
-`ZETACODE_PATH`, or `zetacode` on `PATH`) started as `zetacode acp`. There is no
-chooser yet, and no copy of Codex, Claude, or Pi is shipped inside the app:
-those agents install themselves on the user's machine, and driving one is a
-detection-and-consent step, never a bundled dependency.
+- **Catalog.** `terminal/pkg/acp/catalog.go` loads `agents.json` (Wave config
+  directory, or `ZETACODE_AGENTS_JSON`), merging entries over the built-in
+  catalog of Codex, Claude, OpenCode, Antigravity, optional OMP, Pi, DeepSeek
+  Harness and Gemini CLI (plus the bundled `zetacode`). Entries carry the
+  explicit ACP command/args, auth methods, models, platforms, npm package and
+  secretstore env references. ORCA and CC Switch are host managers, not agents.
+  Implicit package runners (`npx`, `pnpx`, `bunx`, `yarn`, `pnpm`) are rejected.
+- **Auth handshake.** The client negotiates from `initialize.authMethods`
+  (requested → entry default/preferences → first advertised) and skips
+  `authenticate` entirely when no methods are advertised. `clientCapabilities`
+  remains empty `{}` (ADR-0126 boundary).
+- **Private env.** `BuildPrivateAgentEnv` resolves only catalog `envRefs` from
+  the encrypted `secretstore` (plus explicit block env and fixed Windows
+  `SystemRoot`/`WINDIR`); ambient `os.Environ()` is never forwarded.
+- **Per-panel selection.** Named panels own independent sessions/event scopes
+  (`agent:panel:<id>`) and selected agent in both the React ACP panel and the
+  native MyGo ACP panel; legacy `Panel*` RPCs keep the default panel.
+  `available_commands_update` is rendered as a command bar in each panel, and
+  each ACP page closes through its panel-scoped close RPC.
+- **Managed components and thin fetch.** The Agents settings page (Settings →
+  Agents) installs/uninstalls managed ACP npm packages with explicit
+  confirmation, version/platform checks, atomic replacement and rollback;
+  the native quick version manager inspects and activates `zetacode`/`zetaide`
+  versions. Nothing is preinstalled. Terminal's host binary fetches
+  `zetacode`/`zetaide` on explicit request from npm or GitHub Release with
+  version/checksum verification and atomic activation; failures leave no
+  half-installed state.
 
-The client side of the protocol is already in place: the panel performs
-`initialize`, opens sessions with `session/new` or `session/load`, lists them
-with `session/list`, sends prompts and cancellations, and switches
-model/thinking through `session/set_config_option`. An ACP agent's model list,
-config options, and session list therefore already have somewhere to land in the
-panel; what an external agent still needs is a way to be selected and signed in
-to, which is not built.
-
-One piece is not visible yet: when an agent advertises its slash commands
-(`available_commands_update`), the panel receives and stores the list but does
-not render it. Nothing is lost or rejected — the commands are simply not in the
-UI.
+The agent-side dispatch catalog is exposed to Zeta's own `task`/Team loop:
+external agents require explicit per-agent launch consent (Deny / Allow once /
+Always allow, audited and revocable), credentials stay in
+`AuthStorage`/`auth-broker`/`auth-gateway` by reference, launches receive only
+private env, and optional model routing (for example Codex → GPT) is applied
+only when requested and supported by the entry.
 
 See [`../document/acp-external-agents.md`](../document/acp-external-agents.md)
-for the internal inventory of what each side supports and the open decisions.
+for the internal inventory of both ACP sides and the open decisions.
 
 ## Conformance checks
 

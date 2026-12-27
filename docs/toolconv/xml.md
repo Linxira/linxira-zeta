@@ -13,7 +13,7 @@ tools:
    format: xml
 ```
 
-`tools.format: xml` forces the generic XML owned dialect for the session. `auto` does **not** choose generic XML as its unknown-family fallback: when a model has `supportsTools: false`, the resolver chooses the known model-family dialect or GLM if there is no specific affinity. Use `xml` explicitly when this grammar is required. See [`tools.format`](../settings.md#tools-and-approvals).
+`tools.format: xml` forces the generic XML owned dialect for the session. `auto` does **not** choose generic XML as its unknown-family fallback: when a model has `supportsTools: false`, the resolver chooses the known model-family dialect or GLM if there is no specific affinity. Use `xml` explicitly when this grammar is required. See [`tools.format`](../settings-catalog.md#tools-and-approvals).
 
 `PI_DIALECT=xml` is also supported as a fallback when configuration resolves
 to no owned dialect. Unset it when choosing `native`, since it still applies

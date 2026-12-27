@@ -1,4 +1,6 @@
 import type { AssistantMessage, Usage } from "@linxiraos/pi-ai";
+import { presentNarrationAsAnswer } from "@linxiraos/pi-ai/utils/narration";
+import { canonicalizeMessage } from "../../../session/transcript/thinking-display";
 
 /**
  * Prompt→yield wall time for a turn, from pure local timestamps: the user
@@ -47,6 +49,8 @@ export interface TurnUsageSummary {
 	readonly contextTokens: number;
 	/** The last request's duration (ms). */
 	readonly requestMs: number;
+	/** All assistant text blocks in this turn, in order; the footer Copy copies this whole answer. */
+	readonly copyText?: string;
 }
 
 /** Which `display.turnFooter.*` fields and actions the turn footer shows. */
@@ -119,6 +123,7 @@ export class TurnUsageTally {
 	#context = 0;
 	#requestMs = 0;
 	#requestOutput = 0;
+	#copyParts: string[] = [];
 
 	/** Drop a partial turn (a new prompt, a fresh run). */
 	reset(): void {
@@ -129,6 +134,7 @@ export class TurnUsageTally {
 		this.#context = 0;
 		this.#requestMs = 0;
 		this.#requestOutput = 0;
+		this.#copyParts = [];
 	}
 
 	/** Billed subagent work routed through `task` belongs to the turn that spawned it. */
@@ -149,8 +155,12 @@ export class TurnUsageTally {
 		this.#context = usage.input + usage.cacheRead + usage.cacheWrite;
 		this.#requestMs = Number.isFinite(message.duration) ? Math.max(0, message.duration!) : 0;
 		this.#requestOutput = Number.isFinite(usage.output) ? Math.max(0, usage.output) : 0;
+		for (const block of presentNarrationAsAnswer(message).content) {
+			if (block.type === "text" && canonicalizeMessage(block.text) !== "") this.#copyParts.push(block.text.trim());
+		}
 		if (message.stopReason === "toolUse") return undefined;
 		const elapsedMs = turnElapsedMs(turnStartedAt, message);
+		const copyText = this.#copyParts.length > 0 ? this.#copyParts.join("\n\n") : undefined;
 		const summary =
 			this.#input + this.#output > 0 || this.#cost > 0
 				? {
@@ -168,6 +178,7 @@ export class TurnUsageTally {
 							elapsedMs !== undefined && elapsedMs > 0 && this.#output > 0
 								? (this.#output * 1000) / elapsedMs
 								: 0,
+						...(copyText !== undefined ? { copyText } : {}),
 					}
 				: undefined;
 		this.reset();

@@ -67,8 +67,14 @@ export const stateDefs = {
 		"A tracked goal: its objective, lifecycle status, and resource accounting.",
 	),
 	GoalModeState: doc(
-		{ enabled: "boolean", mode: "'active' | 'exiting'", "reason?": "'completed'", goal: "Goal" },
-		'Session goal mode; `mode` is `"exiting"` while a completed goal unwinds.',
+		{
+			enabled: "boolean",
+			mode: "'active' | 'exiting'",
+			"reason?": "'completed'",
+			"origin?": "'plan'",
+			goal: "Goal",
+		},
+		'Session goal mode; `mode` is `"exiting"` while a completed goal unwinds; `origin` is `"plan"` for Plan → Goal.',
 	),
 	GoalResult: doc(
 		{ goal: "Goal | null", state: "GoalModeState | null" },

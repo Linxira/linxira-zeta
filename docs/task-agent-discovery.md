@@ -304,7 +304,7 @@ The `Alt+P` task model pick is session-only; saving a model in `/agents` replace
 Compaction triggers are separate from model and service-tier selection: an exact, case-sensitive
 `task.agentCompactionThresholdOverrides[agentName]` entry (`90000` or `"80%"`) replaces the
 `compaction.threshold*` settings for that agent only; agents without an entry, including agents it
-spawns, use the main session's thresholds. See [Settings](./settings.md#context-compaction-and-memory).
+spawns, use the main session's thresholds. See [Settings](./settings-catalog.md#context-compaction-and-memory).
 
 Request budgets follow the same exact-name pattern: a `task.agentSoftRequestBudget[agentName]` entry
 (a non-negative integer) is that agent's soft request budget, replacing both `task.softRequestBudget`

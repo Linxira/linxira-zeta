@@ -861,10 +861,28 @@ func (a *App) maybeResyncTerminal(blockID, tabID string) {
 	}
 	a.termRPCs[blockID] = rpc
 	cols, rows := a.termSize(blockID)
+	var conn *term.Conn
+	if b := a.termBlocks[blockID]; b != nil {
+		conn = b.Conn()
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		_ = rpc.ResyncTerminal(ctx, tabID, blockID, cols, rows)
+		resync := func(ctx context.Context) error {
+			return rpc.ResyncTerminal(ctx, tabID, blockID, cols, rows)
+		}
+		if conn == nil {
+			_ = resync(ctx)
+			return
+		}
+		// A resync can attach after the view already laid out, so its captured
+		// cols/rows may still be the 80x24 defaults, or it can reset a durable
+		// controller to that older grid. Reconcile with the view's current grid
+		// under the resize lock so the PTY ends at the real size and a keypress
+		// resize cannot race the attach.
+		_ = conn.ResyncWithGrid(ctx, resync, cols, rows, func() (int, int) {
+			return a.termSize(blockID)
+		})
 	}()
 }
 

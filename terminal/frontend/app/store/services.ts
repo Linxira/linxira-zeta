@@ -67,9 +67,64 @@ export class AgentServiceType {
         return callBackendService(this?.waveEnv, "agent", "PanelStartFor", Array.from(arguments));
     }
 
+    // start one panel's ACP session with the selected catalog agent (alias)
+    PanelStartAgent(panelId: string, agentId: string, cwd: string): Promise<void> {
+        return callBackendService(this?.waveEnv, "agent", "PanelStartAgent", Array.from(arguments));
+    }
+
     // send a prompt to one panel's ACP session
     PanelPromptFor(panelId: string, text: string): Promise<void> {
         return callBackendService(this?.waveEnv, "agent", "PanelPromptFor", Array.from(arguments));
+    }
+
+    // cancel one panel's active turn
+    PanelCancelFor(panelId: string): Promise<void> {
+        return callBackendService(this?.waveEnv, "agent", "PanelCancelFor", Array.from(arguments));
+    }
+
+    // get one panel's status
+    PanelStatusFor(panelId: string): Promise<StatusData> {
+        return callBackendService(this?.waveEnv, "agent", "PanelStatusFor", Array.from(arguments));
+    }
+
+    // get one panel's modes/config options and available commands
+    PanelConfigFor(panelId: string): Promise<ConfigData> {
+        return callBackendService(this?.waveEnv, "agent", "PanelConfigFor", Array.from(arguments));
+    }
+
+    // list stored ACP sessions for one panel's cwd
+    PanelListSessionsFor(panelId: string): Promise<ListSessionsResponse> {
+        return callBackendService(this?.waveEnv, "agent", "PanelListSessionsFor", Array.from(arguments));
+    }
+
+    // switch one panel to a stored ACP session
+    PanelLoadSessionFor(panelId: string, sessionId: string): Promise<LoadSessionResult> {
+        return callBackendService(this?.waveEnv, "agent", "PanelLoadSessionFor", Array.from(arguments));
+    }
+
+    // list unanswered permission requests for one panel
+    PanelPendingPermissionsFor(panelId: string): Promise<PermissionRequestData[]> {
+        return callBackendService(this?.waveEnv, "agent", "PanelPendingPermissionsFor", Array.from(arguments));
+    }
+
+    // answer one panel's permission request with an optionId, or an empty string to deny
+    PanelRespondPermissionFor(panelId: string, requestId: string, optionId: string): Promise<void> {
+        return callBackendService(this?.waveEnv, "agent", "PanelRespondPermissionFor", Array.from(arguments));
+    }
+
+    // close one panel's ACP session
+    PanelCloseFor(panelId: string): Promise<void> {
+        return callBackendService(this?.waveEnv, "agent", "PanelCloseFor", Array.from(arguments));
+    }
+
+    // change one panel's model config option
+    PanelSetModelFor(panelId: string, modelId: string): Promise<void> {
+        return callBackendService(this?.waveEnv, "agent", "PanelSetModelFor", Array.from(arguments));
+    }
+
+    // change any config option on one panel
+    PanelSetConfigOptionFor(panelId: string, configId: string, value: string): Promise<void> {
+        return callBackendService(this?.waveEnv, "agent", "PanelSetConfigOptionFor", Array.from(arguments));
     }
 
     // cancel the active agent turn

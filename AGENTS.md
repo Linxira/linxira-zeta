@@ -167,6 +167,12 @@ Catalog 值（models、identity、descriptors、cache）从 `@linxiraos/pi-catal
   （新计划生效即删旧，一律不并存）；② `roadmap.md` 的未开发规划；③ 架构设计文档；
   ④ `document/agents/`（从本文件移出的操作知识，见 §10）。
 - 移动 `docs/` ↔ `document/` 要清理所有交叉引用；已发布 CHANGELOG 条目不可变。
+- **单文件上限 800 行**：任何随仓库 Markdown 文档（归档页除外）单文件不得超过 800 行。超过时把已完成、
+  历史或旧调查内容移交到同级 `*-archive.md`，或把运行时参考按主题拆到同目录子页并保留
+  交叉链接/锚点；主文件只保留近期与当前内容，归档文件长度不限。
+  `document/roadmap.md` 与 `document/adr/README.md` 必须先列近期内容与**所有未完成项**，
+  已完成/历史项放 `document/roadmap-archive.md` 与 `document/adr/archive.md`（ADR 索引行也按
+  同一规则分流；`check:adr` 校验 README + archive 的并集，每个 ADR 恰一行）。
 - **待定调查台账**：任何挂起/未决、且关联 ADR 或产品提案的调查，必须登记在
   `document/pending-investigations.md`（状态、ADR/提案链接、什么证据或 owner
   裁决可结案）；解决后及时更新状态或关闭。该文件只做索引，不复制需求台账或

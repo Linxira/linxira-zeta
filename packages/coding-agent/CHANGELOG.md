@@ -1,5 +1,25 @@
 ## [Unreleased]
 
+## [1.5.44] - 2026-12-27
+
+### Added
+
+- Personal Harness surfaces (ADR-0216): `/chat [message]` enters the general conversation chat box with a strict `web_search`/`read` (+ opt-in `present`) tool whitelist and restores the previous tools when leaving; `/role`/`/persona` replays `PERSONA.md` or a Team persona read-only and stays isolated from Team workers; `/bind <repo>` explicitly rebinds the session to a repository and returns to Coding Agent. No new `ModeId` or storage.
+- Ultra Plan completion (ADR-0217): `/plan` and `/plan-ultra` are ordinary builtin slash commands with one shared headless handler for TUI, ACP/RPC, `serve` gateway and IM prefixes; `mode` accepts the three workflows; Plan → Goal state carries an explicit `origin: "plan"` and is visible in status/start screen and the Pages Hub.
+- Expandable waiting sequence (ADR-0218): a two-line-minimum `zeta.waiting`/`zeta.waiting.item` component shows the primary background job and expands to all running jobs, fed by the existing `wakeSources` and async-job snapshot; TSP wire props carry `jobId`/`description`/`artifact`/`expanded`/`project`.
+- External-agent catalog, consent and launcher (ADR-0214): first-class Codex/Claude/OpenCode/Antigravity, optional OMP, adapter-limited Pi/DeepSeek Harness/Gemini CLI; explicit consent (Deny/Allow once/Always allow) with audit and revocation; credentials resolved by provider reference through AuthStorage/auth-broker/auth-gateway; launches receive only private env; dispatch flows through the existing `task`/Team closed loop.
+- Zeta Terminal ACP catalog and thin host (ADR-0215): `agents.json` catalog with per-panel selection, `initialize.authMethods` negotiation, encrypted `secretstore` env references with no `os.Environ()`, explicit managed npm component install/uninstall with rollback, and atomic self-fetch of `zetacode`/`zetaide` from npm or GitHub Release.
+- Zeta Terminal ACP panels and version manager (ADR-0219): native MyGo and React ACP panels select agents per panel, render advertised commands, and close independently; Settings → Agents plus the quick version manager inspect and activate `zetacode`/`zetaide` and managed ACP components.
+
+### Fixed
+
+- Composer background returns to the original `userMessageBg` for normal pages; only the start screen uses `selectedBg`.
+- Fullscreen mouse selection/copy accounts for the fixed top header rows so clicking row N copies row N.
+- Fullscreen TUI tool-result images keep their anchored SIXEL/iTerm2 sequence when the right side rail is visible; the rail is placed before the image restore sequence so images are no longer blank and rail text no longer overlaps the transcript.
+- The composer info row test is a real passing test again.
+- Status-line presets and custom defaults no longer carry the never-rendered `team` segment; the default preset restores `collab`, and custom `team`/`collab` segments render when active.
+- Markdown content blocks now expose a whole-block Copy action outside the rendered body; SVG blocks can copy source/SVG/PNG/JPG and Mermaid diagrams copy source/SVG/PNG/JPG through the TSP React renderer, with MyGo native Markdown/Mermaid/SVG-source copy actions wired to the shell clipboard.
+
 ## [1.5.43] - 2026-12-26
 
 - No user-visible changes.

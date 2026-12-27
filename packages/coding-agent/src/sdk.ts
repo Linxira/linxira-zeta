@@ -1588,6 +1588,10 @@ export interface BuildSystemPromptOptions {
 	customPrompt?: string;
 	/** Raw Handlebars template replacing the bundled default system prompt rendering. */
 	systemPromptTemplate?: string;
+	/** Prompt surface (`coding` default, or Personal Harness `chat`). */
+	surface?: "coding" | "chat";
+	/** Optional Personal Harness role simulation block. */
+	rolePersona?: { readonly label: string; readonly text: string };
 	appendPrompt?: string;
 	inlineToolDescriptors?: boolean;
 	includeWorkspaceTree?: boolean;
@@ -1620,6 +1624,8 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		cwd: options.cwd,
 		customPrompt: options.customPrompt,
 		systemPromptTemplate: options.systemPromptTemplate,
+		surface: options.surface,
+		rolePersona: options.rolePersona,
 		skills: options.skills,
 		contextFiles: options.contextFiles,
 		appendSystemPrompt: options.appendPrompt,
@@ -5030,6 +5036,7 @@ async function createAgentSessionScoped(
 			tools,
 			toolCommands,
 			phase = "full",
+			personalHarness,
 		): Promise<BuildSystemPromptResult> => {
 			// `core` is the first request of a `prompt.progressive` session: the
 			// stable harness prompt and the four core tools, without the project
@@ -5275,6 +5282,8 @@ async function createAgentSessionScoped(
 						: "",
 				resolvedCustomPrompt: options.customSystemPrompt,
 				systemPromptTemplate: options.systemPromptTemplate,
+				surface: personalHarness?.surface ?? "coding",
+				...(personalHarness?.rolePersona ? { rolePersona: personalHarness.rolePersona } : {}),
 				modelSystemPromptTemplates: systemPromptTemplatePatterns.get(settings),
 				skills: !core && cfgSkillful.get(settings) ? (session?.promptSkills ?? skills) : [],
 				skillDescriptions,

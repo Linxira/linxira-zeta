@@ -24,6 +24,8 @@ export interface PlanState {
 	planReference?: string;
 	title?: string;
 	body?: string;
+	workflow?: "parallel" | "iterative" | "ultra";
+	objective?: string;
 }
 
 export interface GoalState {
@@ -31,6 +33,8 @@ export interface GoalState {
 	objective?: string;
 	tokenBudget?: number;
 	tokensUsed?: number;
+	/** Present when this goal was armed by approving a plan (`Plan → Goal`). */
+	origin?: "plan";
 }
 
 export interface VibeState {

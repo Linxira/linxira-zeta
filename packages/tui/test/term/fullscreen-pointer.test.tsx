@@ -50,6 +50,35 @@ afterEach(() => {
 });
 
 describe("fullscreen transcript pointer", () => {
+	it("maps viewport rows through the fixed header so selection copies the row clicked", () => {
+		copied = [];
+		term = createTestTerminal(
+			() => ({
+				header: <rows lines={["head"]} />,
+				main: <rows lines={many} />,
+				dock: <rows lines={["draft"]} />,
+			}),
+			{ columns: 20, rows: 6, screen: () => "fullscreen", copySelection: text => copied.push(text) },
+		);
+		// header row 0, transcript rows 1..4 (lines 16..19), dock row 5.
+		expect(term.screen()[0]).toStartWith("head");
+		expect(term.screen()[1]).toStartWith("line 16");
+		expect(term.screen()[4]).toStartWith("line 19");
+		mouse("press", 2, 0);
+		mouse("release", 2, 6);
+		expect(copied).toEqual(["line 17"]);
+		copied.length = 0;
+		// Drag across two transcript rows: each endpoint maps with the same header offset.
+		mouse("press", 2, 0);
+		mouse("drag", 3, 3);
+		mouse("release", 3, 3, "none");
+		expect(copied).toEqual(["line 17\nline"]);
+		copied.length = 0;
+		// A press on the header must not select the first transcript row.
+		click(0, 0);
+		expect(copied).toEqual([]);
+	});
+
 	it("reverse-drags complete graphemes across styled/link boundaries and copies only plain selected rows", () => {
 		const link = "\x1b]8;;https://example.test\x1b\\";
 		mount([`A${link}👩‍💻\x1b]8;;\x1b\\Z`, "\x1b[33m中é.\x1b[0m"]);

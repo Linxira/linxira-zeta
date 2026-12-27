@@ -6,8 +6,9 @@
  * - every ADR filename is `NNNN-kebab-slug.md`, and IDs are legal, unique, and
  *   strictly increasing (gaps are allowed);
  * - every ADR has a title, a status, non-empty body text, and the required sections;
- * - the README index has exactly one row per ADR and no orphan rows;
- * - index ID, filename, title, and status match the ADR;
+ * - the README + archive indexes together have exactly one row per ADR and no orphan rows;
+ * - index ID, filename, title, and status match the ADR (README holds open/recent rows;
+ *   archive.md holds completed history);
  * - no ADR ID or filename is duplicated.
  *
  * Numbering is a stable identifier, not a dense sequence: an ID is never reused,
@@ -37,6 +38,7 @@ export interface IndexRow {
 	file: string;
 	title: string;
 	status: string;
+	source: string;
 }
 
 export interface AdrIndexCheck {
@@ -66,16 +68,24 @@ export function checkAdrIndex(adrDir: string = ADR_DIR): AdrIndexCheck {
 		}
 	};
 
-	const parseIndex = (source: string): IndexRow[] => {
+	const readOptional = (path: string): string => {
+		try {
+			return readFileSync(path, "utf8");
+		} catch {
+			return "";
+		}
+	};
+
+	const parseIndex = (source: string, sourcePath: string): IndexRow[] => {
 		const rows: IndexRow[] = [];
 		for (const [lineNumber, line] of source.split(/\r?\n/).entries()) {
 			if (!line.startsWith("|")) continue;
 			const match = /^\|\s*\[(\d{4})\]\(([^)]+)\)\s*\|\s*([^|]+?)\s*\|\s*([A-Za-z]+)\s*\|/.exec(line);
 			if (!match) continue;
 			const [, id, file, title, status] = match;
-			rows.push({ id, file, title: title.trim(), status });
+			rows.push({ id, file, title: title.trim(), status, source: sourcePath });
 			if (!ADR_FILE.test(file) || !file.startsWith(`${id}-`)) {
-				fail(`${readmePath}:${lineNumber + 1}: index link ${file} does not match ID ${id}`);
+				fail(`${sourcePath}:${lineNumber + 1}: index link ${file} does not match ID ${id}`);
 			}
 		}
 		return rows;
@@ -92,15 +102,19 @@ export function checkAdrIndex(adrDir: string = ADR_DIR): AdrIndexCheck {
 		return { adrDir, readmePath, problems, count: 0 };
 	}
 
+	const archivePath = join(adrDir, "archive.md");
 	for (const name of entries) {
-		if (name === "README.md" || name === "template.md") continue;
+		if (name === "README.md" || name === "template.md" || name === "archive.md") continue;
 		if (!ADR_FILE.test(name)) {
 			fail(`${adrDir}/${name}: expected NNNN-kebab-slug.md`);
 		}
 	}
 
 	const adrFiles = entries.filter(name => ADR_FILE.test(name));
-	const indexRows = parseIndex(readText(readmePath));
+	const indexRows = [
+		...parseIndex(readText(readmePath), readmePath),
+		...parseIndex(readOptional(archivePath), archivePath),
+	];
 
 	const seenFiles = new Set<string>();
 	const seenIds = new Set<string>();
@@ -108,12 +122,12 @@ export function checkAdrIndex(adrDir: string = ADR_DIR): AdrIndexCheck {
 	const indexByFile = new Map<string, IndexRow>();
 
 	for (const row of indexRows) {
-		if (seenIds.has(row.id)) fail(`${readmePath}: duplicate index ID ${row.id}`);
+		if (seenIds.has(row.id)) fail(`${row.source}: duplicate index ID ${row.id}`);
 		seenIds.add(row.id);
-		if (indexByFile.has(row.file)) fail(`${readmePath}: duplicate index row for ${row.file}`);
+		if (indexByFile.has(row.file)) fail(`${row.source}: duplicate index row for ${row.file}`);
 		indexByFile.set(row.file, row);
 		if (STATUSES[row.status] !== true) {
-			fail(`${readmePath}: ${row.id} has unknown status "${row.status}"`);
+			fail(`${row.source}: ${row.id} has unknown status "${row.status}"`);
 		}
 	}
 
@@ -166,20 +180,20 @@ export function checkAdrIndex(adrDir: string = ADR_DIR): AdrIndexCheck {
 
 		const row = indexByFile.get(file);
 		if (!row) {
-			fail(`${readmePath}: missing index row for ${file}`);
+			fail(`${readmePath} / ${archivePath}: missing index row for ${file}`);
 			continue;
 		}
-		if (row.id !== id) fail(`${readmePath}: row for ${file} uses ID ${row.id}`);
+		if (row.id !== id) fail(`${row.source}: row for ${file} uses ID ${row.id}`);
 		if (heading && row.title !== heading[2]) {
-			fail(`${readmePath}: row for ${file} has title "${row.title}", expected "${heading[2]}"`);
+			fail(`${row.source}: row for ${file} has title "${row.title}", expected "${heading[2]}"`);
 		}
 		if (status && row.status !== status) {
-			fail(`${readmePath}: row for ${file} has status ${row.status}, expected ${status}`);
+			fail(`${row.source}: row for ${file} has status ${row.status}, expected ${status}`);
 		}
 	}
 
 	for (const row of indexRows) {
-		if (!seenFiles.has(row.file)) fail(`${readmePath}: row for ${row.file} has no ADR file`);
+		if (!seenFiles.has(row.file)) fail(`${row.source}: row for ${row.file} has no ADR file`);
 	}
 
 	ids.sort((a, b) => a - b);

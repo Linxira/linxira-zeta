@@ -77,20 +77,19 @@ Chromium. Electron remains in the tree as the rollback reference and is not
 packaged.
 
 Release payloads are built by `scripts/package-terminal-mygo.ts`. Windows and
-Linux default to a **full** family bundle containing the MyGo host, the
-matching `zetacode` CLI and the matching `zetaide` binary beside the host
-(Windows zip + NSIS; Linux zip + tar.zst), with `dist/bin` filtered to the
-target platform only (no cross-platform `wavesrv`/`wsh` and no Electron-only
-`dist/main`/`dist/preload`). Linux also ships a **pure** Terminal-only package
-(`linxira-zeta-terminal-linux-x64-<version>-pure.zip` and `.tar.zst`) without
-`zetacode`/`zetaide`; Windows pure builds are zip-only. Full archives keep the
-`linxira-zeta-terminal-<platform>-<version>` names and pure adds `-pure`.
-Arch/system-package consumers can choose the full duplicate-carry bundle or
-the pure archive paired with system `zetacode`/`zetaide` packages. Web blocks
+Linux ship one **host-only** thin package per platform: the MyGo host plus the
+`dist/` runtime payload (`dist/bin` filtered to the target platform only, no
+cross-platform `wavesrv`/`wsh` and no Electron-only `dist/main`/`dist/preload`).
+Windows produces zip + NSIS; Linux produces zip + tar.zst. The package never
+bundles `zetacode`, `zetaide`, or ACP agent components; Terminal's Settings →
+Version Management page checks for and explicitly installs companion tool
+versions on demand, and ACP agents are installed per agent from the catalog.
+Archive names are canonical `linxira-zeta-terminal-<platform>-<version>` (the
+Windows installer uses the same stem with `.exe`). Web blocks
 open managed Terminal windows. File previews hand text and Markdown to
 `zetaide`; PDF, Office files and images open in the system browser. There is no
-in-app Chromium and no in-app Office viewer. MyGo remains beta software, and
-the updater stays disabled (`ZETA_UPDATER_DISABLED`) as in the Electron line.
+in-app Chromium and no in-app Office viewer. MyGo remains beta software; update
+checks are explicit and never silently overwrite the running host.
 
 ## Shell support
 

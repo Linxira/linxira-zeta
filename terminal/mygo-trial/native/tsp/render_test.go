@@ -80,6 +80,60 @@ func TestIrcCardRoleRendersMessageWindow(t *testing.T) {
 	}
 }
 
+func TestMarkdownAndMermaidCopyActions(t *testing.T) {
+	var copied []string
+	opts := RenderOptions{OnCopy: func(text string) { copied = append(copied, text) }}
+
+	doc := tdoc(tnode("md", "md", map[string]any{"text": "Hello **world**"}))
+	tt := renderTester(t, doc, opts, 420, 240)
+	defer tt.Close()
+	if !tt.HasText("Copy Markdown") {
+		t.Fatalf("missing Markdown copy action; texts=%v", tt.Texts())
+	}
+	if err := tt.Click("Copy Markdown"); err != nil {
+		t.Fatalf("click Copy Markdown: %v", err)
+	}
+	if len(copied) != 1 || copied[0] != "Hello **world**" {
+		t.Fatalf("markdown clipboard = %q", copied)
+	}
+
+	mdoc := tdoc(tnode("mermaid", "md", map[string]any{
+		"text": "```mermaid\ngraph TD\n  A-->B\n```",
+	}))
+	mtt := renderTester(t, mdoc, opts, 520, 260)
+	defer mtt.Close()
+	if !mtt.HasText("Mermaid diagram") || !mtt.HasText("Copy source") {
+		t.Fatalf("missing Mermaid copy action; texts=%v", mtt.Texts())
+	}
+	if err := mtt.Click("Copy source"); err != nil {
+		t.Fatalf("click Copy source: %v", err)
+	}
+	if len(copied) != 2 || copied[1] != "graph TD\n  A-->B" {
+		t.Fatalf("mermaid clipboard = %q", copied)
+	}
+
+	sdoc := tdoc(tnode("stream", "md", map[string]any{"text": "partial", "stream": true}))
+	stt := renderTester(t, sdoc, opts, 360, 180)
+	defer stt.Close()
+	if stt.HasText("Copy Markdown") {
+		t.Fatalf("streaming markdown should not expose copy action; texts=%v", stt.Texts())
+	}
+
+	svgSource := `<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`
+	svgDoc := tdoc(tnode("svg", "el", map[string]any{"tag": "svg", "text": svgSource}))
+	svgTT := renderTester(t, svgDoc, opts, 360, 220)
+	defer svgTT.Close()
+	if !svgTT.HasText("Copy SVG") {
+		t.Fatalf("missing SVG copy action; texts=%v", svgTT.Texts())
+	}
+	if err := svgTT.Click("Copy SVG"); err != nil {
+		t.Fatalf("click Copy SVG: %v", err)
+	}
+	if len(copied) != 3 || copied[2] != svgSource {
+		t.Fatalf("svg clipboard = %q", copied)
+	}
+}
+
 func hasEvent(events []Event, match func(Event) bool) bool {
 	for _, ev := range events {
 		if match(ev) {

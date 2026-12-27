@@ -20,7 +20,7 @@ ShowInstDetails show
 ShowUninstDetails show
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Welcome to ${PRODUCT_NAME} ${APP_VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Before installing Zeta Terminal, make sure this PC has:$\r$\n$\r$\n  - Microsoft Edge WebView2 Runtime (required for the window and browser blocks)$\r$\n  - Nushell (recommended) or PowerShell 7+ (pwsh.exe)$\r$\n$\r$\nWindows PowerShell 5.1 and cmd.exe are not supported. This full family bundle installs the matching zetacode CLI and zetaide binary beside Zeta Terminal; the runtime guides are in the docs folder."
+!define MUI_WELCOMEPAGE_TEXT "Before installing Zeta Terminal, make sure this PC has:$\r$\n$\r$\n  - Microsoft Edge WebView2 Runtime (required for the window and browser blocks)$\r$\n  - Nushell (recommended) or PowerShell 7+ (pwsh.exe)$\r$\n$\r$\nWindows PowerShell 5.1 and cmd.exe are not supported. This thin host-only package installs Zeta Terminal and its runtime payload only; zetacode, zetaide, and ACP agent components are downloaded explicitly on demand in Terminal or provided by system packages. The runtime guides are in the docs folder."
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -37,14 +37,12 @@ Section "-StopRunning"
   Sleep 300
 SectionEnd
 
-; Full family bundle only: the packager never runs NSIS for --variant pure.
+; Thin host-only payload: host, dist runtime, ghostty-vt, docs, and licenses.
 Section "Zeta Terminal (required)" SEC_CORE
   SectionIn RO
   SetShellVarContext current
   SetOutPath "$INSTDIR"
   File "zeta-terminal.exe"
-  File "zetacode.exe"
-  File "zetaide.exe"
   File "ghostty-vt.dll"
   File "LICENSE"
   File "NOTICE"
@@ -94,8 +92,6 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\dist"
   RMDir /r "$INSTDIR\docs"
   Delete "$INSTDIR\zeta-terminal.exe"
-  Delete "$INSTDIR\zetacode.exe"
-  Delete "$INSTDIR\zetaide.exe"
   Delete "$INSTDIR\ghostty-vt.dll"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\NOTICE"

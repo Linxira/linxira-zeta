@@ -2,6 +2,18 @@
 
 This document covers the **current** UI contract used by `packages/coding-agent` and `packages/tui` (`@linxiraos/pi-tui`) for extension UI, custom tool UI, and custom renderers.
 
+## Waiting sequence (`zeta.waiting`)
+
+The shared TUI/TSP tree adds two roles for a yielded run paused on background
+jobs: `zeta.waiting` (root) and `zeta.waiting.item` (one per running job), both
+carrying wire props `jobId`, `description`, `artifact`, `expanded`, and
+`project`. Collapsed shows the header plus the primary job (two lines minimum);
+expanding lists every running job and uses the shared `zeta.ui.button` /
+`waiting.toggle` action. TUI text terminals paint the same sequence through
+`ui/styles/dock/waiting.ts`; TSP renders the same node tree and actions. The
+session's existing `wakeSources` / `isAwaitingAsyncWork()` state is the only
+source, so no second wait registry exists.
+
 ## What this subsystem is
 
 The runtime has two layers:
@@ -234,7 +246,7 @@ Custom tools and extension tools can return an `ExtensionRender` from:
 
 `options` (`RenderResultOptions`, `tools/details/renderer.ts`) includes `expanded`, `isPartial`, `spinnerFrame?`, and call-state flags such as `argsComplete`.
 
-`packages/coding-agent/src/ui/tools/legacy.ts` runs these hooks and draws their parts inside the custom-tool box. Nodes are drawn by the terminal and by Tern; rows objects by the terminal only (Tern keeps the generic tool card). See [Rendering extension points](./extensions.md#rendering-extension-points).
+`packages/coding-agent/src/ui/tools/legacy.ts` runs these hooks and draws their parts inside the custom-tool box. Nodes are drawn by the terminal and by Tern; rows objects by the terminal only (Tern keeps the generic tool card). See [Rendering extension points](./extensions-ui.md#rendering-extension-points).
 
 ## Lifecycle and cancellation
 

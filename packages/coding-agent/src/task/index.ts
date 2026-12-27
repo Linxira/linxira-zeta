@@ -77,6 +77,7 @@ import type { TextTap } from "../job-widgets/text-tap";
 import type { SubagentToolResult } from "./executor";
 import { appendToolResult, createTaskWidgetInputs } from "./widget-inputs";
 import { cfgAsyncEnabled } from "../tools/settings";
+import { detectExternalAgents, getExternalAgentEntry } from "../external-agents/catalog";
 import {
 	cfgTaskBatch,
 	cfgTaskDisabledAgents,
@@ -901,6 +902,22 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		const agents =
 			discoverySnapshots.get(discoveryCacheKey(this.session.cwd, this.session.effectiveExtensionRoots?.())) ??
 			this.#discoveredAgents;
+		const externalAgents = detectExternalAgents()
+			.filter(detection => detection.installed)
+			.flatMap(detection => {
+				const entry = getExternalAgentEntry(detection.id);
+				if (!entry) return [];
+				return [
+					{
+						name: entry.id,
+						displayName: entry.name,
+						description: `${entry.description} (external ACP agent)`,
+						systemPrompt: "",
+						source: "bundled" as const,
+						blocking: true,
+					},
+				];
+			});
 		const sessionAgents = this.session.advertisedSessionAgents?.() ?? this.session.getSessionAgents?.() ?? [];
 		const planMode = this.session.getPlanModeState?.()?.enabled === true;
 		const isolationEnabled = cfgTaskIsolationEnabled.get(this.session.settings);
@@ -915,7 +932,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					)
 				: undefined);
 		return renderDescription({
-			agents,
+			agents: [...agents, ...externalAgents],
 			sessionAgents,
 			isolationEnabled: !planMode && isolationEnabled,
 			applyIsolatedChanges: cfgTaskIsolationApply.get(this.session.settings),

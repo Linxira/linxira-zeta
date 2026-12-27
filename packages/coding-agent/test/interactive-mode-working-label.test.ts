@@ -123,7 +123,9 @@ describe("InteractiveMode live working label", () => {
 		const { jobId, input } = await pauseOnJob();
 		mode.finishPendingSubmission(input);
 
-		expect(statusRows(120)).toEqual([expect.stringContaining(`Waiting for background job ${jobId}`)]);
+		const rows = statusRows(120);
+		expect(rows[0]).toContain(`Waiting for background job ${jobId}`);
+		expect(rows[1]).toContain("Running sleep 150");
 	});
 
 	it("brings the wait back after an error while the run waits", async () => {
@@ -131,7 +133,9 @@ describe("InteractiveMode live working label", () => {
 		mode.finishPendingSubmission(input);
 		mode.showError("Unknown /skills subcommand: bogus");
 
-		expect(statusRows(120)).toEqual([expect.stringContaining(`Waiting for background job ${jobId}`)]);
+		const rows = statusRows(120);
+		expect(rows[0]).toContain(`Waiting for background job ${jobId}`);
+		expect(rows[1]).toContain("Running sleep 150");
 	});
 
 	it("brings the wait back once a maintenance step that took the row finishes", async () => {
@@ -141,7 +145,9 @@ describe("InteractiveMode live working label", () => {
 		expect(statusRows(120)).toEqual([expect.stringContaining("Creating worktree on wt/test…")]);
 
 		mode.clearWorking("maintenance");
-		expect(statusRows(120)).toEqual([expect.stringContaining(`Waiting for background job ${jobId}`)]);
+		const rows = statusRows(120);
+		expect(rows[0]).toContain(`Waiting for background job ${jobId}`);
+		expect(rows[1]).toContain("Running sleep 150");
 	});
 
 	it("names no wait when a row comes down in a gap the run did not yield in", async () => {

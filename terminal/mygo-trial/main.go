@@ -101,6 +101,7 @@ func run(dist, profile string, smoke, nativeTitlebar bool) error {
 	if err != nil {
 		return err
 	}
+	_ = os.Setenv("WAVETERM_CONFIG_HOME", filepath.Join(profile, "config"))
 	mygo.App.SetName("Zeta Terminal")
 	mygo.App.SetPath(mygo.PathUserData, filepath.Join(profile, "webview"))
 	mygo.App.SetPath(mygo.PathCache, filepath.Join(profile, "cache"))

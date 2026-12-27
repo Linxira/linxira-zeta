@@ -340,6 +340,9 @@ func (p *panelSession) startAgent(ctx context.Context, cwd string, agentID strin
 	p.pendingTurn = 0
 	p.permissions = make(map[string]*acp.PermissionRequestData)
 	p.agentID = agentID
+	// A new ACP session must not inherit modes, config options, available
+	// commands or agent info from a previous agent/session on this panel.
+	p.config = panelConfigState{}
 	p.lock.Unlock()
 	p.closeClient()
 	p.setStatus(acp.StatusStarting, "", "")

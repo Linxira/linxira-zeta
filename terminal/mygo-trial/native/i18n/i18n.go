@@ -22,10 +22,13 @@ type Key string
 
 const (
 	// Application and common actions.
-	AppName       Key = "app.name"
-	CommonClose   Key = "common.close"
-	CommonRetry   Key = "common.retry"
-	CommonDismiss Key = "common.dismiss"
+	AppName         Key = "app.name"
+	CommonClose     Key = "common.close"
+	CommonRetry     Key = "common.retry"
+	CommonDismiss   Key = "common.dismiss"
+	TspCopyMarkdown Key = "tsp.copyMarkdown"
+	TspCopySource   Key = "tsp.copySource"
+	TspCopySvg      Key = "tsp.copySvg"
 
 	// Connection status.
 	StatusConnecting   Key = "status.connecting"
@@ -507,6 +510,9 @@ var catalog = map[string]map[Key]string{
 		MenuRedo:             "Redo",
 		MenuCut:              "Cut",
 		MenuCopy:             "Copy",
+		TspCopyMarkdown:      "Copy Markdown",
+		TspCopySource:        "Copy source",
+		TspCopySvg:           "Copy SVG",
 		MenuPaste:            "Paste",
 		MenuSelectAll:        "Select All",
 
@@ -929,6 +935,9 @@ var catalog = map[string]map[Key]string{
 		MenuRedo:             "重做",
 		MenuCut:              "剪切",
 		MenuCopy:             "复制",
+		TspCopyMarkdown:      "复制 Markdown",
+		TspCopySource:        "复制源码",
+		TspCopySvg:           "复制 SVG",
 		MenuPaste:            "粘贴",
 		MenuSelectAll:        "全选",
 

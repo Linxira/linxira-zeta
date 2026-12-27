@@ -187,6 +187,25 @@ describe("markdown mermaid fences", () => {
     });
 });
 
+describe("markdown copy actions", () => {
+    it("renders source and bitmap copy actions outside Mermaid fences", () => {
+        const markup = render(["```mermaid", "graph TD", "  A-->B", "```"].join("\n"));
+        expect(markup).toContain('class="tsp-md-actions"');
+        expect(markup).toContain('aria-label="Copy source"');
+        expect(markup).toContain("Copy source");
+    });
+
+    it("renders source, SVG, PNG and JPG copy actions for inline SVG blocks", () => {
+        const markup = render(
+            ["```svg", '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>', "```"].join("\n")
+        );
+        expect(markup).toContain('class="tsp-md-svg-card"');
+        expect(markup).toContain('aria-label="Copy SVG"');
+        expect(markup).toContain('aria-label="Copy PNG"');
+        expect(markup).toContain('aria-label="Copy JPG"');
+    });
+});
+
 describe("markdown images", () => {
     it("renders a safe image source with alt text and caption", () => {
         const markup = render('![Architecture](https://example.com/diagram.png "A diagram")');
