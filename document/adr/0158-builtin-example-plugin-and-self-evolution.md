@@ -92,3 +92,32 @@ source embedding for standalone binaries.
 - [Plugin dev scaffold](../../packages/coding-agent/src/extensibility/plugins/dev/manifest.ts)
 - [creator skill](../../skills/official/creator/SKILL.md)
 - [Terminal packager](../../scripts/package-terminal-mygo.ts)
+
+## Amendment (2026-12-27, owner decision): default official marketplace
+
+The owner reinstated a default official marketplace while preserving the built-in
+self-evolution example and the `pi-messenger` retirement above. Decision 1's
+"No official plugins" rule is superseded only for the catalog/source default:
+
+- `Linxira/zeta-plugins` is the default official catalog, named `zeta-official`.
+  It is fetched on demand into the normal marketplace cache (24h freshness,
+  offline fallback), never vendored, and installs no plugin implicitly.
+- The bundled `builtin` catalog and `example-panel@builtin` are unchanged:
+  `builtin` is separate from the official catalog and `example-panel` is still
+  seeded installed and disabled.
+- `ZETA_OFFICIAL_MARKETPLACE=off|0|false|no|disabled|none` hides the default
+  catalog; `ZETA_OFFICIAL_MARKETPLACE_SOURCE` and `ZETA_OFFICIAL_MARKETPLACE_REF`
+  point at a mirror/ref. Explicitly adding `Linxira/zeta-plugins` resolves to
+  the official entry; `zeta-official` is reserved and cannot be removed while
+  the default catalog is enabled.
+- Scope defaults follow the marketplace flow: CLI `plugin install
+  name@marketplace` defaults to project (`--scope user` global); slash
+  `/marketplace install` and `plugin_manager` default to the live session
+  (`--scope user|project` persists); the hosted Plugins page manages persisted
+  user/project state.
+- `plugin_inspect` resolves marketplace IDs/bare unique names (including
+  `example-panel@builtin`) and reports `plugin.json` catalogue identity/panels.
+
+`example-panel` remains a bundled example, not an official-repository plugin;
+`pi-messenger` remains retired. Docs: [marketplace](../../docs/marketplace.md),
+[plugins](../../docs/plugins.md).

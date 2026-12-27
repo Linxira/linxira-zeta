@@ -72,13 +72,12 @@ import type {
 	MarketplaceCatalog,
 	MarketplacePluginEntry,
 	MarketplaceRegistryEntry,
+	MarketplacesRegistry,
 } from "./types";
 import { buildPluginId, nameSegmentCollisionKey, parsePluginId } from "./types";
 
 const RUNTIME_PACKAGE_NAME_RE = /^(?:@[a-zA-Z0-9][a-zA-Z0-9._~-]*\/)?[a-zA-Z0-9][a-zA-Z0-9._~-]*$/;
 const MAX_RUNTIME_PACKAGE_NAME_LENGTH = 214;
-
-type MarketplacesRegistryLike = { marketplaces: MarketplaceRegistryEntry[] };
 
 function normalizePathForCache(target: string): string {
 	const resolved = path.resolve(target);
@@ -375,7 +374,7 @@ export class MarketplaceManager {
 	 * default) a missing official cache is fetched before returning.
 	 */
 	async #resolveMarketplaceEntry(
-		reg: MarketplacesRegistryLike,
+		reg: MarketplacesRegistry,
 		name: string,
 		options: { syncOfficial?: boolean; refreshOfficial?: boolean } = {},
 	): Promise<MarketplaceRegistryEntry | undefined> {

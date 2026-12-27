@@ -1,8 +1,10 @@
 # Zeta 插件系统设计
 
 > 内部设计文档，未打包。当前插件体系：用户/第三方插件（npm、git、本地 link、marketplace）+
-> 一个随产品分发的内置自进化示例 `example-panel`。不存在官方插件类别或发布腿；
-> `pi-messenger` 已退役（见 [ADR-0158](./adr/0158-builtin-example-plugin-and-self-evolution.md)）。
+> 一个随产品分发的内置自进化示例 `example-panel`；默认官方目录 `zeta-official` 来自外部
+> `Linxira/zeta-plugins` 市场，按需拉取且不预装任何插件。本仓不设官方插件源码目录或发布腿；
+> `pi-messenger` 已退役（见 [ADR-0158](./adr/0158-builtin-example-plugin-and-self-evolution.md)
+> 及其 2026-12-27 修正案）。
 >
 > Agent 创作/dev 插件、`plugin_manager` 工具和页面宿主协议见
 > [`agent-authored-plugins.md`](./agent-authored-plugins.md) 与 [`docs/plugins.md`](../docs/plugins.md)。
@@ -38,8 +40,9 @@ plugins/
 ```
 
 - `plugins/community/` 只放机器可读指针（`<plugin-id>.json`/`.toml`：source/publish/install/compat/category）。
-- 不再有 `plugins/official/`、官方插件目录或官方插件发布腿；`example-panel` 不是 npm 独立包，
-  它随 `@linxiraos/zeta` npm 包和 Terminal 二进制分发。
+- 本仓不再有 `plugins/official/` 或官方插件发布腿；`example-panel` 不是 npm 独立包，
+  它随 `@linxiraos/zeta` npm 包和 Terminal 二进制分发。默认官方 marketplace 目录
+  `zeta-official` 由外部 `Linxira/zeta-plugins` 仓库提供，运行期按需缓存，不 vendoring。
 
 ## 清单字段
 
@@ -142,7 +145,8 @@ graph LR
 
 ## 发布与查询
 
-- 用户插件：npm trusted publishing 或源码/本地 link；marketplace 由用户自行添加。
+- 用户插件：npm trusted publishing 或源码/本地 link；社区 marketplace 由用户自行添加。
+  默认官方目录 `zeta-official`（`Linxira/zeta-plugins`）按需拉取；`zeta-official` 为保留名。
 - 内置插件：`@linxiraos/zeta` npm 包携带 `dist/builtin-plugins/` 与嵌入源；Terminal 发布的
   `zetacode` 二进制嵌入相同 payload，并在 payload `dist/builtin-plugins/` 携带副本；
   `zeta-plugin-example-<version>.zip` 仍随 Zetacode release 作为可解压示例环境。

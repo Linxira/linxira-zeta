@@ -20,7 +20,7 @@ User scope (`<config-dir>` is `~/.zeta` by default; see [`config-usage.md`](./co
 ~/.zeta/plugins/
   package.json                    # dependency manifest of the plugin root ("zeta-plugins")
   zeta-plugins.lock.json          # per-plugin runtime state: version, enabled, enabledFeatures, settings
-  installed_plugins.json          # marketplace install registry (version 2), user scope
+  installed_plugins.json          # marketplace install registry (version 2): user scope + session-owned entries
   .builtin-plugins-seeded.json    # built-in plugin ids the catalog already offered
   node_modules/<package>          # npm install, or a symlink for `plugin link` / marketplace runtime
   cache/                          # plugin + marketplace caches (and per-plugin cache tier)
@@ -85,17 +85,18 @@ zetacode plugin marketplace <add|remove|update|list> [source]
 zetacode plugin discover [marketplace]
 ```
 
-Flags: `--json`, `--dry-run` (install/uninstall/link), `--force` (install), `--scope user|project`, `-l`/`--local`. `zetacode plugin` with no subcommand lists plugins.
+Flags: `--json`, `--dry-run` (install/uninstall/link), `--force` (install), `--scope user|project` (marketplace installs default to project; pass `--scope user` for a global install), `-l`/`--local`. `zetacode plugin` with no subcommand lists plugins.
 
 ### The built-in `builtin` catalog
 
-Every install ships a built-in marketplace named `builtin`, derived from the `plugin.json` manifests of the plugins bundled with the product (a plugin joins it by declaring `"distribution": "bundled"`). It is not a first-party "official" plugin program: the only bundled plugin is the `example-panel` self-evolution example, and no plugin is seeded enabled.
+Every install ships a built-in marketplace named `builtin`, derived from the `plugin.json` manifests of the plugins bundled with the product (a plugin joins it by declaring `"distribution": "bundled"`). It is not a first-party "official" plugin program and is separate from the default `zeta-official` marketplace below: the only bundled plugin is the `example-panel` self-evolution example, and no plugin is seeded enabled.
 
 ```
 $ zetacode plugin marketplace
 Marketplaces:
 
   builtin  builtin:builtin  (built-in)
+  zeta-official  Linxira/zeta-plugins  (official)
 
 $ zetacode plugin discover
 Available Plugins:
@@ -117,7 +118,24 @@ $ zetacode plugin enable example-panel
 ✔ Enabled example-panel@builtin
 ```
 
-The source trees ship inside the npm package (`dist/builtin-plugins/`) and are embedded in the compiled `zetacode` binary used by Terminal releases, so seeding works offline. The pass is recorded once per plugin in `.builtin-plugins-seeded.json` next to the registry, so a built-in plugin you uninstall stays uninstalled, and a plugin added in a later release is seeded on the next run. `builtin` is reserved: `plugin marketplace add` cannot create a marketplace by that name, and `plugin marketplace remove builtin` is rejected. Community marketplaces added with `plugin marketplace add <source>` behave as before and list after the built-in one.
+The source trees ship inside the npm package (`dist/builtin-plugins/`) and are embedded in the compiled `zetacode` binary used by Terminal releases, so seeding works offline. The pass is recorded once per plugin in `.builtin-plugins-seeded.json` next to the registry, so a built-in plugin you uninstall stays uninstalled, and a plugin added in a later release is seeded on the next run. `builtin` is reserved: `plugin marketplace add` cannot create a marketplace by that name, and `plugin marketplace remove builtin` is rejected. Community marketplaces and the default official marketplace list after the built-in one.
+
+### The default official marketplace (`zeta-official`)
+
+A fresh install has the default official catalog `zeta-official` from `Linxira/zeta-plugins`. The catalog is not vendored and nothing is installed from it automatically: interactive discovery/listing fetches it on demand into the shared marketplace cache (refreshed at most once per 24 hours, with the cached copy as offline/rate-limit fallback).
+
+```
+$ zetacode plugin marketplace
+Marketplaces:
+
+  builtin  builtin:builtin  (built-in)
+  zeta-official  Linxira/zeta-plugins  (official)
+```
+
+- `ZETA_OFFICIAL_MARKETPLACE=off` (also `0`, `false`, `no`, `disabled`, `none`) disables the default catalog.
+- `ZETA_OFFICIAL_MARKETPLACE_SOURCE` overrides its source (repository shorthand, Git URL, raw catalog URL, or local directory); `ZETA_OFFICIAL_MARKETPLACE_REF` selects a branch/tag/ref.
+- Adding `Linxira/zeta-plugins` explicitly resolves to the official entry. `zeta-official` is reserved; `plugin marketplace remove zeta-official` is rejected while the default catalog is enabled.
+- Plugins from the official catalog install explicitly with `name@zeta-official`, e.g. `zetacode plugin install memory-layered@zeta-official` (project scope by default; `--scope user` for all projects).
 
 ### Local paths: `link` vs `install`
 
@@ -143,13 +161,15 @@ $ zetacode plugin enable unknown-plugin
 
 ## Scopes
 
-| Install route | User scope | Project scope |
-| --- | --- | --- |
-| npm package, `github:`/git URL | always | — |
-| local directory (`link`, `install ./path`) | always | — |
-| `name@marketplace` | default | `--scope project` |
+| Install route | Session scope | User scope | Project scope |
+| --- | --- | --- | --- |
+| npm package, `github:`/git URL | — | always | — |
+| local directory (`link`, `install ./path`) | — | always | — |
+| `name@marketplace` via CLI | — | `--scope user` | default |
+| `name@marketplace` via TUI `/marketplace install` | default | `--scope user` (or `all`) | `--scope project` |
+| `name@marketplace` via `plugin_manager` | default (`scope: "session"`) | `scope: "all"` (global persisted behavior) | — (use `/marketplace install --scope project`) |
 
-`--scope` is silently ignored (with a warning) for anything that is not a marketplace install. A project-scope marketplace install lands in `<project>/.zeta/plugins/` and **shadows** a user-scope install of the same plugin; `zetacode plugin list` marks the loser. When a plugin is installed in both scopes, `enable`/`disable`/`uninstall` require `--scope`:
+Session installs are owned by the live session (`sessionId`) and ignored by other live sessions. `--scope` is silently ignored (with a warning) for anything that is not a marketplace install. A project-scope marketplace install lands in `<project>/.zeta/plugins/` and **shadows** a user-scope install of the same plugin; `zetacode plugin list` marks the loser. When a plugin is installed in both scopes, `enable`/`disable`/`uninstall` require `--scope`:
 
 ```
 $ zetacode plugin disable example-panel@local-test
@@ -196,9 +216,9 @@ Refresh behavior after a change: `/reload-plugins` re-runs discovery for skills,
 
 A main-agent session gets two built-ins that wrap the manager described above; ordinary subagents and nested workers never receive either one (the plan gate rejects them above depth 0, except that `plugin_manager` is allowed for a first-level Team persona session with its persona-scoped runtime; each tool re-checks at execution time):
 
-- [`tools/plugin-manager.md`](./tools/plugin-manager.md) — `plugin_manager`: `list`, `install`, `uninstall`, `set_enabled`, plus the session-local dev lifecycle (`list_dev`, `scaffold`, `validate`, `load_dev`, `reload`, `discard`). First-level Team persona sessions may use the dev actions only for their own persona-scoped pack (see below).
+- [`tools/plugin-manager.md`](./tools/plugin-manager.md) — `plugin_manager`: `list`, `install`, `uninstall`, `set_enabled`, plus the session-local dev lifecycle (`list_dev`, `scaffold`, `validate`, `load_dev`, `reload`, `discard`). `install` targets catalog plugins from `builtin`, the default official catalog (`name@zeta-official`), and added marketplaces by `name@marketplace`; `uninstall`/`set_enabled` also accept a unique bare marketplace name (e.g. `example-panel` reaches `example-panel@builtin`). First-level Team persona sessions may use the dev actions only for their own persona-scoped pack (see below).
 - [`tools/persona-manage.md`](./tools/persona-manage.md) — `persona_manage`: Team-main-only creation, editing, enable/disable, deletion, and audit listing for first-level Team personas and their versioned identity packs.
-- [`tools/plugin-inspect.md`](./tools/plugin-inspect.md) — `plugin_inspect`: manifest identity, features, capabilities, resolved entries, dependencies, settings schema, and static validation errors without importing plugin code.
+- [`tools/plugin-inspect.md`](./tools/plugin-inspect.md) — `plugin_inspect`: resolves npm/link packages or marketplace IDs (`name@marketplace`) and unique bare marketplace names; reports catalogue identity/description and `plugin.json` panel counts (e.g. the 4 panels of `example-panel@builtin`), manifest identity, features, capabilities, resolved entries, dependencies, settings schema, and static validation errors without importing plugin code.
 
 Installed-plugin mutations report `restart-required`: the installed plugin surface is collected at session start. Development plugins loaded with `load_dev` hot-apply tools and slash commands in the live session.
 

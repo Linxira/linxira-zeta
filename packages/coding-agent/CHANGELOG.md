@@ -10,6 +10,7 @@
 - External-agent catalog, consent and launcher (ADR-0214): first-class Codex/Claude/OpenCode/Antigravity, optional OMP, adapter-limited Pi/DeepSeek Harness/Gemini CLI; explicit consent (Deny/Allow once/Always allow) with audit and revocation; credentials resolved by provider reference through AuthStorage/auth-broker/auth-gateway; launches receive only private env; dispatch flows through the existing `task`/Team closed loop.
 - Zeta Terminal ACP catalog and thin host (ADR-0215): `agents.json` catalog with per-panel selection, `initialize.authMethods` negotiation, encrypted `secretstore` env references with no `os.Environ()`, explicit managed npm component install/uninstall with rollback, and atomic self-fetch of `zetacode`/`zetaide` from npm or GitHub Release.
 - Zeta Terminal ACP panels and version manager (ADR-0219): native MyGo and React ACP panels select agents per panel, render advertised commands, and close independently; Settings → Agents plus the quick version manager inspect and activate `zetacode`/`zetaide` and managed ACP components.
+- Official marketplace default (ADR-0158 amendment): `Linxira/zeta-plugins` is fetched on demand as `zeta-official` (24h cache, offline fallback, env opt-out/overrides) without seeding plugins; CLI marketplace installs default to project scope (`--scope user` global), TUI `/marketplace install` and `plugin_manager` default to session scope; `plugin_inspect` resolves marketplace IDs/bare names (including `example-panel@builtin`) and reports `plugin.json` catalogue identity and panels.
 
 ### Fixed
 

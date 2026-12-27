@@ -18,6 +18,7 @@
 - TUI 折叠边界与 todo 提醒修复：已展示的最终回复在后台任务/todo 自动续跑后保持可见，不再被并入后续 fold；明确“等待用户指示/回复”的收尾不再触发 todo 自动续跑；普通等待外部工作仍提醒。
 - TSP rate 渲染与终端 painter 对齐（`<100` 保留一位、`>=100` 取整、`tok` 归一 `tok/s`）；Terminal 快速指南压回 120 行上限；外部智能体设置分组补齐中英文；ACP 命令列表测试同步 `/plan`/`/plan-ultra`。
 - Terminal 受管 npm `zetacode` POSIX `.bin` launcher 解析修复；关闭正在启动的原生 ACP 面板不再重复发送 `PanelCloseFor`。
+- 默认官方 marketplace（ADR-0158 修正案）：`zeta-official` 指向 `Linxira/zeta-plugins` 并按需缓存（24h 新鲜度、离线回退；`ZETA_OFFICIAL_MARKETPLACE=off` 可关闭，`_SOURCE`/`_REF` 可改源与 ref），不预装任何插件；CLI 市场安装默认 project scope（`--scope user` 全局），TUI `/marketplace install` 与 `plugin_manager` 默认 session scope；`plugin_inspect` 支持 `name@marketplace`/唯一裸名（含 `example-panel@builtin`）并报告 `plugin.json` 的目录身份与 panels。
 
 ### Zeta 1.5.42
 

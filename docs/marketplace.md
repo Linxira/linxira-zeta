@@ -1,30 +1,41 @@
 # Marketplace plugin system
 
-The marketplace system lets you discover, install, and manage plugins from Git, local, or direct-catalog sources. It is compatible with the Claude Code plugin registry format.
+The marketplace system lets you discover, install, and manage plugins from Git, local, or direct-catalog sources. It is compatible with the Claude Code plugin registry format. A fresh install also has the default official catalog `zeta-official` from `Linxira/zeta-plugins`, fetched on demand and cached; no plugin from it is installed implicitly.
 
 ## Quick start
 
 ```
-/marketplace add anthropics/claude-plugins-official
-/marketplace install wordpress.com@claude-plugins-official
+/marketplace
+/marketplace install --scope project memory-layered@zeta-official
 ```
 
-In the TUI, `/marketplace` with no arguments opens the interactive plugin browser. In ACP/RPC command handling, `/marketplace` lists configured marketplaces; use `/marketplace discover` to browse.
+In the TUI, `/marketplace` with no arguments opens the interactive plugin browser, which includes the official, built-in, and added marketplaces. In ACP/RPC command handling, `/marketplace` lists configured marketplaces; use `/marketplace discover` to browse.
 
 ## The built-in `builtin` catalog
 
-`zetacode plugin marketplace` lists `builtin` when the build ships bundled plugins — a catalog compiled into the product from the manifests of plugins bundled with it (`plugin.json` with `"distribution": "bundled"`). Discovery therefore works on a fresh install with no marketplace added and no network access:
+`zetacode plugin marketplace` lists `builtin` when the build ships bundled plugins — a catalog compiled into the product from the manifests of plugins bundled with it (`plugin.json` with `"distribution": "bundled"`). `builtin` is separate from the official marketplace. Discovery therefore works offline with no added marketplace:
 
 ```
 $ zetacode plugin marketplace
 Marketplaces:
 
   builtin  builtin:builtin  (built-in)
+  zeta-official  Linxira/zeta-plugins  (official)
 ```
 
 Its plugin ids read `name@builtin`, and the plugin sources ship inside the coding-agent package (`dist/builtin-plugins/`) and are embedded in compiled `zetacode` binaries used by Terminal releases, so an install from this catalog copies from disk instead of cloning. Built-in plugins are seeded installed by default and **disabled**: `plugin list` shows `⦸ example-panel@builtin (1.0.0)`, and `zetacode plugin enable example-panel` turns exactly that entry on. The bundled `example-panel` is the self-evolution example an agent can inspect and adapt to add tools, slash commands, panels, or pages for the user's workflow.
 
 `builtin` is reserved: `plugin marketplace add` refuses a catalog that calls itself `builtin`, `plugin marketplace update builtin` is a no-op (the catalog is the shipped manifests), and `plugin marketplace remove builtin` is rejected. Community marketplaces added with `plugin marketplace add <source>` are unaffected and list after the built-in one.
+
+## The default official marketplace
+
+`zeta-official` is the default official catalog from `Linxira/zeta-plugins` (`.zeta-plugin/marketplace.json`). It is never vendored and no plugin from it is seeded or enabled automatically:
+
+- Discovery/listing refreshes the catalog on demand at most once per 24 hours into the normal marketplace cache; the cached copy is used offline or when GitHub is rate-limited.
+- `ZETA_OFFICIAL_MARKETPLACE=off` (also `0`, `false`, `no`, `disabled`, `none`) hides the default catalog.
+- `ZETA_OFFICIAL_MARKETPLACE_SOURCE` overrides its source (repository shorthand, Git URL, raw catalog URL, or local directory) and `ZETA_OFFICIAL_MARKETPLACE_REF` selects a branch/tag/ref.
+- Adding `Linxira/zeta-plugins` explicitly resolves to the same official entry. `zeta-official` is reserved; removing it is rejected while the default catalog is enabled.
+- Official smoke-tested example plugins such as `memory-layered` and `voice-realtime` are available for explicit installation with `/marketplace install` or `zetacode plugin install`.
 
 
 ## Concepts
@@ -33,12 +44,13 @@ A **marketplace** is a Git repository (or local directory) containing a catalog 
 
 A **plugin** is a directory containing Claude/Zeta plugin content such as skills, commands, agents, rules, hooks, tools, MCP servers, LSP servers, or DAP adapters. Root `plugin.json` packages declaring the Agent Plugins 1.0.0 schema use the portable `agent-plugins` discovery provider for skills and `mcp.json`; hybrid packages can still expose Zeta-specific content. Marketplace installs also load extension modules declared by `package.json` `zeta.extensions`: installation symlinks the cached plugin into the scope's `node_modules` tree and records it in `zeta-plugins.lock.json`, the same runtime surfaces used by npm-installed and `zetacode plugin link`ed plugins. Plugins are identified by `name@marketplace` (e.g. `code-review@claude-plugins-official`).
 
-**Scopes**: marketplace plugins can be installed at two scopes:
+**Scopes**: marketplace plugins can be installed at three scopes:
 
-- **user** (default) -- available in all projects, stored in the user plugins data root's `installed_plugins.json` (`~/.zeta/plugins/installed_plugins.json` by default)
-- **project** -- available only in the active project, stored in `.zeta/plugins/installed_plugins.json` under the nearest ancestor with `.zeta/`, or the nearest Git root if no `.zeta/` exists. An explicit project install can create this tree in cwd when neither anchor exists; the home directory is not treated as a project.
+- **session** (default for `/marketplace install` and `plugin_manager` mutations) -- owned by and visible to the current live session only; persisted with `sessionId` ownership so other sessions ignore it. `--scope user|project` (or `plugin_manager` `scope: "all"`) persists instead; session toggles also write an in-memory override.
+- **user** -- available in all projects, stored in the user plugins data root's `installed_plugins.json` (`~/.zeta/plugins/installed_plugins.json` by default); CLI `--scope user`.
+- **project** (default for CLI `zetacode plugin install name@marketplace`) -- available only in the active project, stored in `.zeta/plugins/installed_plugins.json` under the nearest ancestor with `.zeta/`, or the nearest Git root if no `.zeta/` exists. An explicit project install can create this tree in cwd when neither anchor exists; the home directory is not treated as a project.
 
-Enabled project-scoped installs shadow enabled user-scoped installs of the same plugin. A disabled project install does not shadow the user install.
+Enabled project-scoped installs shadow enabled user-scoped installs of the same plugin. A disabled project install does not shadow the user install. If the same package is installed session-only in two live sessions concurrently, the runtime lockfile has one key per package, so the last writer wins for that shared runtime slot.
 
 On Linux and macOS, `zetacode config init-xdg` initializes the XDG data, state, and cache roots; it does not move existing data. With `XDG_DATA_HOME` set and its `zeta/` directory initialized, user marketplace/plugin state resolves under `$XDG_DATA_HOME/zeta` (including `marketplaces.json` and `plugins/`). Named profiles use their own roots; XDG routing requires the corresponding `zeta/profiles/<name>/` directory. The `~/.zeta` paths below are the default-profile, non-XDG defaults.
 
@@ -66,7 +78,7 @@ On first XDG registry resolution, an existing config-root `marketplaces.json` is
 | Command                                                                   | Effect                                             |
 | ------------------------------------------------------------------------- | -------------------------------------------------- |
 | `/marketplace discover [marketplace]`                                     | Browse available plugins                           |
-| `/marketplace install [--force] [--scope user\|project] name@marketplace` | Install a plugin                                   |
+| `/marketplace install [--force] [--scope session\|user\|project] name@marketplace` | Install a plugin (default: this session) |
 | `/marketplace uninstall [--scope user\|project] name@marketplace`         | Uninstall a plugin; no args opens the TUI selector |
 | `/marketplace installed`                                                  | List installed marketplace plugins                 |
 | `/marketplace upgrade [--scope user\|project] [name@marketplace]`         | Upgrade one or all plugins                         |
@@ -93,7 +105,9 @@ zetacode plugin list
 
 ```
 
-TUI `/plugins enable` and `/plugins disable` refresh the active session's skills, slash commands, task agents, and MCP servers immediately; `--scope` selects a marketplace install when needed and npm/link toggles are global. Other TUI marketplace mutations (explicit commands and the selector) update disk state and invalidate discovery caches but do not refresh the active session. Run `/reload-plugins` after those mutations to refresh task agents, skills, slash commands, and MCP servers; restart the session for newly installed non-MCP tools, hooks, or extension modules. ACP/RPC marketplace handlers refresh skills and slash commands automatically; ACP also refreshes task-agent discovery. Neither remote handler reconnects MCP servers or rebuilds every initialized capability set.
+TUI `/marketplace install` defaults to session scope (`--scope session|user|project`, with `all` accepted as a synonym for `user`); CLI `zetacode plugin install name@marketplace` defaults to project scope and `--scope user` installs globally. `plugin_manager` install/uninstall/set_enabled default to `scope: "session"`; `scope: "all"` persists the global user-scope marketplace state.
+
+TUI `/plugins enable` and `/plugins disable` refresh the active session's skills, slash commands, task agents, and MCP servers immediately; `--scope` selects a marketplace install when needed and npm/link toggles are global. Other TUI marketplace mutations (explicit commands and the selector) update disk state and invalidate discovery caches but do not refresh the active session. Run `/reload-plugins` after those mutations to refresh task agents, skills, slash commands, and MCP servers; restart the session for newly installed non-MCP tools, hooks, or extension modules. ACP/RPC marketplace handlers refresh skills and slash commands automatically; ACP also refreshes task-agent discovery. Neither remote handler reconnects MCP servers or rebuilds every initia…
 
 CLI `--dry-run` install validates the cached catalog, scope, existing install, and locally checkable source constraints without fetching plugin repositories or writing plugin state. Uninstall previews retain installed-scope ambiguity checks without removing anything. `upgrade --dry-run` with no id lists each outdated plugin and scope as `from -> to` against the cached catalogs, the pairs a real `upgrade` reinstalls; `zetacode update --plugins --check` prints the same list. `upgrade name@marketplace --dry-run` lists every scope the real command reinstalls, as an upgrade, reinstall (same version) or downgrade, because naming a plugin always forces a reinstall of the catalog's current version. Neither installs anything. `upgrade` of an npm/git plugin, `marketplace add`, `remove` and `update`, `enable` and `disable` reject `--dry-run` with an error and change nothing. TUI/ACP/RPC slash commands do not accept `--dry-run`.
 
@@ -111,7 +125,7 @@ When you run `/marketplace add <source>`, the system classifies the source:
 
 Git and local sources must contain a catalog at `.zeta-plugin/marketplace.json` (preferred) or `.claude-plugin/marketplace.json` (Claude Code-compatible fallback). Direct catalog URLs cache only the JSON catalog; plugins in URL-sourced catalogs cannot use relative string sources like `"./plugins/foo"`.
 
-**Not implemented:** discovering a third-party repository by its git tags (a GitHub repo with no catalog, found by scanning tagged releases) is deliberately out of scope. Nothing probes GitHub at startup, and adding that would either need a new network dependency on a code path that runs before the TUI draws, or a tag-listing API the existing git fetcher does not expose. Point `plugin marketplace add owner/repo` at a repository that carries a catalog, or install a plugin directly by `./path`, git URL, or npm name.
+**Not implemented:** discovering a third-party repository by its git tags (a GitHub repo with no catalog, found by scanning tagged releases) is deliberately out of scope. Nothing probes GitHub at startup; the default official catalog is fetched on demand from timeline/listing entry points (with cache/offline fallback), and other sources are only fetched on explicit add/update/discover/install. Discovering arbitrary repos by tagging would need a tag-listing API the git fetcher does not expose. Point `plugin marketplace add owner/repo` at a repository that carries a catalog, or install a plugin directly by `./path`, git URL, or npm name.
 
 ## Catalog format (marketplace.json)
 
