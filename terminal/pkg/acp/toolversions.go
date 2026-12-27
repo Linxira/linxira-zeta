@@ -1079,7 +1079,12 @@ func resolveManagedZetcodeACP(root string) (command string, args []string, ok bo
 	if !found {
 		return "", nil, false, nil
 	}
-	if isScriptLauncher(active.BinaryPath) {
+	// npm's POSIX .bin launcher has no extension (it is a shell script or
+	// symlink), while Windows writes a .cmd/.ps1 wrapper. Both point into the
+	// managed node_modules tree; resolve the payload through the package tree
+	// when the shim's literal path cannot be parsed.
+	isNpmBinLauncher := strings.EqualFold(filepath.Base(filepath.Dir(active.BinaryPath)), ".bin")
+	if isScriptLauncher(active.BinaryPath) || isNpmBinLauncher {
 		if cmd, resolvedArgs, resolveErr := ResolveScriptCommand(active.BinaryPath); resolveErr == nil {
 			return cmd, resolvedArgs, true, nil
 		}

@@ -96,6 +96,7 @@ export const ZH_GROUP_LABELS: Record<string, string> = {
 	Execution: "执行",
 	"Discovery & MCP": "发现与 MCP",
 	Extensions: "扩展",
+	"External Agents": "外部智能体",
 	Developer: "开发者",
 	Collab: "协作",
 	Exposure: "暴露范围",
@@ -122,6 +123,10 @@ export const ZH_GROUP_LABELS: Record<string, string> = {
  * `description` is omitted only when the schema entry has no description.
  */
 export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; description?: string }>> = {
+	"externalAgents.enabled": {
+		label: "外部智能体",
+		description: "将检测到的第三方 ACP 智能体暴露给 task/Team 调度（不会自动启动或安装）",
+	},
 	"tui.renderEmbeds": {
 		label: "渲染内嵌图像与页面",
 		description: "允许代理通过 img 和 iframe 在支持图形的终端中显示图片与网页，包括远程地址",

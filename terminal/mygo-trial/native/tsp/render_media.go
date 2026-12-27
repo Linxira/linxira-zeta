@@ -519,19 +519,41 @@ func (rc *renderContext) progressView(n *Node) {
 	})
 }
 
+func formatRateValue(v float64) string {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return "–"
+	}
+	if math.Abs(v) >= 100 {
+		return formatNumber(math.Round(v))
+	}
+	return formatNumber(math.Round(v*10) / 10)
+}
+
+func formatRateUnit(unit string) string {
+	raw := strings.TrimSpace(unit)
+	if raw == "" {
+		return "/s"
+	}
+	if strings.HasSuffix(raw, "/s") {
+		return raw
+	}
+	return raw + "/s"
+}
+
 func (rc *renderContext) rateView(n *Node) {
 	props := n.Props
 	value, hasValue := asNumber(props["value"])
-	unit := asString(props["unit"])
+	rawUnit := asString(props["unit"])
+	unit := formatRateUnit(rawUnit)
 	el := ui.Row().Style(rc.styleFor(n, s.Of(s.Direction(s.Horizontal), s.Align(s.Baseline), s.Gap(3))))
 	el = rc.applyNodeMeta(n, el, firstString(props["aria"], props["title"], "rate"), true)
 	el.Children(func() {
 		if hasValue {
-			ui.Text(formatNumber(value)).Style(s.Of(monoStyle, s.FontWeight(s.Medium)))
+			ui.Text(formatRateValue(value)).Style(s.Of(monoStyle, s.FontWeight(s.Medium)))
 		} else {
 			ui.Text("—").Style(s.Of(monoStyle, s.TextColor(s.Palette.TextMuted)))
 		}
-		if unit != "" {
+		if hasValue || strings.TrimSpace(rawUnit) != "" {
 			ui.Text(unit).Style(smallMutedStyle)
 		}
 	})

@@ -428,6 +428,30 @@ describe("AgentSession todo reminder budget and pause handling", () => {
 		expect(reminderAttempts).toEqual([1, 2, 3]);
 	});
 
+	it.each([
+		"Pushed the branch and opened CI.\n\nWaiting for your review before continuing.",
+		"已完成本轮推送并触发 CI。\n\n等待你的指示。",
+	])("honors an explicit user handoff without spending a reminder: %s", async text => {
+		const continueSpy = vi.spyOn(session.agent, "continue").mockResolvedValue();
+
+		emitTextOnlyStop(text);
+		await session.waitForIdle();
+
+		expect(reminderAttempts).toEqual([]);
+		expect(todoReminderTranscriptEntry()).toBeUndefined();
+		expect(continueSpy).not.toHaveBeenCalled();
+	});
+
+	it("still reminds when waiting on external work without handing off to the user", async () => {
+		vi.spyOn(session.agent, "continue").mockResolvedValue();
+
+		emitTextOnlyStop("Waiting for CI to finish.");
+		await session.waitForIdle();
+
+		expect(reminderAttempts).toEqual([1]);
+		expect(todoReminderTranscriptEntry()).toBeDefined();
+	});
+
 	it.each(["Paused at your instruction; I will wait for your reply.", "Stopped."])(
 		"honors an explicit pause without spending a reminder: %s",
 		async text => {

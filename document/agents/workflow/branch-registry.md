@@ -51,11 +51,6 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `fix/history-segment-scans` | fix | Session/history segment scans；worktree `temp/history-segments-fix` | parent | 2026-12-25 | 合入 main 后删 |
 | `fix/token-rate-live-display` | fix | Restore live token-rate display surfaces (`composer.tokenRate`)；无 worktree | parent | 2026-12-27 | 合入 main 后删 |
 | `fix/revert-chat-column` | fix | Chat column revert；无 worktree | parent | 2026-12-25 | 合入 main 后删 |
-| `feat/terminal-acp-panel` | feat | Native MyGo ACP panel / per-panel sessions；worktree `temp/terminal-acp-panel` | parent | 2026-12-27 | 合入 main 后删 |
-| `feat/terminal-react-acp` | feat | React per-panel ACP wiring + Agents settings；worktree `temp/terminal-react-acp` | parent | 2026-12-27 | 合入 main 后删 |
-| `feat/terminal-thin-package` | feat | Host-only Terminal packaging + tool fetch；worktree `temp/terminal-thin-package` | parent | 2026-12-27 | 合入 main 后删 |
-| `fix/terminal-acp-e2e` | fix | External ACP adapter E2E fixes；worktree `temp/terminal-acp-e2e` | parent | 2026-12-27 | 合入 main 后删 |
-| `feat/terminal-versions` | feat | Terminal tool version manager + native Agents settings；worktree `temp/terminal-versions` | parent | 2026-12-27 | 合入 main 后删 |
 | `feat/official-marketplace` | feat | Official GitHub marketplace default + TUI/example exposure；worktree `temp/official-marketplace` | parent | 2026-12-27 | 合入 main 后删 |
 
 
@@ -64,6 +59,11 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 
 | 分支 | SHA | 退役日期 | 原因 |
 |---|---|---|---|
+| `feat/terminal-acp-panel` | `a5a3d6aaa9c2bd905aa5d2bfe5fb1dfca7cd86ac` | 2026-12-27 | 并入 main（MyGo 原生 per-panel ACP 面板）；worktree `temp/terminal-acp-panel` 已删 |
+| `feat/terminal-react-acp` | `dc7e7f2d8b65168e8bcf1c02908cdee866c937d0` | 2026-12-27 | 并入 main（React per-panel ACP + Agents 设置）；worktree `temp/terminal-react-acp` 已删 |
+| `feat/terminal-thin-package` | `39115546b5a275259192c0f31107d9e6e65e3bc6` | 2026-12-27 | 并入 main（host-only Terminal 打包与工具自取）；worktree `temp/terminal-thin-package` 已删 |
+| `fix/terminal-acp-e2e` | `35b244eb812c899ca6c6f46d78f342c531322b2d` | 2026-12-27 | 并入 main（外部 ACP adapter E2E 修复）；worktree `temp/terminal-acp-e2e` 已删 |
+| `feat/terminal-versions` | `6dfe34f65666ca81720061aec32c4984db7625e0` | 2026-12-27 | 并入 main（Terminal 版本管理与原生 Agents 设置）；worktree `temp/terminal-versions` 已删 |
 | `feat/tab-overflow` | `e7a1ee8ceee` | 2026-12-25 | 并入 main（Tab 溢出：L2 折叠+`…N`、L1 ScrollX 与固定 +；worktree 暂留证据） |
 | `feat/update-chunks` | `2bc603f784c` | 2026-12-25 | 并入 main（dist chunk 引用校验、自更新安装后校验/回滚；worktree 暂留证据） |
 | `feat/sidebar-scroll` | `379577f2d31` | 2026-12-25 | 并入 main（侧栏整体滚动、TODO 折叠、native 288px；worktree 暂留证据） |

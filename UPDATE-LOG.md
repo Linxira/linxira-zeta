@@ -15,6 +15,9 @@
 - 状态栏死配置清理：预设与自定义默认移除无渲染的 `team` 段，默认预设恢复 `collab`；`team`/`collab` 段在自定义状态下可正常渲染。
 - TUI 图像与侧栏合成修复：全屏溢出时保留锚定 SIXEL/iTerm2 图像序列，侧栏后缀改为在图像恢复序列前合成，避免图片空白与侧栏文字压到正文区域。
 - Terminal PTY 启动网格修复：视图在 wavesrv shell controller 尚未就绪时上报的 termsize 不再丢失/锁存；失败后按退避后台重试最新尺寸，`controllerresync` 与 resize 串行校正，避免 PTY 停在默认 `80x24` 导致 nushell 等 shell 在 24 行后停止刷新、右侧提示错位。
+- TUI 折叠边界与 todo 提醒修复：已展示的最终回复在后台任务/todo 自动续跑后保持可见，不再被并入后续 fold；明确“等待用户指示/回复”的收尾不再触发 todo 自动续跑；普通等待外部工作仍提醒。
+- TSP rate 渲染与终端 painter 对齐（`<100` 保留一位、`>=100` 取整、`tok` 归一 `tok/s`）；Terminal 快速指南压回 120 行上限；外部智能体设置分组补齐中英文；ACP 命令列表测试同步 `/plan`/`/plan-ultra`。
+- Terminal 受管 npm `zetacode` POSIX `.bin` launcher 解析修复；关闭正在启动的原生 ACP 面板不再重复发送 `PanelCloseFor`。
 
 ### Zeta 1.5.42
 

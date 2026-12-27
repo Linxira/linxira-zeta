@@ -19,6 +19,8 @@
 - The composer info row test is a real passing test again.
 - Status-line presets and custom defaults no longer carry the never-rendered `team` segment; the default preset restores `collab`, and custom `team`/`collab` segments render when active.
 - Markdown content blocks now expose a whole-block Copy action outside the rendered body; SVG blocks can copy source/SVG/PNG/JPG and Mermaid diagrams copy source/SVG/PNG/JPG through the TSP React renderer, with MyGo native Markdown/Mermaid/SVG-source copy actions wired to the shell clipboard.
+- Whole-turn collapse now starts a fresh fold for an automatic background or todo continuation after a settled final answer, so a report already shown to the user is never hidden by later work. `TodoTracker` honors an explicit user handoff such as `Waiting for your input.` or `等待你的指示。` without auto-continuing, while ordinary waits on external work still remind.
+- TSP `rate` nodes use the terminal painter's rounding and unit normalization (`42.34` → `42.3`, `142.5` → `143`, `tok` → `tok/s`); the native MyGo rate renderer matches.
 
 ## [1.5.43] - 2026-12-26
 

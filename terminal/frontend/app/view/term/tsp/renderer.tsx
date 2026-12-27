@@ -645,6 +645,19 @@ function formatNumber(value: number): string {
 	return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, "");
 }
 
+/** Rate values round like the terminal painter: one decimal below 100, whole numbers above. */
+function formatRate(value: number): string {
+	if (!Number.isFinite(value)) return "–";
+	return Math.abs(value) >= 100 ? String(Math.round(value)) : String(Math.round(value * 10) / 10);
+}
+
+/** A rate unit always names throughput per second (`tok` and `tok/s` both render as `tok/s`). */
+function formatRateUnit(unit: string | undefined): string {
+	const raw = unit?.trim() ?? "";
+	if (!raw) return "/s";
+	return raw.endsWith("/s") ? raw : `${raw}/s`;
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Rich text
 // ═══════════════════════════════════════════════════════════════════════════
@@ -6686,11 +6699,12 @@ function ShimmerView({ node, ctx }: NodeProps) {
 function RateView({ node, ctx }: NodeProps) {
 	const props = node.props;
 	const value = asNumber(props.value);
-	const unit = asString(props.unit);
+	const rawUnit = asString(props.unit)?.trim() ?? "";
+	const unit = formatRateUnit(rawUnit);
 	return (
 		<span {...domAttrs(node, ctx)} className="tsp-rate">
-			<span className="tsp-num">{value === undefined ? "—" : formatNumber(value)}</span>
-			{unit ? <span className="tsp-rate-unit">{unit}</span> : null}
+			<span className="tsp-num">{value === undefined ? "—" : formatRate(value)}</span>
+			{value !== undefined || rawUnit ? <span className="tsp-rate-unit">{unit}</span> : null}
 		</span>
 	);
 }

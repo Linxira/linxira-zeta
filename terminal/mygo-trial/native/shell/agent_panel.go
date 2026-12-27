@@ -510,6 +510,11 @@ func (a *App) closeAgentPanel(panelID string) {
 	if index < 0 {
 		return
 	}
+	panel := a.agentPanels[index]
+	// A starting panel's completion owns the cleanup close when its panel was
+	// removed in flight; a stopping panel already sent PanelCloseFor. Sending
+	// another close here races with that completion and duplicates the RPC.
+	closeBackend := panel == nil || (!panel.starting && !panel.stopping)
 	a.agentPanels = append(a.agentPanels[:index], a.agentPanels[index+1:]...)
 	if a.agentActivePanelID == panelID {
 		switch {
@@ -525,15 +530,17 @@ func (a *App) closeAgentPanel(panelID string) {
 		a.agentPanelOpen.Set(false)
 	}
 	a.bumpAgentPanel()
-	go func() {
-		if err := a.agentServiceCall("PanelCloseFor", nil, panelID); err != nil {
-			a.post(func() {
-				if a.Error != nil {
-					a.Error.Set(a.agentPanelErrorText(err))
-				}
-			})
-		}
-	}()
+	if closeBackend {
+		go func() {
+			if err := a.agentServiceCall("PanelCloseFor", nil, panelID); err != nil {
+				a.post(func() {
+					if a.Error != nil {
+						a.Error.Set(a.agentPanelErrorText(err))
+					}
+				})
+			}
+		}()
+	}
 }
 
 func (a *App) closeActiveAgentPanel() {

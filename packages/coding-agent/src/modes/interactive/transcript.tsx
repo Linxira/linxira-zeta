@@ -183,10 +183,10 @@ export class TranscriptPresenter {
 	#reactionTarget: Signal<string | undefined> | undefined;
 	/** Whether completed turns fold their steps into one header. */
 	readonly #turnFolds: boolean;
-	/** The standard user prompt that opened the current turn (the fold's anchor). */
+	/** The standard user prompt that opened the current turn (the fold's first anchor). */
 	#turnPrompt: TranscriptBlock | undefined;
-	/** The current turn's folded steps, once it has any. */
-	#turnFold: TurnFold | undefined;
+	/** The last settled final answer; a later automatic continuation folds only after it. */
+	#foldFloor: TranscriptBlock | undefined;
 	/** The current turn's last reply settled into a final body (a new prompt starts a new turn). */
 	#turnComplete = true;
 
@@ -307,7 +307,7 @@ export class TranscriptPresenter {
 	 */
 	resetTurnFolds(): void {
 		this.#turnPrompt = undefined;
-		this.#turnFold = undefined;
+		this.#foldFloor = undefined;
 		this.#turnComplete = true;
 		this.#host.shell.transcript.clearStowed();
 	}
@@ -320,7 +320,7 @@ export class TranscriptPresenter {
 	#notePrompt(block: TranscriptBlock): void {
 		if (!this.#turnFolds || !this.#turnComplete) return;
 		this.#turnPrompt = block;
-		this.#turnFold = undefined;
+		this.#foldFloor = undefined;
 		this.#turnComplete = false;
 	}
 
@@ -336,30 +336,32 @@ export class TranscriptPresenter {
 	}
 
 	/**
-	 * The turn's final body arrived: fold the steps between its prompt and this
-	 * block into one header. Called again when a later body extends the same
-	 * turn (a background continuation), growing the same fold.
+	 * The turn's final body arrived: fold the steps since the previous final
+	 * body (or the opening prompt) into one header. A background or reminder
+	 * continuation after a settled final answer starts a fresh fold, so the
+	 * answer already shown to the user is never hidden by later work.
 	 */
 	#foldCompletedTurn(finalBlock: TranscriptBlock, summary: { readonly elapsedMs?: number }): void {
 		if (!this.#turnFolds) return;
-		const prompt = this.#turnPrompt;
-		if (!prompt) return;
 		const transcript = this.#host.shell.transcript;
 		const blocks = transcript.blocks();
-		const promptIndex = blocks.indexOf(prompt);
-		const finalIndex = blocks.indexOf(finalBlock);
-		if (promptIndex < 0 || finalIndex < 0 || finalIndex <= promptIndex + 1) return;
-		let fold = this.#turnFold;
-		if (fold && !blocks.includes(fold.header)) fold = this.#turnFold = undefined;
-		const steps = blocks.slice(promptIndex + 1, finalIndex).filter(block => block !== fold?.header);
-		if (steps.length === 0) return;
-		if (fold) {
-			fold.blocks = steps;
-			fold.label.set(this.#turnFoldLabel(steps, summary.elapsedMs));
-		} else {
-			fold = this.#mountTurnFold(steps, summary.elapsedMs);
+		const anchor = this.#foldFloor ?? this.#turnPrompt;
+		if (!anchor) {
+			this.#foldFloor = finalBlock;
+			return;
 		}
-		this.#applyTurnFold(fold, fold.folded.peek());
+		const anchorIndex = blocks.indexOf(anchor);
+		const finalIndex = blocks.indexOf(finalBlock);
+		if (anchorIndex < 0 || finalIndex < 0 || finalIndex <= anchorIndex + 1) {
+			if (finalIndex >= 0) this.#foldFloor = finalBlock;
+			return;
+		}
+		const steps = blocks.slice(anchorIndex + 1, finalIndex);
+		if (steps.length > 0) {
+			const fold = this.#mountTurnFold(steps, summary.elapsedMs);
+			this.#applyTurnFold(fold, fold.folded.peek());
+		}
+		this.#foldFloor = finalBlock;
 	}
 
 	/** Mount the fold's header before its first step and settle it. */
@@ -399,7 +401,6 @@ export class TranscriptPresenter {
 		);
 		fold.header = header;
 		this.#settle(header);
-		this.#turnFold = fold;
 		return fold;
 	}
 

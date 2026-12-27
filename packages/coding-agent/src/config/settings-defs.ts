@@ -69,6 +69,7 @@ export const TAB_GROUPS: Record<SettingTab, readonly string[]> = {
 		"Execution",
 		"Discovery & MCP",
 		"Extensions",
+		"External Agents",
 		"Developer",
 		"Exposure",
 	],

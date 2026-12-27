@@ -583,10 +583,14 @@ function closingAsk(paragraph: string): ClosingAsk {
 const DECLARED_PAUSE_RE =
 	/^(?:i(?:'ll| will| am| have|'ve)?\s*)?(?:paus(?:e|ed|ing)|wait(?:ed|ing)?|stop(?:ped|ping)?|halt(?:ed|ing)?)\b[^\n]*(?:you|your|instruction|approval|confirmation|input|reply)\b|^(?:i(?:'ve| have)?\s*)?(?:paused|stopped|waiting)(?:\s+(?:here|now))?[.!]*$|^(?:先)?(?:暂停|停下|停止|等待)[^\n]*(?:你|您)/iu;
 
+/** A closing line that explicitly hands the turn back to the user rather than stopping silently. */
+const DECLARED_HANDOFF_RE =
+	/\b(?:waiting|awaiting|standing by)\b[^\n]*\b(?:you|your|instructions?|reply|response|decision|approval|confirmation|input|feedback|review|direction)\b|\b(?:ready for your|over to you|handing (?:this )?back to you|leave (?:this|it) with you|let me know (?:how|what|when|whether|if) you)\b[^\n]*|(?:等待|等你|等您)[^\n]*(?:回复|指示|决定|确认|反馈|审查|意见|下一步|安排|批准)|请你(?:确认|决定|指示|回复)/iu;
+
 /** A closing line that says the model itself is pausing or waiting, not that it is out of work. */
 function isDeclaredPause(text: string): boolean {
 	const lastLine = text.split(/\r?\n/).at(-1)?.trim() ?? "";
-	return DECLARED_PAUSE_RE.test(lastLine);
+	return DECLARED_PAUSE_RE.test(lastLine) || DECLARED_HANDOFF_RE.test(lastLine);
 }
 
 const CONTINUE_PERMISSION_RE =

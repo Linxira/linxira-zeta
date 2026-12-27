@@ -74,7 +74,7 @@
 
 - **General**：开机启动、关闭到托盘、界面语言和窗口布局（`window:layout`：平铺、侧栏或工作室；浮动与停靠栏为预留模式）。
 - **Appearance / Editor / Terminal**：原生主题、编辑器和终端行为（如回滚行数、内联图片）。
-- **Agent**：智能体渲染器（`tui` 或 `tsp`）及相关 Zeta Code 选项。
+- **Agent**：智能体渲染器（`tui` 或 `tsp`）、ACP 智能体目录（显式安装/卸载受管 npm 组件）、Zeta Code/Zeta IDE/Zeta Terminal 快捷版本管理，以及相关 Zeta Code 选项。
 - **模型**：编辑 `ZETA_CODING_AGENT_DIR` 或 `~/.zeta/agent` 下的 agent 文件：`models.yml` 按文本、`.env` 一行一个键；已存值只显示掩码，点 **替换** 才写入。未改动的行保持原字节；**保存文件** 按文件原子写入；`zetacode` 与 `serve` 读取同一组文件。
 - **Settings**：高级用户在 Settings（`waveconfig`）块中直接编辑 `settings.json`；常用已知键会在普通分组中以带标签的控件呈现。
 

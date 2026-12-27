@@ -114,6 +114,58 @@ describe("whole-turn collapse", () => {
 		}
 	});
 
+	test("a background continuation keeps the earlier final answer visible", () => {
+		const ctx = createInteractiveModeContext({ settings: Settings.isolated() });
+		contextDisplay(ctx).toolOutputExpanded.set(false);
+		ctx.presentMessage(user("PROMPT-MARKER", 1));
+		const first = ctx.presentAssistant(assistant([{ type: "text", text: "FIRST-REPORT" }], "stop", 2));
+		first.turnUsage.set({
+			elapsedMs: 1200,
+			input: 10,
+			output: 20,
+			cost: 0,
+			requests: 1,
+			tokensPerSecond: 10,
+			requestOutput: 20,
+			turnTokensPerSecond: 10,
+			contextTokens: 30,
+			requestMs: 500,
+		});
+		const pending = ctx.presentToolCall({
+			id: "call-2",
+			name: "probe",
+			args: {},
+			tool: undefined,
+			cwd: process.cwd(),
+			timestamp: 3,
+		});
+		pending.updateResult(
+			{ content: [{ type: "text", text: "CONTINUATION-TOOL" }], isError: false },
+			false,
+			"call-2",
+		);
+		pending.seal();
+		const second = ctx.presentAssistant(assistant([{ type: "text", text: "SECOND-REPORT" }], "stop", 4));
+		second.turnUsage.set({
+			elapsedMs: 1200,
+			input: 10,
+			output: 20,
+			cost: 0,
+			requests: 2,
+			tokensPerSecond: 10,
+			requestOutput: 20,
+			turnTokensPerSecond: 10,
+			contextTokens: 30,
+			requestMs: 500,
+		});
+
+		const text = renderTranscript(ctx).join("\n");
+		expect(text).toContain("FIRST-REPORT");
+		expect(text).toContain("SECOND-REPORT");
+		expect(text).toContain("1 step");
+		expect(text).not.toContain("CONTINUATION-TOOL");
+	});
+
 	test("Ctrl+O opens every folded turn with the other tool cards", () => {
 		const ctx = buildTurn();
 		contextDisplay(ctx).toolOutputExpanded.set(true);
