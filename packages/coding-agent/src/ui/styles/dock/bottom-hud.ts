@@ -1,28 +1,28 @@
 /**
  * Terminal look of the closed sidebar's bottom HUD (`row` `zeta.hud.bottom`):
- * the plan on the left, running agents on the right. Each half is an ordinary
- * `col` painted at `Math.floor((width - 1) / 2)` cells with a one-cell gap;
- * under 60 columns the halves stack, and under 40 only their header rows draw.
- * The half with nothing to show takes the whole width.
+ * with layout `stacked` (default) the plan sits above running agents with one
+ * blank row between; with `split` the plan is on the left and the agents on
+ * the right, each half `Math.floor((width - 1) / 2)` cells with a one-cell
+ * gap. Split falls back to stacked under 60 columns, and under 40 only the
+ * halves' header rows draw. The half with nothing to show takes the whole
+ * width.
  *
- * The pointer bands a half's header (`selectedBg`) and peeks the plan's active
- * stage: the TODO half's own stage window is cropped to its summary row, to
- * the active stage plus up to five rows while hovered, and to the whole
- * window while a click pins it. Nothing here touches the transcript.
+ * Each half shows its whole bounded content: the plan's stage window and the
+ * running agents. The pointer bands the header (when the half itself is
+ * hovered) and every hovered clickable row (`selectedBg`, via `bgFill`),
+ * keeping each row's exact text and width. Nothing here touches the transcript.
  */
 import type { UiNode } from "@linxiraos/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@linxiraos/pi-tui/term/paint";
 import { padTo } from "@linxiraos/pi-tui/text/width";
 import type { BottomHudModel } from "../../dock/bottom-hud";
-import { fillRow, termOf } from "../messages/fill";
+import { termOf } from "../messages/fill";
 import { terminalPaddingX } from "../terminal-padding";
 
-/** Below this many columns the halves stack instead of splitting. */
+/** Below this many columns the split layout falls back to stacked. */
 export const BOTTOM_HUD_SPLIT_MIN = 60;
 /** Below this many columns only the halves' headers draw. */
 export const BOTTOM_HUD_HEADER_MIN = 40;
-/** Stage-window rows a hover peek shows under the summary (title plus up to five tasks). */
-export const BOTTOM_HUD_PEEK_ROWS = 6;
 
 const TODO_ROLE = "zeta.hud.bottom.todo";
 const AGENTS_ROLE = "zeta.hud.bottom.agents";
@@ -43,49 +43,42 @@ function clipBlock(block: Block, rows: number): Block {
 	return { rows: block.rows.slice(0, keep), ...(hits && hits.length > 0 ? { hits } : {}) };
 }
 
-/** Whether the pointer is over `node` or one of its direct children (a row's own hit). */
-function hoveredInside(cx: PaintContext, node: UiNode): boolean {
-	if (cx.hovered(node)) return true;
-	return node.children().some(child => cx.hovered(child) !== undefined);
+/**
+ * The rows a half bands for the pointer: the header when the half itself is
+ * hovered, else every row under a hovered clickable child hit. Buttons band
+ * themselves (`buttonBlock`), and non-clickable hits (a tree row's tooltip)
+ * keep their own hover look.
+ */
+function hoveredRows(cx: PaintContext, node: UiNode, hits: readonly Hit[] | undefined): Set<number> {
+	const rows = new Set<number>();
+	if (cx.hovered(node)) rows.add(0);
+	for (const hit of hits ?? []) {
+		if (hit.act === undefined || hit.node === node || hit.node.kind === "button") continue;
+		const hover = cx.hovered(hit.node);
+		if (!hover) continue;
+		if (hover.act !== undefined && hit.act !== undefined && hover.act !== hit.act) continue;
+		for (let row = Math.max(0, hit.row); row < hit.row + hit.height; row++) rows.add(row);
+	}
+	return rows;
 }
 
 /**
- * Paint one half at `width`, crop it to `visible` rows, band its header while
- * hovered and inset its cells by the terminal padding.
+ * Paint one half at `width`, crop it to `visible` rows, band the hovered rows
+ * with the selection background and inset its cells by the terminal padding.
  */
-function paintHalf(cx: PaintContext, node: UiNode, width: number, visible: number, hovered: boolean): Block {
+function paintHalf(cx: PaintContext, node: UiNode, width: number, visible: number): Block {
 	// A one-cell terminal still draws its own column: never let the inset push a row past `width`.
 	const inset = Math.min(terminalPaddingX(), Math.max(0, width - 1));
 	const pad = " ".repeat(inset);
 	const content = Math.max(1, width - inset);
 	const block = clipBlock(cx.paint(node, content), visible);
-	const rows = block.rows.map(
-		(row, index) => `${pad}${index === 0 && hovered ? fillRow(cx.theme, "selectedBg", row, content) : row}`,
-	);
+	const banded = hoveredRows(cx, node, block.hits);
+	const rows = block.rows.map((row, index) => {
+		const painted = banded.has(index) ? cx.theme.bgFill("selectedBg", row) : row;
+		return `${pad}${painted}`;
+	});
 	const hits = block.hits?.map(hit => ({ ...hit, col: hit.col + inset }));
 	return { rows, ...(hits && hits.length > 0 ? { hits } : {}) };
-}
-
-/** The rows a half shows: its header, a peek, or its whole window. */
-function visibleRows(
-	model: BottomHudModel,
-	todo: boolean,
-	natural: number,
-	hovered: boolean,
-	headersOnly: boolean,
-): number {
-	if (natural === 0) return 0;
-	if (headersOnly) return 1;
-	if (!todo) return natural;
-	if (model.todoPinned()) return natural;
-	return hovered ? Math.min(natural, 1 + BOTTOM_HUD_PEEK_ROWS) : 1;
-}
-
-/** Paint a half at its full width; the crop needs the half's natural height first. */
-function paintSolo(cx: PaintContext, model: BottomHudModel, node: UiNode, todo: boolean, headersOnly: boolean): Block {
-	const hovered = hoveredInside(cx, node);
-	const natural = paintHalf(cx, node, cx.width, Number.MAX_SAFE_INTEGER, hovered).rows.length;
-	return paintHalf(cx, node, cx.width, visibleRows(model, todo, natural, hovered, headersOnly), hovered);
 }
 
 /** Two halves side by side, one cell apart; hits shift to their columns. */
@@ -122,26 +115,22 @@ function paintBottomHud(node: UiNode, cx: PaintContext): Block {
 	const agentsNode = children.find(child => roleOf(child) === AGENTS_ROLE);
 	if (!todoNode && !agentsNode) return EMPTY_BLOCK;
 	const headersOnly = cx.width < BOTTOM_HUD_HEADER_MIN;
-	const stacked = cx.width < BOTTOM_HUD_SPLIT_MIN;
+	const visible = headersOnly ? 1 : Number.MAX_SAFE_INTEGER;
+	const split = model.layout() === "split" && cx.width >= BOTTOM_HUD_SPLIT_MIN;
 
-	if (stacked) {
-		const todo = todoNode ? paintSolo(cx, model, todoNode, true, headersOnly) : EMPTY_BLOCK;
-		const agents = agentsNode ? paintSolo(cx, model, agentsNode, false, headersOnly) : EMPTY_BLOCK;
+	if (!split) {
+		const todo = todoNode ? paintHalf(cx, todoNode, cx.width, visible) : EMPTY_BLOCK;
+		const agents = agentsNode ? paintHalf(cx, agentsNode, cx.width, visible) : EMPTY_BLOCK;
 		return stackHalves(todo, agents);
 	}
 
 	const half = Math.floor((cx.width - 1) / 2);
-	const paintSplit = (child: UiNode, todo: boolean): Block => {
-		const hovered = hoveredInside(cx, child);
-		const natural = paintHalf(cx, child, half, Number.MAX_SAFE_INTEGER, hovered).rows.length;
-		return paintHalf(cx, child, half, visibleRows(model, todo, natural, hovered, headersOnly), hovered);
-	};
-	const todo = todoNode ? paintSplit(todoNode, true) : EMPTY_BLOCK;
-	const agents = agentsNode ? paintSplit(agentsNode, false) : EMPTY_BLOCK;
+	const todo = todoNode ? paintHalf(cx, todoNode, half, visible) : EMPTY_BLOCK;
+	const agents = agentsNode ? paintHalf(cx, agentsNode, half, visible) : EMPTY_BLOCK;
 	// A half with nothing to show leaves the whole row to the other one.
 	if (todo.rows.length === 0 && agents.rows.length === 0) return EMPTY_BLOCK;
-	if (todo.rows.length === 0) return paintSolo(cx, model, agentsNode!, false, headersOnly);
-	if (agents.rows.length === 0) return paintSolo(cx, model, todoNode!, true, headersOnly);
+	if (todo.rows.length === 0) return paintHalf(cx, agentsNode!, cx.width, visible);
+	if (agents.rows.length === 0) return paintHalf(cx, todoNode!, cx.width, visible);
 	return joinHalves(todo, agents, cx.width);
 }
 

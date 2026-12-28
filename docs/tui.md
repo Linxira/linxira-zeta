@@ -307,6 +307,13 @@ the composer to open its Activity page. The page lists its current and recent
 actions, and an action can open the subagent transcript at the recorded entry.
 A completion percentage appears when the subagent reports an estimate.
 
+The closed-sidebar bottom HUD shows the bounded plan window above the running
+agents under the default `tui.hudLayout: stacked`. Set `tui.hudLayout: split`
+to place the plan on the left and the agents on the right with a one-cell gap;
+split falls back to stacked below 60 columns, and below 40 columns only the two
+headers draw. Hovering an agent row in the HUD or sidebar bands that row
+before a click opens its Activity page.
+
 ## Ambient mode
 
 `/ambient` is an opt-in ASCII fish tank for hosts that advertise TSP. It is off

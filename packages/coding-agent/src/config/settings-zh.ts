@@ -683,6 +683,11 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		description:
 			"终端宽度足够时显示右侧边栏（任务、子代理、MCP 健康状态，以及缓存的 git 分支/状态/最近提交）；宽度不足时自动隐藏",
 	},
+	"tui.hudLayout": {
+		label: "底部 HUD 布局",
+		description:
+			"关闭侧边栏时的底部 HUD 布局：堆叠（默认）将待办放在运行中的子代理上方；分栏将两者左右并排，终端过窄时自动退回堆叠",
+	},
 	"tui.sidebarWidgets": {
 		label: "侧边栏小组件",
 		description: "显示扩展注册的第三方侧边栏小组件",
@@ -2908,6 +2913,8 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	"display.chatStyle::reader": { label: "阅读器", description: "居中的阅读栏" },
 	"display.chatStyle::main": { label: "主栏", description: "全宽主栏,左对齐首屏" },
 	"display.chatStyle::console": { label: "控制台", description: "终端原生布局" },
+	"tui.hudLayout::stacked": { label: "堆叠", description: "待办在上，运行中的子代理在下" },
+	"tui.hudLayout::split": { label: "分栏", description: "待办在左，运行中的子代理在右；窄终端自动堆叠" },
 	"todo.midRunNudges::off": { label: "关闭", description: "运行中不提醒" },
 	"resume.recentCount::1": { label: "1" },
 	"resume.recentCount::2": { label: "2" },

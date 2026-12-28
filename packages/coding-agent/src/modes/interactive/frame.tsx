@@ -36,6 +36,7 @@ import { getKeybindings } from "../../config/keybindings/keybindings";
 import { Composer, ComposerChips, ComposerInfo } from "../../ui/composer";
 import {
 	BottomHud,
+	type BottomHudLayout,
 	DeferredCommand,
 	DeferredCommandModel,
 	EditorGap,
@@ -203,6 +204,8 @@ export class AppFrame {
 	readonly #statusLine: Signal<StatusLineView | undefined> = signal(undefined);
 	readonly #sidebar = signal<SidebarComponent | undefined>(undefined);
 	readonly #sidebarEnabled = signal(false);
+	/** `tui.hudLayout`: how the closed-sidebar bottom HUD places the plan and agents. */
+	readonly #hudLayout = signal<BottomHudLayout>("stacked");
 	/** `display.chatStyle`: how the first screen lays out. */
 	readonly #chatStyle = signal<ChatStyle>("reader");
 	/** Bumped when a non-reactive sidebar source (observer registry, MCP sets) changes. */
@@ -405,6 +408,11 @@ export class AppFrame {
 	setSidebarEnabled(enabled: boolean): void {
 		this.#sidebarEnabled.set(enabled);
 		if (enabled) this.#sidebarCollapsed.set(false);
+	}
+
+	/** `tui.hudLayout`: stack the bottom HUD's plan above agents (default) or split them side by side. */
+	setHudLayout(layout: BottomHudLayout): void {
+		this.#hudLayout.set(layout);
 	}
 
 	/** `display.chatStyle`: reader (centered), main column (left-aligned) or console; the transcript column is not bound yet. */
@@ -879,13 +887,13 @@ export class AppFrame {
 		const hud = this.hud;
 		dock.slot("pendingShell").set(() => <PendingShellRuns runs={this.pendingShellRuns} />);
 		dock.slot("pendingMessages").set(() => <QueuedMessages model={hud.queue} />);
-		// One composite HUD for the closed rail: the plan on the left, running
-		// agents on the right, both on the same row. The rail owning the plan
-		// hides both halves while it is on screen, and the start screen keeps
-		// the dock HUDs out rather than stacking them over the first screen.
-		// The agents half must never depend on `#railShown()`: a configured but
-		// session-collapsed rail is exactly when this HUD appears.
-		const bottomHud = <BottomHud todo={hud.todo} agents={hud.subagents} />;
+		// One composite HUD for the closed rail: the plan and running agents,
+		// stacked by default (`tui.hudLayout`) or split side by side. The rail
+		// owning the plan hides both halves while it is on screen, and the start
+		// screen keeps the dock HUDs out rather than stacking them over the first
+		// screen. The agents half must never depend on `#railShown()`: a
+		// configured but session-collapsed rail is exactly when this HUD appears.
+		const bottomHud = <BottomHud todo={hud.todo} agents={hud.subagents} layout={this.#hudLayout} />;
 		dock
 			.slot("bottomHud")
 			.set(() => () => (this.sidebarVisible() || this.startScreen.active() ? undefined : bottomHud));

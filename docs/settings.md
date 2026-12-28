@@ -467,6 +467,8 @@ The catalog is split into two reference pages:
 - [Models through context, compaction and memory](./settings-catalog.md)
 - [Appearance through providers, cost and spotlight](./settings-catalog-ui.md)
 
+The closed-sidebar bottom HUD layout is `tui.hudLayout` (`stacked` by default; `split` places the plan and running agents side by side), listed in the appearance catalog.
+
 ## Legacy migration
 
 `omp` migrates older config shapes automatically. None of these require action; they are listed so you know what changes you may see in `config.yml`.

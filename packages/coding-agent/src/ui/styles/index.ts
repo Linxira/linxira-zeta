@@ -76,6 +76,7 @@ import "./settings/plugin-selector";
 import "./settings/plugins";
 import "./settings/settings";
 import "./setup";
+import "./sidebar/subagents";
 import "./start-screen";
 import "./status";
 import "./tools";

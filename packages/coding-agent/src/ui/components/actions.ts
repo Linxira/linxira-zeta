@@ -30,9 +30,6 @@ export const AGENTS_AGENT_OPEN = "agents.agent.open:";
 /** Alias kept for the component contract's prefix form. */
 const AGENTS_AGENT_PREFIX = AGENTS_AGENT_OPEN;
 
-/** The closed sidebar's TODO half: a click pins or unpins its stage window. */
-export const HUD_BOTTOM_TODO_TOGGLE = "hud.bottom.todo.toggle";
-
 /** The closed sidebar's agents half: a click pins or unpins the full agent list. */
 export const HUD_BOTTOM_AGENTS_TOGGLE = "hud.bottom.agents.toggle";
 

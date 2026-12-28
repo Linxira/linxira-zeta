@@ -1,24 +1,35 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
- * The closed sidebar's bottom HUD (ADR-0207 D7): the plan on the left and the
- * running agents on the right in one composite slot. The halves split 50/50
- * with a one-cell gap, stack under 60 columns, keep only their headers under
- * 40, peek the active TODO stage on hover and pin it on a click.
+ * The closed sidebar's bottom HUD (ADR-0207 D7): the plan and the running
+ * agents in one composite slot. The default `stacked` layout puts the plan
+ * above the agents; `split` places the halves 50/50 with a one-cell gap and
+ * falls back to stacked under 60 columns. Under 40 columns only the headers
+ * draw. The plan's bounded stage window is visible without hover, and `/todo
+ * expand` opens every stage and task.
  *
  * The last case is the regression: with the rail configured but collapsed,
  * both halves must be on screen (the old `#railShown()` gate hid the agents).
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createRoot, resolveChildren, setNativeRenderingForTest, signal, type UiNode } from "@linxiraos/pi-tui";
+import {
+	type Accessor,
+	createRoot,
+	resolveChildren,
+	setNativeRenderingForTest,
+	signal,
+	type UiNode,
+} from "@linxiraos/pi-tui";
 import { type Block, paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
 import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
 import { CONSERVATIVE_EMOJI } from "@linxiraos/pi-tui/theme/contract";
 import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
-import { resetSettingsForTest, Settings } from "../../src/config/settings";
+import { resetSettingsForTest, settings, Settings } from "../../src/config/settings";
+import { ZH_OPTION_TEXTS, ZH_SETTING_TEXTS } from "../../src/config/settings-zh";
 import { SidebarComponent } from "../../src/modes/components/sidebar";
+import { cfgTuiHudLayout } from "../../src/modes/settings";
 import type { StatusLineSettings } from "../../src/modes/view-model/status-line/types";
 import type { TodoPhase } from "../../src/tools/details/todo";
-import { BottomHud, SubagentHudModel, type SubagentEntry, TodoHudModel } from "../../src/ui/dock";
+import { BottomHud, type BottomHudLayout, SubagentHudModel, type SubagentEntry, TodoHudModel } from "../../src/ui/dock";
 import { initTheme } from "../../src/ui/theme/service";
 import { createModeTerminal, type ModeTerminal } from "../helpers/mode-terminal";
 import { corpusStatusFacts } from "./status/fixture";
@@ -50,10 +61,11 @@ function paint(
 	width: number,
 	todo = todoModel(),
 	agents = agentsModel(),
+	layout: Accessor<BottomHudLayout> | BottomHudLayout = "stacked",
 ): { root: UiNode; block: Block; rows: string[] } {
 	return createRoot(dispose => {
 		try {
-			const root = resolveChildren(<BottomHud todo={todo} agents={agents} />)()[0]!;
+			const root = resolveChildren(<BottomHud todo={todo} agents={agents} layout={layout} />)()[0]!;
 			const block = paintNode(env, root, width);
 			return { root, block, rows: block.rows.map(row => stripEscapes(row)) };
 		} finally {
@@ -79,6 +91,19 @@ function todoHalf(root: UiNode): UiNode {
 	const half = root.children().find(node => node.props().role === "zeta.hud.bottom.todo");
 	if (!half) throw new Error("no TODO half");
 	return half;
+}
+
+/** One agent row node by display id. */
+function findAgent(root: UiNode, displayId: string): UiNode {
+	const found: UiNode[] = [];
+	const walk = (node: UiNode): void => {
+		const props = node.props();
+		if (node.kind === "agent" && "name" in props && props.name === displayId) found.push(node);
+		for (const child of node.children()) walk(child);
+	};
+	walk(root);
+	if (found.length !== 1) throw new Error(`expected one agent ${displayId}, got ${found.length}`);
+	return found[0]!;
 }
 
 let term: ModeTerminal | undefined;
@@ -109,90 +134,115 @@ afterEach(async () => {
 });
 
 describe("bottom HUD", () => {
-	test("splits 50/50 with a one-cell gap and both headers on one row", () => {
+	test("defaults to stacked and shows the bounded TODO window without hover", () => {
 		const { rows, block } = paint(80);
-		expect(rows.length).toBeGreaterThanOrEqual(1);
+		const text = rows.join("\n");
+		expect(text).toContain("TODO");
+		expect(text).toContain("Investigate");
+		expect(text).toContain("Read greet.ts");
+		expect(text).toContain("List callers");
+		expect(text).toContain("Trace the call");
+		expect(text).toContain("Change");
+		expect(text).not.toContain("Rename it");
+		expect(text).toContain("Subagents");
+		expect(text).toContain("Alpha");
+		expect(text).toContain("Beta");
+
+		const todoRow = rows.findIndex(row => row.includes("TODO"));
+		const agentsRow = rows.findIndex(row => row.includes("Subagents"));
+		expect(todoRow).toBeGreaterThanOrEqual(0);
+		expect(agentsRow).toBeGreaterThan(todoRow);
+		expect(rows.slice(todoRow + 1, agentsRow).some(row => row.trim() === "")).toBe(true);
+		expect(rows.some(row => row.includes("TODO") && row.includes("Subagents"))).toBe(false);
+
+		const acts = new Set(block.hits?.map(hit => hit.act));
+		expect(acts.has("agents.hub.open")).toBe(true);
+		expect(acts.has("agents.agent.open:Alpha")).toBe(true);
+		expect(acts.has("agents.agent.open:Beta")).toBe(true);
+		expect(acts.has("hud.bottom.todo.toggle")).toBe(false);
+	});
+
+	test("splits 50/50 with a one-cell gap when layout is split", () => {
+		const { rows, block } = paint(80, todoModel(), agentsModel(), "split");
 		const header = rows[0]!;
-		// The TODO half's content starts after the horizontal inset; the agents
-		// half begins at column 40 (39 cells + the one-cell gap).
 		expect(header.indexOf("TODO")).toBe(1);
 		expect(header.indexOf("Subagents")).toBe(41);
 		expect(header).toContain("List callers");
 		expect(header).toContain("2 running");
-		// Both headers and the agent rows are clickable with the canonical ids.
+		expect(rows.join("\n")).toContain("Trace the call");
+		expect(rows.join("\n")).toContain("Alpha");
 		const acts = new Set(block.hits?.map(hit => hit.act));
-		expect(acts.has("hud.bottom.todo.toggle")).toBe(true);
 		expect(acts.has("agents.hub.open")).toBe(true);
 		expect(acts.has("agents.agent.open:Alpha")).toBe(true);
 		expect(acts.has("agents.agent.open:Beta")).toBe(true);
 	});
 
-	test("stacks the halves under 60 columns", () => {
-		const { rows } = paint(55);
+	test("stacks the halves under 60 columns even with layout split", () => {
+		const { rows } = paint(55, todoModel(), agentsModel(), "split");
 		expect(rows[0]).toContain("TODO");
 		expect(rows[0]).not.toContain("Subagents");
-		expect(rows[1]).toBe("");
-		expect(rows[2]).toContain("Subagents");
-		expect(rows[2]).not.toContain("TODO");
+		const agentsRow = rows.findIndex(row => row.includes("Subagents"));
+		expect(agentsRow).toBeGreaterThan(0);
+		expect(rows.slice(1, agentsRow).some(row => row.trim() === "")).toBe(true);
+		expect(rows.join("\n")).toContain("Trace the call");
 	});
 
 	test("draws only the headers under 40 columns", () => {
-		const { rows } = paint(39);
-		expect(rows).toHaveLength(3);
-		expect(rows[0]).toContain("TODO");
-		expect(rows[2]).toContain("Subagents");
-		// The summary row is the header: stage tasks and agent rows are cropped.
-		expect(rows.join("\n")).not.toContain("Trace the call");
-		expect(rows.join("\n")).not.toContain("Read greet.ts");
-		expect(rows.join("\n")).not.toContain("Alpha");
+		for (const layout of ["stacked", "split"] as const) {
+			const { rows } = paint(39, todoModel(), agentsModel(), layout);
+			expect(rows).toHaveLength(3);
+			expect(rows[0]).toContain("TODO");
+			expect(rows[2]).toContain("Subagents");
+			const text = rows.join("\n");
+			expect(text).not.toContain("Trace the call");
+			expect(text).not.toContain("Read greet.ts");
+			expect(text).not.toContain("Alpha");
+		}
 	});
 
-	test("hover peeks the active stage and bands the half, without pinning it", () => {
-		const collapsed = paint(80);
-		expect(collapsed.rows.join("\n")).not.toContain("Trace the call");
-
+	test("bands a hovered agent row and keeps every hit", () => {
 		createRoot(dispose => {
 			try {
 				const root = resolveChildren(<BottomHud todo={todoModel()} agents={agentsModel()} />)()[0]!;
-				env.setHover({ node: todoHalf(root) });
+				const plain = paintNode(env, root, 80);
+				const plainRows = plain.rows.map(row => stripEscapes(row));
+				const alphaRow = plainRows.findIndex(row => row.includes("Alpha"));
+				const betaRow = plainRows.findIndex(row => row.includes("Beta"));
+				expect(alphaRow).toBeGreaterThanOrEqual(0);
+				expect(betaRow).toBeGreaterThan(alphaRow);
+
+				env.setHover({ node: findAgent(root, "Beta"), act: "agents.agent.open:Beta" });
 				const hovered = paintNode(env, root, 80);
-				const plain = hovered.rows.map(row => stripEscapes(row));
-				expect(plain.join("\n")).toContain("Trace the call");
-				expect(plain.join("\n")).toContain("Read greet.ts");
-				expect(hovered.rows[0]).toContain("\x1b[48;");
+				expect(hovered.rows[betaRow]).toContain("\x1b[48;");
+				expect(hovered.rows[alphaRow]).not.toContain("\x1b[48;");
+				expect(stripEscapes(hovered.rows[betaRow]!)).toBe(plainRows[betaRow]!);
+				expect(stripEscapes(hovered.rows[alphaRow]!)).toBe(plainRows[alphaRow]!);
+				const acts = new Set(hovered.hits?.map(hit => hit.act));
+				expect(acts.has("agents.hub.open")).toBe(true);
+				expect(acts.has("agents.agent.open:Alpha")).toBe(true);
+				expect(acts.has("agents.agent.open:Beta")).toBe(true);
+				expect(hovered.hits?.find(hit => hit.act === "agents.agent.open:Beta")?.row).toBe(betaRow);
+
+				env.setHover({ node: findAgent(root, "Alpha"), act: "agents.agent.open:Alpha" });
+				const other = paintNode(env, root, 80);
+				expect(other.rows[alphaRow]).toContain("\x1b[48;");
+				expect(other.rows[betaRow]).not.toContain("\x1b[48;");
+
 				env.setHover(null);
-				const cleared = paintNode(env, root, 80);
-				expect(cleared.rows.map(row => stripEscapes(row)).join("\n")).not.toContain("Trace the call");
+				expect(paintNode(env, root, 80).rows).toEqual(plain.rows);
 			} finally {
 				dispose();
 			}
 		});
 	});
 
-	test("a click pins the active stage and a second click folds it", () => {
+	test("keeps /todo expand showing every stage and task", () => {
 		const model = todoModel();
-		const agents = agentsModel();
-		createRoot(dispose => {
-			try {
-				const root = resolveChildren(<BottomHud todo={model} agents={agents} />)()[0]!;
-				const collapsed = paintNode(env, root, 80)
-					.rows.map(row => stripEscapes(row))
-					.join("\n");
-				expect(collapsed).not.toContain("Trace the call");
-				root.handlers.onAction?.("hud.bottom.todo.toggle", {} as never);
-				const pinned = paintNode(env, root, 80)
-					.rows.map(row => stripEscapes(row))
-					.join("\n");
-				expect(pinned).toContain("Trace the call");
-				root.handlers.onAction?.("hud.bottom.todo.toggle", {} as never);
-				const folded = paintNode(env, root, 80)
-					.rows.map(row => stripEscapes(row))
-					.join("\n");
-				expect(folded).not.toContain("Trace the call");
-			} finally {
-				dispose();
-			}
-		});
+		expect(paint(80, model).rows.join("\n")).not.toContain("Rename it");
+		model.expanded.set(true);
+		const text = paint(80, model).rows.join("\n");
+		expect(text).toContain("Change");
+		expect(text).toContain("Rename it");
 	});
 
 	test("routes the hub header and each agent row through the HUD model", () => {
@@ -213,7 +263,7 @@ describe("bottom HUD", () => {
 		});
 	});
 
-	test("natively folds the plan until a click pins it and peeks it as a hover card", () => {
+	test("natively renders the TODO window without a pin or hover card", () => {
 		setNativeRenderingForTest(true);
 		try {
 			createRoot(dispose => {
@@ -222,14 +272,8 @@ describe("bottom HUD", () => {
 					const half = todoHalf(root);
 					const treeNode = half.children().find(node => node.props().role === "zeta.hud.bottom.todo.tree");
 					expect(treeNode).toBeDefined();
-					expect(treeNode!.props().hidden).toBe(true);
-					expect(half.props().hovercard).toMatchObject({ k: "tree" });
-					root.handlers.onAction?.("hud.bottom.todo.toggle", {} as never);
-					const pinnedTree = todoHalf(root)
-						.children()
-						.find(node => node.props().role === "zeta.hud.bottom.todo.tree");
-					expect(pinnedTree).toBeDefined();
-					expect(pinnedTree!.props().hidden).toBeUndefined();
+					expect(treeNode!.props().hidden).toBeUndefined();
+					expect(half.props().hovercard).toBeUndefined();
 				} finally {
 					dispose();
 				}
@@ -237,6 +281,39 @@ describe("bottom HUD", () => {
 		} finally {
 			setNativeRenderingForTest(false);
 		}
+	});
+
+	test("registers tui.hudLayout (stacked default) and switches both layouts live", async () => {
+		await Settings.init({ inMemory: true, overrides: { "startup.quiet": true } });
+		expect(cfgTuiHudLayout.get(settings)).toBe("stacked");
+		expect(ZH_SETTING_TEXTS["tui.hudLayout"]?.label).toBeTruthy();
+		expect(ZH_SETTING_TEXTS["tui.hudLayout"]?.description).toBeTruthy();
+		expect(ZH_OPTION_TEXTS["tui.hudLayout::stacked"]?.label).toBeTruthy();
+		expect(ZH_OPTION_TEXTS["tui.hudLayout::split"]?.label).toBeTruthy();
+
+		const layout = signal<BottomHudLayout>("stacked");
+		createRoot(dispose => {
+			try {
+				const root = resolveChildren(<BottomHud todo={todoModel()} agents={agentsModel()} layout={layout} />)()[0]!;
+				const stacked = paintNode(env, root, 80).rows.map(row => stripEscapes(row));
+				expect(stacked.some(row => row.includes("TODO"))).toBe(true);
+				expect(stacked.some(row => row.includes("Subagents"))).toBe(true);
+				expect(stacked.some(row => row.includes("TODO") && row.includes("Subagents"))).toBe(false);
+
+				layout.set("split");
+				const split = paintNode(env, root, 80).rows.map(row => stripEscapes(row));
+				const header = split[0]!;
+				expect(header).toContain("TODO");
+				expect(header).toContain("Subagents");
+				expect(header.indexOf("TODO")).toBeLessThan(header.indexOf("Subagents"));
+
+				layout.set("stacked");
+				const back = paintNode(env, root, 80).rows.map(row => stripEscapes(row));
+				expect(back.some(row => row.includes("TODO") && row.includes("Subagents"))).toBe(false);
+			} finally {
+				dispose();
+			}
+		});
 	});
 
 	test("a collapsed sidebar shows both halves in the dock (regression)", async () => {
@@ -260,10 +337,29 @@ describe("bottom HUD", () => {
 
 		term.frame.toggleAgentPanel();
 		expect(term.frame.sidebarVisible()).toBe(false);
+		await term.waitFor(rows => rows.some(row => row.includes("TODO")) && rows.some(row => row.includes("Subagents")));
+		const screen = term.screen();
+		const todoRow = screen.findIndex(row => row.includes("TODO"));
+		const agentsRow = screen.findIndex(row => row.includes("Subagents"));
+		expect(todoRow).toBeGreaterThanOrEqual(0);
+		expect(agentsRow).toBeGreaterThan(todoRow);
+		expect(screen.some(row => row.includes("TODO") && row.includes("Subagents"))).toBe(false);
+		// The plan's bounded tree is visible without hover, above the agents in the default stacked layout.
+		expect(screen.join("\n")).toContain("Trace the call");
+		expect(screen.join("\n")).toContain("Alpha");
+
+		// `tui.hudLayout: split` switches the live HUD to side by side...
+		term.frame.setHudLayout("split");
 		await term.waitFor(rows => rows.some(row => row.includes("TODO") && row.includes("Subagents")));
-		const row = term.screen().find(line => line.includes("TODO") && line.includes("Subagents"));
-		expect(row).toBeDefined();
-		// The plan is left of the agents half on the same row.
-		expect(row!.indexOf("TODO")).toBeLessThan(row!.indexOf("Subagents"));
+		const splitRow = term.screen().find(row => row.includes("TODO") && row.includes("Subagents"))!;
+		expect(splitRow.indexOf("TODO")).toBeLessThan(splitRow.indexOf("Subagents"));
+		// ...and back to stacked.
+		term.frame.setHudLayout("stacked");
+		await term.waitFor(
+			rows =>
+				!rows.some(row => row.includes("TODO") && row.includes("Subagents")) &&
+				rows.some(row => row.includes("TODO")) &&
+				rows.some(row => row.includes("Subagents")),
+		);
 	});
 });

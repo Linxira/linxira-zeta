@@ -1,55 +1,58 @@
 /** @jsxImportSource @linxiraos/pi-tui */
 /**
- * The closed sidebar's bottom HUD (`bottomHud` slot): the plan on the left,
- * running agents on the right, in one composite row. The terminal look paints
- * the two halves 50/50 with a one-cell gap, stacks them under 60 columns and
- * keeps only their headers under 40 (`src/ui/styles/dock/bottom-hud.ts`).
+ * The closed sidebar's bottom HUD (`bottomHud` slot): the plan and running
+ * agents in one composite HUD. The terminal look stacks the plan above the
+ * agents (the default `stacked` layout) or places them 50/50 with a one-cell
+ * gap (`split`); split falls back to stacked under 60 columns and only headers
+ * draw under 40 (`src/ui/styles/dock/bottom-hud.ts`).
  *
- * - Left, `zeta.hud.bottom.todo`: the plan as a summary, `TODO 2/5 · current
- *   task`, over the dock's stage window (`todoWindow`). Folded it is the
- *   summary row; the pointer peeks the active stage's tasks without replaying
- *   the transcript, and a click pins the window open. A short terminal folds
- *   the plan into the status row instead (`TodoHudModel.compact`).
- * - Right, `zeta.hud.bottom.agents`: `Subagents · 2 running` over one row per
- *   running agent (the dock's agent tree). Folded it lists three; a click on
- *   the half pins the whole list. The header sends `agents.hub.open`; a row
- *   sends `agents.agent.open:<id>`.
+ * - Left/top, `zeta.hud.bottom.todo`: the summary row, `TODO 2/5 · current
+ *   task`, over the dock's bounded stage window (`todoWindow`). The full
+ *   window is always visible: the active stage's tasks (at most five with a
+ *   summary row), following stage titles and `… n more stages`; `/todo
+ *   expand` opens every stage and task. A short terminal folds the plan into
+ *   the status row instead (`TodoHudModel.compact`).
+ * - Right/bottom, `zeta.hud.bottom.agents`: `Subagents · 2 running` over one
+ *   row per running agent (the dock's agent tree). Folded it lists three; a
+ *   click on the half pins the whole list. The header sends `agents.hub.open`;
+ *   a row sends `agents.agent.open:<id>`.
  *
  * Both halves are ordinary `col` children with standard `row`/`tree`/`agent`
  * nodes, so TSP renders the same tree and loses nothing.
  */
-import { type JSXNode, nativeRendering, signal } from "@linxiraos/pi-tui";
-import type { TspPropNode } from "@linxiraos/pi-wire";
+import { type Accessor, type JSXNode, signal } from "@linxiraos/pi-tui";
 import { M } from "../../i18n";
-import {
-	AGENTS_HUB_OPEN,
-	agentOpenAction,
-	HUD_BOTTOM_AGENTS_TOGGLE,
-	HUD_BOTTOM_TODO_TOGGLE,
-	parseAgentAction,
-} from "../components/actions";
+import { AGENTS_HUB_OPEN, agentOpenAction, HUD_BOTTOM_AGENTS_TOGGLE, parseAgentAction } from "../components/actions";
 import { type SubagentHudModel, subagentLayout } from "./subagents";
 import { nextTodo, type TodoHudModel, todoTreeNodes } from "./todo";
 import "../styles/dock";
 
-/** The composite HUD's state: both source models plus one fold pin per half. */
+/** How the closed-sidebar bottom HUD places the plan and the running agents. */
+export type BottomHudLayout = "stacked" | "split";
+
+/** Props of {@link BottomHud}. */
+export interface BottomHudProps {
+	readonly todo: TodoHudModel;
+	readonly agents: SubagentHudModel;
+	/** `tui.hudLayout`: stacked (default) or split; an accessor updates live. */
+	readonly layout?: Accessor<BottomHudLayout> | BottomHudLayout;
+}
+
+/** The composite HUD's state: both source models and the layout. */
 export class BottomHudModel {
 	/** The plan's half. */
 	readonly todo: TodoHudModel;
 	/** The agents' half. */
 	readonly agents: SubagentHudModel;
-	/** A click on the TODO half pins its stage window open. */
-	readonly todoPinned = signal(false);
+	/** The current `tui.hudLayout`: stacked (default) or side-by-side split. */
+	readonly layout: Accessor<BottomHudLayout>;
 	/** A click on the agents half pins the whole agent list. */
 	readonly agentsPinned = signal(false);
 
-	constructor(todo: TodoHudModel, agents: SubagentHudModel) {
+	constructor(todo: TodoHudModel, agents: SubagentHudModel, layout: Accessor<BottomHudLayout> = () => "stacked") {
 		this.todo = todo;
 		this.agents = agents;
-	}
-
-	toggleTodo(): void {
-		this.todoPinned.update(pinned => !pinned);
+		this.layout = layout;
 	}
 
 	toggleAgents(): void {
@@ -57,25 +60,18 @@ export class BottomHudModel {
 	}
 }
 
-/** The plan's half: the summary row over the stage window the composite crops. */
+/** The plan's half: the summary row over the always-visible stage window. */
 function TodoHalf(model: BottomHudModel): JSXNode {
 	return () => {
 		const view = model.todo.window();
 		if (!view || model.todo.compact()) return undefined;
 		const next = nextTodo(view.phases);
 		const owner = model.todo.ownerLabel();
-		const native = nativeRendering();
-		const pinned = model.todoPinned();
-		// The terminal look crops its own painted rows for the peek; a native host
-		// folds the tree and shows the same window on the half's hover card.
-		const peek: TspPropNode | undefined = native ? { k: "tree", p: { nodes: todoTreeNodes(view) } } : undefined;
 		return (
 			<col
 				key="todo"
 				role="zeta.hud.bottom.todo"
-				actions={{ click: HUD_BOTTOM_TODO_TOGGLE }}
 				title={next ? `${view.closed}/${view.total} ${next.content}` : `${view.closed}/${view.total}`}
-				hovercard={peek}
 			>
 				<row key="header" role="zeta.hud.bottom.todo.header" gap="xs" align="center">
 					<text key="title" spans={[{ t: "TODO", s: "accent strong" }]} wrap="none" />
@@ -91,12 +87,7 @@ function TodoHalf(model: BottomHudModel): JSXNode {
 						/>
 					)}
 				</row>
-				<tree
-					key="tree"
-					role="zeta.hud.bottom.todo.tree"
-					hidden={native && !pinned ? true : undefined}
-					nodes={todoTreeNodes(view)}
-				/>
+				<tree key="tree" role="zeta.hud.bottom.todo.tree" nodes={todoTreeNodes(view)} />
 			</col>
 		);
 	};
@@ -151,8 +142,10 @@ function AgentsHalf(model: BottomHudModel): JSXNode {
 }
 
 /** See the module docs. */
-export function BottomHud(props: { readonly todo: TodoHudModel; readonly agents: SubagentHudModel }): JSXNode {
-	const model = new BottomHudModel(props.todo, props.agents);
+export function BottomHud(props: BottomHudProps): JSXNode {
+	const layout = props.layout;
+	const layoutAccessor: Accessor<BottomHudLayout> = typeof layout === "function" ? layout : () => layout ?? "stacked";
+	const model = new BottomHudModel(props.todo, props.agents, layoutAccessor);
 	const todo = TodoHalf(model);
 	const agents = AgentsHalf(model);
 	return () => (
@@ -166,8 +159,7 @@ export function BottomHud(props: { readonly todo: TodoHudModel; readonly agents:
 					else props.agents.onOpenAgent?.(target.agentId);
 					return;
 				}
-				if (act === HUD_BOTTOM_TODO_TOGGLE) model.toggleTodo();
-				else if (act === HUD_BOTTOM_AGENTS_TOGGLE) model.toggleAgents();
+				if (act === HUD_BOTTOM_AGENTS_TOGGLE) model.toggleAgents();
 			}}
 		>
 			{todo}

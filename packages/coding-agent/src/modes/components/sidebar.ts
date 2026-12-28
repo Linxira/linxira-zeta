@@ -31,6 +31,7 @@ import { cfgTuiSidebarWidgets } from "../settings";
 import { cfgTaskShowResolvedModelBadge } from "../../task/settings";
 import { btwQueueBadge, btwQueueUnread } from "../view-model/overlays/btw-queue-badge";
 import type { SidebarGitSnapshot } from "./sidebar-git";
+import "../../ui/styles/sidebar/subagents";
 
 /** Fixed sidebar width in columns (v1: no drag resize). */
 export const SIDEBAR_WIDTH = 36;

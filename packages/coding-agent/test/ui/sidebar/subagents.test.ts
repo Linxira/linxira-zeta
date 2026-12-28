@@ -6,6 +6,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { UiNode } from "@linxiraos/pi-tui";
+import { paintNode, staticEnvironment } from "@linxiraos/pi-tui/term/paint";
+import { stripEscapes } from "@linxiraos/pi-tui/text/ansi";
+import { loadThemeSync } from "@linxiraos/pi-tui/theme/loader";
 import type { TspAgentProps, TspText } from "@linxiraos/pi-wire";
 import { resetSettingsForTest, Settings } from "../../../src/config/settings";
 import { SidebarComponent } from "../../../src/modes/components/sidebar";
@@ -101,5 +104,42 @@ describe("sidebar subagent panel", () => {
 		expect(row.name).not.toBe("Subagent #0");
 		expect(row.status).toBe("running");
 		expect(labelText(row.task!)).toContain("assembling final report");
+	});
+
+	it("bands a subagent row under the pointer without losing its hits", () => {
+		const sidebar = new SidebarComponent({
+			session: { getTodoPhases: () => [] },
+			subagents: () => [...sessions],
+			openSubagents: () => {},
+			openSubagentActivity: () => {},
+		});
+		const root = sidebar.build(CONTEXT);
+		expect(root).not.toBeNull();
+		const env = staticEnvironment(loadThemeSync("dark"));
+		const plain = paintNode(env, root!, 36);
+		const hits = plain.hits ?? [];
+		const itemHit = hits.find(hit => hit.act === "agents.agent.open:012000");
+		const hubHit = hits.find(hit => hit.act === "agents.hub.open");
+		expect(itemHit).toBeDefined();
+		expect(hubHit).toBeDefined();
+		const itemRow = itemHit!.row;
+		const hubRow = hubHit!.row;
+		const plainItem = stripEscapes(plain.rows[itemRow]!);
+		const plainHub = stripEscapes(plain.rows[hubRow]!);
+		expect(plainItem).toContain("012000");
+
+		const item = findAll(root!, "zeta.sidebar.subagents.item")[0]!;
+		env.setHover({ node: item, act: itemHit!.act });
+		const hovered = paintNode(env, root!, 36);
+		expect(hovered.rows[itemRow]).toContain("\x1b[48;");
+		expect(hovered.rows[hubRow]).not.toContain("\x1b[48;");
+		expect(stripEscapes(hovered.rows[itemRow]!)).toBe(plainItem);
+		expect(stripEscapes(hovered.rows[hubRow]!)).toBe(plainHub);
+		const acts = new Set(hovered.hits?.map(hit => hit.act));
+		expect(acts.has("agents.agent.open:012000")).toBe(true);
+		expect(acts.has("agents.hub.open")).toBe(true);
+
+		env.setHover(null);
+		expect(paintNode(env, root!, 36).rows).toEqual(plain.rows);
 	});
 });

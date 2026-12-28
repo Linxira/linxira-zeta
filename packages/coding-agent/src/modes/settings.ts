@@ -1723,6 +1723,28 @@ export const cfgTuiSidebar = register({
 });
 
 /**
+ * Layout of the closed-sidebar bottom HUD. `stacked` puts the plan above the
+ * running agents (the default); `split` places them side by side.
+ */
+export const cfgTuiHudLayout = register({
+	id: "tui.hudLayout",
+	type: "enum",
+	values: ["stacked", "split"] as const,
+	default: "stacked",
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Bottom HUD Layout",
+		description:
+			"Closed-sidebar bottom HUD layout: stacked puts the plan above running agents (default); split places them side by side, falling back to stacked on narrow terminals",
+		options: [
+			{ value: "stacked", label: "Stacked", description: "Plan above running agents" },
+			{ value: "split", label: "Split", description: "Plan left, running agents right; stacks on narrow terminals" },
+		],
+	},
+});
+
+/**
  * Third-party sidebar widgets registered by extensions. Off by default: the
  * widgets come from user-installed code, so they stay opt-in.
  */
