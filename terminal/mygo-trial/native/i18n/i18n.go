@@ -226,6 +226,7 @@ const (
 	SettingsLoading                    Key = "settings.loading"
 	SettingsRPCNotReady                Key = "settings.rpcNotReady"
 	SettingsInvalidNumber              Key = "settings.invalidNumber"
+	SettingsInvalidRange               Key = "settings.invalidRange"
 	SettingsLanguage                   Key = "settings.language"
 	SettingsLanguageDescription        Key = "settings.languageDescription"
 	SettingsLanguageEn                 Key = "settings.languageEn"
@@ -274,6 +275,10 @@ const (
 	SettingsAddMenuDelayDesc           Key = "settings.addMenuDelayDesc"
 	SettingsShellPath                  Key = "settings.shellPath"
 	SettingsShellPathDesc              Key = "settings.shellPathDesc"
+	SettingsFontFamily                 Key = "settings.fontFamily"
+	SettingsFontFamilyDesc             Key = "settings.fontFamilyDesc"
+	SettingsFontSize                   Key = "settings.fontSize"
+	SettingsFontSizeDesc               Key = "settings.fontSizeDesc"
 	SettingsScrollback                 Key = "settings.scrollback"
 	SettingsScrollbackDesc             Key = "settings.scrollbackDesc"
 	SettingsCopyOnSelect               Key = "settings.copyOnSelect"
@@ -437,10 +442,18 @@ const (
 	ProcessSummaryFormat    Key = "process.summaryFormat"
 
 	// Preview fallback.
-	PreviewRemoteTitle  Key = "preview.remoteTitle"
-	PreviewRemoteHint   Key = "preview.remoteHint"
-	PreviewCannotOpen   Key = "preview.cannotPreview"
-	PreviewParentFolder Key = "preview.parentFolder"
+	PreviewRemoteTitle        Key = "preview.remoteTitle"
+	PreviewRemoteHint         Key = "preview.remoteHint"
+	PreviewCannotOpen         Key = "preview.cannotPreview"
+	PreviewParentFolder       Key = "preview.parentFolder"
+	PreviewPDFUnavailable     Key = "preview.pdfUnavailable"
+	PreviewPDFUnavailableHint Key = "preview.pdfUnavailableHint"
+	PreviewPDFTooLarge        Key = "preview.pdfTooLarge"
+	PreviewPDFEncrypted       Key = "preview.pdfEncrypted"
+	PreviewPDFInvalid         Key = "preview.pdfInvalid"
+	PreviewPDFCorrupt         Key = "preview.pdfCorrupt"
+	PreviewPDFNotRegular      Key = "preview.pdfNotRegular"
+	PreviewPDFOpenFailed      Key = "preview.pdfOpenFailed"
 
 	// TSP detached pages and surface chrome.
 	TspPage               Key = "tsp.page"
@@ -661,6 +674,7 @@ var catalog = map[string]map[Key]string{
 		SettingsLoading:                    "Loading settings…",
 		SettingsRPCNotReady:                "The Terminal service is not ready",
 		SettingsInvalidNumber:              "Invalid number for %s",
+		SettingsInvalidRange:               "Invalid value for %s (must be between %s and %s)",
 		SettingsLanguage:                   "Language",
 		SettingsLanguageDescription:        "Language for the whole application; running agent sessions are switched at the same time.",
 		SettingsLanguageEn:                 "English",
@@ -709,6 +723,10 @@ var catalog = map[string]map[Key]string{
 		SettingsAddMenuDelayDesc:           "Milliseconds the pointer rests on + before the add menu opens (0 opens it immediately).",
 		SettingsShellPath:                  "Default shell",
 		SettingsShellPathDesc:              "Program started in new terminal tabs. Leave empty to detect Nushell, then PowerShell 7+ on Windows.",
+		SettingsFontFamily:                 "Terminal font",
+		SettingsFontFamilyDesc:             "Monospace font family for terminal text. Leave empty to use the system monospace font.",
+		SettingsFontSize:                   "Font size",
+		SettingsFontSizeDesc:               "Terminal text size in points (4–64, default 12).",
 		SettingsScrollback:                 "Scrollback lines",
 		SettingsScrollbackDesc:             "Number of terminal lines kept in scrollback history.",
 		SettingsCopyOnSelect:               "Copy on select",
@@ -865,10 +883,18 @@ var catalog = map[string]map[Key]string{
 		ProcessEndFailed:        "Could not end process: %s",
 		ProcessSummaryFormat:    "%d processes · CPU %.0f%% · Memory %.1f GB",
 
-		PreviewRemoteTitle:  "Remote preview",
-		PreviewRemoteHint:   "Open remote files in the connected terminal or IDE.",
-		PreviewCannotOpen:   "Cannot preview file",
-		PreviewParentFolder: "Parent folder",
+		PreviewRemoteTitle:        "Remote preview",
+		PreviewRemoteHint:         "Open remote files in the connected terminal or IDE.",
+		PreviewCannotOpen:         "Cannot preview file",
+		PreviewParentFolder:       "Parent folder",
+		PreviewPDFUnavailable:     "PDF preview is unavailable in this environment.",
+		PreviewPDFUnavailableHint: "The native PDF viewer requires the system WebView.",
+		PreviewPDFTooLarge:        "This PDF is too large to preview.",
+		PreviewPDFEncrypted:       "This PDF is password-protected and cannot be previewed.",
+		PreviewPDFInvalid:         "This file is not a valid PDF.",
+		PreviewPDFCorrupt:         "This PDF appears to be corrupted.",
+		PreviewPDFNotRegular:      "Only local regular PDF files can be previewed.",
+		PreviewPDFOpenFailed:      "This PDF could not be opened.",
 
 		TspPage:               "TSP page",
 		TspPages:              "Terminal program pages",
@@ -1086,6 +1112,7 @@ var catalog = map[string]map[Key]string{
 		SettingsLoading:                    "正在加载设置…",
 		SettingsRPCNotReady:                "Terminal 服务尚未就绪",
 		SettingsInvalidNumber:              "%s 的数值无效",
+		SettingsInvalidRange:               "%s 的值无效（必须在 %s 到 %s 之间）",
 		SettingsLanguage:                   "语言",
 		SettingsLanguageDescription:        "整个应用的语言；正在运行的代理会话会同时切换。",
 		SettingsLanguageEn:                 "英文",
@@ -1134,6 +1161,10 @@ var catalog = map[string]map[Key]string{
 		SettingsAddMenuDelayDesc:           "指针在 + 上停留多少毫秒后展开新建菜单（0 表示立即展开）。",
 		SettingsShellPath:                  "默认 Shell",
 		SettingsShellPathDesc:              "新建终端标签页时启动的程序；留空则自动检测 Nushell，在 Windows 上随后检测 PowerShell 7+。",
+		SettingsFontFamily:                 "终端字体",
+		SettingsFontFamilyDesc:             "终端文本使用的等宽字体；留空则使用系统等宽字体。",
+		SettingsFontSize:                   "字体大小",
+		SettingsFontSizeDesc:               "终端文本字号（4–64，默认 12）。",
 		SettingsScrollback:                 "回滚行数",
 		SettingsScrollbackDesc:             "终端历史中保留的行数。",
 		SettingsCopyOnSelect:               "选中即复制",
@@ -1290,10 +1321,18 @@ var catalog = map[string]map[Key]string{
 		ProcessEndFailed:        "无法结束进程：%s",
 		ProcessSummaryFormat:    "%d 个进程 · CPU %.0f%% · 内存 %.1f GB",
 
-		PreviewRemoteTitle:  "远程预览",
-		PreviewRemoteHint:   "请在已连接的终端或 IDE 中打开远程文件。",
-		PreviewCannotOpen:   "无法预览文件",
-		PreviewParentFolder: "上级文件夹",
+		PreviewRemoteTitle:        "远程预览",
+		PreviewRemoteHint:         "请在已连接的终端或 IDE 中打开远程文件。",
+		PreviewCannotOpen:         "无法预览文件",
+		PreviewParentFolder:       "上级文件夹",
+		PreviewPDFUnavailable:     "当前环境无法预览 PDF。",
+		PreviewPDFUnavailableHint: "原生 PDF 查看器需要系统 WebView。",
+		PreviewPDFTooLarge:        "此 PDF 过大，无法预览。",
+		PreviewPDFEncrypted:       "此 PDF 已加密，无法预览。",
+		PreviewPDFInvalid:         "此文件不是有效的 PDF。",
+		PreviewPDFCorrupt:         "此 PDF 似乎已损坏。",
+		PreviewPDFNotRegular:      "仅可预览本地常规 PDF 文件。",
+		PreviewPDFOpenFailed:      "无法打开此 PDF。",
 
 		TspPage:               "TSP 页面",
 		TspPages:              "终端程序页面",

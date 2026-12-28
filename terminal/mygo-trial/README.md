@@ -160,3 +160,32 @@ otherwise it downloads the pinned GitHub release asset into
 packaging without a verified library. On non-Windows the library is marked
 executable alongside the host, any staged local tool binaries, and `dist/bin/`
 binaries.
+
+## Knowledge Base (LKB)
+
+The Knowledge Base block (`view: "knowledgebase"`) is a read-only client for
+an external Linxira Knowledge Base HTTP server. Open it from the add panel or
+the `view.knowledgebase` command palette entry; it probes `GET /openapi.json`,
+requires the public read endpoints (`GET /api/v1/spaces`,
+`GET /api/v1/pages`, `GET /api/v1/pages/{space}/{slug}`,
+`POST /api/v1/query`), and fails closed without a local index when they are
+missing. The query view supports Search (`mode: "search"`) and Answer
+(`mode: "answer"`), space/language selectors, result/citation display
+(`degraded`, `confidence`, `knowledge_as_of`, `mode`), and a wiki page reader
+that renders Markdown with the native component. It never sends write,
+delete or admin requests and never caches results across blocks or users.
+
+Configuration is env-only:
+
+- `LKB_URL` selects the server (default `http://127.0.0.1:7331`, which works
+  out of the box with `lkb serve` solo mode).
+- `LKB_TOKEN`, then `LKB_API_TOKEN`, supplies an optional Bearer token for
+  team/enterprise read access.
+
+The token is sent only in the `Authorization: Bearer` header, is held in
+memory for this view, and is never written to block metadata, settings,
+URLs, logs or error text. The client sends a unique `X-Request-Id` per
+request and enforces bounded timeouts and response size. `external_session_id`
+is not sent because LKB's read-only `/api/v1/query` contract has no such
+field; binding it is a separate `kb.write` endpoint that this read-only view
+does not call.

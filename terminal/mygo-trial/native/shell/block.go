@@ -35,6 +35,12 @@ const (
 
 	defaultTermScrollback = 2000
 	maxTermScrollback     = 50000
+
+	// Terminal font size mirrors the React fontSizeAtom: default 12,
+	// accepted range 4..64, anything else falls back to 12.
+	defaultTermFontSize = 12
+	minTermFontSize     = 4
+	maxTermFontSize     = 64
 )
 
 type termSize struct {
@@ -158,6 +164,10 @@ type termBlockResolved struct {
 	DisableInlineImages bool
 	CopyOnSelect        bool
 	Connection          string
+	FontFamily          string
+	FontSize            float32
+	Cursor              term.CursorStyle
+	CursorBlink         bool
 }
 
 type appTermConfigState struct {
@@ -416,7 +426,174 @@ func resolveTermBlockOptions(settings map[string]any, connections map[string]map
 		DisableInlineImages: resolveTermDisableInlineImages(settings, connections, block),
 		CopyOnSelect:        resolveTermCopyOnSelect(settings),
 		Connection:          blockConnectionName(block),
+		FontFamily:          resolveTermFontFamily(settings, connections, block),
+		FontSize:            resolveTermFontSize(settings, connections, block),
+		Cursor:              resolveTermCursor(settings, connections, block),
+		CursorBlink:         resolveTermCursorBlink(settings, connections, block),
 	}
+}
+
+// resolveTermConfigOverride mirrors React's getOverrideConfigAtom chain:
+// block meta, then connection config, then global setting, skipping null.
+func resolveTermConfigOverride(settings map[string]any, connections map[string]map[string]any, block *wavesrv.Block, key string) (any, bool) {
+	if block != nil && block.Meta != nil {
+		if value, ok := block.Meta[key]; ok && value != nil {
+			return value, true
+		}
+	}
+	if conn := blockConnectionName(block); conn != "" && connections != nil {
+		if connConfig := connections[conn]; connConfig != nil {
+			if value, ok := connConfig[key]; ok && value != nil {
+				return value, true
+			}
+		}
+	}
+	if settings != nil {
+		if value, ok := settings[key]; ok && value != nil {
+			return value, true
+		}
+	}
+	return nil, false
+}
+
+func nonEmptyFontFamily(raw any) (string, bool) {
+	text, ok := raw.(string)
+	if !ok {
+		return "", false
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", false
+	}
+	return text, true
+}
+
+// resolveTermFontFamily matches React's resolveTermFontFamily(settings,
+// connection): a non-empty global setting wins, then a non-empty connection
+// value; otherwise empty lets MyGo use the system monospace font. React has
+// no block meta override for term:fontfamily.
+func resolveTermFontFamily(settings map[string]any, connections map[string]map[string]any, block *wavesrv.Block) string {
+	if settings != nil {
+		if family, ok := nonEmptyFontFamily(settings["term:fontfamily"]); ok {
+			return family
+		}
+	}
+	if conn := blockConnectionName(block); conn != "" && connections != nil {
+		if connConfig := connections[conn]; connConfig != nil {
+			if family, ok := nonEmptyFontFamily(connConfig["term:fontfamily"]); ok {
+				return family
+			}
+		}
+	}
+	return ""
+}
+
+// resolveTermFontSize mirrors React's fontSizeAtom: block meta, then
+// connection config, then the global setting, default 12. A selected value
+// that is not a finite number in 4..64 falls back to 12 instead of falling
+// through to a lower-precedence source.
+func resolveTermFontSize(settings map[string]any, connections map[string]map[string]any, block *wavesrv.Block) float32 {
+	raw, ok := resolveTermConfigOverride(settings, connections, block, "term:fontsize")
+	if !ok {
+		return defaultTermFontSize
+	}
+	value, ok := termNumberValue(raw)
+	if !ok || value < minTermFontSize || value > maxTermFontSize {
+		return defaultTermFontSize
+	}
+	return float32(value)
+}
+
+// resolveTermCursor mirrors React's normalizeCursorStyle over the override
+// chain: only "bar" and "underline" are honored; everything else is block.
+func resolveTermCursor(settings map[string]any, connections map[string]map[string]any, block *wavesrv.Block) term.CursorStyle {
+	raw, ok := resolveTermConfigOverride(settings, connections, block, "term:cursor")
+	if !ok {
+		return term.CursorBlock
+	}
+	text, ok := raw.(string)
+	if !ok {
+		return term.CursorBlock
+	}
+	switch strings.TrimSpace(text) {
+	case "bar":
+		return term.CursorBar
+	case "underline":
+		return term.CursorUnderline
+	default:
+		return term.CursorBlock
+	}
+}
+
+// resolveTermCursorBlink follows React's override chain and default false.
+func resolveTermCursorBlink(settings map[string]any, connections map[string]map[string]any, block *wavesrv.Block) bool {
+	raw, ok := resolveTermConfigOverride(settings, connections, block, "term:cursorblink")
+	if !ok {
+		return false
+	}
+	value, _ := termBoolValue(raw)
+	return value
+}
+
+func termFontFromResolved(options termBlockResolved) term.Font {
+	return term.Font{Family: options.FontFamily, Size: options.FontSize}
+}
+
+// termBlockNeedsReset reports whether changed options require rebuilding the
+// terminal view. MyGo applies scrollback, inline-image limits and its cursor
+// shape/blink only at creation (the pinned plugin exports no live cursor
+// setter); font and copy-on-select update in place.
+func termBlockNeedsReset(used, next termBlockResolved) bool {
+	return used.Scrollback != next.Scrollback ||
+		used.DisableInlineImages != next.DisableInlineImages ||
+		used.Connection != next.Connection ||
+		used.Cursor != next.Cursor ||
+		used.CursorBlink != next.CursorBlink
+}
+
+// applyLiveTermBlockOptions updates font and copy-on-select on an existing
+// terminal in place, keeping the view, connection, PTY session and
+// scrollback. It returns whether any live option changed.
+func (a *App) applyLiveTermBlockOptions(blockID string, tb *term.Block, next termBlockResolved) bool {
+	if tb == nil || blockID == "" {
+		return false
+	}
+	state := a.termConfigState()
+	state.mu.Lock()
+	used, ok := state.blockOptions[blockID]
+	if !ok {
+		state.mu.Unlock()
+		return false
+	}
+	fontChanged := used.FontFamily != next.FontFamily || used.FontSize != next.FontSize
+	copyChanged := used.CopyOnSelect != next.CopyOnSelect
+	state.mu.Unlock()
+	if !fontChanged && !copyChanged {
+		return false
+	}
+	if fontChanged {
+		tb.SetFont(termFontFromResolved(next))
+	}
+	if copyChanged {
+		tb.SetCopyOnSelect(next.CopyOnSelect)
+	}
+	state.mu.Lock()
+	if current, ok := state.blockOptions[blockID]; ok {
+		current.FontFamily = next.FontFamily
+		current.FontSize = next.FontSize
+		current.CopyOnSelect = next.CopyOnSelect
+		state.blockOptions[blockID] = current
+	}
+	state.mu.Unlock()
+	return true
+}
+
+func (a *App) termBlockOptions(blockID string) (termBlockResolved, bool) {
+	state := a.termConfigState()
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	options, ok := state.blockOptions[blockID]
+	return options, ok
 }
 
 func (a *App) termConfigSnapshot() (map[string]any, map[string]map[string]any) {
@@ -542,14 +719,55 @@ func windowHidden() bool {
 	return ui.Untrack(func() bool { return c.WindowHidden().Get() })
 }
 
-// applyTermConfig updates live hosts (reduce-motion) and asks stale terminal
-// blocks to rebuild when creation-time options changed.
+// syncSavedTermSettings merges settings saved from the native Settings sheet
+// into the terminal config cache so existing blocks update immediately instead
+// of waiting for the next wavesrv config event.
+func (a *App) syncSavedTermSettings(updates map[string]any) {
+	if len(updates) == 0 {
+		return
+	}
+	relevant := false
+	state := a.termConfigState()
+	state.mu.Lock()
+	next := make(map[string]any, len(state.settings)+len(updates))
+	for key, value := range state.settings {
+		next[key] = value
+	}
+	for key, value := range updates {
+		next[key] = value
+		if strings.HasPrefix(key, "term:") || key == "window:reducedmotion" {
+			relevant = true
+		}
+	}
+	state.settings = next
+	state.mu.Unlock()
+	if relevant {
+		a.applyTermConfig()
+	}
+}
+
+// applyTermConfig updates live hosts (reduce-motion), applies live-updatable
+// terminal options (font and copy-on-select) in place, and asks terminal
+// blocks to rebuild only when creation-time options changed.
 func (a *App) applyTermConfig() {
-	settings, _ := a.termConfigSnapshot()
+	settings, connections := a.termConfigSnapshot()
 	reduce := resolveTermReduceMotion(settings, desktopReduceMotion())
 	for _, host := range a.tspHosts {
 		if host != nil {
 			host.SetReduceMotion(reduce)
+		}
+	}
+	if snap := a.currentSnapshot(); snap != nil {
+		for id, block := range snap.Blocks {
+			if block == nil {
+				continue
+			}
+			if view, _ := block.Meta["view"].(string); view != "term" {
+				continue
+			}
+			if tb := a.termBlocks[id]; tb != nil {
+				a.applyLiveTermBlockOptions(id, tb, resolveTermBlockOptions(settings, connections, block))
+			}
 		}
 	}
 	if a.Snapshot != nil && a.hasStaleTermBlockOptions() {
@@ -1039,9 +1257,12 @@ func (a *App) ensureTerminal(snap *wavesrv.Snapshot, block *wavesrv.Block) (*ter
 	a.loadTermConfigSync(snap)
 	resolved := a.resolveTermBlock(block)
 	if b := a.termBlocks[block.OID]; b != nil {
-		if a.termBlockOptionsStale(block.OID, resolved) {
+		if used, ok := a.termBlockOptions(block.OID); ok && used != resolved && termBlockNeedsReset(used, resolved) {
 			a.resetTerminalBlock(block.OID)
 		} else {
+			if ok {
+				a.applyLiveTermBlockOptions(block.OID, b, resolved)
+			}
 			a.termTabs[block.OID] = snap.TabID
 			a.maybeResyncTerminal(block.OID, snap.TabID)
 			return b, a.tspHosts[block.OID], a.tspSnaps[block.OID], nil
@@ -1066,6 +1287,9 @@ func (a *App) ensureTerminal(snap *wavesrv.Snapshot, block *wavesrv.Block) (*ter
 	var tb *term.Block
 	tb, err = term.NewBlock(term.BlockOptions{
 		Conn:                conn,
+		Font:                termFontFromResolved(resolved),
+		Cursor:              resolved.Cursor,
+		CursorBlink:         resolved.CursorBlink,
 		Scrollback:          resolved.Scrollback,
 		DisableInlineImages: resolved.DisableInlineImages,
 		CopyOnSelect:        resolved.CopyOnSelect,
@@ -1506,34 +1730,88 @@ func (a *App) pasteIntoTerminal(tb *term.Block) {
 }
 
 type connectionChoice struct {
-	Value string
-	Label string
+	Value  string
+	Label  string
+	Detail string
+	Status string
+	Tone   theme.Tone
 }
 
 func (a *App) connectionChoices() []connectionChoice {
 	_, connections := a.termConfigSnapshot()
 	choices := []connectionChoice{{Value: "", Label: a.t(i18n.TerminalConnectionLocal)}}
-	names := make([]string, 0, len(connections))
+	var profiles []sshConnProfile
+	if a.sshConnProfiles != nil {
+		profiles = a.sshConnProfiles.Peek()
+	}
+	profileByName := make(map[string]sshConnProfile, len(profiles))
+	for _, profile := range profiles {
+		if name := strings.TrimSpace(profile.Name); name != "" {
+			profileByName[name] = profile
+		}
+	}
+	seen := make(map[string]bool, len(connections)+len(profiles))
+	names := make([]string, 0, len(connections)+len(profiles))
 	for name, cfg := range connections {
 		trimmed := strings.TrimSpace(name)
 		if trimmed == "" {
 			continue
 		}
+		seen[trimmed] = true
 		if hidden, _ := termBoolValue(cfg["display:hidden"]); hidden {
 			continue
 		}
+		names = append(names, trimmed)
+	}
+	// OpenSSH config hosts and other backend-known connections join the list
+	// without overriding connections.json rows or hidden entries.
+	for _, profile := range profiles {
+		name := strings.TrimSpace(profile.Name)
+		if name == "" || seen[name] || profile.Hidden || sshConnIsExcludedName(name) {
+			continue
+		}
+		seen[name] = true
 		names = append(names, name)
 	}
+	orderFor := func(name string) float64 {
+		if cfg := connections[name]; cfg != nil {
+			if value, ok := termNumberValue(cfg["display:order"]); ok {
+				return value
+			}
+		}
+		if profile, ok := profileByName[name]; ok {
+			return sshConnOrderValue(profile.Raw)
+		}
+		return 0
+	}
 	sort.Slice(names, func(i, j int) bool {
-		oi, _ := termNumberValue(connections[names[i]]["display:order"])
-		oj, _ := termNumberValue(connections[names[j]]["display:order"])
+		oi, oj := orderFor(names[i]), orderFor(names[j])
 		if oi != oj {
 			return oi < oj
 		}
 		return names[i] < names[j]
 	})
 	for _, name := range names {
-		choices = append(choices, connectionChoice{Value: name, Label: name})
+		choice := connectionChoice{Value: name, Label: name}
+		profile, hasProfile := profileByName[name]
+		if hasProfile {
+			if profile.OpenSSH {
+				choice.Detail = a.t(i18n.SSHConnOpenSSHConfig)
+			} else {
+				choice.Detail = sshConnTargetSummary(profile)
+			}
+			if text, tone := a.sshConnStatusText(profile); text != "" {
+				choice.Status = text
+				choice.Tone = tone
+			}
+		} else if cfg := connections[name]; cfg != nil {
+			choice.Detail = sshConnTargetSummary(sshConnProfile{
+				Host: sshConnConfigString(cfg, "ssh:hostname"),
+				User: sshConnConfigString(cfg, "ssh:user"),
+				Port: sshConnConfigString(cfg, "ssh:port"),
+			})
+		}
+		choices = append(choices, choice)
 	}
 	return choices
 }
@@ -1560,6 +1838,7 @@ func (a *App) openConnectionDialog(blockID string) {
 		return
 	}
 	a.connectionDialogSignal(blockID).Set(true)
+	a.loadSSHConnList()
 }
 
 func (a *App) renderConnectionDialog(blockID string) {
@@ -1585,6 +1864,7 @@ func (a *App) renderConnectionDialog(blockID string) {
 		})
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(s.Px(0))).Children(func() {
 			ui.Dynamic(func() {
+				_ = a.sshConnProfiles.Get()
 				current := ""
 				if snap := a.currentSnapshot(); snap != nil && snap.Blocks[blockID] != nil {
 					current = blockConnectionName(snap.Blocks[blockID])
@@ -1599,12 +1879,41 @@ func (a *App) renderConnectionDialog(blockID string) {
 								sig.Set(false)
 								a.setBlockConnection(blockID, choice.Value)
 							})
+							if choice.Detail != "" {
+								ui.Text(choice.Detail).Style(
+									s.FontSize(theme.FontXS), muted, s.SingleLine(true), s.Grow(1),
+								)
+							} else {
+								ui.Box().Style(s.Grow(1))
+							}
+							if choice.Status != "" {
+								tone := choice.Tone
+								if tone == "" {
+									tone = theme.ToneMuted
+								}
+								ui.Text(choice.Status).Style(
+									s.FontSize(theme.FontXS), s.TextColor(theme.ToneText(tone)), s.SingleLine(true),
+								)
+							}
 							if choice.Value == current {
 								ui.Text("✓").Style(s.FontSize(theme.FontSM), s.TextColor(s.Palette.Accent))
 							}
 						})
 					}
 				})
+			})
+		})
+		ui.Dynamic(func() {
+			if hint := strings.TrimSpace(a.sshConnListErr.Get()); hint != "" {
+				ui.Text(hint).Style(s.FontSize(theme.FontXS), s.TextColor(s.Palette.Warning), s.SingleLine(true))
+			}
+		})
+		ui.Row().Style(
+			s.Width(s.Fill), s.Direction(s.Horizontal), s.Justify(s.End), s.Align(s.Center),
+		).Children(func() {
+			ui.Button(a.t(i18n.SSHConnManage)).OnClick(func() {
+				sig.Set(false)
+				a.openSSHConnectionsManager()
 			})
 		})
 	})
@@ -1616,7 +1925,11 @@ func (a *App) setBlockConnection(blockID, conn string) {
 	if blockID == "" {
 		return
 	}
-	a.runAsync(func(ctx context.Context) error {
+	timeout := 10 * time.Second
+	if conn != "" && !isLocalConnection(conn) {
+		timeout = sshConnConnectTimeout
+	}
+	a.runAsyncTimeout(timeout, func(ctx context.Context) error {
 		rpc := a.rpcClient()
 		if rpc == nil {
 			return errTermRPCUnavailable
@@ -1627,6 +1940,11 @@ func (a *App) setBlockConnection(blockID, conn string) {
 		}
 		if err := rpc.SetMeta(ctx, "block:"+blockID, meta); err != nil {
 			return err
+		}
+		if conn != "" && !isLocalConnection(conn) {
+			if err := rpc.ConnEnsure(ctx, conn, blockID); err != nil {
+				return err
+			}
 		}
 		snap := a.currentSnapshot()
 		if snap == nil || snap.TabID == "" {

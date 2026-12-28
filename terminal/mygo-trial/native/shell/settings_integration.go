@@ -57,6 +57,11 @@ type settingSpec struct {
 	// "Inline images" while wavesrv stores term:disableinlineimages).
 	Invert   bool
 	IsNumber bool
+	// Min and Max bound numeric specs when Max > Min. Out-of-range values
+	// are rejected when saving; terminal resolution also falls back to
+	// MyGo defaults for untrusted configuration values.
+	Min float64
+	Max float64
 }
 
 var settingsKnownSpecs = []settingSpec{
@@ -108,6 +113,17 @@ var settingsKnownSpecs = []settingSpec{
 		Key: "term:localshellpath", Section: "terminal",
 		Label: i18n.SettingsShellPath, Description: i18n.SettingsShellPathDesc,
 		Kind: settingKindString, Default: "",
+	},
+	{
+		Key: "term:fontfamily", Section: "terminal",
+		Label: i18n.SettingsFontFamily, Description: i18n.SettingsFontFamilyDesc,
+		Kind: settingKindString, Default: "",
+	},
+	{
+		Key: "term:fontsize", Section: "terminal",
+		Label: i18n.SettingsFontSize, Description: i18n.SettingsFontSizeDesc,
+		Kind: settingKindNumber, Default: "12", IsNumber: true,
+		Min: minTermFontSize, Max: maxTermFontSize,
 	},
 	{
 		Key: "term:scrollback", Section: "terminal",
@@ -533,6 +549,15 @@ func (a *App) saveSettings(st *settingsState) {
 			if err != nil {
 				a.post(func() {
 					st.saveErr = a.tf(i18n.SettingsInvalidNumber, a.t(spec.Label))
+					a.bumpSettingsRev()
+				})
+				return
+			}
+			if spec.Max > spec.Min && (parsed < spec.Min || parsed > spec.Max) {
+				a.post(func() {
+					st.saveErr = a.tf(i18n.SettingsInvalidRange, a.t(spec.Label),
+						strconv.FormatFloat(spec.Min, 'f', -1, 64),
+						strconv.FormatFloat(spec.Max, 'f', -1, 64))
 					a.bumpSettingsRev()
 				})
 				return

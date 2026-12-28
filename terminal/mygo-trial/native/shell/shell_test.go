@@ -683,7 +683,10 @@ func TestSettingsDialogShowsHumanLabelsAndSaves(t *testing.T) {
 		t.Fatalf("open terminal section: %v", err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Default shell", "Scrollback lines", "Inline images", "Durable terminal sessions"} {
+	for _, want := range []string{
+		"Default shell", "Scrollback lines", "Inline images", "Durable terminal sessions",
+		"Terminal font", "Font size", "Cursor shape", "Blinking cursor",
+	} {
 		if !tt.HasText(want) {
 			t.Errorf("terminal section missing %q; texts=%v", want, tt.Texts())
 		}

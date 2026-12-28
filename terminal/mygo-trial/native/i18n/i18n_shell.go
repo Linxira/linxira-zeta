@@ -305,6 +305,61 @@ const (
 	SettingsAgentsUninstalledNotice      Key = "settings.agents.uninstalledNotice"
 	SettingsAgentsInstallFailed          Key = "settings.agents.installFailed"
 	SettingsAgentsUninstallFailed        Key = "settings.agents.uninstallFailed"
+
+	// Direct SSH connection profiles (connections.json).
+	SSHConnTitle                Key = "ssh.connections.title"
+	SSHConnHint                 Key = "ssh.connections.hint"
+	SSHConnLoading              Key = "ssh.connections.loading"
+	SSHConnEmpty                Key = "ssh.connections.empty"
+	SSHConnUnavailable          Key = "ssh.connections.unavailable"
+	SSHConnListUnavailable      Key = "ssh.connections.listUnavailable"
+	SSHConnRetry                Key = "ssh.connections.retry"
+	SSHConnBackendUnavailable   Key = "ssh.connections.backendUnavailable"
+	SSHConnOpenSSHConfig        Key = "ssh.connections.openSSHConfig"
+	SSHConnAliasOnly            Key = "ssh.connections.aliasOnly"
+	SSHConnHidden               Key = "ssh.connections.hidden"
+	SSHConnStatusConnected      Key = "ssh.connections.statusConnected"
+	SSHConnStatusConnecting     Key = "ssh.connections.statusConnecting"
+	SSHConnStatusDisconnected   Key = "ssh.connections.statusDisconnected"
+	SSHConnStatusError          Key = "ssh.connections.statusError"
+	SSHConnStatusErrorFormat    Key = "ssh.connections.statusErrorFormat"
+	SSHConnAddProfile           Key = "ssh.connections.addProfile"
+	SSHConnEdit                 Key = "ssh.connections.edit"
+	SSHConnRemove               Key = "ssh.connections.remove"
+	SSHConnEditProfileFormat    Key = "ssh.connections.editProfileFormat"
+	SSHConnRemoveProfileFormat  Key = "ssh.connections.removeProfileFormat"
+	SSHConnFormAddTitle         Key = "ssh.connections.formAddTitle"
+	SSHConnFormEditTitleFormat  Key = "ssh.connections.formEditTitleFormat"
+	SSHConnFormHint             Key = "ssh.connections.formHint"
+	SSHConnNameLabel            Key = "ssh.connections.nameLabel"
+	SSHConnNamePlaceholder      Key = "ssh.connections.namePlaceholder"
+	SSHConnHostLabel            Key = "ssh.connections.hostLabel"
+	SSHConnHostPlaceholder      Key = "ssh.connections.hostPlaceholder"
+	SSHConnUserLabel            Key = "ssh.connections.userLabel"
+	SSHConnPortLabel            Key = "ssh.connections.portLabel"
+	SSHConnIdentityLabel        Key = "ssh.connections.identityLabel"
+	SSHConnIdentityPlaceholder  Key = "ssh.connections.identityPlaceholder"
+	SSHConnOrderLabel           Key = "ssh.connections.orderLabel"
+	SSHConnOrderPlaceholder     Key = "ssh.connections.orderPlaceholder"
+	SSHConnStoredHint           Key = "ssh.connections.storedHint"
+	SSHConnInvalidName          Key = "ssh.connections.invalidName"
+	SSHConnInvalidHost          Key = "ssh.connections.invalidHost"
+	SSHConnInvalidUser          Key = "ssh.connections.invalidUser"
+	SSHConnInvalidPort          Key = "ssh.connections.invalidPort"
+	SSHConnInvalidPath          Key = "ssh.connections.invalidPath"
+	SSHConnInvalidOrder         Key = "ssh.connections.invalidOrder"
+	SSHConnDuplicateName        Key = "ssh.connections.duplicateName"
+	SSHConnMutationFailed       Key = "ssh.connections.mutationFailed"
+	SSHConnRemoveTitle          Key = "ssh.connections.removeTitle"
+	SSHConnRemoveConfirmFormat  Key = "ssh.connections.removeConfirmFormat"
+	SSHConnRemoveAction         Key = "ssh.connections.removeAction"
+	SSHConnManage               Key = "ssh.connections.manage"
+	SSHConnConnectFailed        Key = "ssh.connections.connectFailed"
+	SSHConnConnectingFormat     Key = "ssh.connections.connectingFormat"
+	SSHConnBlockTitleFormat     Key = "ssh.connections.blockTitleFormat"
+	SSHConnOpenTerminal         Key = "ssh.connections.openTerminal"
+	SSHConnOpenTerminalFormat   Key = "ssh.connections.openTerminalFormat"
+	SSHConnWorkspaceUnavailable Key = "ssh.connections.workspaceUnavailable"
 )
 
 func init() {
@@ -623,6 +678,61 @@ func init() {
 		SettingsAgentsUninstalledNotice:      {"Uninstalled %s.", "已卸载 %s。"},
 		SettingsAgentsInstallFailed:          {"Could not install the agent component: %s", "安装智能体组件失败：%s"},
 		SettingsAgentsUninstallFailed:        {"Could not uninstall the agent component: %s", "卸载智能体组件失败：%s"},
+
+		// Direct SSH connection profiles (connections.json).
+		SSHConnTitle:                {"SSH Connections", "SSH 连接"},
+		SSHConnHint:                 {"Direct OpenSSH terminal connections stored in connections.json. Zetacode Remote SSH (managed tunnel, remote sessions) is a separate dialog.", "存储在 connections.json 中的直连 OpenSSH 终端连接。Zetacode 远程 SSH（受控隧道、远程会话）位于单独的对话框。"},
+		SSHConnLoading:              {"Loading SSH connections…", "正在加载 SSH 连接…"},
+		SSHConnEmpty:                {"No SSH connections yet. Add a profile below; profiles are saved in connections.json.", "还没有 SSH 连接。在下方添加配置，配置保存在 connections.json。"},
+		SSHConnUnavailable:          {"Could not load SSH connections: %s", "无法加载 SSH 连接：%s"},
+		SSHConnListUnavailable:      {"OpenSSH config hosts unavailable: %s", "无法读取 OpenSSH 配置主机：%s"},
+		SSHConnRetry:                {"Retry", "重试"},
+		SSHConnBackendUnavailable:   {"the wavesrv backend is not connected", "wavesrv 后端尚未连接"},
+		SSHConnOpenSSHConfig:        {"OpenSSH config host", "OpenSSH 配置主机"},
+		SSHConnAliasOnly:            {"Connections profile (host follows OpenSSH config)", "Connections 配置（主机解析交给 OpenSSH 配置）"},
+		SSHConnHidden:               {"Hidden from picker", "在连接选择器中隐藏"},
+		SSHConnStatusConnected:      {"Connected", "已连接"},
+		SSHConnStatusConnecting:     {"Connecting…", "正在连接…"},
+		SSHConnStatusDisconnected:   {"Disconnected", "已断开"},
+		SSHConnStatusError:          {"Error", "错误"},
+		SSHConnStatusErrorFormat:    {"Error: %s", "错误：%s"},
+		SSHConnAddProfile:           {"Add profile", "添加配置"},
+		SSHConnEdit:                 {"Edit", "编辑"},
+		SSHConnRemove:               {"Remove", "删除"},
+		SSHConnEditProfileFormat:    {"Edit SSH connection %s", "编辑 SSH 连接 %s"},
+		SSHConnRemoveProfileFormat:  {"Remove SSH connection %s", "删除 SSH 连接 %s"},
+		SSHConnFormAddTitle:         {"Add SSH connection", "添加 SSH 连接"},
+		SSHConnFormEditTitleFormat:  {"Edit SSH connection %s", "编辑 SSH 连接 %s"},
+		SSHConnFormHint:             {"Saved to connections.json through setconnectionsconfig. Fields are merged into the existing profile; passwords and key contents are never stored, read or logged.", "通过 setconnectionsconfig 写入 connections.json。字段会合并到现有配置；密码与密钥内容永远不会被保存、读取或记录。"},
+		SSHConnNameLabel:            {"Connection name / alias", "连接名称 / 别名"},
+		SSHConnNamePlaceholder:      {"e.g. prod (letters, numbers, dot, dash)", "例如 prod（字母、数字、点、短横线）"},
+		SSHConnHostLabel:            {"Host / hostname", "主机 / 主机名"},
+		SSHConnHostPlaceholder:      {"e.g. prod.example or 192.0.2.10", "例如 prod.example 或 192.0.2.10"},
+		SSHConnUserLabel:            {"SSH user", "SSH 用户"},
+		SSHConnPortLabel:            {"SSH port", "SSH 端口"},
+		SSHConnIdentityLabel:        {"Identity file path", "身份密钥文件路径"},
+		SSHConnIdentityPlaceholder:  {"Path only, e.g. ~/.ssh/id_ed25519", "仅填写路径，例如 ~/.ssh/id_ed25519"},
+		SSHConnOrderLabel:           {"Display order", "显示顺序"},
+		SSHConnOrderPlaceholder:     {"Optional number", "可选数字"},
+		SSHConnStoredHint:           {"Profiles live in connections.json; key files stay on disk and MyGo stores no passwords.", "配置保存在 connections.json；密钥文件留在磁盘上，MyGo 不保存任何密码。"},
+		SSHConnInvalidName:          {"Connection names must start with a letter or number and use only letters, numbers, dot and dash (max 100 characters); 'local' is reserved.", "连接名称必须以字母或数字开头，且只能包含字母、数字、点和短横线（最多 100 个字符）；local 为保留名称。"},
+		SSHConnInvalidHost:          {"Enter a host name or IP address without spaces, not starting with '-'.", "请输入不含空格、且不以 '-' 开头的主机名或 IP 地址。"},
+		SSHConnInvalidUser:          {"Enter an SSH user name without spaces, not starting with '-'.", "请输入不含空格、且不以 '-' 开头的 SSH 用户名。"},
+		SSHConnInvalidPort:          {"SSH port must be a whole number between 1 and 65535.", "SSH 端口必须是 1 到 65535 之间的整数。"},
+		SSHConnInvalidPath:          {"Identity file path cannot contain control characters (max 4096 characters).", "身份密钥路径不能包含控制字符（最多 4096 个字符）。"},
+		SSHConnInvalidOrder:         {"Display order must be a finite number.", "显示顺序必须是有限数字。"},
+		SSHConnDuplicateName:        {"An SSH connection named %s already exists; edit it instead.", "名为 %s 的 SSH 连接已存在，请直接编辑它。"},
+		SSHConnMutationFailed:       {"Could not update SSH connections: %s", "无法更新 SSH 连接：%s"},
+		SSHConnRemoveTitle:          {"Remove SSH connection", "删除 SSH 连接"},
+		SSHConnRemoveConfirmFormat:  {"Remove SSH connection %s? Its connections.json entry is deleted; ssh config, key files and running sessions are untouched.", "删除 SSH 连接 %s？仅删除 connections.json 中的条目，不会改动 ssh 配置、密钥文件或正在运行的会话。"},
+		SSHConnRemoveAction:         {"Remove connection", "删除连接"},
+		SSHConnManage:               {"Manage SSH connections…", "管理 SSH 连接…"},
+		SSHConnConnectFailed:        {"Could not connect: %s", "无法连接：%s"},
+		SSHConnConnectingFormat:     {"Connecting to %s…", "正在连接 %s…"},
+		SSHConnBlockTitleFormat:     {"SSH: %s", "SSH：%s"},
+		SSHConnOpenTerminal:         {"Open terminal", "打开终端"},
+		SSHConnOpenTerminalFormat:   {"Open a terminal on %s", "在 %s 上打开终端"},
+		SSHConnWorkspaceUnavailable: {"the workspace tab is not ready", "工作区标签页尚未就绪"},
 	}
 	for key, pair := range messages {
 		catalog[LocaleEnglish][key] = pair[0]

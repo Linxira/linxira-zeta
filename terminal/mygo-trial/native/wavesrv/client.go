@@ -651,3 +651,43 @@ func (r *RPC) ConvertBlockToPane(ctx context.Context, tabID, blockID string) (st
 	}
 	return paneID, nil
 }
+
+// ConnList returns the SSH/WSL connection names known to wavesrv: configured
+// connections.json entries, live/recent connections, and OpenSSH config host
+// aliases exposed by the backend.
+func (r *RPC) ConnList(ctx context.Context) ([]string, error) {
+	var names []string
+	if err := r.Call(ctx, "connlist", nil, &names); err != nil {
+		return nil, err
+	}
+	return names, nil
+}
+
+// ConnStatus returns the backend's live/known SSH connection statuses.
+func (r *RPC) ConnStatus(ctx context.Context) ([]ConnStatus, error) {
+	var statuses []ConnStatus
+	if err := r.Call(ctx, "connstatus", nil, &statuses); err != nil {
+		return nil, err
+	}
+	return statuses, nil
+}
+
+// ConnEnsure asks wavesrv to establish a connection (connecting a direct SSH
+// host on demand or waiting for an in-flight connect).
+func (r *RPC) ConnEnsure(ctx context.Context, connName, logBlockID string) error {
+	data := map[string]any{"connname": connName}
+	if strings.TrimSpace(logBlockID) != "" {
+		data["logblockid"] = logBlockID
+	}
+	return r.Call(ctx, "connensure", data, nil)
+}
+
+// SetConnectionsConfig merges one connection's keywords into the backend's
+// connections.json through the existing `setconnectionsconfig` RPC. A nil
+// value removes that keyword; removing all keywords removes the entry.
+func (r *RPC) SetConnectionsConfig(ctx context.Context, host string, meta map[string]any) error {
+	return r.Call(ctx, "setconnectionsconfig", map[string]any{
+		"host":        host,
+		"metamaptype": meta,
+	}, nil)
+}

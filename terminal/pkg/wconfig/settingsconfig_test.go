@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
+	"github.com/wavetermdev/waveterm/pkg/waveobj"
 )
 
 // A false terminal:disablewebgl is the explicit WebGL opt-in. The field must
@@ -110,5 +111,64 @@ func TestTermDisableWebGlFalseSurvivesFullConfig(t *testing.T) {
 	}
 	if value != false {
 		t.Fatalf("term:disablewebgl = %v, want false", value)
+	}
+}
+
+func TestSetConnectionsConfigValueMergesAndDeletesEmptyEntry(t *testing.T) {
+	configDir := t.TempDir()
+	oldConfigHome := wavebase.ConfigHome_VarCache
+	wavebase.ConfigHome_VarCache = configDir
+	t.Cleanup(func() {
+		wavebase.ConfigHome_VarCache = oldConfigHome
+	})
+
+	if err := SetConnectionsConfigValue("prod", waveobj.MetaMapType{
+		"ssh:hostname":     "prod.example",
+		"ssh:user":         "lin",
+		"ssh:port":         "2222",
+		"ssh:identityfile": []string{"~/.ssh/id_ed25519"},
+	}); err != nil {
+		t.Fatalf("set connection: %v", err)
+	}
+	cfg, cerrs := ReadWaveHomeConfigFile(ConnectionsFile)
+	if len(cerrs) > 0 {
+		t.Fatalf("read connections: %v", cerrs)
+	}
+	prod := cfg.GetMap("prod")
+	if prod == nil || prod["ssh:hostname"] != "prod.example" || prod["ssh:user"] != "lin" || prod["ssh:port"] != "2222" {
+		t.Fatalf("stored connection = %+v", prod)
+	}
+
+	// nil removes one key while keeping the rest of the entry.
+	if err := SetConnectionsConfigValue("prod", waveobj.MetaMapType{"ssh:user": nil}); err != nil {
+		t.Fatalf("delete key: %v", err)
+	}
+	cfg, cerrs = ReadWaveHomeConfigFile(ConnectionsFile)
+	if len(cerrs) > 0 {
+		t.Fatalf("read connections after key delete: %v", cerrs)
+	}
+	prod = cfg.GetMap("prod")
+	if prod == nil || prod["ssh:hostname"] != "prod.example" || prod["ssh:port"] != "2222" {
+		t.Fatalf("connection after key delete = %+v", prod)
+	}
+	if _, ok := prod["ssh:user"]; ok {
+		t.Fatalf("ssh:user survived nil delete: %+v", prod)
+	}
+
+	// Removing the remaining keys drops the empty connection entry so the
+	// backend no longer lists it in getfullconfig/connlist.
+	if err := SetConnectionsConfigValue("prod", waveobj.MetaMapType{
+		"ssh:hostname":     nil,
+		"ssh:port":         nil,
+		"ssh:identityfile": nil,
+	}); err != nil {
+		t.Fatalf("delete connection: %v", err)
+	}
+	cfg, cerrs = ReadWaveHomeConfigFile(ConnectionsFile)
+	if len(cerrs) > 0 {
+		t.Fatalf("read connections after entry delete: %v", cerrs)
+	}
+	if cfg.GetMap("prod") != nil {
+		t.Fatalf("empty connection entry survived: %+v", cfg)
 	}
 }

@@ -12,6 +12,12 @@ import (
 )
 
 func TestDocumentViewsAreReachableFromDispatch(t *testing.T) {
+	// Keep the Knowledge Base view's env-only client from probing a real
+	// server or reading developer credentials; an invalid URL is deterministic
+	// and never opens a socket.
+	t.Setenv(lkbEnvURL, "not-a-url")
+	t.Setenv(lkbEnvToken, "")
+	t.Setenv(lkbEnvAPIToken, "")
 	tests := []struct {
 		name string
 		view string
@@ -22,6 +28,7 @@ func TestDocumentViewsAreReachableFromDispatch(t *testing.T) {
 		{"kanban", KanbanView, "Kanban"},
 		{"canvas", CanvasView, "Canvas"},
 		{"database", DatabaseViewName, "Database"},
+		{"knowledgebase", KnowledgeBaseView, "Knowledge Base"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -58,6 +65,7 @@ func TestDocumentBlockMetadataAndTitles(t *testing.T) {
 		{KanbanView, KanbanView},
 		{CanvasView, CanvasView},
 		{DatabaseViewName, DatabaseViewName},
+		{KnowledgeBaseView, KnowledgeBaseView},
 	}
 	for _, tc := range cases {
 		meta := app.blockMetaForView(snap, "", tc.view)
@@ -73,5 +81,8 @@ func TestDocumentBlockMetadataAndTitles(t *testing.T) {
 	}
 	if got := blockTitleText(testSnapshot(NotebookViewID, nil), "block-1"); got != "Notebook" {
 		t.Fatalf("Notebook title = %q", got)
+	}
+	if got := blockTitleText(testSnapshot(KnowledgeBaseView, nil), "block-1"); got != "Knowledge Base" {
+		t.Fatalf("Knowledge Base title = %q", got)
 	}
 }

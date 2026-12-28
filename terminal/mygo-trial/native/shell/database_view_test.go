@@ -4,15 +4,15 @@ package shell
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -78,6 +78,7 @@ func TestValidateDatabaseQueryAllowsOnlyReadOnlyStatements(t *testing.T) {
 		"SELECT [writefile]('/tmp/x', 'y')",
 		"SELECT `load_extension`('evil')",
 		"SELECT 1\n.shell calc",
+		".tables",
 		"WITH x AS (SELECT 1) DELETE FROM users",
 		"WITH x AS (SELECT 1) INSERT INTO users VALUES (1)",
 		"SELECT 1\x00",
@@ -94,63 +95,11 @@ func TestValidateDatabaseQueryAllowsOnlyReadOnlyStatements(t *testing.T) {
 	}
 }
 
-func TestParseDatabaseCSVQuotedFieldsAndBounds(t *testing.T) {
-	data := []byte("name,note\r\n\"a, b\",\"line1\nline2\"\r\nc,\"say \"\"hi\"\"\"\r\n")
-	result := ParseDatabaseCSV(data, 10)
-	if !reflect.DeepEqual(result.Columns, []string{"name", "note"}) {
-		t.Fatalf("columns = %#v", result.Columns)
-	}
-	wantRows := [][]string{
-		{"a, b", "line1\nline2"},
-		{"c", `say "hi"`},
-	}
-	if !reflect.DeepEqual(result.Rows, wantRows) {
-		t.Fatalf("rows = %#v, want %#v", result.Rows, wantRows)
-	}
-	if result.Truncated {
-		t.Fatal("complete CSV marked truncated")
-	}
-
-	limited := ParseDatabaseCSV(data, 1)
-	if len(limited.Rows) != 1 || !limited.Truncated {
-		t.Fatalf("row limit = %d rows, truncated=%v", len(limited.Rows), limited.Truncated)
-	}
-
-	windowsData := []byte("name,note\r\r\n\"a, b\",\"line1\r\nline2\"\r\r\n")
-	if got := ParseDatabaseCSV(windowsData, 10); len(got.Rows) != 1 || got.Rows[0][1] != "line1\nline2" {
-		t.Fatalf("Windows text-mode CSV = %#v", got.Rows)
-	}
-
-	malformed := ParseDatabaseCSV([]byte("a,b\n1,2\n3,\"unfinished"), 10)
-	if !reflect.DeepEqual(malformed.Columns, []string{"a", "b"}) {
-		t.Fatalf("malformed columns = %#v", malformed.Columns)
-	}
-	if len(malformed.Rows) != 1 || !malformed.Truncated {
-		t.Fatalf("malformed tail = %#v truncated=%v", malformed.Rows, malformed.Truncated)
-	}
-
-	var header, row strings.Builder
-	for i := range databaseMaxColumns + 5 {
-		if i > 0 {
-			header.WriteByte(',')
-			row.WriteByte(',')
-		}
-		fmt.Fprintf(&header, "c%d", i)
-		fmt.Fprintf(&row, "v%d", i)
-	}
-	header.WriteByte('\n')
-	row.WriteByte('\n')
-	wide := ParseDatabaseCSV([]byte(header.String()+row.String()), 10)
-	if len(wide.Columns) != databaseMaxColumns || len(wide.Rows) != 1 || len(wide.Rows[0]) != databaseMaxColumns {
-		t.Fatalf("column bound = %d columns, row %d", len(wide.Columns), len(wide.Rows[0]))
-	}
-	if !wide.Truncated {
-		t.Fatal("wide CSV not marked truncated")
-	}
-}
-
 func TestResolveDatabasePathRejectsNonRegularFiles(t *testing.T) {
 	dir := t.TempDir()
+	if _, err := ResolveDatabasePath(dir, ""); !errors.Is(err, ErrDatabasePath) {
+		t.Fatalf("empty error = %v, want ErrDatabasePath", err)
+	}
 	if _, err := ResolveDatabasePath(dir, "."); !errors.Is(err, ErrDatabasePath) {
 		t.Fatalf("directory error = %v, want ErrDatabasePath", err)
 	}
@@ -179,188 +128,501 @@ func TestResolveDatabasePathRejectsNonRegularFiles(t *testing.T) {
 	}
 }
 
-type fakeDatabaseRunner struct {
-	mu   sync.Mutex
-	runs func(databaseRequest) databaseExecResult
-	log  []databaseRequest
+// newDatabaseFixture creates a probe database through the embedded driver and
+// returns its absolute path. Each statement runs separately so multi-statement
+// shells are not required.
+func newDatabaseFixture(t *testing.T, statements ...string) string {
+	t.Helper()
+	return newDatabaseFixtureAt(t, filepath.Join(t.TempDir(), "app.db"), statements...)
 }
 
-func (f *fakeDatabaseRunner) Run(_ context.Context, req databaseRequest) databaseExecResult {
-	f.mu.Lock()
-	f.log = append(f.log, req)
-	f.mu.Unlock()
-	if f.runs != nil {
-		return f.runs(req)
+func newDatabaseFixtureAt(t *testing.T, path string, statements ...string) string {
+	t.Helper()
+	db, err := sql.Open(databaseDriverName, path)
+	if err != nil {
+		t.Fatalf("open fixture: %v", err)
 	}
-	return databaseExecResult{}
-}
-
-func (f *fakeDatabaseRunner) calls() []databaseRequest {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]databaseRequest(nil), f.log...)
-}
-
-func TestLoadDatabaseUsesFixedRunnerAndParsesSchemaAndQuery(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "app.db")
-	if err := os.WriteFile(file, []byte("sqlite"), 0o644); err != nil {
-		t.Fatal(err)
+	tx, err := db.Begin()
+	if err != nil {
+		_ = db.Close()
+		t.Fatalf("begin fixture: %v", err)
 	}
-	runner := &fakeDatabaseRunner{runs: func(req databaseRequest) databaseExecResult {
-		switch {
-		case strings.Contains(req.SQL, "sqlite_master"):
-			return databaseExecResult{Stdout: []byte("name,type\nusers,table\nactive_users,view\n")}
-		default:
-			return databaseExecResult{Stdout: []byte("id,name\n1,Ada\n2,\"Grace, Hopper\"\n")}
+	for _, statement := range statements {
+		if _, err := tx.Exec(statement); err != nil {
+			_ = tx.Rollback()
+			_ = db.Close()
+			t.Fatalf("create fixture %q: %v", statement, err)
 		}
-	}}
-	result := loadDatabase(context.Background(), runner, dir, "app.db", "SELECT id, name FROM users;")
-	if result.Missing || !result.Opened || result.Err != nil {
+	}
+	if err := tx.Commit(); err != nil {
+		_ = db.Close()
+		t.Fatalf("commit fixture: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close fixture: %v", err)
+	}
+	return path
+}
+
+func databaseFileDigest(t *testing.T, path string) [32]byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read database bytes: %v", err)
+	}
+	return sha256.Sum256(data)
+}
+
+func directoryEntries(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read database directory: %v", err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+func TestLoadDatabaseReadsSchemaQueryAndUTF8(t *testing.T) {
+	dir := t.TempDir()
+	file := newDatabaseFixtureAt(t, filepath.Join(dir, "app.db"),
+		`CREATE TABLE users(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, note TEXT)`,
+		`INSERT INTO users(name, note) VALUES ('Ada', 'pioneer'), ('Grace, Hopper', 'quoted'), ('张三', '中文内容 🚀')`,
+		`INSERT INTO users(name, note) VALUES ('李四', '多行`+"\n"+`第二行')`,
+		`CREATE VIEW active_users AS SELECT id, name FROM users WHERE id <= 2`,
+	)
+	before := databaseFileDigest(t, file)
+	beforeEntries := directoryEntries(t, dir)
+
+	result := loadDatabase(context.Background(), dir, "app.db", "SELECT id, name, note FROM users ORDER BY id;")
+	if result.Err != nil || !result.Opened {
 		t.Fatalf("load result = %+v", result)
+	}
+	if result.Path != file {
+		t.Fatalf("path = %q, want %q", result.Path, file)
 	}
 	wantTables := []databaseTable{{Name: "users", Kind: "table"}, {Name: "active_users", Kind: "view"}}
 	if !reflect.DeepEqual(result.Tables, wantTables) {
-		t.Fatalf("tables = %#v", result.Tables)
+		t.Fatalf("tables = %#v, want %#v", result.Tables, wantTables)
 	}
-	if result.Query == nil || result.Query.Err != nil {
-		t.Fatalf("query = %+v", result.Query)
+	if result.SchemaTruncated {
+		t.Fatal("small schema marked truncated")
 	}
-	if !reflect.DeepEqual(result.Query.Columns, []string{"id", "name"}) {
-		t.Fatalf("query columns = %#v", result.Query.Columns)
+	query := result.Query
+	if query == nil || query.Err != nil || query.TimedOut || query.Truncated {
+		t.Fatalf("query = %+v", query)
 	}
-	if len(result.Query.Rows) != 2 || result.Query.Rows[1][1] != "Grace, Hopper" {
-		t.Fatalf("query rows = %#v", result.Query.Rows)
+	if !reflect.DeepEqual(query.Columns, []string{"id", "name", "note"}) {
+		t.Fatalf("columns = %#v", query.Columns)
 	}
-	calls := runner.calls()
-	if len(calls) != 2 {
-		t.Fatalf("runner calls = %d, want 2", len(calls))
+	wantRows := [][]string{
+		{"1", "Ada", "pioneer"},
+		{"2", "Grace, Hopper", "quoted"},
+		{"3", "张三", "中文内容 🚀"},
+		{"4", "李四", "多行\n第二行"},
 	}
-	if calls[0].SQL != databaseSchemaSQL || calls[1].SQL != "SELECT id, name FROM users;" {
-		t.Fatalf("runner SQL = %#v", []string{calls[0].SQL, calls[1].SQL})
+	if !reflect.DeepEqual(query.Rows, wantRows) {
+		t.Fatalf("rows = %#v, want %#v", query.Rows, wantRows)
 	}
-	if calls[0].Path != result.Path || calls[1].Path != result.Path {
-		t.Fatalf("runner paths = %#v, want %q", calls, result.Path)
+	if query.Bytes <= 0 || query.Duration <= 0 {
+		t.Fatalf("query metadata bytes=%d duration=%v", query.Bytes, query.Duration)
+	}
+	if after := databaseFileDigest(t, file); after != before {
+		t.Fatal("read-only query changed database bytes")
+	}
+	if afterEntries := directoryEntries(t, dir); !reflect.DeepEqual(afterEntries, beforeEntries) {
+		t.Fatalf("read-only query created side files: %v -> %v", beforeEntries, afterEntries)
+	}
+
+	// Table-click preview uses a quoted identifier and stays bounded.
+	preview := runDatabaseQuery(context.Background(), file, databaseTableQuery("users"))
+	if preview.Err != nil || len(preview.Rows) != 4 {
+		t.Fatalf("table preview = %+v", preview)
+	}
+
+	// A table name with a double quote must be quoted again for preview SQL.
+	oddDir := t.TempDir()
+	odd := newDatabaseFixtureAt(t, filepath.Join(oddDir, "odd.db"),
+		`CREATE TABLE "odd""name"(x TEXT)`,
+		`INSERT INTO "odd""name"(x) VALUES ('ok')`,
+	)
+	oddPreview := runDatabaseQuery(context.Background(), odd, databaseTableQuery(`odd"name`))
+	if oddPreview.Err != nil || len(oddPreview.Rows) != 1 || oddPreview.Rows[0][0] != "ok" {
+		t.Fatalf("quoted table preview = %+v", oddPreview)
 	}
 }
 
-func TestLoadDatabaseMissingRuntimeAndFailures(t *testing.T) {
+func TestLoadDatabasePRAGMAAndExplain(t *testing.T) {
+	file := newDatabaseFixture(t,
+		`CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT)`,
+		`INSERT INTO users(name) VALUES ('Ada')`,
+	)
+
+	for _, tc := range []struct {
+		name        string
+		query       string
+		wantColumns int
+		wantRows    int
+	}{
+		{"table_info", "PRAGMA table_info(users);", 6, 2},
+		{"integrity_check", "PRAGMA integrity_check;", 1, 1},
+		{"query_only", "PRAGMA query_only;", 1, 1},
+		{"explain", "EXPLAIN SELECT * FROM users;", 8, 0},
+		{"explain_plan", "EXPLAIN QUERY PLAN SELECT * FROM users WHERE id = 1;", 4, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := runDatabaseQuery(context.Background(), file, tc.query)
+			if result.Err != nil || result.TimedOut {
+				t.Fatalf("query = %+v", result)
+			}
+			if len(result.Columns) < tc.wantColumns {
+				t.Fatalf("columns = %#v, want at least %d", result.Columns, tc.wantColumns)
+			}
+			if tc.wantRows > 0 && len(result.Rows) != tc.wantRows {
+				t.Fatalf("rows = %#v, want %d", result.Rows, tc.wantRows)
+			}
+			if tc.wantRows == 0 && len(result.Rows) == 0 {
+				t.Fatal("EXPLAIN returned no rows")
+			}
+		})
+	}
+
+	queryOnly := runDatabaseQuery(context.Background(), file, "PRAGMA query_only;")
+	if queryOnly.Err != nil || len(queryOnly.Rows) != 1 || queryOnly.Rows[0][0] != "1" {
+		t.Fatalf("PRAGMA query_only = %+v", queryOnly)
+	}
+	integrity := runDatabaseQuery(context.Background(), file, "PRAGMA integrity_check;")
+	if integrity.Err != nil || len(integrity.Rows) != 1 || integrity.Rows[0][0] != "ok" {
+		t.Fatalf("PRAGMA integrity_check = %+v", integrity)
+	}
+	info := runDatabaseQuery(context.Background(), file, "PRAGMA table_info(users);")
+	if info.Err != nil {
+		t.Fatalf("PRAGMA table_info = %+v", info)
+	}
+	foundName := false
+	for _, row := range info.Rows {
+		if len(row) > 1 && row[1] == "name" {
+			foundName = true
+		}
+	}
+	if !foundName {
+		t.Fatalf("PRAGMA table_info rows = %#v", info.Rows)
+	}
+}
+
+func TestDatabaseReadOnlyRejectsWritesAndKeepsBytesUnchanged(t *testing.T) {
 	dir := t.TempDir()
-	file := filepath.Join(dir, "app.db")
-	if err := os.WriteFile(file, []byte("sqlite"), 0o644); err != nil {
+	file := newDatabaseFixtureAt(t, filepath.Join(dir, "app.db"),
+		`CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT)`,
+		`INSERT INTO users(name) VALUES ('Ada'), ('Grace')`,
+	)
+	before := databaseFileDigest(t, file)
+	beforeEntries := directoryEntries(t, dir)
+
+	if result := runDatabaseQuery(context.Background(), file, "DELETE FROM users;"); !errors.Is(result.Err, ErrDatabaseQueryRejected) {
+		t.Fatalf("validated DELETE error = %v, want ErrDatabaseQueryRejected", result.Err)
+	}
+	if result := runDatabaseQuery(context.Background(), file, "SELECT 1; SELECT 2"); !errors.Is(result.Err, ErrDatabaseQueryRejected) {
+		t.Fatalf("multiple statement error = %v, want ErrDatabaseQueryRejected", result.Err)
+	}
+
+	// Even bypassing ValidateDatabaseQuery, mode=ro, immutable and query_only
+	// must reject every write attempt.
+	if result := executeDatabaseQuery(context.Background(), file, "DELETE FROM users;", databaseMaxRows); result.Err == nil {
+		t.Fatal("embedded read-only connection accepted a DELETE")
+	}
+	if result := executeDatabaseQuery(context.Background(), file, "CREATE TABLE t(a);", databaseMaxRows); result.Err == nil {
+		t.Fatal("embedded read-only connection accepted a CREATE TABLE")
+	}
+	if result := executeDatabaseQuery(context.Background(), file, "PRAGMA journal_mode=WAL;", databaseMaxRows); result.Err == nil {
+		// SQLite may report the unchanged mode instead of an error on an
+		// immutable read-only connection; the byte/side-file checks below
+		// prove the database did not change.
+		for _, row := range result.Rows {
+			if len(row) > 0 && strings.EqualFold(row[0], "wal") {
+				t.Fatalf("read-only connection switched to WAL: %#v", result.Rows)
+			}
+		}
+	}
+
+	loaded := loadDatabase(context.Background(), dir, "app.db", "SELECT id, name FROM users ORDER BY id;")
+	if loaded.Err != nil || loaded.Query == nil || loaded.Query.Err != nil {
+		t.Fatalf("load after rejected writes = %+v", loaded)
+	}
+	if len(loaded.Query.Rows) != 2 || loaded.Query.Rows[0][1] != "Ada" || loaded.Query.Rows[1][1] != "Grace" {
+		t.Fatalf("rows after rejected writes = %#v", loaded.Query.Rows)
+	}
+	if after := databaseFileDigest(t, file); after != before {
+		t.Fatal("rejected writes changed database bytes")
+	}
+	if afterEntries := directoryEntries(t, dir); !reflect.DeepEqual(afterEntries, beforeEntries) {
+		t.Fatalf("rejected writes created side files: %v -> %v", beforeEntries, afterEntries)
+	}
+}
+
+func TestLoadDatabaseWALModeReadOnly(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "wal.db")
+	db, err := sql.Open(databaseDriverName, file)
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	missing := loadDatabase(context.Background(), &fakeDatabaseRunner{runs: func(databaseRequest) databaseExecResult {
-		return databaseExecResult{Missing: true}
-	}}, dir, "app.db", "SELECT 1")
-	if !missing.Missing || missing.Opened || !errors.Is(missing.Err, ErrDatabaseSQLiteMissing) {
-		t.Fatalf("missing result = %+v", missing)
+	var mode string
+	if err := db.QueryRow("PRAGMA journal_mode=WAL;").Scan(&mode); err != nil {
+		_ = db.Close()
+		t.Fatalf("enable WAL: %v", err)
 	}
-
-	broken := &fakeDatabaseRunner{runs: func(databaseRequest) databaseExecResult {
-		return databaseExecResult{Stderr: []byte("file is not a database"), Err: errors.New("exit status 1")}
-	}}
-	failed := loadDatabase(context.Background(), broken, dir, "app.db", "SELECT 1")
-	if failed.Err == nil || !strings.Contains(failed.Err.Error(), "file is not a database") {
-		t.Fatalf("schema failure = %+v", failed)
+	if !strings.EqualFold(mode, "wal") {
+		_ = db.Close()
+		t.Skipf("driver did not enable WAL mode: %q", mode)
 	}
-	if failed.Opened {
-		t.Fatal("failed open marked opened")
-	}
-
-	// A rejected query must stop after the schema call.
-	queryOnly := &fakeDatabaseRunner{runs: func(req databaseRequest) databaseExecResult {
-		return databaseExecResult{Stdout: []byte("name,type\nusers,table\n")}
-	}}
-	rejected := loadDatabase(context.Background(), queryOnly, dir, "app.db", "DELETE FROM users")
-	if rejected.Query == nil || !errors.Is(rejected.Query.Err, ErrDatabaseQueryRejected) {
-		t.Fatalf("rejected query = %+v", rejected.Query)
-	}
-	if calls := queryOnly.calls(); len(calls) != 1 {
-		t.Fatalf("rejected query ran %d commands, want 1 schema call", len(calls))
-	}
-
-	timeout := loadDatabase(context.Background(), &fakeDatabaseRunner{runs: func(req databaseRequest) databaseExecResult {
-		if strings.Contains(req.SQL, "sqlite_master") {
-			return databaseExecResult{Stdout: []byte("name,type\nusers,table\n")}
+	for _, statement := range []string{
+		`CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT)`,
+		`INSERT INTO users(name) VALUES ('Ada'), ('张三')`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
 		}
-		return databaseExecResult{TimedOut: true}
-	}}, dir, "app.db", "SELECT * FROM users")
-	if timeout.Query == nil || !timeout.Query.TimedOut || !errors.Is(timeout.Query.Err, ErrDatabaseTimeout) {
-		t.Fatalf("timeout query = %+v", timeout.Query)
 	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := databaseFileDigest(t, file)
+	beforeEntries := directoryEntries(t, dir)
 
-	if result := loadDatabase(context.Background(), queryOnly, dir, ".", "SELECT 1"); !errors.Is(result.Err, ErrDatabasePath) {
-		t.Fatalf("directory path error = %v", result.Err)
+	result := loadDatabase(context.Background(), dir, "wal.db", "SELECT name FROM users ORDER BY id;")
+	if result.Err != nil || result.Query == nil || result.Query.Err != nil {
+		t.Fatalf("WAL load = %+v", result)
 	}
-	if calls := queryOnly.calls(); len(calls) != 1 {
-		t.Fatalf("path rejection ran the runner: %d calls", len(calls))
-	}
-}
-
-func TestDatabaseLimitBufferBoundsOutput(t *testing.T) {
-	canceled := false
-	buffer := newDatabaseLimitBuffer(4, func() { canceled = true })
-	n, err := buffer.Write([]byte("abcdef"))
-	if err != nil || n != 6 {
-		t.Fatalf("Write = %d, %v", n, err)
-	}
-	if got := string(buffer.Bytes()); got != "abcd" {
-		t.Fatalf("buffer = %q, want %q", got, "abcd")
-	}
-	if !buffer.Truncated() || !canceled {
-		t.Fatalf("truncated=%v canceled=%v", buffer.Truncated(), canceled)
-	}
-
-	quietCanceled := false
-	quiet := newDatabaseLimitBuffer(4, func() { quietCanceled = true })
-	_, _ = quiet.Write([]byte("abcdef"))
-	if !quiet.Truncated() || !quietCanceled {
-		t.Fatalf("quiet buffer truncated=%v canceled=%v", quiet.Truncated(), quietCanceled)
-	}
-}
-
-func TestDatabaseSQLiteArgsAreFixedAndDoNotContainSQL(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "app.db")
-	args := databaseSQLiteArgs(path)
-	want := []string{"-readonly", "-batch", "-noinit", "-header", "-csv", path}
-	if !reflect.DeepEqual(args, want) {
-		t.Fatalf("args = %#v, want %#v", args, want)
-	}
-	runner := databaseSQLiteRunner{lookPath: func(string) (string, error) {
-		return "", errors.New("not installed")
-	}}
-	result := runner.Run(context.Background(), databaseRequest{Path: path, SQL: "SELECT 1"})
-	if !result.Missing {
-		t.Fatalf("missing sqlite3 result = %+v", result)
-	}
-}
-
-func TestDatabaseSQLiteRunnerReadsRealCSV(t *testing.T) {
-	if _, err := exec.LookPath("sqlite3"); err != nil {
-		t.Skip("sqlite3 is not installed")
-	}
-	dir := t.TempDir()
-	path := filepath.Join(dir, "real.db")
-	setup := exec.Command("sqlite3", "-noinit", path, "CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO users(name) VALUES ('Ada'), ('Grace, Hopper');")
-	hideDatabaseWindow(setup)
-	if err := setup.Run(); err != nil {
-		t.Skipf("sqlite3 could not create the test database: %v", err)
-	}
-	result := loadDatabase(context.Background(), defaultDatabaseRunner(), dir, "real.db", "SELECT id, name FROM users ORDER BY id;")
-	if result.Missing || result.Err != nil || result.Query == nil || result.Query.Err != nil {
-		t.Fatalf("real sqlite3 load = %+v", result)
-	}
-	if len(result.Query.Rows) != 2 || result.Query.Rows[0][1] != "Ada" || result.Query.Rows[1][1] != "Grace, Hopper" {
-		t.Fatalf("real sqlite3 rows = %#v", result.Query.Rows)
+	if len(result.Query.Rows) != 2 || result.Query.Rows[0][0] != "Ada" || result.Query.Rows[1][0] != "张三" {
+		t.Fatalf("WAL rows = %#v", result.Query.Rows)
 	}
 	if len(result.Tables) != 1 || result.Tables[0].Name != "users" {
-		t.Fatalf("real sqlite3 tables = %#v", result.Tables)
+		t.Fatalf("WAL tables = %#v", result.Tables)
 	}
-	write := runDatabaseCommand(context.Background(), defaultDatabaseRunner(), path, "DELETE FROM users;")
-	if write.Err == nil {
-		t.Fatal("read-only sqlite3 connection accepted a DELETE")
+	if after := databaseFileDigest(t, file); after != before {
+		t.Fatal("WAL read-only query changed database bytes")
+	}
+	if afterEntries := directoryEntries(t, dir); !reflect.DeepEqual(afterEntries, beforeEntries) {
+		t.Fatalf("WAL read-only query created side files: %v -> %v", beforeEntries, afterEntries)
+	}
+}
+
+func TestLoadDatabasePathWithSpecialCharacters(t *testing.T) {
+	dir := t.TempDir()
+	name := "测试 #1% 数据库.db"
+	file := newDatabaseFixtureAt(t, filepath.Join(dir, name),
+		`CREATE TABLE t(x TEXT)`,
+		`INSERT INTO t(x) VALUES ('值')`,
+	)
+	result := loadDatabase(context.Background(), dir, name, "SELECT x FROM t;")
+	if result.Err != nil || result.Query == nil || result.Query.Err != nil {
+		t.Fatalf("special path load = %+v", result)
+	}
+	if result.Path != file {
+		t.Fatalf("special path = %q, want %q", result.Path, file)
+	}
+	if len(result.Query.Rows) != 1 || result.Query.Rows[0][0] != "值" {
+		t.Fatalf("special path rows = %#v", result.Query.Rows)
+	}
+}
+
+func TestLoadDatabaseInvalidAndMissingFiles(t *testing.T) {
+	dir := t.TempDir()
+
+	notSQLite := filepath.Join(dir, "not.db")
+	if err := os.WriteFile(notSQLite, []byte("this is not a sqlite database"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	invalid := loadDatabase(context.Background(), dir, "not.db", "SELECT 1;")
+	if invalid.Err == nil || !errors.Is(invalid.Err, ErrDatabaseInvalid) {
+		t.Fatalf("non-SQLite error = %v, want ErrDatabaseInvalid", invalid.Err)
+	}
+	if invalid.Opened {
+		t.Fatal("non-SQLite file marked opened")
+	}
+	queryInvalid := runDatabaseQuery(context.Background(), notSQLite, "SELECT 1;")
+	if !errors.Is(queryInvalid.Err, ErrDatabaseInvalid) {
+		t.Fatalf("non-SQLite query error = %v, want ErrDatabaseInvalid", queryInvalid.Err)
+	}
+
+	encrypted := filepath.Join(dir, "encrypted.db")
+	random := make([]byte, 256)
+	for i := range random {
+		random[i] = byte(i*37 + 11)
+	}
+	if err := os.WriteFile(encrypted, random, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if result := loadDatabase(context.Background(), dir, "encrypted.db", ""); !errors.Is(result.Err, ErrDatabaseInvalid) {
+		t.Fatalf("encrypted/fake file error = %v, want ErrDatabaseInvalid", result.Err)
+	}
+
+	// A truncated copy of a real database must fail gracefully as an invalid
+	// file instead of panicking or returning stale rows.
+	valid := newDatabaseFixture(t,
+		`CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT)`,
+		`INSERT INTO users(name) VALUES ('Ada')`,
+	)
+	validBytes, err := os.ReadFile(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corruptPath := filepath.Join(dir, "corrupt.db")
+	if err := os.WriteFile(corruptPath, validBytes[:64], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	corrupt := loadDatabase(context.Background(), dir, "corrupt.db", "")
+	if corrupt.Err == nil || !errors.Is(corrupt.Err, ErrDatabaseInvalid) {
+		t.Fatalf("truncated database error = %v, want ErrDatabaseInvalid", corrupt.Err)
+	}
+
+	if result := loadDatabase(context.Background(), dir, "missing.db", ""); !errors.Is(result.Err, ErrDatabasePath) {
+		t.Fatalf("missing error = %v, want ErrDatabasePath", result.Err)
+	}
+	if result := loadDatabase(context.Background(), dir, ".", ""); !errors.Is(result.Err, ErrDatabasePath) {
+		t.Fatalf("directory error = %v, want ErrDatabasePath", result.Err)
+	}
+}
+
+func TestDatabaseResultBounds(t *testing.T) {
+	file := newDatabaseFixture(t, `CREATE TABLE seed(x INTEGER)`)
+
+	t.Run("rows", func(t *testing.T) {
+		result := runDatabaseQuery(context.Background(), file,
+			"WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 505) SELECT x FROM n;")
+		if result.Err != nil || !result.Truncated {
+			t.Fatalf("row bound result = %+v", result)
+		}
+		if len(result.Rows) != databaseMaxRows {
+			t.Fatalf("rows = %d, want %d", len(result.Rows), databaseMaxRows)
+		}
+		if result.Rows[0][0] != "1" || result.Rows[len(result.Rows)-1][0] != "500" {
+			t.Fatalf("row bounds = first %q last %q", result.Rows[0][0], result.Rows[len(result.Rows)-1][0])
+		}
+	})
+
+	t.Run("columns", func(t *testing.T) {
+		parts := make([]string, databaseMaxColumns+5)
+		for i := range parts {
+			parts[i] = fmt.Sprintf("%d AS c%d", i+1, i+1)
+		}
+		result := runDatabaseQuery(context.Background(), file, "SELECT "+strings.Join(parts, ", "))
+		if result.Err != nil || !result.Truncated {
+			t.Fatalf("column bound result = %+v", result)
+		}
+		if len(result.Columns) != databaseMaxColumns || len(result.Rows) != 1 || len(result.Rows[0]) != databaseMaxColumns {
+			t.Fatalf("column bounds = %d cols, row %d cols", len(result.Columns), len(result.Rows[0]))
+		}
+	})
+
+	t.Run("output", func(t *testing.T) {
+		result := runDatabaseQuery(context.Background(), file,
+			"WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x <= 100) "+
+				"SELECT x, replace(hex(zeroblob(10000)), '0', 'x') AS payload FROM n;")
+		if result.Err != nil || !result.Truncated {
+			t.Fatalf("output bound result err=%v truncated=%v rows=%d bytes=%d", result.Err, result.Truncated, len(result.Rows), result.Bytes)
+		}
+		if len(result.Rows) == 0 || len(result.Rows) >= 100 {
+			t.Fatalf("output bound rows = %d, want partial result", len(result.Rows))
+		}
+		if result.Bytes > databaseMaxOutputBytes {
+			t.Fatalf("output bytes = %d, want <= %d", result.Bytes, databaseMaxOutputBytes)
+		}
+
+		huge := runDatabaseQuery(context.Background(), file,
+			"SELECT replace(hex(zeroblob(600000)), '0', 'x') AS big;")
+		if huge.Err != nil || !huge.Truncated || len(huge.Rows) != 0 {
+			t.Fatalf("single huge row = err %v truncated=%v rows=%d", huge.Err, huge.Truncated, len(huge.Rows))
+		}
+	})
+
+	t.Run("schema", func(t *testing.T) {
+		statements := make([]string, 0, databaseMaxSchemaRows+5)
+		for i := range databaseMaxSchemaRows + 5 {
+			statements = append(statements, fmt.Sprintf("CREATE TABLE t%04d(x INTEGER)", i))
+		}
+		tablesPath := newDatabaseFixture(t, statements...)
+		result := loadDatabase(context.Background(), filepath.Dir(tablesPath), filepath.Base(tablesPath), "")
+		if result.Err != nil || !result.Opened || !result.SchemaTruncated {
+			t.Fatalf("schema bound result err=%v opened=%v truncated=%v", result.Err, result.Opened, result.SchemaTruncated)
+		}
+		if len(result.Tables) != databaseMaxSchemaRows {
+			t.Fatalf("schema tables = %d, want %d", len(result.Tables), databaseMaxSchemaRows)
+		}
+	})
+}
+
+func TestDatabaseTimeoutAndCancellation(t *testing.T) {
+	file := newDatabaseFixture(t, `CREATE TABLE seed(x INTEGER)`)
+	heavy := "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 1000000000) SELECT sum(x) FROM cnt;"
+
+	runWithDeadline := func(t *testing.T, ctx context.Context) databaseQueryResult {
+		t.Helper()
+		done := make(chan databaseQueryResult, 1)
+		go func() { done <- runDatabaseQuery(ctx, file, heavy) }()
+		select {
+		case result := <-done:
+			return result
+		case <-time.After(4 * time.Second):
+			t.Fatal("query did not honor timeout/cancellation")
+			return databaseQueryResult{}
+		}
+	}
+
+	t.Run("timeout", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		result := runWithDeadline(t, ctx)
+		if !result.TimedOut || !errors.Is(result.Err, ErrDatabaseTimeout) {
+			t.Fatalf("timeout result = %+v", result)
+		}
+		if elapsed := time.Since(start); elapsed > 3*time.Second {
+			t.Fatalf("timeout took %v", elapsed)
+		}
+	})
+
+	t.Run("cancellation", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() {
+			time.Sleep(30 * time.Millisecond)
+			cancel()
+		}()
+		start := time.Now()
+		result := runWithDeadline(t, ctx)
+		cancel()
+		if result.TimedOut || !errors.Is(result.Err, context.Canceled) {
+			t.Fatalf("cancellation result = %+v", result)
+		}
+		if elapsed := time.Since(start); elapsed > 3*time.Second {
+			t.Fatalf("cancellation took %v", elapsed)
+		}
+	})
+
+	t.Run("pre-canceled", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		result := runDatabaseQuery(ctx, file, "SELECT 1;")
+		if !errors.Is(result.Err, context.Canceled) || result.TimedOut {
+			t.Fatalf("pre-canceled result = %+v", result)
+		}
+	})
+}
+
+func TestDatabaseBoundedTextSanitizesUTF8(t *testing.T) {
+	if got := databaseBoundedText("bad\xffutf8\x00 text", 0); got != "bad\uFFFDutf8 text" {
+		t.Fatalf("bounded text = %q", got)
+	}
+	if got := databaseBoundedText(strings.Repeat("中", 20), 10); !strings.HasSuffix(got, "…") {
+		t.Fatalf("bounded CJK truncation = %q", got)
+	}
+	if got := databaseCellText("a\nb\tc"); got != "a ⏎ b c" {
+		t.Fatalf("cell text = %q", got)
 	}
 }
 
@@ -389,13 +651,8 @@ func TestDatabaseMetaHelpers(t *testing.T) {
 func TestDatabaseViewRendersReadOnlyResultsAndLocalizes(t *testing.T) {
 	app := NewApp(nil)
 	defer app.Close()
-	dir := t.TempDir()
-	file := filepath.Join(dir, "app.db")
-	if err := os.WriteFile(file, []byte("sqlite"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	app.Snapshot.Set(testSnapshot(DatabaseViewName, map[string]any{
-		DatabaseMetaFileKey:  file,
+		DatabaseMetaFileKey:  "/tmp/app.db",
 		DatabaseMetaQueryKey: "SELECT id, name FROM users;",
 	}))
 	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
@@ -442,30 +699,78 @@ func TestDatabaseViewRendersReadOnlyResultsAndLocalizes(t *testing.T) {
 	}
 }
 
-func TestDatabaseViewShowsMissingSQLiteHint(t *testing.T) {
+func TestDatabaseViewRendersLocalizedErrors(t *testing.T) {
 	app := NewApp(nil)
 	defer app.Close()
+	dir := t.TempDir()
+	badFile := filepath.Join(dir, "bad.db")
+	if err := os.WriteFile(badFile, []byte("not a database"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	app.Snapshot.Set(testSnapshot(DatabaseViewName, map[string]any{
-		DatabaseMetaFileKey: "/tmp/app.db",
+		DatabaseMetaFileKey: badFile,
 	}))
 	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
 	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
-	state := app.databaseState("block-1")
-	state.mu.Lock()
-	state.started = true
-	state.mu.Unlock()
-	state.errSig.Set(databaseErrorState{Kind: databaseErrorMissing})
 
 	view := func() {
 		snap := app.Snapshot.Peek()
 		app.RenderDatabaseBlock(snap, snap.Blocks["block-1"])
 	}
-	tester := ui.NewTester(view, 1000, 700)
-	defer tester.Close()
+
+	state := app.databaseState("block-1")
+	state.mu.Lock()
+	state.started = true
+	state.mu.Unlock()
+	result := loadDatabase(context.Background(), dir, "bad.db", "")
+	if !errors.Is(result.Err, ErrDatabaseInvalid) {
+		t.Fatalf("bad database error = %v, want ErrDatabaseInvalid", result.Err)
+	}
+	app.applyDatabaseLoad(state, "", result)
+
+	tester := ui.NewTester(view, 1200, 800)
 	tester.Frame()
-	for _, want := range []string{"sqlite3 is not available", "Install SQLite 3"} {
+	for _, want := range []string{"Database error", "not a readable SQLite database", "corrupt or encrypted"} {
 		if !tester.HasText(want) {
-			t.Errorf("missing sqlite3 state missing %q; texts=%v", want, tester.Texts())
+			t.Errorf("English invalid-file error missing %q; texts=%v", want, tester.Texts())
+		}
+	}
+	tester.Close()
+
+	app.applyFullConfig(map[string]any{"app:language": "zh-CN"}, "", "")
+	zhTester := ui.NewTester(view, 1200, 800)
+	defer zhTester.Close()
+	zhTester.Frame()
+	for _, want := range []string{"数据库错误", "不是可读的 SQLite 数据库", "损坏或加密"} {
+		if !zhTester.HasText(want) {
+			t.Errorf("Chinese invalid-file error missing %q; texts=%v", want, zhTester.Texts())
+		}
+	}
+
+	// Path, timeout, unreadable and rejected-query states all localize.
+	checks := []struct {
+		err  error
+		kind databaseErrorKind
+		en   string
+		zh   string
+	}{
+		{ErrDatabasePath, databaseErrorPath, "existing regular file", "现有的普通文件"},
+		{ErrDatabaseTimeout, databaseErrorTimeout, "5 seconds", "5 秒"},
+		{ErrDatabaseUnreadable, databaseErrorUnreadable, "readable local file", "可读的本地文件"},
+		{ValidateDatabaseQuery("DELETE FROM users"), databaseErrorUnsupported, "read-only SELECT", "只读的 SELECT"},
+	}
+	for _, check := range checks {
+		got := databaseErrorStateFor(check.err, databaseErrorOpen)
+		if got.Kind != check.kind {
+			t.Errorf("error state for %v = %+v, want kind %d", check.err, got, check.kind)
+		}
+		app.setLocale("en")
+		if enText := app.databaseErrorText(got); !strings.Contains(enText, check.en) {
+			t.Errorf("English error text %q missing %q", enText, check.en)
+		}
+		app.setLocale("zh-CN")
+		if zhText := app.databaseErrorText(got); !strings.Contains(zhText, check.zh) {
+			t.Errorf("Chinese error text %q missing %q", zhText, check.zh)
 		}
 	}
 }

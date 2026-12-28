@@ -7,12 +7,20 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/i18n"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/panels"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/wavesrv"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/widgets"
+)
+
+const (
+	notesModeEdit = iota
+	notesModePreview
 )
 
 // notesBlockState is the per-block editor state that must survive a view
@@ -24,6 +32,7 @@ type notesBlockState struct {
 	text    *ui.Signal[string]
 	damaged *ui.Signal[bool]
 	trimmed *ui.Signal[bool]
+	mode    *ui.Signal[int]
 	rev     *ui.Signal[int]
 	bridge  uiBridge
 	draft   *metaDraft
@@ -46,6 +55,7 @@ func (a *App) notesState(blockID string) *notesBlockState {
 		text:    ui.NewSignal(""),
 		damaged: ui.NewSignal(false),
 		trimmed: ui.NewSignal(false),
+		mode:    ui.NewSignal(notesModeEdit),
 		rev:     ui.NewSignal(0),
 	}
 	state.draft = newMetaDraft(notesSaveDelay, func(value string) error {
@@ -106,6 +116,84 @@ func (s *notesBlockState) edit(raw string) {
 
 func (s *notesBlockState) flush() {
 	s.draft.flush()
+}
+
+// flushAsync writes any pending draft without blocking the UI thread, as the
+// save retry path does. The draft coalesces with a save already in flight.
+func (s *notesBlockState) flushAsync() {
+	go s.draft.flush()
+}
+
+// notesStateFor returns the existing Notes state for blockID in this App, or
+// nil when the block was never rendered in this window.
+func (a *App) notesStateFor(blockID string) *notesBlockState {
+	if a == nil || blockID == "" {
+		return nil
+	}
+	if value, ok := notesBlockStates.Load(notesBlockStateKey{app: a, blockID: blockID}); ok {
+		return value.(*notesBlockState)
+	}
+	return nil
+}
+
+// flushNotesBlock writes a pending Notes draft now. Close paths call it while
+// the block metadata still exists so a debounced edit is not lost.
+func (a *App) flushNotesBlock(blockID string) {
+	if state := a.notesStateFor(blockID); state != nil {
+		state.flush()
+	}
+}
+
+// flushNotesInSnapshot flushes pending Notes drafts for the blocks of snap.
+func (a *App) flushNotesInSnapshot(snap *wavesrv.Snapshot) {
+	if snap == nil {
+		return
+	}
+	for id, block := range snap.Blocks {
+		if block == nil {
+			continue
+		}
+		if view, _ := block.Meta["view"].(string); view != NotesViewID {
+			continue
+		}
+		a.flushNotesBlock(id)
+	}
+}
+
+// flushAllNotesDrafts flushes every pending Notes draft owned by this App.
+func (a *App) flushAllNotesDrafts() {
+	if a == nil {
+		return
+	}
+	notesBlockStates.Range(func(key, value any) bool {
+		if key.(notesBlockStateKey).app == a {
+			value.(*notesBlockState).flush()
+		}
+		return true
+	})
+}
+
+// renderNotesPreview renders the current note text as Markdown inside a
+// scrollable, selectable region, or shows a clear empty-state hint.
+func (a *App) renderNotesPreview(state *notesBlockState) {
+	text := state.text.Get()
+	ui.Column().Style(
+		s.Width(s.Fill), s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+		s.Radius(theme.RadiusMD), s.Background(s.Palette.Surface),
+		s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Border),
+		s.Overflow(s.Clip), s.Align(s.Stretch),
+	).Role(ui.RoleRegion).Label(a.t(i18n.NotesPreviewLabel)).Children(func() {
+		if strings.TrimSpace(text) == "" {
+			widgets.EmptyState(a.t(i18n.NotesPreviewEmptyTitle), a.t(i18n.NotesPreviewEmptyHint))
+			return
+		}
+		md := panels.NewMarkdownView(text, func(raw string) {
+			if ui.SafeToOpen(raw) {
+				_ = mygo.Shell.OpenExternal(raw)
+			}
+		})
+		md.View().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)))
+	})
 }
 
 type notesMetaWatch struct {
@@ -184,6 +272,15 @@ func (a *App) renderNotesBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 					return state.draft.state()
 				}, state.draft.retry)
 				ui.Box().Style(s.Grow(1))
+				ui.Segmented(
+					state.mode,
+					a.t(i18n.NotesModeEdit),
+					a.t(i18n.NotesModePreview),
+				).Label(a.t(i18n.NotesModeLabel)).OnChange(func() {
+					// Switching mode commits any pending debounce immediately;
+					// the draft coalesces clean or in-flight saves.
+					state.flushAsync()
+				})
 				ui.Dynamic(func() {
 					_ = a.locale.Get()
 					text := state.text.Get()
@@ -202,17 +299,24 @@ func (a *App) renderNotesBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 					a.blockNotice(a.t(i18n.NotesTrimmed), theme.ToneWarning)
 				}
 			})
-			ui.TextArea(state.text).
-				Placeholder(a.t(i18n.NotesPlaceholder)).
-				MaxLength(notesMaxBytes).
-				OnChange(func() { state.edit(state.text.Peek()) }).
-				Style(
-					s.Width(s.Fill), s.Grow(1), s.MinHeight(s.Px(0)),
-					s.Padding(theme.SpaceMD), s.FontSize(theme.FontSM),
-					s.Radius(theme.RadiusMD), s.Background(s.Palette.Surface),
-					s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Border),
-				).
-				Label(a.t(i18n.NotesEditorLabel))
+			ui.Dynamic(func() {
+				_ = a.locale.Get()
+				if state.mode.Get() == notesModePreview {
+					a.renderNotesPreview(state)
+					return
+				}
+				ui.TextArea(state.text).
+					Placeholder(a.t(i18n.NotesPlaceholder)).
+					MaxLength(notesMaxBytes).
+					OnChange(func() { state.edit(state.text.Peek()) }).
+					Style(
+						s.Width(s.Fill), s.Grow(1), s.MinHeight(s.Px(0)),
+						s.Padding(theme.SpaceMD), s.FontSize(theme.FontSM),
+						s.Radius(theme.RadiusMD), s.Background(s.Palette.Surface),
+						s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Border),
+					).
+					Label(a.t(i18n.NotesEditorLabel))
+			})
 		})
 	})
 }

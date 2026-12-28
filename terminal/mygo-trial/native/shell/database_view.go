@@ -61,9 +61,10 @@ type databaseErrorKind int
 const (
 	databaseErrorNone databaseErrorKind = iota
 	databaseErrorPath
-	databaseErrorMissing
 	databaseErrorTimeout
 	databaseErrorOpen
+	databaseErrorInvalid
+	databaseErrorUnreadable
 	databaseErrorQuery
 	databaseErrorEmpty
 	databaseErrorMultiple
@@ -106,7 +107,6 @@ type databaseViewState struct {
 	errSig     *ui.Signal[databaseErrorState]
 	loadingSig *ui.Signal[bool]
 	openedSig  *ui.Signal[bool]
-	runner     databaseRunner
 
 	mu           sync.Mutex
 	bound        bool
@@ -130,7 +130,6 @@ func newDatabaseViewState() *databaseViewState {
 		errSig:     ui.NewSignal(databaseErrorState{}),
 		loadingSig: ui.NewSignal(false),
 		openedSig:  ui.NewSignal(false),
-		runner:     defaultDatabaseRunner(),
 	}
 }
 
@@ -270,14 +269,16 @@ func databaseErrorStateFor(err error, stage databaseErrorKind) databaseErrorStat
 	switch {
 	case errors.Is(err, ErrDatabasePath):
 		return databaseErrorState{Kind: databaseErrorPath}
-	case errors.Is(err, ErrDatabaseSQLiteMissing):
-		return databaseErrorState{Kind: databaseErrorMissing}
 	case errors.Is(err, ErrDatabaseTimeout):
 		return databaseErrorState{Kind: databaseErrorTimeout}
+	case errors.Is(err, ErrDatabaseInvalid):
+		return databaseErrorState{Kind: databaseErrorInvalid}
+	case errors.Is(err, ErrDatabaseUnreadable):
+		return databaseErrorState{Kind: databaseErrorUnreadable}
 	case errors.Is(err, ErrDatabaseQueryRejected):
 		return databaseErrorFromQuery(err)
 	default:
-		return databaseErrorState{Kind: stage, Detail: databaseBoundedText(err.Error(), 2000)}
+		return databaseErrorState{Kind: stage, Detail: databaseBoundedText(err.Error(), databaseErrorDetailLimit)}
 	}
 }
 
@@ -285,19 +286,15 @@ func (a *App) databaseErrorText(state databaseErrorState) string {
 	switch state.Kind {
 	case databaseErrorPath:
 		return a.t(i18n.DatabasePathError)
-	case databaseErrorMissing:
-		return a.t(i18n.DatabaseMissingHint)
 	case databaseErrorTimeout:
 		return a.t(i18n.DatabaseTimeout)
+	case databaseErrorInvalid:
+		return a.t(i18n.DatabaseInvalidFile)
+	case databaseErrorUnreadable:
+		return a.t(i18n.DatabaseUnreadable)
 	case databaseErrorOpen:
-		if state.Detail == databaseExecFallback {
-			return a.t(i18n.DatabaseExecFailed)
-		}
 		return a.tf(i18n.DatabaseOpenFailedFormat, state.Detail)
 	case databaseErrorQuery:
-		if state.Detail == databaseExecFallback {
-			return a.t(i18n.DatabaseExecFailed)
-		}
 		return a.tf(i18n.DatabaseQueryFailedFormat, state.Detail)
 	case databaseErrorEmpty:
 		return a.t(i18n.DatabaseQueryEmpty)
@@ -361,9 +358,8 @@ func (a *App) openDatabaseBlock(st *databaseViewState, blockID, rawPath, query s
 	st.columnsSig.Set(nil)
 	st.rowsSig.Set(nil)
 	st.statusSig.Set(databaseResultMeta{})
-	runner := st.runner
 	go func() {
-		result := loadDatabase(context.Background(), runner, a.WorkingDir(), rawPath, query)
+		result := loadDatabase(context.Background(), a.WorkingDir(), rawPath, query)
 		a.post(func() {
 			st.endLoad()
 			st.loadingSig.Set(false)
@@ -379,10 +375,6 @@ func (a *App) applyDatabaseLoad(st *databaseViewState, blockID string, result da
 		st.mu.Lock()
 		st.path = result.Path
 		st.mu.Unlock()
-	}
-	if result.Missing {
-		st.errSig.Set(databaseErrorState{Kind: databaseErrorMissing})
-		return
 	}
 	st.openedSig.Set(result.Opened)
 	if result.Opened {
@@ -426,9 +418,8 @@ func (a *App) startDatabaseRun(st *databaseViewState, blockID string) {
 	st.errSig.Set(databaseErrorState{})
 	st.columnsSig.Set(nil)
 	st.rowsSig.Set(nil)
-	runner := st.runner
 	go func() {
-		result := runDatabaseQuery(context.Background(), runner, path, query)
+		result := runDatabaseQuery(context.Background(), path, query)
 		a.post(func() {
 			st.endLoad()
 			st.loadingSig.Set(false)
@@ -446,12 +437,6 @@ func (st *databaseViewState) clearDatabaseResult() {
 }
 
 func (a *App) applyDatabaseQuery(st *databaseViewState, result databaseQueryResult) {
-	if result.Missing {
-		st.errSig.Set(databaseErrorState{Kind: databaseErrorMissing})
-		st.openedSig.Set(false)
-		st.clearDatabaseResult()
-		return
-	}
 	if result.TimedOut {
 		st.errSig.Set(databaseErrorState{Kind: databaseErrorTimeout})
 		st.clearDatabaseResult()
@@ -509,7 +494,7 @@ func (a *App) browseDatabaseFile(st *databaseViewState, blockID string) {
 		})
 		if err != nil {
 			a.post(func() {
-				st.errSig.Set(databaseErrorState{Kind: databaseErrorOpen, Detail: databaseBoundedText(err.Error(), 2000)})
+				st.errSig.Set(databaseErrorState{Kind: databaseErrorOpen, Detail: databaseBoundedText(err.Error(), databaseErrorDetailLimit)})
 			})
 			return
 		}
@@ -646,12 +631,12 @@ func (a *App) renderDatabaseFileRow(st *databaseViewState, block *wavesrv.Block)
 			ui.Button(a.t(i18n.DatabaseOpen)).OnClick(open).Style(
 				s.Height(theme.ControlMD), s.FontSize(theme.FontSM), s.NoShrink(true),
 			)
-			databaseReadOnlyBadge(a.t(i18n.DatabaseReadOnly))
+			readOnlyBadge(a.t(i18n.DatabaseReadOnly))
 		})
 	})
 }
 
-func databaseReadOnlyBadge(label string) ui.Element {
+func readOnlyBadge(label string) ui.Element {
 	return ui.Row().Style(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceTiny),
 		s.Padding(theme.SpaceTiny, theme.SpaceSM), s.Radius(theme.RadiusPill),
@@ -720,19 +705,10 @@ func (a *App) renderDatabaseError(st *databaseViewState) {
 		if state.Kind == databaseErrorNone {
 			return
 		}
-		missing := state.Kind == databaseErrorMissing
 		title := a.t(i18n.DatabaseErrorTitle)
-		if missing {
-			title = a.t(i18n.DatabaseMissingTitle)
-		}
 		bg := theme.BgError
 		tone := s.Palette.Danger
 		icon := widgets.Icons.Error
-		if missing {
-			bg = theme.BgWarning
-			tone = s.Palette.Warning
-			icon = widgets.Icons.Warning
-		}
 		ui.Row().Style(
 			s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Start),
 			s.Gap(theme.SpaceSM), s.Padding(theme.SpaceMD, theme.SpaceLG),

@@ -27,9 +27,9 @@ const (
 	DatabaseNoFileHint          Key = "database16.noFileHint"
 	DatabaseNoResults           Key = "database16.noResults"
 	DatabaseLoading             Key = "database16.loading"
-	DatabaseMissingTitle        Key = "database16.missingTitle"
-	DatabaseMissingHint         Key = "database16.missingHint"
 	DatabaseErrorTitle          Key = "database16.errorTitle"
+	DatabaseInvalidFile         Key = "database16.invalidFile"
+	DatabaseUnreadable          Key = "database16.unreadable"
 	DatabaseQueryEmpty          Key = "database16.queryEmpty"
 	DatabaseQueryMultiple       Key = "database16.queryMultiple"
 	DatabaseQueryUnsupported    Key = "database16.queryUnsupported"
@@ -50,7 +50,6 @@ const (
 	DatabaseCopyName            Key = "database16.copyName"
 	DatabaseCopyCell            Key = "database16.copyCell"
 	DatabaseColumnFormat        Key = "database16.columnFormat"
-	DatabaseExecFailed          Key = "database16.execFailed"
 )
 
 func init() {
@@ -85,9 +84,9 @@ func init() {
 		DatabaseNoFileHint:          "Choose a local .db or .sqlite file. The connection stays read-only.",
 		DatabaseNoResults:           "Run a read-only query or pick a table to see rows.",
 		DatabaseLoading:             "Reading database…",
-		DatabaseMissingTitle:        "sqlite3 is not available",
-		DatabaseMissingHint:         "Install SQLite 3 and make sure sqlite3 is on PATH, then reopen the database.",
 		DatabaseErrorTitle:          "Database error",
+		DatabaseInvalidFile:         "The file is not a readable SQLite database. It may be corrupt or encrypted.",
+		DatabaseUnreadable:          "The database file could not be opened. Check that it is a readable local file.",
 		DatabaseQueryEmpty:          "Enter a SQL query.",
 		DatabaseQueryMultiple:       "Only one SQL statement is allowed.",
 		DatabaseQueryUnsupported:    "Only read-only SELECT, PRAGMA and EXPLAIN statements are allowed.",
@@ -108,7 +107,6 @@ func init() {
 		DatabaseCopyName:            "Copy name",
 		DatabaseCopyCell:            "Copy cell",
 		DatabaseColumnFormat:        "Column %d",
-		DatabaseExecFailed:          "sqlite3 exited with an error.",
 	})
 	register(LocaleChinese, map[Key]string{
 		BlockDatabase: "数据库",
@@ -133,9 +131,9 @@ func init() {
 		DatabaseNoFileHint:          "选择本地 .db 或 .sqlite 文件。连接始终为只读。",
 		DatabaseNoResults:           "运行只读查询或选择数据表以查看行。",
 		DatabaseLoading:             "正在读取数据库…",
-		DatabaseMissingTitle:        "sqlite3 不可用",
-		DatabaseMissingHint:         "请安装 SQLite 3 并确保 sqlite3 位于 PATH 中，然后重新打开数据库。",
 		DatabaseErrorTitle:          "数据库错误",
+		DatabaseInvalidFile:         "该文件不是可读的 SQLite 数据库，可能已损坏或加密。",
+		DatabaseUnreadable:          "无法打开数据库文件，请确认它是可读的本地文件。",
 		DatabaseQueryEmpty:          "请输入 SQL 查询。",
 		DatabaseQueryMultiple:       "只允许一条 SQL 语句。",
 		DatabaseQueryUnsupported:    "仅允许只读的 SELECT、PRAGMA 与 EXPLAIN 语句。",
@@ -156,6 +154,5 @@ func init() {
 		DatabaseCopyName:            "复制名称",
 		DatabaseCopyCell:            "复制单元格",
 		DatabaseColumnFormat:        "列 %d",
-		DatabaseExecFailed:          "sqlite3 异常退出。",
 	})
 }

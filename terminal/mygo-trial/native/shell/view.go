@@ -194,6 +194,7 @@ func (a *App) View() {
 		a.watchGitDockWidth()
 		a.registerResourcePanelPruneWatch()
 		a.registerTerminalPruneWatch()
+		a.registerPDFPreviewPruneWatch()
 		ui.Dynamic(func() {
 			_ = a.locale.Get()
 			a.renderShellContent()
@@ -283,6 +284,7 @@ func (a *App) renderShellContent() {
 		a.renderAboutDialog()
 		a.renderSettingsDialog()
 		a.renderRemoteSSHDialog()
+		a.renderSSHConnectionsDialog()
 		a.renderKillProcessDialog()
 		a.renderWelcomeDialog()
 		a.renderTerminalSearchDialog()
@@ -1080,6 +1082,8 @@ func (a *App) renderBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 		a.RenderCanvasBlock(snap, block)
 	case DatabaseViewName:
 		a.RenderDatabaseBlock(snap, block)
+	case KnowledgeBaseView:
+		a.renderKnowledgeBaseBlock(snap, block)
 	default:
 		a.renderGenericBlock(snap, block, view)
 	}
@@ -1155,6 +1159,8 @@ func (a *App) blockTitleText(snap *wavesrv.Snapshot, id string) string {
 				return a.t(i18n.BlockCanvas)
 			case DatabaseViewName:
 				return a.t(i18n.BlockDatabase)
+			case KnowledgeBaseView:
+				return a.t(i18n.BlockKnowledgeBase)
 			case "":
 				return a.tf(i18n.BlockFallbackFormat, shortID(id))
 			default:
@@ -1206,6 +1212,8 @@ func blockTitleText(snap *wavesrv.Snapshot, id string) string {
 		return "Canvas"
 	case DatabaseViewName:
 		return "Database"
+	case KnowledgeBaseView:
+		return "Knowledge Base"
 	case "":
 		return "Block " + shortID(id)
 	default:

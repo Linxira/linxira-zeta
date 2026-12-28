@@ -152,6 +152,8 @@ func (a *App) blockMetaForView(snap *wavesrv.Snapshot, preferred, view string) m
 		return a.NewCanvasBlockMeta()
 	case DatabaseViewName:
 		return DatabaseMeta("", "")
+	case KnowledgeBaseView:
+		return KnowledgeBaseMeta()
 	default:
 		return newTermBlockMeta(snap, preferred)
 	}
@@ -232,10 +234,20 @@ func (a *App) deleteBlockByID(blockID string) {
 	if blockID == "" {
 		return
 	}
+	snap := a.currentSnapshot()
+	flushIDs := []string{blockID}
+	if snap != nil {
+		if block := snap.Blocks[blockID]; block != nil {
+			flushIDs = append(flushIDs, block.SubBlockIDs...)
+		}
+	}
 	a.runAsync(func(ctx context.Context) error {
 		rpc := a.rpcClient()
 		if rpc == nil {
 			return errors.New("wavesrv connection is not ready")
+		}
+		for _, id := range flushIDs {
+			a.flushNotesBlock(id)
 		}
 		return rpc.DeleteBlock(ctx, blockID)
 	})
@@ -339,6 +351,7 @@ func (a *App) closePaneChild(paneID, childID string) {
 		if rpc == nil {
 			return errors.New("wavesrv connection is not ready")
 		}
+		a.flushNotesBlock(childID)
 		if active == childID && next != "" {
 			if err := rpc.SetMeta(ctx, "block:"+paneID, map[string]any{"pane:active": next}); err != nil {
 				return err

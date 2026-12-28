@@ -244,7 +244,7 @@ func (a *App) ensureSidebarTree() {
 func (a *App) openTreeFile(path string) {
 	ext := strings.ToLower(filepath.Ext(path))
 	switch ext {
-	case ".md", ".markdown", ".mdown", ".diff", ".patch", ".csv", ".tsv", ".png", ".jpg", ".jpeg", ".gif":
+	case ".md", ".markdown", ".mdown", ".diff", ".patch", ".csv", ".tsv", ".png", ".jpg", ".jpeg", ".gif", ".pdf":
 		a.openNativePreview(path)
 		return
 	}

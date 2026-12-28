@@ -2,7 +2,7 @@
 /**
  * IRC message cards: live agent-to-agent traffic in the transcript —
  * incoming DMs (`IRC ⟵ Anna`), auto-replies sent on this session's behalf
- * (`IRC ➤ Ben auto`), relayed traffic between other agents and workpool
+ * (`IRC ⟶ Ben auto`), relayed traffic between other agents and workpool
  * fan-outs — with the message's age and its Markdown body.
  *
  * Terminal look: `zeta.irc.*` cards (`src/ui/styles/tools/irc.ts`); the
@@ -34,11 +34,11 @@ export function ircTitle(card: IrcMessage, theme: Theme): string {
 		case "incoming":
 			return `IRC ${theme.symbols.symbol("nav.back")} ${from}`;
 		case "autoreply":
-			return `IRC ${theme.symbols.symbol("nav.selected")} ${to}`;
+			return `IRC ${theme.symbols.symbol("nav.forward")} ${to}`;
 		case "workpool":
-			return `Pool ${cleanText(card.pool?.trim() || "?")} ${theme.symbols.symbol("nav.selected")} ${to}`;
+			return `Pool ${cleanText(card.pool?.trim() || "?")} ${theme.symbols.symbol("nav.forward")} ${to}`;
 		case "relay":
-			return `IRC ${from} ${theme.symbols.symbol("nav.selected")} ${to}`;
+			return `IRC ${from} ${theme.symbols.symbol("nav.forward")} ${to}`;
 	}
 }
 

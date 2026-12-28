@@ -771,9 +771,17 @@ func SetConnectionsConfigValue(connName string, toMerge waveobj.MetaMapType) err
 		connData = make(waveobj.MetaMapType)
 	}
 	for configKey, val := range toMerge {
+		if val == nil {
+			delete(connData, configKey)
+			continue
+		}
 		connData[configKey] = val
 	}
-	m[connName] = connData
+	if len(connData) == 0 {
+		delete(m, connName)
+	} else {
+		m[connName] = connData
+	}
 	return WriteWaveHomeConfigFile(ConnectionsFile, m)
 }
 

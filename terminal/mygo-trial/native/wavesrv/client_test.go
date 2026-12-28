@@ -693,3 +693,111 @@ func TestListTerminalSessionsServiceErrorSurfaces(t *testing.T) {
 		t.Fatalf("error = %v, want the backend error", err)
 	}
 }
+
+func TestConnectionRPCs(t *testing.T) {
+	var mu sync.Mutex
+	payloads := map[string]json.RawMessage{}
+	srv := httptest.NewServer(websocket.Handler(func(ws *websocket.Conn) {
+		for {
+			var env struct {
+				WSCommand string          `json:"wscommand"`
+				Message   json.RawMessage `json:"message"`
+			}
+			if err := websocket.JSON.Receive(ws, &env); err != nil {
+				return
+			}
+			var msg struct {
+				Command string          `json:"command"`
+				ReqID   string          `json:"reqid"`
+				Data    json.RawMessage `json:"data"`
+			}
+			if err := json.Unmarshal(env.Message, &msg); err != nil {
+				return
+			}
+			if msg.Command == "routeannounce" {
+				continue
+			}
+			mu.Lock()
+			payloads[msg.Command] = append(json.RawMessage(nil), msg.Data...)
+			mu.Unlock()
+			reply := map[string]any{
+				"command": msg.Command, "resid": msg.ReqID, "source": "wavesrv",
+			}
+			switch msg.Command {
+			case "connlist":
+				reply["data"] = []string{"prod", "lin@prod.example:2222"}
+			case "connstatus":
+				reply["data"] = []map[string]any{
+					{"connection": "prod", "status": "connected", "connected": true, "error": ""},
+				}
+			case "connensure", "setconnectionsconfig":
+				// no response data
+			}
+			raw, err := json.Marshal(reply)
+			if err != nil {
+				return
+			}
+			if err := websocket.JSON.Send(ws, map[string]any{
+				"eventtype": "rpc", "data": json.RawMessage(raw),
+			}); err != nil {
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+	wsURL, _ := url.Parse(srv.URL)
+	c := NewClient(wsURL, wsURL, "key")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rpc, err := c.Dial(ctx, "tab:tab-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rpc.Close()
+
+	names, err := rpc.ConnList(ctx)
+	if err != nil || len(names) != 2 || names[0] != "prod" || names[1] != "lin@prod.example:2222" {
+		t.Fatalf("ConnList = %v, %v", names, err)
+	}
+	statuses, err := rpc.ConnStatus(ctx)
+	if err != nil || len(statuses) != 1 || statuses[0].Connection != "prod" || !statuses[0].Connected || statuses[0].Status != "connected" {
+		t.Fatalf("ConnStatus = %+v, %v", statuses, err)
+	}
+	if err := rpc.ConnEnsure(ctx, "prod", "block-1"); err != nil {
+		t.Fatalf("ConnEnsure: %v", err)
+	}
+	if err := rpc.SetConnectionsConfig(ctx, "prod", map[string]any{
+		"ssh:hostname": "prod.example", "ssh:user": "lin", "ssh:port": "2222",
+		"ssh:identityfile": []string{"~/.ssh/id_ed25519"}, "display:order": float64(5),
+	}); err != nil {
+		t.Fatalf("SetConnectionsConfig: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	var ensure struct {
+		ConnName   string `json:"connname"`
+		LogBlockID string `json:"logblockid"`
+	}
+	if err := json.Unmarshal(payloads["connensure"], &ensure); err != nil {
+		t.Fatalf("decode connensure: %v (%s)", err, payloads["connensure"])
+	}
+	if ensure.ConnName != "prod" || ensure.LogBlockID != "block-1" {
+		t.Fatalf("connensure payload = %+v", ensure)
+	}
+	var cfg struct {
+		Host        string         `json:"host"`
+		MetaMapType map[string]any `json:"metamaptype"`
+	}
+	if err := json.Unmarshal(payloads["setconnectionsconfig"], &cfg); err != nil {
+		t.Fatalf("decode setconnectionsconfig: %v (%s)", err, payloads["setconnectionsconfig"])
+	}
+	if cfg.Host != "prod" || cfg.MetaMapType["ssh:hostname"] != "prod.example" ||
+		cfg.MetaMapType["ssh:user"] != "lin" || cfg.MetaMapType["ssh:port"] != "2222" {
+		t.Fatalf("setconnectionsconfig payload = %+v", cfg)
+	}
+	files, _ := cfg.MetaMapType["ssh:identityfile"].([]any)
+	if len(files) != 1 || files[0] != "~/.ssh/id_ed25519" || cfg.MetaMapType["display:order"] != float64(5) {
+		t.Fatalf("setconnectionsconfig list/order = %+v", cfg.MetaMapType)
+	}
+}

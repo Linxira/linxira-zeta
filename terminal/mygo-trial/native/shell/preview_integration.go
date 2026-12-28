@@ -25,11 +25,13 @@ func (a *App) renderPreviewBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 	path, _ := block.Meta["file"].(string)
 	path = strings.TrimSpace(path)
 	if path == "" {
+		a.closePDFPreview(block.OID)
 		a.renderGenericBlock(snap, block, "preview")
 		return
 	}
 	conn, _ := block.Meta["connection"].(string)
 	if conn != "" && conn != "local" {
+		a.closePDFPreview(block.OID)
 		ui.Column().Style(blockStyle).Children(func() {
 			a.renderPreviewHeader(path, nil, block.OID)
 			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Padding(theme.SpaceXL), s.Gap(theme.SpaceSM)).Children(func() {
@@ -40,12 +42,9 @@ func (a *App) renderPreviewBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 		})
 		return
 	}
-	if !filepath.IsAbs(path) {
-		if wd := a.WorkingDir(); wd != "" {
-			path = filepath.Join(wd, path)
-		}
-	}
+	path = a.resolvePreviewPath(path)
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
+		a.closePDFPreview(block.OID)
 		key := block.OID + "|" + path
 		tree := a.previewTrees[key]
 		if tree == nil {
@@ -72,6 +71,7 @@ func (a *App) renderPreviewBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 			}
 		})
 		if err != nil {
+			a.closePDFPreview(block.OID)
 			ui.Column().Style(blockStyle).Children(func() {
 				a.renderPreviewHeader(path, a.previewParentAction(block.OID, path), block.OID)
 				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Padding(theme.SpaceXL), s.Gap(theme.SpaceSM)).Children(func() {
@@ -88,6 +88,11 @@ func (a *App) renderPreviewBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 	ui.Column().Style(blockStyle).Children(func() {
 		a.renderPreviewHeader(path, a.previewParentAction(block.OID, path), block.OID)
 		ui.Column().Style(blockContentStyle).Children(func() {
+			if model.Kind == panels.PreviewPDF {
+				a.renderPDFPreview(snap, block, path, model)
+				return
+			}
+			a.closePDFPreview(block.OID)
 			model.View().Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
 	})

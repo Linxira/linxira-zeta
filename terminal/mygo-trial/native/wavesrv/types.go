@@ -166,6 +166,20 @@ type BlockInfoData struct {
 	WorkspaceID string `json:"workspaceid"`
 }
 
+// ConnStatus mirrors the subset of wshrpc.ConnStatus the native connection
+// UI shows. The backend reports status for live or previously connected SSH
+// connections; unknown fields are ignored.
+type ConnStatus struct {
+	Connection   string `json:"connection"`
+	Status       string `json:"status,omitempty"`
+	Connected    bool   `json:"connected,omitempty"`
+	HasConnected bool   `json:"hasconnected,omitempty"`
+	WshEnabled   bool   `json:"wshenabled,omitempty"`
+	Error        string `json:"error,omitempty"`
+	WshError     string `json:"wsherror,omitempty"`
+	NoWshReason  string `json:"nowshreason,omitempty"`
+}
+
 // BlockJobStatusData mirrors wshrpc.BlockJobStatusData: the durable/job
 // status reported by the `blockjobstatus` RPC and `block:jobstatus` event.
 type BlockJobStatusData struct {

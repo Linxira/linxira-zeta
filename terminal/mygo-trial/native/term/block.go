@@ -3,15 +3,36 @@
 package term
 
 import (
+	"slices"
+	"sync"
+
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
+)
+
+// Font aliases MyGo's terminal font configuration.
+type Font = terminal.Font
+
+// CursorStyle aliases MyGo's terminal cursor shape.
+type CursorStyle = terminal.CursorStyle
+
+// Cursor shapes exposed by the pinned MyGo terminal plugin.
+const (
+	CursorBlock     = terminal.CursorBlock
+	CursorBar       = terminal.CursorBar
+	CursorUnderline = terminal.CursorUnderline
 )
 
 // BlockOptions configure a native terminal block connected to a wavesrv PTY.
 type BlockOptions struct {
 	Conn *Conn
-	// Font overrides the terminal font; zero uses MyGo's default.
-	Font terminal.Font
+	// Font configures the terminal text; zero uses MyGo's default.
+	Font Font
+	// Cursor is the cursor shape; invalid values fall back to CursorBlock.
+	Cursor CursorStyle
+	// CursorBlink lets the cursor blink unless a program changes it; false
+	// keeps the default cursor steady, matching term:cursorblink's default.
+	CursorBlink bool
 	// Scrollback is the scrollback size; zero uses MyGo's default.
 	Scrollback int
 	// DisableInlineImages refuses terminal inline images (Kitty/SIXEL/iTerm2).
@@ -82,9 +103,35 @@ type Capabilities struct {
 
 // Block owns a MyGo native terminal attached to one wavesrv block.
 type Block struct {
+	mu   sync.Mutex
 	term *terminal.Terminal
 	conn *Conn
 	opts BlockOptions
+}
+
+func normalizeCursorStyle(cursor CursorStyle) CursorStyle {
+	switch cursor {
+	case CursorBar, CursorUnderline:
+		return cursor
+	default:
+		return CursorBlock
+	}
+}
+
+func cloneFont(font Font) Font {
+	font.Features = append([]string(nil), font.Features...)
+	return font
+}
+
+func fontsEqual(a, b Font) bool {
+	return a.Family == b.Family &&
+		a.Size == b.Size &&
+		a.Weight == b.Weight &&
+		slices.Equal(a.Features, b.Features) &&
+		a.CellWidth == b.CellWidth &&
+		a.LineHeight == b.LineHeight &&
+		a.Thicken == b.Thicken &&
+		a.Antialiased == b.Antialiased
 }
 
 // NewBlock creates a terminal view wrapper around a Conn.
@@ -92,9 +139,13 @@ func NewBlock(opts BlockOptions) (*Block, error) {
 	if opts.Conn == nil {
 		return nil, errNilConn
 	}
+	opts.Font = cloneFont(opts.Font)
+	opts.Cursor = normalizeCursorStyle(opts.Cursor)
 	topts := terminal.Options{
 		Conn:             opts.Conn,
 		Font:             opts.Font,
+		Cursor:           opts.Cursor,
+		NoBlink:          !opts.CursorBlink,
 		Scrollback:       opts.Scrollback,
 		NoExitMessage:    opts.NoExitMessage,
 		ShellIntegration: false,
@@ -120,8 +171,39 @@ func NewBlock(opts BlockOptions) (*Block, error) {
 	return &Block{term: t, conn: opts.Conn, opts: opts}, nil
 }
 
-// Options returns the options the block was created with.
-func (b *Block) Options() BlockOptions { return b.opts }
+// Options returns the options the block was created with, including runtime
+// font updates. The returned font owns its features slice.
+func (b *Block) Options() BlockOptions {
+	if b == nil {
+		return BlockOptions{}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	opts := b.opts
+	opts.Font = cloneFont(opts.Font)
+	return opts
+}
+
+// SetFont changes the terminal font in place, keeping the view, connection,
+// PTY session and scrollback. It reports whether the font changed.
+//
+// Pinned MyGo exports no live cursor setter, so cursor shape and blink remain
+// creation-time options applied by NewBlock.
+func (b *Block) SetFont(font Font) bool {
+	if b == nil {
+		return false
+	}
+	font = cloneFont(font)
+	b.mu.Lock()
+	if b.term == nil || fontsEqual(b.opts.Font, font) {
+		b.mu.Unlock()
+		return false
+	}
+	b.opts.Font = font
+	b.mu.Unlock()
+	b.term.SetFont(cloneFont(font))
+	return true
+}
 
 // View returns the native terminal element. It must be placed inside a
 // MyGo view (Column/Row/Box) and sized by its caller.
@@ -201,9 +283,16 @@ func (b *Block) Clear() bool {
 
 // SetCopyOnSelect toggles copy-on-select at runtime.
 func (b *Block) SetCopyOnSelect(enabled bool) {
-	if b == nil || b.term == nil {
+	if b == nil {
 		return
 	}
+	b.mu.Lock()
+	if b.term == nil || b.opts.CopyOnSelect == enabled {
+		b.mu.Unlock()
+		return
+	}
+	b.opts.CopyOnSelect = enabled
+	b.mu.Unlock()
 	if enabled {
 		b.term.SetCopyOnSelect(terminal.CopyOnSelectClipboard)
 		return

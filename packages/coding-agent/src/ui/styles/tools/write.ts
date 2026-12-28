@@ -7,7 +7,7 @@
  * result shows the first {@link PREVIEW_ROWS} lines then `… N more lines`,
  * the progress text while partial and the diagnostics tree.
  *
- * `write-card`: a URL write's status line (`⏳ IRC ➤ Reviewer`, `✔ Config:
+ * `write-card`: a URL write's status line (`⏳ IRC ⟶ Reviewer`, `✔ Config:
  * path ⟦persist⟧`), the message quoted behind a rail, receipts on branches,
  * a setting's `previous → value`. Outgoing IRC messages draw as a small rounded
  * message window matching incoming `zeta.irc.*` cards; other URL writes stay
@@ -312,7 +312,7 @@ function paintCard(node: UiNode, cx: PaintContext): Block {
 	const { card } = term;
 	if (!card) return EMPTY_BLOCK;
 	const message = term.message === true;
-	const title = message ? `IRC ${theme.symbols.symbol("nav.selected")} ${card.title}` : card.title;
+	const title = message ? `IRC ${theme.symbols.symbol("nav.forward")} ${card.title}` : card.title;
 	let head = `${cardIcon(theme, card.icon)} ${theme.fg("accent", title)}`;
 	if (card.description) head += `: ${theme.fg("muted", card.description)}`;
 	const meta = (card.meta ?? []).map(span => theme.style(span.s, span.t));

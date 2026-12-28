@@ -1,6 +1,6 @@
 /**
  * `zeta.irc.*` cards: a small rounded message window headed
- * `✉ IRC Anna ➤ Ben reply · 1m ago`, then the message's non-blank lines behind
+ * `✉ IRC Anna ⟶ Ben reply · 1m ago`, then the message's non-blank lines behind
  * a dim quote rail — three (cut to the row) and an expand hint while collapsed,
  * every line wrapped once expanded.
  */

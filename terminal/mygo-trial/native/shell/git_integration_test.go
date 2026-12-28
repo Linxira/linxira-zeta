@@ -69,6 +69,20 @@ func TestNativeShellFileTreeOpenPreview(t *testing.T) {
 	if payload.BlockDef.Meta["view"] != "preview" || payload.BlockDef.Meta["file"] != file {
 		t.Fatalf("preview block meta = %v, want file %q", payload.BlockDef.Meta, file)
 	}
+
+	pdf := filepath.Join(dir, "report.PDF")
+	if err := os.WriteFile(pdf, shellTestPDFBytes(), 0o644); err != nil {
+		t.Fatalf("write pdf: %v", err)
+	}
+	app.openTreeFile(pdf)
+	waitForShellTestUI(t, tt, "PDF file tree preview block", func() bool { return len(fake.callsOf("createblock")) >= 2 })
+	calls = fake.callsOf("createblock")
+	if err := json.Unmarshal(calls[1].Data, &payload); err != nil {
+		t.Fatalf("decode PDF createblock: %v", err)
+	}
+	if payload.BlockDef.Meta["view"] != "preview" || payload.BlockDef.Meta["file"] != pdf {
+		t.Fatalf("PDF preview block meta = %v, want file %q", payload.BlockDef.Meta, pdf)
+	}
 }
 
 func TestNativeShellGitDockReusesRenderers(t *testing.T) {

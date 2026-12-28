@@ -25,8 +25,23 @@ test("IRC message cards use the active preset's directional glyphs in native and
 			if (!isUiNode(node)) throw new Error("Expected an IRC message card");
 			expect(describeTree(node, env)).toMatchObject({
 				k: "card",
-				p: { role: "zeta.irc.relay", head: [{ s: "toolTitle strong", t: "IRC Anna  Ben" }] },
+				p: { role: "zeta.irc.relay", head: [{ s: "toolTitle strong", t: "IRC Anna  Ben" }] },
 			});
+			const incoming = IrcMessageCard({ message: { kind: "incoming", from: "Anna" } });
+			if (!isUiNode(incoming)) throw new Error("Expected an incoming IRC message card");
+			expect(describeTree(incoming, env)).toMatchObject({
+				k: "card",
+				p: { role: "zeta.irc.incoming", head: [{ s: "toolTitle strong", t: "IRC  Anna" }] },
+			});
+			const autoreply = IrcMessageCard({ message: { kind: "autoreply", to: "Ben" } });
+			if (!isUiNode(autoreply)) throw new Error("Expected an autoreply IRC message card");
+			const autoreplyTree = describeTree(autoreply, env) as {
+				k: string;
+				p: { role: string; head: Array<{ s: string; t: string }> };
+			};
+			expect(autoreplyTree.k).toBe("card");
+			expect(autoreplyTree.p.role).toBe("zeta.irc.autoreply");
+			expect(autoreplyTree.p.head[0]).toEqual({ s: "toolTitle strong", t: "IRC  Ben" });
 			const ascii = staticEnvironment(loadThemeSync("dark", { symbolPreset: "ascii" }));
 			const rows = paintNode(ascii, node, 100).rows.map(row => Bun.stripANSI(row));
 			expect(rows).toHaveLength(2);

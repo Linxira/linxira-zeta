@@ -192,7 +192,7 @@ function messageView(target: string, body: string, result: ToolResult<WriteDetai
 			meta: meta.map(span => (span.t === "broadcast" ? { ...span, s: "dim" } : span)),
 		},
 	};
-	const outbound = currentTheme().symbols.symbol("nav.selected");
+	const outbound = currentTheme().symbols.symbol("nav.forward");
 	const label = toolHead("IRC", { s: "accent", t: `${outbound} ${recipient}` }, ...meta);
 	if (result?.isError && receipts.length === 0) {
 		return {

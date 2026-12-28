@@ -162,6 +162,7 @@ func (a *App) renderAddBlockButton() {
 				s.Padding(0, theme.SpaceXS, theme.SpaceXS, theme.SpaceXS),
 			)
 			a.addBlockItem(widgets.Icons.Globe, i18n.RemoteSSHTitle, a.openRemoteSSHSelector)
+			a.addBlockItem(widgets.Icons.Terminal, i18n.SSHConnTitle, a.openSSHConnectionsManager)
 			a.addBlockItem(widgets.Icons.File, i18n.RailFiles, a.openFilesPreview)
 			a.addBlockItem(widgets.Icons.Globe, i18n.BlockBrowser, func() { a.createBlockOfView("web") })
 			a.addBlockItem(widgets.Icons.File, i18n.BlockNewNotes, func() { a.createBlockOfView(NotesViewID) })
@@ -169,6 +170,7 @@ func (a *App) renderAddBlockButton() {
 			a.addBlockItem(widgets.Icons.Workspace, i18n.BlockKanban, func() { a.createBlockOfView(KanbanView) })
 			a.addBlockItem(widgets.Icons.Image, i18n.BlockCanvas, func() { a.createBlockOfView(CanvasView) })
 			a.addBlockItem(widgets.Icons.Database, i18n.BlockDatabase, func() { a.createBlockOfView(DatabaseViewName) })
+			a.addBlockItem(widgets.Icons.Search, i18n.BlockKnowledgeBase, func() { a.createBlockOfView(KnowledgeBaseView) })
 			a.addBlockItem(widgets.Icons.CPU, i18n.BlockSysinfo, func() { a.createBlockOfView("sysinfo") })
 			a.addBlockItem(widgets.Icons.List, i18n.BlockProcessviewer, func() { a.createBlockOfView("processviewer") })
 			a.addBlockItem(widgets.Icons.Commit, i18n.RailGit, func() { a.toggleGitPane("changes") })
@@ -231,11 +233,13 @@ func (a *App) paletteCommands() []command.Item {
 		{ID: "view.kanban", Title: a.t(i18n.BlockKanban), Keywords: "kanban board cards"},
 		{ID: "view.canvas", Title: a.t(i18n.BlockCanvas), Keywords: "canvas notes sticky"},
 		{ID: "view.database", Title: a.t(i18n.BlockDatabase), Keywords: "database sqlite query"},
+		{ID: "view.knowledgebase", Title: a.t(i18n.BlockKnowledgeBase), Keywords: "knowledge base lkb wiki search answer pages"},
 		{ID: "view.system", Title: a.t(i18n.BlockSysinfo), Keywords: "system info cpu"},
 		{ID: "view.resources", Title: a.t(i18n.BlockProcessviewer), Keywords: "process resource manager"},
 		{ID: "view.help", Title: a.t(i18n.MenuUserGuide), Keywords: "help guide", Shortcut: cmd(0, ui.KeyF1)},
 		{ID: "view.about", Title: a.t(i18n.MenuAbout), Keywords: "about version"},
 		{ID: "remote.ssh", Title: a.t(i18n.RemoteSSHTitle), Keywords: "remote ssh host attach"},
+		{ID: "ssh.connections", Title: a.t(i18n.SSHConnTitle), Keywords: "ssh connections profiles openSSH direct terminal host"},
 		{ID: "window.settings", Title: a.t(i18n.MenuSettings), Keywords: "settings preferences", Shortcut: cmd(ui.Cmd, ui.KeyComma)},
 		{ID: "window.notifications", Title: a.t(i18n.ChromeNotifications), Keywords: "notifications bell sound"},
 		{ID: "search.terminal", Title: a.t(i18n.ChromeSearchTerminal), Keywords: "search find terminal output", Shortcut: cmd(ui.Cmd, ui.KeyF)},
@@ -277,6 +281,8 @@ func (a *App) runPaletteCommand(id string) {
 		a.createBlockOfView(CanvasView)
 	case "view.database":
 		a.createBlockOfView(DatabaseViewName)
+	case "view.knowledgebase":
+		a.createBlockOfView(KnowledgeBaseView)
 	case "view.system":
 		a.createBlockOfView("sysinfo")
 	case "view.resources":
@@ -287,6 +293,8 @@ func (a *App) runPaletteCommand(id string) {
 		a.openAbout()
 	case "remote.ssh":
 		a.openRemoteSSHSelector()
+	case "ssh.connections":
+		a.openSSHConnectionsManager()
 	case "window.settings":
 		a.openSettings()
 	case "window.notifications":

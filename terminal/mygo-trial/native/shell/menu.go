@@ -30,6 +30,7 @@ func (a *App) buildMenu() *mygo.Menu {
 			}},
 			{Label: a.t(i18n.MenuNewWorkspace), Accelerator: "CmdOrCtrl+Shift+N", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.createWorkspace() }},
 			{Label: a.t(i18n.RemoteSSHTitle), Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.openRemoteSSHSelector() }},
+			{Label: a.t(i18n.SSHConnTitle), Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.openSSHConnectionsManager() }},
 			mygo.Separator(),
 			{Label: a.t(i18n.MenuSettings), Accelerator: "CmdOrCtrl+,", Click: func(_ *mygo.MenuItem, _ *mygo.Window) { a.openSettings() }},
 			mygo.Separator(),

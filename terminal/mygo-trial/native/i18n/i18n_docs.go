@@ -19,6 +19,13 @@ const (
 	NotesTrimmed     Key = "notes.trimmed"
 	NotesSizeFormat  Key = "notes.sizeFormat"
 
+	NotesModeLabel         Key = "notes.modeLabel"
+	NotesModeEdit          Key = "notes.modeEdit"
+	NotesModePreview       Key = "notes.modePreview"
+	NotesPreviewLabel      Key = "notes.previewLabel"
+	NotesPreviewEmptyTitle Key = "notes.previewEmptyTitle"
+	NotesPreviewEmptyHint  Key = "notes.previewEmptyHint"
+
 	SaveStatusSaved   Key = "save.saved"
 	SaveStatusPending Key = "save.pending"
 	SaveStatusSaving  Key = "save.saving"
@@ -66,6 +73,19 @@ func init() {
 			"笔记已达到大小上限，多余文本已截断。",
 		},
 		NotesSizeFormat: {"%d / %d bytes", "%d / %d 字节"},
+
+		NotesModeLabel:   {"Note mode", "笔记模式"},
+		NotesModeEdit:    {"Edit", "编辑"},
+		NotesModePreview: {"Preview", "预览"},
+		NotesPreviewLabel: {
+			"Note preview",
+			"笔记预览",
+		},
+		NotesPreviewEmptyTitle: {"Nothing to preview", "暂无可预览内容"},
+		NotesPreviewEmptyHint: {
+			"Write Markdown in Edit mode to see it rendered here.",
+			"在编辑模式下编写 Markdown，即可在此查看渲染效果。",
+		},
 
 		SaveStatusSaved:   {"Saved", "已保存"},
 		SaveStatusPending: {"Unsaved changes", "有未保存的更改"},

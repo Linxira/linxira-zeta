@@ -9,8 +9,8 @@ import (
 	"syscall"
 )
 
-// hideDatabaseWindow keeps the short-lived sqlite3 console process invisible
-// on Windows.
+// hideDatabaseWindow keeps a short-lived console child process invisible on
+// Windows.
 func hideDatabaseWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 }

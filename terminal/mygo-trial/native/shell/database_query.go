@@ -3,10 +3,7 @@
 package shell
 
 import (
-	"bytes"
-	"encoding/csv"
 	"errors"
-	"io"
 	"strings"
 	"unicode/utf8"
 )
@@ -60,7 +57,7 @@ func (e *databaseQueryError) Error() string {
 	case databaseQueryExplainTarget:
 		return "EXPLAIN must wrap a SELECT or PRAGMA statement"
 	case databaseQueryDotCommand:
-		return "sqlite3 dot commands are not allowed"
+		return "dot commands are not allowed"
 	default:
 		return "only read-only SELECT, PRAGMA and EXPLAIN statements are allowed"
 	}
@@ -70,8 +67,9 @@ func (e *databaseQueryError) Unwrap() error { return ErrDatabaseQueryRejected }
 
 // ValidateDatabaseQuery accepts exactly one read-only SELECT, PRAGMA or
 // EXPLAIN statement. It rejects DDL/DML, writable PRAGMAs, sqlite3 dot
-// commands, multiple statements and file I/O functions before the CLI is
-// started. The sqlite3 connection is opened read-only as a second layer.
+// commands, multiple statements and file I/O functions before SQLite executes
+// anything. The embedded connection is also opened read-only with query_only
+// and defensive mode as extra layers.
 func ValidateDatabaseQuery(sql string) error {
 	if strings.TrimSpace(sql) == "" {
 		return &databaseQueryError{Reason: databaseQueryEmpty}
@@ -384,8 +382,8 @@ type databaseSQLToken struct {
 }
 
 // databaseSQLTokens scans SQL outside strings, quoted identifiers and
-// comments. Dot commands are rejected as soon as a line starts with one, so
-// nothing that the sqlite3 shell would treat as a command reaches stdin.
+// comments. Dot commands are rejected as soon as a line starts with one, so a
+// dot-prefixed line cannot smuggle shell-style syntax into the query.
 func databaseSQLTokens(sql string) ([]databaseSQLToken, error) {
 	var tokens []databaseSQLToken
 	lineStart := true
@@ -452,7 +450,7 @@ func databaseSQLTokens(sql string) ([]databaseSQLToken, error) {
 				content.WriteByte(sql[i])
 				i++
 			}
-			// sqlite3 also resolves quoted identifiers as function names.
+			// SQLite also resolves quoted identifiers as function names.
 			// Keep a quoted unsafe name in the token stream so the
 			// function-call check below cannot be bypassed by quoting.
 			quoted := strings.TrimSpace(content.String())
@@ -479,111 +477,13 @@ func databaseSQLTokens(sql string) ([]databaseSQLToken, error) {
 	return tokens, nil
 }
 
-// normalizeDatabaseCSVLineEndings repairs sqlite3's Windows text-mode CSV
-// output (CR-CR-LF) without touching CR/LF inside quoted fields. Go's CSV
-// reader strips only one CR, which otherwise leaves a stray CR in the last
-// column and breaks quoted multiline values.
-func normalizeDatabaseCSVLineEndings(data []byte) []byte {
-	if !bytes.ContainsRune(data, '\r') {
-		return data
-	}
-	out := make([]byte, 0, len(data))
-	inQuotes := false
-	for i := 0; i < len(data); {
-		switch data[i] {
-		case '"':
-			out = append(out, '"')
-			if inQuotes && i+1 < len(data) && data[i+1] == '"' {
-				out = append(out, '"')
-				i += 2
-				continue
-			}
-			inQuotes = !inQuotes
-			i++
-		case '\r':
-			if inQuotes {
-				out = append(out, '\r')
-				i++
-				continue
-			}
-			j := i
-			for j < len(data) && data[j] == '\r' {
-				j++
-			}
-			if j < len(data) && data[j] == '\n' {
-				j++
-			}
-			out = append(out, '\n')
-			i = j
-		default:
-			out = append(out, data[i])
-			i++
-		}
-	}
-	return out
-}
-
-// DatabaseCSVResult is a bounded CSV result from the sqlite3 CLI.
-type DatabaseCSVResult struct {
-	Columns   []string
-	Rows      [][]string
-	Truncated bool
-	Bytes     int
-}
-
-// ParseDatabaseCSV parses sqlite3's -csv -header output. It keeps at most
-// maxRows data rows and databaseMaxColumns columns, and treats a malformed
-// tail (a byte-limited capture) as truncation while keeping complete rows.
-func ParseDatabaseCSV(data []byte, maxRows int) DatabaseCSVResult {
-	out := DatabaseCSVResult{Bytes: len(data)}
-	if maxRows <= 0 {
-		maxRows = databaseMaxRows
-	}
-	if maxRows > databaseMaxSchemaRows {
-		maxRows = databaseMaxSchemaRows
-	}
-	reader := csv.NewReader(bytes.NewReader(normalizeDatabaseCSVLineEndings(data)))
-	reader.FieldsPerRecord = -1
-	reader.ReuseRecord = true
-	header, err := reader.Read()
-	if err != nil {
-		if len(data) > 0 {
-			out.Truncated = true
-		}
-		return out
-	}
-	if len(header) > databaseMaxColumns {
-		header = header[:databaseMaxColumns]
-		out.Truncated = true
-	}
-	out.Columns = append([]string(nil), header...)
-	for len(out.Rows) < maxRows {
-		record, err := reader.Read()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			out.Truncated = true
-			break
-		}
-		if len(record) > databaseMaxColumns {
-			record = record[:databaseMaxColumns]
-			out.Truncated = true
-		}
-		out.Rows = append(out.Rows, append([]string(nil), record...))
-	}
-	if len(out.Rows) == maxRows {
-		if _, err := reader.Read(); err == nil || !errors.Is(err, io.EOF) {
-			out.Truncated = true
-		}
-	}
-	return out
-}
-
-// databaseBoundedText caps text shown from sqlite3 and keeps invalid UTF-8
-// from breaking the UI rune walk. It never logs the content.
+// databaseBoundedText caps text shown from query results and normalizes
+// invalid UTF-8 and NULs so the UI rune walk cannot break. It never logs the
+// content.
 func databaseBoundedText(text string, limit int) string {
-	text = strings.TrimSpace(strings.ReplaceAll(text, "\x00", ""))
+	text = strings.ReplaceAll(text, "\x00", "")
+	text = strings.ToValidUTF8(text, "\uFFFD")
+	text = strings.TrimSpace(text)
 	if limit <= 0 {
 		return text
 	}

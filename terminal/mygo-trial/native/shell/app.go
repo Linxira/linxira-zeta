@@ -79,59 +79,81 @@ type App struct {
 	HomeDir     string
 	CDPEndpoint string
 
-	Snapshot           *ui.Signal[*wavesrv.Snapshot]
-	Tabs               *ui.Signal[[]TabEntry]
-	Workspaces         *ui.Signal[[]WorkspaceEntry]
-	Error              *ui.Signal[string]
-	Status             *ui.Signal[string]
-	helpOpen           *ui.Signal[bool]
-	helpLang           *ui.Signal[int]
-	aboutOpen          *ui.Signal[bool]
-	welcomeOpen        *ui.Signal[bool]
-	welcomeLang        *ui.Signal[string]
-	settingsDialogOpen *ui.Signal[bool]
-	remoteSSHOpen      *ui.Signal[bool]
-	remoteSSHHosts     *ui.Signal[[]remoteHostEntry]
-	remoteSSHLoading   *ui.Signal[bool]
-	remoteSSHError     *ui.Signal[string]
-	remoteSSHForm      *ui.Signal[remoteHostFormState]
-	remoteSSHFormError *ui.Signal[string]
-	remoteSSHMutating  *ui.Signal[bool]
-	remoteSSHRemove    *ui.Signal[remoteHostEntry]
-	remoteSSHRemoveErr *ui.Signal[string]
-	remoteSSHName      *ui.Signal[string]
-	remoteSSHAddress   *ui.Signal[string]
-	remoteSSHUser      *ui.Signal[string]
-	remoteSSHPort      *ui.Signal[string]
-	remoteSSHKeyPath   *ui.Signal[string]
-	remoteSSHCwd       *ui.Signal[string]
-	settingsSection    *ui.Signal[string]
-	settingsRev        *ui.Signal[int]
-	maximized          *ui.Signal[bool]
-	locale             *ui.Signal[string]
-	perfRev            *ui.Signal[int]
-	perfQuery          *ui.Signal[string]
-	killPID            *ui.Signal[int]
-	killName           *ui.Signal[string]
-	killErr            *ui.Signal[string]
-	jobStatusRev       *ui.Signal[int]
-	resourceRev        *ui.Signal[int]
-	chordMode          *ui.Signal[string]
-	cmdPalette         *command.State
-	addMenuOpen        *ui.Signal[bool]
-	addMenuHoverTimer  *time.Timer
-	termSearchOpen     *ui.Signal[bool]
-	termSearchQuery    *ui.Signal[string]
-	termSearchTarget   *ui.Signal[string]
-	termSearchRev      *ui.Signal[int]
-	sessionOpen        *ui.Signal[bool]
-	sessionRows        *ui.Signal[[]wavesrv.TerminalSession]
-	sessionError       *ui.Signal[string]
-	sessionLoading     *ui.Signal[bool]
-	sessionBusy        *ui.Signal[string]
-	sessionConfirmOpen *ui.Signal[bool]
-	sessionConfirmJob  *ui.Signal[string]
-	sessionLoadSeq     uint64
+	Snapshot             *ui.Signal[*wavesrv.Snapshot]
+	Tabs                 *ui.Signal[[]TabEntry]
+	Workspaces           *ui.Signal[[]WorkspaceEntry]
+	Error                *ui.Signal[string]
+	Status               *ui.Signal[string]
+	helpOpen             *ui.Signal[bool]
+	helpLang             *ui.Signal[int]
+	aboutOpen            *ui.Signal[bool]
+	welcomeOpen          *ui.Signal[bool]
+	welcomeLang          *ui.Signal[string]
+	settingsDialogOpen   *ui.Signal[bool]
+	remoteSSHOpen        *ui.Signal[bool]
+	remoteSSHHosts       *ui.Signal[[]remoteHostEntry]
+	remoteSSHLoading     *ui.Signal[bool]
+	remoteSSHError       *ui.Signal[string]
+	remoteSSHForm        *ui.Signal[remoteHostFormState]
+	remoteSSHFormError   *ui.Signal[string]
+	remoteSSHMutating    *ui.Signal[bool]
+	remoteSSHRemove      *ui.Signal[remoteHostEntry]
+	remoteSSHRemoveErr   *ui.Signal[string]
+	remoteSSHName        *ui.Signal[string]
+	remoteSSHAddress     *ui.Signal[string]
+	remoteSSHUser        *ui.Signal[string]
+	remoteSSHPort        *ui.Signal[string]
+	remoteSSHKeyPath     *ui.Signal[string]
+	remoteSSHCwd         *ui.Signal[string]
+	sshConnOpen          *ui.Signal[bool]
+	sshConnProfiles      *ui.Signal[[]sshConnProfile]
+	sshConnDiscovered    *ui.Signal[[]string]
+	sshConnStatusList    *ui.Signal[[]wavesrv.ConnStatus]
+	sshConnLoading       *ui.Signal[bool]
+	sshConnError         *ui.Signal[string]
+	sshConnListErr       *ui.Signal[string]
+	sshConnForm          *ui.Signal[sshConnFormState]
+	sshConnFormError     *ui.Signal[string]
+	sshConnMutating      *ui.Signal[bool]
+	sshConnRemove        *ui.Signal[string]
+	sshConnPendingRemove sshConnProfile
+	sshConnRemoveErr     *ui.Signal[string]
+	sshConnName          *ui.Signal[string]
+	sshConnHost          *ui.Signal[string]
+	sshConnUser          *ui.Signal[string]
+	sshConnPort          *ui.Signal[string]
+	sshConnIdentity      *ui.Signal[string]
+	sshConnOrder         *ui.Signal[string]
+	sshConnBusy          *ui.Signal[string]
+	sshConnActionErr     *ui.Signal[string]
+	sshConnEditRaw       map[string]any
+	settingsSection      *ui.Signal[string]
+	settingsRev          *ui.Signal[int]
+	maximized            *ui.Signal[bool]
+	locale               *ui.Signal[string]
+	perfRev              *ui.Signal[int]
+	perfQuery            *ui.Signal[string]
+	killPID              *ui.Signal[int]
+	killName             *ui.Signal[string]
+	killErr              *ui.Signal[string]
+	jobStatusRev         *ui.Signal[int]
+	resourceRev          *ui.Signal[int]
+	chordMode            *ui.Signal[string]
+	cmdPalette           *command.State
+	addMenuOpen          *ui.Signal[bool]
+	addMenuHoverTimer    *time.Timer
+	termSearchOpen       *ui.Signal[bool]
+	termSearchQuery      *ui.Signal[string]
+	termSearchTarget     *ui.Signal[string]
+	termSearchRev        *ui.Signal[int]
+	sessionOpen          *ui.Signal[bool]
+	sessionRows          *ui.Signal[[]wavesrv.TerminalSession]
+	sessionError         *ui.Signal[string]
+	sessionLoading       *ui.Signal[bool]
+	sessionBusy          *ui.Signal[string]
+	sessionConfirmOpen   *ui.Signal[bool]
+	sessionConfirmJob    *ui.Signal[string]
+	sessionLoadSeq       uint64
 
 	configMu        sync.RWMutex
 	configSettings  map[string]any
@@ -200,6 +222,8 @@ type App struct {
 	browserMgr           *browser.Manager
 	previews             map[string]*panels.PreviewModel
 	previewTrees         map[string]*panels.FileTree
+	pdfPreviews          map[string]*pdfPreviewState
+	pdfPruneWatch        bool
 	sidebarMode          *ui.Signal[string]
 	sidebarTree          *panels.FileTree
 	sidebarTreeRoot      string
@@ -341,6 +365,26 @@ func NewApp(client *wavesrv.Client) *App {
 		remoteSSHPort:        ui.NewSignal(""),
 		remoteSSHKeyPath:     ui.NewSignal(""),
 		remoteSSHCwd:         ui.NewSignal(""),
+		sshConnOpen:          ui.NewSignal(false),
+		sshConnProfiles:      ui.NewSignalFunc([]sshConnProfile{}, sshConnProfilesEqual),
+		sshConnDiscovered:    ui.NewSignalFunc([]string{}, sshConnStringsEqual),
+		sshConnStatusList:    ui.NewSignalFunc([]wavesrv.ConnStatus{}, connStatusListEqual),
+		sshConnLoading:       ui.NewSignal(false),
+		sshConnError:         ui.NewSignal(""),
+		sshConnListErr:       ui.NewSignal(""),
+		sshConnForm:          ui.NewSignal(sshConnFormState{}),
+		sshConnFormError:     ui.NewSignal(""),
+		sshConnMutating:      ui.NewSignal(false),
+		sshConnRemove:        ui.NewSignal(""),
+		sshConnRemoveErr:     ui.NewSignal(""),
+		sshConnName:          ui.NewSignal(""),
+		sshConnHost:          ui.NewSignal(""),
+		sshConnUser:          ui.NewSignal(""),
+		sshConnPort:          ui.NewSignal(""),
+		sshConnIdentity:      ui.NewSignal(""),
+		sshConnOrder:         ui.NewSignal(""),
+		sshConnBusy:          ui.NewSignal(""),
+		sshConnActionErr:     ui.NewSignal(""),
 		settingsSection:      ui.NewSignal("terminal-general"),
 		settingsRev:          ui.NewSignal(0),
 		maximized:            ui.NewSignal(false),
@@ -383,6 +427,7 @@ func NewApp(client *wavesrv.Client) *App {
 		readyCh:              make(chan struct{}),
 		previews:             make(map[string]*panels.PreviewModel),
 		previewTrees:         make(map[string]*panels.FileTree),
+		pdfPreviews:          make(map[string]*pdfPreviewState),
 		sidebarMode:          ui.NewSignal("workspaces"),
 		gitService:           gitops.New(),
 		gitStatus:            ui.NewSignalFunc(gitops.Status{}, equalGitStatus),
@@ -698,11 +743,15 @@ func (a *App) load() (*wavesrv.Snapshot, []TabEntry, []WorkspaceEntry, error) {
 func (a *App) RefreshAsync() { a.requestRefresh() }
 
 func (a *App) runAsync(fn func(ctx context.Context) error) {
+	a.runAsyncTimeout(10*time.Second, fn)
+}
+
+func (a *App) runAsyncTimeout(timeout time.Duration, fn func(ctx context.Context) error) {
 	if a.Client == nil {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		err := fn(ctx)
 		if err != nil {
@@ -761,7 +810,11 @@ func (a *App) closeTab(id string) {
 	if snap == nil || id == "" {
 		return
 	}
+	closingCurrent := snap.TabID == id
 	a.runAsync(func(ctx context.Context) error {
+		if closingCurrent {
+			a.flushNotesInSnapshot(snap)
+		}
 		out, err := a.Client.CloseTab(ctx, snap.WorkspaceID, id, true)
 		if err != nil {
 			return err
@@ -796,7 +849,11 @@ func (a *App) closeOtherTabs(keepID string) {
 		return
 	}
 	a.Tabs.Set([]TabEntry{keep})
+	closingCurrent := snap.TabID != keepID
 	a.runAsync(func(ctx context.Context) error {
+		if closingCurrent {
+			a.flushNotesInSnapshot(snap)
+		}
 		for _, id := range others {
 			if _, err := a.Client.CloseTab(ctx, snap.WorkspaceID, id, true); err != nil {
 				return err
@@ -832,6 +889,13 @@ func (a *App) Close() {
 		a.mu.Unlock()
 		return
 	}
+	a.mu.Unlock()
+	a.flushAllNotesDrafts()
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return
+	}
 	a.closed = true
 	cancel := a.cancel
 	rpc := a.rpc
@@ -859,6 +923,7 @@ func (a *App) Close() {
 	if a.browserMgr != nil {
 		a.browserMgr.Close()
 	}
+	a.closeAllPDFPreviews()
 	if a.leftRail != nil && a.leftRail.view != nil {
 		a.leftRail.view.Destroy()
 		a.leftRail.view = nil
@@ -1079,6 +1144,8 @@ func defaultNewBlockViewFor(raw string) string {
 		return CanvasView
 	case DatabaseViewName:
 		return DatabaseViewName
+	case KnowledgeBaseView:
+		return KnowledgeBaseView
 	default:
 		return "term"
 	}
@@ -1130,6 +1197,7 @@ func (a *App) applySavedSettings(updates map[string]any, st *settingsState) {
 			a.applyWindowLayout(text)
 		}
 	}
+	a.syncSavedTermSettings(updates)
 	a.bumpSettingsRev()
 }
 
