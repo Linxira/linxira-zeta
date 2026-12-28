@@ -82,9 +82,13 @@ func (a *App) renderChromeActions() {
 
 func (a *App) openNotificationSettings() {
 	a.openSettings()
-	if a.settingsSection != nil {
-		a.settingsSection.Set("terminal-terminal")
+	st := a.ensureSettingsState(settingsDialogStateKey)
+	if st == nil {
+		return
 	}
+	st.section.Set("terminal-notifications")
+	st.query.Set("")
+	a.bumpSettingsRev()
 }
 
 // defaultAddMenuHoverDelay is how long the pointer must rest on the + before

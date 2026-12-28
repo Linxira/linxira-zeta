@@ -246,6 +246,7 @@ func (a *App) renderShellContent() {
 				ui.Button(a.t(i18n.CommonDismiss)).OnClick(func() { a.Error.Set("") })
 			})
 		})
+		a.renderTerminalUpdateNotice()
 		ui.Row().Style(mainRowStyle).Children(func() {
 			layout := a.effectiveLayout()
 			ui.Show(a.leftRailOpen, func() {

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"math"
 	"runtime"
 	"sort"
@@ -15,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -1307,6 +1305,9 @@ func (a *App) ensureTerminal(snap *wavesrv.Snapshot, block *wavesrv.Block) (*ter
 				a.post(func() { titleSig.Set(title) })
 			}
 		},
+		OnBell: func() {
+			a.post(func() { a.handleTerminalBell(block) })
+		},
 		OnExit: func(code int) {
 			a.onTerminalExit(host, code)
 		},
@@ -1385,31 +1386,6 @@ func (a *App) resolveTerminalNotification(n term.Notification) (id, title, body 
 		id = fmt.Sprintf("notice-%d", time.Now().UnixNano())
 	}
 	return id, title, body, true
-}
-
-func (a *App) showTerminalNotification(block *wavesrv.Block, n term.Notification) {
-	if block == nil || !mygo.NotificationsSupported() {
-		return
-	}
-	settings, _ := a.termConfigSnapshot()
-	if !boolSettingString(settings["term:desktopnotifications"], true) {
-		return
-	}
-	id, title, body, show := a.resolveTerminalNotification(n)
-	if !show {
-		return
-	}
-	err := mygo.NewNotification(mygo.NotificationOptions{
-		ID:     "zeta-terminal:" + block.OID + ":" + id,
-		Title:  title,
-		Body:   body,
-		Group:  "zeta-terminal:" + block.OID,
-		Silent: strings.EqualFold(n.Sound, "silent"),
-		Level:  mygo.NotificationActive,
-	}).Show()
-	if err != nil && !errors.Is(err, mygo.ErrNotificationsDenied) {
-		log.Printf("terminal notification: %v", err)
-	}
 }
 
 var (
@@ -1627,6 +1603,23 @@ func (a *App) renderTerminalStatusBar(block *wavesrv.Block, tb *term.Block) {
 			).Children(func() {
 				widgets.StatusDot(tone)
 				ui.Text(label).Style(s.FontSize(theme.FontXS), muted, s.SingleLine(true))
+			})
+		})
+		ui.Dynamic(func() {
+			sig := a.terminalBellIndicator(blockID)
+			if sig == nil || !sig.Get() {
+				return
+			}
+			ui.Row().Style(
+				s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceTiny),
+			).Role(ui.RoleStatus).Label(a.t(i18n.TerminalBellIndicator)).Children(func() {
+				ui.Icon(widgets.Icons.Bell).Style(
+					s.Width(theme.IconXS), s.Height(theme.IconXS),
+					s.TextColor(s.Palette.Warning),
+				)
+				ui.Text(a.t(i18n.TerminalBellIndicator)).Style(
+					s.FontSize(theme.FontXS), s.TextColor(s.Palette.Warning), s.SingleLine(true),
+				)
 			})
 		})
 		ui.Box().Style(s.Grow(1))

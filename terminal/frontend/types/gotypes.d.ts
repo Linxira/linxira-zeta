@@ -1147,6 +1147,9 @@ declare global {
         "term:conndebug"?: string;
         "term:bellsound"?: boolean;
         "term:bellindicator"?: boolean;
+        "term:desktopnotifications"?: boolean;
+        "term:updatenotifications"?: boolean;
+        "term:notificationsound"?: string;
         "term:osc52"?: string;
         "term:durable"?: boolean;
         "web:zoom"?: number;
@@ -1389,6 +1392,9 @@ declare global {
         "term:cursorblink"?: boolean;
         "term:bellsound"?: boolean;
         "term:bellindicator"?: boolean;
+        "term:desktopnotifications"?: boolean;
+        "term:updatenotifications"?: boolean;
+        "term:notificationsound"?: string;
         "term:osc52"?: string;
         "term:durable"?: boolean;
         "term:showsplitbuttons"?: boolean;

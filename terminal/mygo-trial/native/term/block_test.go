@@ -33,11 +33,13 @@ func TestBlockPassesScrollbackImageLimitAndOnExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	exited := make(chan int, 1)
+	bells := 0
 	block, err := NewBlock(BlockOptions{
 		Conn:                conn,
 		Scrollback:          4321,
 		DisableInlineImages: true,
 		NoExitMessage:       true,
+		OnBell:              func() { bells++ },
 		OnExit:              func(code int) { exited <- code },
 	})
 	if err != nil {
@@ -55,6 +57,9 @@ func TestBlockPassesScrollbackImageLimitAndOnExit(t *testing.T) {
 	}
 	if !options.DisableInlineImages {
 		t.Error("DisableInlineImages not kept in block options")
+	}
+	if options.OnBell == nil || bells != 0 {
+		t.Errorf("OnBell not kept without a bell: nil=%v bells=%d", options.OnBell == nil, bells)
 	}
 	select {
 	case code := <-exited:

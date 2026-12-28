@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/shell"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/wavesrv"
 )
 
@@ -128,6 +129,19 @@ func runNative(dist, profile string, smoke bool, nativeTitlebar bool) error {
 	})
 	mygo.App.OnSecondInstance(func(_ []string, _ string) {
 		host.showOrCreateWindow()
+	})
+	mygo.App.OnNotificationClick(func(id string) {
+		if !shell.IsTerminalUpdateNotificationID(id) {
+			return
+		}
+		host.post(func() {
+			host.withActiveWindow(func(session *nativeWindowSession) {
+				host.showWindow(session.id)
+				if session.app != nil {
+					session.app.HandleTerminalUpdateNotification(id)
+				}
+			})
+		})
 	})
 
 	var smokeCh chan error

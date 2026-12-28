@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -20,6 +21,9 @@ type shellPrefs struct {
 	SidebarCollapsed bool    `json:"sidebarCollapsed,omitempty"`
 	GitDockWidth     float32 `json:"gitDockWidth,omitempty"`
 	WelcomeSeen      bool    `json:"welcomeSeen,omitempty"`
+	// UpdateNotifiedVersion is the last Zeta Terminal update version the user
+	// was notified about, so the background check notifies once per version.
+	UpdateNotifiedVersion string `json:"updateNotifiedVersion,omitempty"`
 }
 
 func (a *App) shellPrefsPath() string {
@@ -46,6 +50,9 @@ func (a *App) ensureShellState() {
 	width := clampGitDockWidth(prefs.GitDockWidth)
 	prefs.GitDockWidth = width
 	a.savedShellPrefs = prefs
+	a.updateMu.Lock()
+	a.updateNotified = strings.TrimSpace(prefs.UpdateNotifiedVersion)
+	a.updateMu.Unlock()
 	if a.gitDockWidth != nil {
 		a.gitDockWidth.Set(width)
 	}
