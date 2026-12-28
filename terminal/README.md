@@ -86,7 +86,7 @@ Version Management page checks for and explicitly installs companion tool
 versions on demand, and ACP agents are installed per agent from the catalog.
 Archive names are canonical `linxira-zeta-terminal-<platform>-<version>` (the
 Windows installer uses the same stem with `.exe`). Web blocks
-open managed Terminal windows. File previews render local Markdown, text, unified diffs, CSV/TSV tables, common images and PDFs in-app (PDF previews use the bundled PDF.js viewer with page navigation, zoom and search); other formats hand text and Markdown to `zetaide`, and Office files open in the system browser. There is no in-app Chromium and no in-app Office viewer. MyGo remains beta software; update checks are explicit and never silently overwrite the running host.
+open managed Terminal windows. File previews render local Markdown, text, unified diffs, CSV/TSV tables, common images, PDFs and HTML in-app (PDF previews use the bundled PDF.js viewer with page navigation, zoom and search; HTML previews render in the system WebView as untrusted pages); other formats hand text and Markdown to `zetaide`, and Office files open in the system browser. There is no in-app Chromium and no in-app Office viewer. MyGo remains beta software; update checks are explicit and never silently overwrite the running host.
 
 ## Shell support
 

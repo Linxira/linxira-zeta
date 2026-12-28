@@ -59,7 +59,7 @@
 ## 浏览器与预览块
 网页块使用系统 WebView（Windows 为 WebView2，Linux 为 WebKitGTK），带原生浏览器栏和标签页；右侧栏的 **网页** 按钮按 `web:defaulturl` 打开（默认是 Zeta 仓库），新建标签页也使用该首页。地址栏搜索在中文界面默认使用必应、英文界面默认使用 Google；自定义 `web:defaultsearch` 模板优先。若希望浏览器从空白页开始，把 `web:defaulturl` 设为 `about:blank`。Windows 上智能体可通过 WebView2 CDP 自动化内嵌页面；Linux 的 WebKitGTK 没有 CDP，智能体浏览器自动化使用外部 Chromium/CDP 回退。
 
-预览块可原生渲染本地 Markdown、文本、统一 diff、CSV/TSV 表格、常见图片与 PDF。PDF 预览使用内嵌 PDF.js（不联网、不打开系统浏览器），支持翻页、适宽/适页、缩放与文本搜索；缺失、损坏、加密或超过 128 MiB 的 PDF 会在视图内报错，远程 PDF 显示远程提示；其他格式会在外部应用或可用的 `zetaide` 中打开。
+预览块可原生渲染本地 Markdown、文本、统一 diff、CSV/TSV 表格、常见图片、PDF 与 HTML。PDF 预览使用内嵌 PDF.js（不联网、不打开系统浏览器），支持翻页、适宽/适页、缩放与文本搜索；缺失、损坏、加密或超过 128 MiB 的 PDF 会在视图内报错，远程 PDF 显示远程提示。HTML 预览在系统 WebView 中以不受信任页面渲染，不具备 Go 桥接、权限、下载或外部导航，系统 WebView 不可用时会在视图内提示。其他格式会在外部应用或可用的 `zetaide` 中打开。
 ## 笔记、笔记本、看板、画布与数据库
 标签页后方的添加面板可打开内置本地文档：
 

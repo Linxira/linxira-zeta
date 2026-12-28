@@ -86,30 +86,22 @@ func (a *App) resolvePreviewPath(path string) string {
 }
 
 func (a *App) pdfViewerOptions() pdfviewer.Options {
-	dark := false
-	if c := ui.Current(); c != nil {
-		if currentTheme := c.Theme(); currentTheme != nil {
-			dark = currentTheme.Dark
-		}
-	}
-	palette := theme.LightTheme()
-	if dark {
-		palette = theme.DarkTheme()
-	}
+	palette := previewThemePalette()
+	dark := palette.Dark
 	border := palette.Border.Over(palette.Background)
 	return pdfviewer.Options{
 		Dark:       dark,
-		Background: pdfCSSHex(palette.Background),
-		Foreground: pdfCSSHex(palette.Text),
-		Muted:      pdfCSSHex(palette.TextMuted),
-		Accent:     pdfCSSHex(palette.Accent),
-		Surface:    pdfCSSHex(palette.Surface),
-		Border:     pdfCSSHex(border),
+		Background: previewCSSHex(palette.Background),
+		Foreground: previewCSSHex(palette.Text),
+		Muted:      previewCSSHex(palette.TextMuted),
+		Accent:     previewCSSHex(palette.Accent),
+		Surface:    previewCSSHex(palette.Surface),
+		Border:     previewCSSHex(border),
 		Locale:     a.currentLocale(),
 	}
 }
 
-func pdfCSSHex(c s.Color) string {
+func previewCSSHex(c s.Color) string {
 	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }
 
@@ -130,7 +122,7 @@ func (a *App) pdfIssueKey(issue panels.PreviewPDFIssue) i18n.Key {
 	}
 }
 
-func (a *App) renderPDFMessage(title, detail, path string) {
+func (a *App) renderPreviewMessage(title, detail, path string) {
 	ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.SpaceXL),
 		s.Gap(theme.SpaceSM), s.Align(s.Center), s.Justify(s.Center),
@@ -160,12 +152,12 @@ func (a *App) renderPDFPreview(snap *wavesrv.Snapshot, block *wavesrv.Block, pat
 	}
 	if model.PDFIssue != "" {
 		a.closePDFPreview(block.OID)
-		a.renderPDFMessage(a.t(i18n.PreviewCannotOpen), a.t(a.pdfIssueKey(model.PDFIssue)), path)
+		a.renderPreviewMessage(a.t(i18n.PreviewCannotOpen), a.t(a.pdfIssueKey(model.PDFIssue)), path)
 		return
 	}
 	if a.Win == nil || !mygo.WebViewAvailable() {
 		a.closePDFPreview(block.OID)
-		a.renderPDFMessage(
+		a.renderPreviewMessage(
 			a.t(i18n.PreviewPDFUnavailable),
 			a.t(i18n.PreviewPDFUnavailableHint),
 			path,
@@ -183,7 +175,7 @@ func (a *App) renderPDFPreview(snap *wavesrv.Snapshot, block *wavesrv.Block, pat
 		server, err := pdfviewer.Start(path, opts)
 		if err != nil {
 			issue, _ := panels.ClassifyPDFError(err)
-			a.renderPDFMessage(a.t(i18n.PreviewCannotOpen), a.t(a.pdfIssueKey(issue)), path)
+			a.renderPreviewMessage(a.t(i18n.PreviewCannotOpen), a.t(a.pdfIssueKey(issue)), path)
 			return
 		}
 		view, err := a.Win.NewWebView(mygo.WebViewOptions{
@@ -195,7 +187,7 @@ func (a *App) renderPDFPreview(snap *wavesrv.Snapshot, block *wavesrv.Block, pat
 		})
 		if err != nil {
 			_ = server.Close()
-			a.renderPDFMessage(
+			a.renderPreviewMessage(
 				a.t(i18n.PreviewPDFUnavailable),
 				a.t(i18n.PreviewPDFUnavailableHint),
 				path,
@@ -206,7 +198,7 @@ func (a *App) renderPDFPreview(snap *wavesrv.Snapshot, block *wavesrv.Block, pat
 		if err := view.Page().LoadURL(server.URL()); err != nil {
 			view.Destroy()
 			_ = server.Close()
-			a.renderPDFMessage(a.t(i18n.PreviewCannotOpen), a.t(i18n.PreviewPDFOpenFailed), path)
+			a.renderPreviewMessage(a.t(i18n.PreviewCannotOpen), a.t(i18n.PreviewPDFOpenFailed), path)
 			return
 		}
 		st = &pdfPreviewState{
@@ -268,14 +260,14 @@ func pdfViewerNavigationAllowed(baseURL, rawURL string) bool {
 	return u.Path == basePath || strings.HasPrefix(u.Path, basePath+"/")
 }
 
-// registerPDFPreviewPruneWatch releases the loopback server and WebView when
-// its preview block leaves the active workspace, closes its tab, or the block
-// stops being a preview. A block in another open tab keeps its state.
-func (a *App) registerPDFPreviewPruneWatch() {
-	if a == nil || a.pdfPruneWatch {
+// registerPreviewPruneWatch releases embedded preview WebViews (PDF and HTML)
+// when their preview block leaves the active workspace, closes its tab, or the
+// block stops being a preview. A block in another open tab keeps its state.
+func (a *App) registerPreviewPruneWatch() {
+	if a == nil || a.previewPruneWatch {
 		return
 	}
-	a.pdfPruneWatch = true
+	a.previewPruneWatch = true
 	ui.Watch(func() string {
 		snap := a.Snapshot.Get()
 		if snap == nil {
@@ -327,6 +319,27 @@ func (a *App) registerPDFPreviewPruneWatch() {
 			}
 			if len(liveTabs) > 0 && !liveTabs[st.tabID] {
 				a.closePDFPreview(blockID)
+			}
+		}
+		for blockID, st := range a.htmlPreviews {
+			if st == nil {
+				continue
+			}
+			if st.tabID == snap.TabID {
+				block := snap.Blocks[blockID]
+				if block == nil {
+					a.closeHTMLPreview(blockID)
+					continue
+				}
+				view, _ := block.Meta["view"].(string)
+				file, _ := block.Meta["file"].(string)
+				if view != "preview" || a.resolvePreviewPath(file) != st.path {
+					a.closeHTMLPreview(blockID)
+				}
+				continue
+			}
+			if len(liveTabs) > 0 && !liveTabs[st.tabID] {
+				a.closeHTMLPreview(blockID)
 			}
 		}
 	})

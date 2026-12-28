@@ -223,7 +223,8 @@ type App struct {
 	previews             map[string]*panels.PreviewModel
 	previewTrees         map[string]*panels.FileTree
 	pdfPreviews          map[string]*pdfPreviewState
-	pdfPruneWatch        bool
+	htmlPreviews         map[string]*htmlPreviewState
+	previewPruneWatch    bool
 	sidebarMode          *ui.Signal[string]
 	sidebarTree          *panels.FileTree
 	sidebarTreeRoot      string
@@ -428,6 +429,7 @@ func NewApp(client *wavesrv.Client) *App {
 		previews:             make(map[string]*panels.PreviewModel),
 		previewTrees:         make(map[string]*panels.FileTree),
 		pdfPreviews:          make(map[string]*pdfPreviewState),
+		htmlPreviews:         make(map[string]*htmlPreviewState),
 		sidebarMode:          ui.NewSignal("workspaces"),
 		gitService:           gitops.New(),
 		gitStatus:            ui.NewSignalFunc(gitops.Status{}, equalGitStatus),
@@ -924,6 +926,7 @@ func (a *App) Close() {
 		a.browserMgr.Close()
 	}
 	a.closeAllPDFPreviews()
+	a.closeAllHTMLPreviews()
 	if a.leftRail != nil && a.leftRail.view != nil {
 		a.leftRail.view.Destroy()
 		a.leftRail.view = nil

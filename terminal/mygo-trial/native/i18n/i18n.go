@@ -442,18 +442,21 @@ const (
 	ProcessSummaryFormat    Key = "process.summaryFormat"
 
 	// Preview fallback.
-	PreviewRemoteTitle        Key = "preview.remoteTitle"
-	PreviewRemoteHint         Key = "preview.remoteHint"
-	PreviewCannotOpen         Key = "preview.cannotPreview"
-	PreviewParentFolder       Key = "preview.parentFolder"
-	PreviewPDFUnavailable     Key = "preview.pdfUnavailable"
-	PreviewPDFUnavailableHint Key = "preview.pdfUnavailableHint"
-	PreviewPDFTooLarge        Key = "preview.pdfTooLarge"
-	PreviewPDFEncrypted       Key = "preview.pdfEncrypted"
-	PreviewPDFInvalid         Key = "preview.pdfInvalid"
-	PreviewPDFCorrupt         Key = "preview.pdfCorrupt"
-	PreviewPDFNotRegular      Key = "preview.pdfNotRegular"
-	PreviewPDFOpenFailed      Key = "preview.pdfOpenFailed"
+	PreviewRemoteTitle         Key = "preview.remoteTitle"
+	PreviewRemoteHint          Key = "preview.remoteHint"
+	PreviewCannotOpen          Key = "preview.cannotPreview"
+	PreviewParentFolder        Key = "preview.parentFolder"
+	PreviewPDFUnavailable      Key = "preview.pdfUnavailable"
+	PreviewPDFUnavailableHint  Key = "preview.pdfUnavailableHint"
+	PreviewPDFTooLarge         Key = "preview.pdfTooLarge"
+	PreviewPDFEncrypted        Key = "preview.pdfEncrypted"
+	PreviewPDFInvalid          Key = "preview.pdfInvalid"
+	PreviewPDFCorrupt          Key = "preview.pdfCorrupt"
+	PreviewPDFNotRegular       Key = "preview.pdfNotRegular"
+	PreviewPDFOpenFailed       Key = "preview.pdfOpenFailed"
+	PreviewHTMLUnavailable     Key = "preview.htmlUnavailable"
+	PreviewHTMLUnavailableHint Key = "preview.htmlUnavailableHint"
+	PreviewHTMLOpenFailed      Key = "preview.htmlOpenFailed"
 
 	// TSP detached pages and surface chrome.
 	TspPage               Key = "tsp.page"
@@ -883,18 +886,21 @@ var catalog = map[string]map[Key]string{
 		ProcessEndFailed:        "Could not end process: %s",
 		ProcessSummaryFormat:    "%d processes · CPU %.0f%% · Memory %.1f GB",
 
-		PreviewRemoteTitle:        "Remote preview",
-		PreviewRemoteHint:         "Open remote files in the connected terminal or IDE.",
-		PreviewCannotOpen:         "Cannot preview file",
-		PreviewParentFolder:       "Parent folder",
-		PreviewPDFUnavailable:     "PDF preview is unavailable in this environment.",
-		PreviewPDFUnavailableHint: "The native PDF viewer requires the system WebView.",
-		PreviewPDFTooLarge:        "This PDF is too large to preview.",
-		PreviewPDFEncrypted:       "This PDF is password-protected and cannot be previewed.",
-		PreviewPDFInvalid:         "This file is not a valid PDF.",
-		PreviewPDFCorrupt:         "This PDF appears to be corrupted.",
-		PreviewPDFNotRegular:      "Only local regular PDF files can be previewed.",
-		PreviewPDFOpenFailed:      "This PDF could not be opened.",
+		PreviewRemoteTitle:         "Remote preview",
+		PreviewRemoteHint:          "Open remote files in the connected terminal or IDE.",
+		PreviewCannotOpen:          "Cannot preview file",
+		PreviewParentFolder:        "Parent folder",
+		PreviewPDFUnavailable:      "PDF preview is unavailable in this environment.",
+		PreviewPDFUnavailableHint:  "The native PDF viewer requires the system WebView.",
+		PreviewPDFTooLarge:         "This PDF is too large to preview.",
+		PreviewPDFEncrypted:        "This PDF is password-protected and cannot be previewed.",
+		PreviewPDFInvalid:          "This file is not a valid PDF.",
+		PreviewPDFCorrupt:          "This PDF appears to be corrupted.",
+		PreviewPDFNotRegular:       "Only local regular PDF files can be previewed.",
+		PreviewPDFOpenFailed:       "This PDF could not be opened.",
+		PreviewHTMLUnavailable:     "HTML preview is unavailable in this environment.",
+		PreviewHTMLUnavailableHint: "The native HTML preview requires the system WebView.",
+		PreviewHTMLOpenFailed:      "This HTML file could not be opened.",
 
 		TspPage:               "TSP page",
 		TspPages:              "Terminal program pages",
@@ -1321,18 +1327,21 @@ var catalog = map[string]map[Key]string{
 		ProcessEndFailed:        "无法结束进程：%s",
 		ProcessSummaryFormat:    "%d 个进程 · CPU %.0f%% · 内存 %.1f GB",
 
-		PreviewRemoteTitle:        "远程预览",
-		PreviewRemoteHint:         "请在已连接的终端或 IDE 中打开远程文件。",
-		PreviewCannotOpen:         "无法预览文件",
-		PreviewParentFolder:       "上级文件夹",
-		PreviewPDFUnavailable:     "当前环境无法预览 PDF。",
-		PreviewPDFUnavailableHint: "原生 PDF 查看器需要系统 WebView。",
-		PreviewPDFTooLarge:        "此 PDF 过大，无法预览。",
-		PreviewPDFEncrypted:       "此 PDF 已加密，无法预览。",
-		PreviewPDFInvalid:         "此文件不是有效的 PDF。",
-		PreviewPDFCorrupt:         "此 PDF 似乎已损坏。",
-		PreviewPDFNotRegular:      "仅可预览本地常规 PDF 文件。",
-		PreviewPDFOpenFailed:      "无法打开此 PDF。",
+		PreviewRemoteTitle:         "远程预览",
+		PreviewRemoteHint:          "请在已连接的终端或 IDE 中打开远程文件。",
+		PreviewCannotOpen:          "无法预览文件",
+		PreviewParentFolder:        "上级文件夹",
+		PreviewPDFUnavailable:      "当前环境无法预览 PDF。",
+		PreviewPDFUnavailableHint:  "原生 PDF 查看器需要系统 WebView。",
+		PreviewPDFTooLarge:         "此 PDF 过大，无法预览。",
+		PreviewPDFEncrypted:        "此 PDF 已加密，无法预览。",
+		PreviewPDFInvalid:          "此文件不是有效的 PDF。",
+		PreviewPDFCorrupt:          "此 PDF 似乎已损坏。",
+		PreviewPDFNotRegular:       "仅可预览本地常规 PDF 文件。",
+		PreviewPDFOpenFailed:       "无法打开此 PDF。",
+		PreviewHTMLUnavailable:     "当前环境无法预览 HTML。",
+		PreviewHTMLUnavailableHint: "原生 HTML 预览需要系统 WebView。",
+		PreviewHTMLOpenFailed:      "无法打开此 HTML 文件。",
 
 		TspPage:               "TSP 页面",
 		TspPages:              "终端程序页面",

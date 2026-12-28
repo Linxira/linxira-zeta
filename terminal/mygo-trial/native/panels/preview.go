@@ -26,6 +26,7 @@ const (
 	PreviewCSV         PreviewKind = "csv"
 	PreviewImage       PreviewKind = "image"
 	PreviewPDF         PreviewKind = "pdf"
+	PreviewHTML        PreviewKind = "html"
 	PreviewUnsupported PreviewKind = "unsupported"
 )
 
@@ -72,6 +73,8 @@ func DetectPreviewKind(path, content string) PreviewKind {
 		return PreviewImage
 	case ".pdf":
 		return PreviewPDF
+	case ".html", ".htm":
+		return PreviewHTML
 	}
 	trimmed := strings.TrimSpace(content)
 	if strings.HasPrefix(trimmed, "diff --git ") || (strings.HasPrefix(trimmed, "--- ") && strings.Contains(trimmed, "\n+++ ")) {
@@ -89,10 +92,14 @@ func NewPreviewFromPath(path string, onLink func(string)) (*PreviewModel, error)
 	if info.IsDir() {
 		return &PreviewModel{Path: path, Kind: PreviewUnsupported, Reason: "Directories open in the file tree"}, nil
 	}
-	// PDFs are served as bytes to the in-app PDF.js viewer; never decode a
-	// binary PDF as text or load it into memory here.
-	if DetectPreviewKind(path, "") == PreviewPDF {
+	// PDFs are served as bytes to the in-app PDF.js viewer; HTML is rendered
+	// by the native WebView. Neither may be decoded as text or loaded into
+	// memory here.
+	switch DetectPreviewKind(path, "") {
+	case PreviewPDF:
 		return newPDFPreview(path, info), nil
+	case PreviewHTML:
+		return newHTMLPreview(path, info)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -137,8 +144,19 @@ func NewPreviewFromText(path, text string, onLink func(string)) *PreviewModel {
 		m.Text = ""
 		m.PDFIssue = PDFIssueNotRegular
 		m.PDFDetail = "PDF preview requires a local regular file"
+	case PreviewHTML:
+		m.Kind = PreviewHTML
+		m.Text = ""
+		m.Reason = "HTML preview requires a local regular file"
 	}
 	return m
+}
+
+func newHTMLPreview(path string, info os.FileInfo) (*PreviewModel, error) {
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("only local regular HTML files can be previewed")
+	}
+	return &PreviewModel{Path: path, Kind: PreviewHTML}, nil
 }
 
 func newPDFPreview(path string, info os.FileInfo) *PreviewModel {
@@ -225,6 +243,12 @@ func (m *PreviewModel) View() ui.Element {
 		reason := m.PDFDetail
 		if m.PDFIssue == PDFIssueNone {
 			reason = "PDF preview is available in the Terminal preview block."
+		}
+		return UnsupportedPreview(m.Path, reason)
+	case PreviewHTML:
+		reason := m.Reason
+		if strings.TrimSpace(reason) == "" {
+			reason = "HTML preview is available in the Terminal preview block."
 		}
 		return UnsupportedPreview(m.Path, reason)
 	}

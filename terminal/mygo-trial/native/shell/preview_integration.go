@@ -26,12 +26,14 @@ func (a *App) renderPreviewBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		a.closePDFPreview(block.OID)
+		a.closeHTMLPreview(block.OID)
 		a.renderGenericBlock(snap, block, "preview")
 		return
 	}
 	conn, _ := block.Meta["connection"].(string)
 	if conn != "" && conn != "local" {
 		a.closePDFPreview(block.OID)
+		a.closeHTMLPreview(block.OID)
 		ui.Column().Style(blockStyle).Children(func() {
 			a.renderPreviewHeader(path, nil, block.OID)
 			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Padding(theme.SpaceXL), s.Gap(theme.SpaceSM)).Children(func() {
@@ -45,6 +47,7 @@ func (a *App) renderPreviewBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 	path = a.resolvePreviewPath(path)
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
 		a.closePDFPreview(block.OID)
+		a.closeHTMLPreview(block.OID)
 		key := block.OID + "|" + path
 		tree := a.previewTrees[key]
 		if tree == nil {
@@ -72,6 +75,7 @@ func (a *App) renderPreviewBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 		})
 		if err != nil {
 			a.closePDFPreview(block.OID)
+			a.closeHTMLPreview(block.OID)
 			ui.Column().Style(blockStyle).Children(func() {
 				a.renderPreviewHeader(path, a.previewParentAction(block.OID, path), block.OID)
 				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Padding(theme.SpaceXL), s.Gap(theme.SpaceSM)).Children(func() {
@@ -88,11 +92,18 @@ func (a *App) renderPreviewBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 	ui.Column().Style(blockStyle).Children(func() {
 		a.renderPreviewHeader(path, a.previewParentAction(block.OID, path), block.OID)
 		ui.Column().Style(blockContentStyle).Children(func() {
-			if model.Kind == panels.PreviewPDF {
+			switch model.Kind {
+			case panels.PreviewPDF:
+				a.closeHTMLPreview(block.OID)
 				a.renderPDFPreview(snap, block, path, model)
+				return
+			case panels.PreviewHTML:
+				a.closePDFPreview(block.OID)
+				a.renderHTMLPreview(snap, block, path, model)
 				return
 			}
 			a.closePDFPreview(block.OID)
+			a.closeHTMLPreview(block.OID)
 			model.View().Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
 	})
@@ -162,6 +173,17 @@ func (a *App) renderPreviewHeader(path string, onUp func(), blockID string) {
 			a.closeBlockByID(blockID)
 		})
 	})
+}
+
+// previewThemePalette returns the active shell palette, matching the native
+// WebView background and embedded preview chrome to the current appearance.
+func previewThemePalette() *ui.Theme {
+	if c := ui.Current(); c != nil {
+		if currentTheme := c.Theme(); currentTheme != nil && currentTheme.Dark {
+			return theme.DarkTheme()
+		}
+	}
+	return theme.LightTheme()
 }
 
 // WorkingDir returns the local home directory for relative preview paths.
