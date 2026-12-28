@@ -824,7 +824,7 @@ export class AppFrame {
 				// The intro repaints the card on the terminal clock: it settles once the intro is over.
 				holdSettle(this.welcome.live);
 				return (
-					<col role="zeta.welcome.block" hidden={() => this.startScreen.active()}>
+					<col role="zeta.welcome.block" hidden={() => !nativeRendering() && this.startScreen.active()}>
 						<spacer size="sm" />
 						<Welcome
 							version={this.welcome.version}
@@ -911,7 +911,10 @@ export class AppFrame {
 			<col key="composer-slot">
 				{() => {
 					const dialog = this.editorArea();
-					if (this.startScreen.active() && !dialog) {
+					// Natively the transcript's welcome card is the first screen's hero and the
+					// dock keeps the ordinary composer wrapper, so the composer node is never
+					// remounted when the first message ends the start screen.
+					if (this.startScreen.active() && !dialog && !nativeRendering()) {
 						return (
 							<StartScreen
 								composer={this.composer.node}
