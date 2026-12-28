@@ -51,6 +51,40 @@ both are present). Relative paths are resolved from the plugin root. A plugin
 without `zeta` or `pi` is not a plugin package — it will be listed only if it is
 an extension package.
 
+### Limiting a plugin to workspaces (`workspacePaths`)
+
+By default a plugin activates wherever it is enabled. To limit activation to
+specific workspace directories, declare `workspacePaths` in the manifest block:
+
+```json
+{
+	"name": "@linxiraos/linxira-system",
+	"version": "1.0.0",
+	"zeta": {
+		"version": "1.0.0",
+		"extensions": ["./index.ts"],
+		"workspacePaths": ["~/Linxira/system", "~/Linxira/debug"]
+	}
+}
+```
+
+- Entries must be absolute paths or `~`-prefixed paths expanded against the
+  resolved user home directory. Relative entries are rejected and ignored with
+  a warning; if the field is present and no valid entry remains, the plugin is
+  ineligible everywhere instead of silently becoming unrestricted.
+- When `workspacePaths` is absent or empty, the plugin behaves as before and
+  activates in every workspace where it is enabled.
+- Eligibility is computed per session cwd: the resolved cwd must equal or be
+  inside one of the resolved allowed directories (path-segment boundary, not a
+  string-prefix match). Symlinks are not resolved; this is a load-scope
+  convenience gate, **not** a security boundary or sandbox.
+- Effective enablement is the existing configured/session enablement **and**
+  workspace eligibility. Session overrides and user/project installs cannot
+  bypass the gate, and persisted enable/disable state is not rewritten.
+  Ineligible plugins are excluded from loading and shown with effective
+  `enabled: false` in the plugin inventory for that cwd. Project-scope
+  shadowing keeps its normal precedence when the project copy is eligible.
+
 ## 2. Behaviour: a tool and a command
 
 ```ts

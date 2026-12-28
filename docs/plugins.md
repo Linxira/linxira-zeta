@@ -42,7 +42,30 @@ Project scope (created by an explicit `--scope project` marketplace install, or 
 
 A plugin declares its manifest in `package.json` under one of two keys, in this precedence order: `zeta` (ours), then the upstream `pi` key that stays readable so an upstream package still loads. The `zetacode` spelling is **not** a manifest key — `zetacode` is the CLI binary name, not a plugin format. Every surface — the CLI's listing and health checks, the session loader, extension-directory resolution, and the sub-discovery provider — reads the same list (`PLUGIN_MANIFEST_KEYS` in `packages/coding-agent/src/extensibility/plugins/types.ts`, through `readPluginManifest`), so a package that `zetacode plugin list` accepts is exactly the set a session can load. A `zeta`-only manifest loads; so does a `pi`-only one; a package declaring both is read through `zeta` first.
 
-The keys the loader consumes are `extensions` (module entry points) and `features`; the runtime also reads `settings` (schema for `zetacode plugin config`) and `locales` (message catalogues for `ctx.t()`, see below). `tools`, `hooks`, and `commands` manifest keys are resolved by `resolvePluginToolPaths`/`resolvePluginHookPaths`/`resolvePluginCommandPaths`, but nothing in the product calls them — a plugin contributes its tools/commands/hooks by registering them from an `extensions` module. `skills` is likewise **not** an implemented manifest key: a plugin's skills are found by directory convention (`<plugin>/skills/<name>/SKILL.md`).
+The keys the loader consumes are `extensions` (module entry points), `features`, and `workspacePaths` (workspace-scoped activation, see below); the runtime also reads `settings` (schema for `zetacode plugin config`) and `locales` (message catalogues for `ctx.t()`, see below). `tools`, `hooks`, and `commands` manifest keys are resolved by `resolvePluginToolPaths`/`resolvePluginHookPaths`/`resolvePluginCommandPaths`, but nothing in the product calls them — a plugin contributes its tools/commands/hooks by registering them from an `extensions` module. `skills` is likewise **not** an implemented manifest key: a plugin's skills are found by directory convention (`<plugin>/skills/<name>/SKILL.md`).
+
+### Workspace-scoped activation (`workspacePaths`)
+
+A plugin manifest may optionally restrict where the plugin may activate by declaring `workspacePaths` in its `zeta` (or legacy `pi`) manifest block:
+
+```json
+{
+  "name": "@linxiraos/linxira-system",
+  "version": "1.0.0",
+  "zeta": {
+    "version": "1.0.0",
+    "extensions": ["./index.ts"],
+    "workspacePaths": ["~/Linxira/system", "~/Linxira/debug"]
+  }
+}
+```
+
+- Entries must be absolute paths or `~`-prefixed paths expanded against the resolved user home directory. Relative entries are invalid: each is ignored with a warning. If the field is present and no valid entry remains, the plugin is ineligible everywhere — it never silently falls back to unrestricted.
+- When `workspacePaths` is absent or an empty array, the plugin keeps global behavior and activates in every workspace (subject to its configured enablement).
+- Eligibility is computed per session cwd: the plugin is eligible only when the resolved cwd equals or is inside one of the resolved allowed directories, using a path-segment boundary rather than a string-prefix match. Symlinks are not resolved — this is a load-scope convenience gate, **not** a security boundary or sandbox.
+- Effective enablement is the existing configured/session enablement **and** workspace eligibility. User/project installs and `SessionPluginScope` overrides cannot bypass the workspace gate. Persisted user/project enablement state is never rewritten by the gate.
+- Ineligible plugins are omitted from `getEnabledPlugins` (the load path). In `listInstalledPlugins` / plugin inventory they appear with effective `enabled: false` for that cwd so the inventory is truthful, without changing the persisted lockfile state. Project-scope shadowing keeps its existing precedence when the project copy is eligible.
+- One user-scoped install can therefore serve both `~/Linxira/system` and `~/Linxira/debug` while remaining inactive in ordinary projects; Zeta core implements only the generic manifest gate and does not hard-code product workspace paths.
 
 ### Plugin i18n: `ctx.t()`
 
