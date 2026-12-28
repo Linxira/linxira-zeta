@@ -193,6 +193,7 @@ func (rc *renderContext) annotatable(n *Node) bool {
 func (rc *renderContext) imageView(n *Node) {
 	props := n.Props
 	builtin := asString(props["builtin"]) == "zeta"
+	role := asString(props["role"])
 	var src ui.ImageSource
 	if builtin {
 		src = zetaMark
@@ -203,7 +204,7 @@ func (rc *renderContext) imageView(n *Node) {
 		rc.mediaFallback(n, "image", "▧")
 		return
 	}
-	thumb := asString(props["role"]) == "omp.reads.image"
+	thumb := role == "omp.reads.image"
 	zoom := thumb || clickActionOf(props) == "zoom"
 	annotator := rc.annotatable(n) && rc.opts.OpenAnnotator != nil
 	alt := firstString(props["alt"], props["title"])
@@ -213,6 +214,13 @@ func (rc *renderContext) imageView(n *Node) {
 		} else {
 			alt = "Image"
 		}
+	}
+	// The welcome lockup's logo is a bare brand mark sized by its declared
+	// width: Tern draws it beside the guest's own wordmark, with no bordered
+	// thumbnail frame and no invented lockup text.
+	if role == "zeta.welcome.logo" || strings.HasPrefix(role, "zeta.welcome.logo.") {
+		rc.renderWelcomeLogo(n, src, alt)
+		return
 	}
 	// The builtin brand image is the Zeta lockup: the cluster mark beside the
 	// ZETA wordmark, so the start screen reads as the product rather than a
@@ -283,6 +291,66 @@ func (rc *renderContext) imageView(n *Node) {
 				ui.Button("Annotate").Style(buttonSmallStyle).OnClick(openAnnotate)
 			})
 		}
+	})
+}
+
+// imageSourceDimensions returns the intrinsic size of a drawable image
+// source in DIPs, or zero when it is unavailable.
+func imageSourceDimensions(src ui.ImageSource) (w, h float32) {
+	switch x := src.(type) {
+	case *ui.Bitmap:
+		if x != nil {
+			bw, bh := x.Size()
+			return float32(bw), float32(bh)
+		}
+	case *ui.SVG:
+		if x != nil {
+			return x.Size()
+		}
+	}
+	return 0, 0
+}
+
+// renderWelcomeLogo draws a zeta.welcome.logo image at its declared width
+// (keeping the blob's aspect ratio unless both extents are declared) with no
+// card chrome or generated wordmark.
+func (rc *renderContext) renderWelcomeLogo(n *Node, src ui.ImageSource, alt string) {
+	props := n.Props
+	w, hasW := sizeValue(props["w"])
+	h, hasH := sizeValue(props["h"])
+	sw, sh := imageSourceDimensions(src)
+	switch {
+	case hasW && !hasH:
+		if sw > 0 && sh > 0 {
+			h = w * sh / sw
+		} else {
+			h = w
+		}
+	case !hasW && hasH:
+		if sw > 0 && sh > 0 {
+			w = h * sw / sh
+		} else {
+			w = h
+		}
+	case !hasW && !hasH:
+		if sw > 0 && sh > 0 {
+			w, h = sw, sh
+		} else {
+			w, h = 28, 28
+		}
+	}
+	box := ui.Column().Style(rc.styleFor(n, s.Of(
+		s.Direction(s.Vertical), s.Align(s.Center), s.Justify(s.Center),
+		s.Width(w), s.Height(h), s.NoShrink(true),
+	)))
+	box = rc.applyNodeMeta(n, box, alt, true)
+	box.Children(func() {
+		img := imageElement(src)
+		if img == nil {
+			ui.Text(alt).Style(mutedTextStyle)
+			return
+		}
+		img.Fit(ui.Contain).Style(s.Width(w), s.Height(h))
 	})
 }
 
@@ -572,7 +640,128 @@ type meterMark struct {
 }
 
 func (rc *renderContext) meterView(n *Node) {
+	if compactMeterRole(asString(n.Props["role"])) {
+		rc.renderCompactMeter(n)
+		return
+	}
 	rc.renderMeter(n)
+}
+
+// compactMeterRole reports whether a meter is the composer/context hairline
+// meter rather than a standalone graph. The composer's context meter and
+// closely related context roles share the compact inline Tern look.
+func compactMeterRole(role string) bool {
+	return role == "zeta.composer.context" ||
+		strings.HasPrefix(role, "zeta.composer.context.") ||
+		role == "zeta.context.meter" ||
+		strings.HasPrefix(role, "zeta.context.meter.") ||
+		strings.HasSuffix(role, ".context") ||
+		strings.HasPrefix(role, "zeta.start.context")
+}
+
+// meterAccessibleLabel picks the meter element's label without duplicating a
+// visible label/total that its own children already render. Plain string
+// label and total combine into the exact joined text Tester/assistive
+// technology sees as the children, so the visible label is announced once.
+func meterAccessibleLabel(props map[string]any, label, total any) string {
+	labelStr, labelPlain := label.(string)
+	totalStr, totalPlain := total.(string)
+	if label != nil && total != nil && labelPlain && totalPlain {
+		if joined := strings.TrimSpace(labelStr + " " + totalStr); joined != "" {
+			return joined
+		}
+	}
+	if labelPlain && strings.TrimSpace(labelStr) != "" {
+		return labelStr
+	}
+	if totalPlain && strings.TrimSpace(totalStr) != "" {
+		return totalStr
+	}
+	if plainText(label) == "" && plainText(total) == "" {
+		return firstString(props["aria"], props["title"], "meter")
+	}
+	return ""
+}
+
+// meterTone maps a meter's thresholds to the semantic tone of its fill.
+func meterTone(props map[string]any, val float64) Tone {
+	thresholds := asRecord(props["thresholds"])
+	warn, hasWarn := asNumber(thresholds["warn"])
+	bad, hasBad := asNumber(thresholds["bad"])
+	if hasBad && val >= bad {
+		return ToneError
+	}
+	if hasWarn && val >= warn {
+		return ToneWarning
+	}
+	return ToneAccent
+}
+
+// renderCompactMeter draws the Tern composer meter: a 1px hairline rail and
+// muted-ink fill with the label and total in one compact 11px tabular row.
+func (rc *renderContext) renderCompactMeter(n *Node) {
+	props := n.Props
+	raw, hasValue := asNumber(props["value"])
+	val := 0.0
+	if hasValue {
+		val = math.Max(0, math.Min(1, raw))
+	} else {
+		for _, rawPart := range asArray(props["parts"]) {
+			rec := asRecord(rawPart)
+			if rec == nil {
+				continue
+			}
+			if v, ok := asNumber(rec["value"]); ok {
+				val += math.Max(0, math.Min(1, v))
+			}
+		}
+		val = math.Max(0, math.Min(1, val))
+	}
+	tone := meterTone(props, val)
+	railColor := s.Palette.Border
+	fillColor := s.Palette.TextMuted.Alpha(0.65)
+	switch tone {
+	case ToneWarning:
+		fillColor = toneText(ToneWarning)
+	case ToneError:
+		fillColor = toneText(ToneError)
+	}
+	label := textProp(props, "label")
+	total := textProp(props, "total")
+	row := ui.Row().Style(rc.styleFor(n, s.Of(
+		s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Gap(spaceSM), s.Width(s.Fill), s.MinWidth(s.Px(0)),
+	)))
+	row = rc.applyNodeMeta(n, row, meterAccessibleLabel(props, label, total), true)
+	row.Role(ui.RoleMeter)
+	row.Children(func() {
+		ui.Box().Style(s.Grow(1), s.MinWidth(s.Px(24)), s.Height(1)).Draw(func(p *ui.Painter, r ui.Rect) {
+			if r.W <= 0 || r.H <= 0 {
+				return
+			}
+			p.Fill(r, railColor, 0)
+			if val <= 0 {
+				return
+			}
+			w := r.W * float32(val)
+			if w < 1 {
+				w = 1
+			}
+			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}, fillColor, 0)
+		})
+		if label != nil || total != nil {
+			textStyle := s.Of(
+				s.FontSize(fontXS), s.TextColor(s.Palette.TextMuted),
+				s.FontFeatures("tnum"), s.NoWrap(true),
+			)
+			if label != nil {
+				rc.richText(label, textStyle)
+			}
+			if total != nil {
+				rc.richText(total, textStyle)
+			}
+		}
+	})
 }
 
 func (rc *renderContext) renderMeter(n *Node) {
@@ -610,15 +799,7 @@ func (rc *renderContext) renderMeter(n *Node) {
 			marks = append(marks, meterMark{at: math.Max(0, math.Min(1, at)), tone: toneOf(rec["tone"]), title: asString(rec["title"])})
 		}
 	}
-	thresholds := asRecord(props["thresholds"])
-	warn, hasWarn := asNumber(thresholds["warn"])
-	bad, hasBad := asNumber(thresholds["bad"])
-	tone := ToneAccent
-	if hasBad && val >= bad {
-		tone = ToneError
-	} else if hasWarn && val >= warn {
-		tone = ToneWarning
-	}
+	tone := meterTone(props, val)
 	label := textProp(props, "label")
 	total := textProp(props, "total")
 	steps := intOr(props["steps"], 10)
@@ -647,7 +828,7 @@ func (rc *renderContext) renderMeter(n *Node) {
 	}
 
 	el := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS))))
-	el = rc.applyNodeMeta(n, el, firstString(plainText(label), props["aria"], props["title"], "meter"), true)
+	el = rc.applyNodeMeta(n, el, meterAccessibleLabel(props, label, total), true)
 	el.Role(ui.RoleMeter)
 	el.Children(func() {
 		switch styleName {

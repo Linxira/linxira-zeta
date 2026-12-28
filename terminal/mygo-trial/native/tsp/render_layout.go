@@ -64,6 +64,15 @@ func (rc *renderContext) colView(n *Node, depth int) {
 // Unknown roles return an empty Attr.
 func roleStyle(kind, role string) s.Attr {
 	switch {
+	case kind == "row" && role == "zeta.composer.bar":
+		return s.Of(s.Width(s.Fill), s.MinWidth(s.Px(0)), s.Align(s.Center), s.Gap(spaceSM))
+	case kind == "row" && role == "zeta.composer.line":
+		return s.Of(s.Width(s.Fill), s.MinWidth(s.Px(0)))
+	case kind == "row" && (role == "zeta.composer.model" || role == "zeta.composer.effort" ||
+		role == "zeta.composer.dictation"):
+		return s.Of(s.NoShrink(true), s.Padding(1, 4), s.Radius(radiusSM))
+	case kind == "row" && role == "zeta.composer.info":
+		return s.Of(s.Width(s.Fill), s.MinWidth(s.Px(0)), s.Gap(spaceSM))
 	case kind == "row" && role == "zeta.sidebar.rail":
 		return s.Of(s.Align(s.Stretch), s.Height(s.Fill), s.Gap(0), s.Background(s.Palette.Surface))
 	case kind == "col" && role == "zeta.sidebar.divider":
@@ -160,19 +169,24 @@ func (rc *renderContext) t(key i18n.Key) string {
 	return i18n.T(rc.opts.Locale, key)
 }
 
+// composerRadius keeps the composer card in Tern's rounded 16-22 DIP range.
+const composerRadius = 18
+
 // composerFrameStyle is the visible frame of a composer column (`zeta.editor`,
-// `zeta.editor.<shell>`): the input card reads as an input, with a border and
-// a raised surface instead of blending into the page. It returns an empty
-// Attr for every other role.
+// `zeta.editor.<shell>`): Tern's composer surface is a raised card with a
+// subtle hairline rim and contact shadow instead of a bordered inset. It
+// returns an empty Attr for every other role.
 func composerFrameStyle(role string) s.Attr {
 	if role != "zeta.editor" && !strings.HasPrefix(role, "zeta.editor.") {
 		return s.Attr{}
 	}
 	return s.Of(
-		s.Width(s.Fill), s.Padding(spaceXS, spaceSM),
-		s.Background(theme.InsetBg),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Radius(radiusMD),
+		s.Width(s.Fill), s.MaxWidth(s.Percent(100)), s.MinWidth(s.Px(0)),
+		s.Padding(theme.Space14, theme.Space16),
+		s.Background(theme.CardBg),
+		s.BorderWidth(theme.Hairline), s.BorderColor(theme.BorderSubtle),
+		s.Radius(composerRadius),
+		s.Shadow(theme.CardShadow),
 	)
 }
 
@@ -377,19 +391,30 @@ func (rc *renderContext) cardView(n *Node, depth int) {
 	selected := asBoolOr(props["selected"], false)
 	variant := asString(props["variant"])
 	open := rc.disclosure(n, "card-open:"+n.ID)
-
-	base := rc.styleFor(n, cardStyle)
 	role := asString(props["role"])
-	ircCard := strings.HasPrefix(role, "zeta.irc.")
-	if variant == "bare" {
-		base = s.Of(base, s.Background(s.Palette.Background), s.BorderWidth(0), s.Padding(0))
-	} else if asBoolOr(props["inset"], false) {
-		base = s.Of(base, s.Background(s.Palette.Surface), s.BorderWidth(0))
-	} else if ircCard {
-		base = s.Of(base, s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Surface))
-	}
-	if selected {
-		base = s.Of(base, s.BorderColor(s.Palette.Accent))
+	// The welcome hero is not a generic framed card: Tern Reader draws the
+	// lockup, version and optional tip directly on the page, centered.
+	welcomeCard := role == "zeta.welcome"
+
+	var base s.Attr
+	if welcomeCard {
+		base = rc.styleFor(n, s.Of(
+			s.Direction(s.Vertical), s.Align(s.Center), s.AlignSelf(s.Center),
+			s.Width(s.Fill), s.MaxWidth(s.Px(welcomeMaxWidth)), s.MinWidth(s.Px(0)),
+		))
+	} else {
+		base = rc.styleFor(n, cardStyle)
+		ircCard := strings.HasPrefix(role, "zeta.irc.")
+		if variant == "bare" {
+			base = s.Of(base, s.Background(s.Palette.Background), s.BorderWidth(0), s.Padding(0))
+		} else if asBoolOr(props["inset"], false) {
+			base = s.Of(base, s.Background(s.Palette.Surface), s.BorderWidth(0))
+		} else if ircCard {
+			base = s.Of(base, s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Surface))
+		}
+		if selected {
+			base = s.Of(base, s.BorderColor(s.Palette.Accent))
+		}
 	}
 	card := ui.Column().Style(base)
 	card = rc.applyNodeMeta(n, card, "", true)
@@ -412,7 +437,7 @@ func (rc *renderContext) cardView(n *Node, depth int) {
 				}
 				if head != nil {
 					headStyle := s.Of(strongTextStyle, s.FontSize(fontMD))
-					if ircCard {
+					if strings.HasPrefix(role, "zeta.irc.") {
 						headStyle = s.Of(headStyle, s.TextColor(s.Palette.Accent))
 					}
 					rc.richText(head, headStyle)
@@ -420,7 +445,14 @@ func (rc *renderContext) cardView(n *Node, depth int) {
 			})
 		}
 		open.body(func() {
-			ui.Column().Style(s.Gap(gapValue(props["gap"], spaceSM))).Children(func() {
+			bodyStyle := s.Of(s.Gap(gapValue(props["gap"], spaceSM)))
+			if welcomeCard {
+				bodyStyle = s.Of(
+					s.Direction(s.Vertical), s.Align(s.Center), s.Width(s.Fill), s.MinWidth(s.Px(0)),
+					s.Gap(gapValue(props["gap"], spaceMD)),
+				)
+			}
+			ui.Column().Style(bodyStyle).Children(func() {
 				rc.children(n, depth)
 			})
 		})
@@ -634,13 +666,36 @@ func (rc *renderContext) carouselView(n *Node, depth int) {
 
 // ── status / block / empty / message ────────────────────────────────────────
 
+// splitStatusChildren partitions a status bar's visible children into its
+// left and right groups, as TSP status nodes expect. The priority prop is a
+// fitting hint (lower-priority segments yield first when space is short); a
+// single native row keeps every remaining segment on one line.
+func splitStatusChildren(n *Node) (left, right []*Node) {
+	for _, child := range visibleChildren(n) {
+		if asString(child.Props["side"]) == "right" {
+			right = append(right, child)
+			continue
+		}
+		left = append(left, child)
+	}
+	return left, right
+}
+
 func (rc *renderContext) statusView(n *Node, depth int) {
 	props := n.Props
-	base := s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS), s.Padding(spaceXS, spaceSM))
-	if !asBoolOr(props["transparent"], false) {
-		base = s.Of(base, s.Radius(radiusMD), s.Background(s.Palette.Surface))
+	role := asString(props["role"])
+	base := s.Of(
+		s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Gap(gapValue(props["gap"], spaceSM)), s.MinWidth(s.Px(0)),
+	)
+	if role == "zeta.composer.extras" {
+		base = s.Of(base, s.Overflow(s.Clip))
 	}
-	el := ui.Column().Style(rc.styleFor(n, base)).Role(ui.RoleStatus)
+	if !asBoolOr(props["transparent"], false) {
+		base = s.Of(base, s.Radius(radiusMD), s.Background(s.Palette.Surface), s.Padding(spaceXS, spaceSM))
+	}
+	left, right := splitStatusChildren(n)
+	el := ui.Row().Style(rc.styleFor(n, base)).Role(ui.RoleStatus)
 	el = rc.applyNodeMeta(n, el, "", true)
 	el.Children(func() {
 		if len(n.Children) == 0 {
@@ -649,7 +704,15 @@ func (rc *renderContext) statusView(n *Node, depth int) {
 				return
 			}
 		}
-		rc.children(n, depth)
+		for _, child := range left {
+			rc.node(child, depth+1)
+		}
+		if len(left) > 0 && len(right) > 0 {
+			ui.Box().Style(s.Grow(1), s.MinWidth(s.Px(0)))
+		}
+		for _, child := range right {
+			rc.node(child, depth+1)
+		}
 	})
 }
 

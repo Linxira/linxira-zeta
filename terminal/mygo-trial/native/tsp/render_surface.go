@@ -23,7 +23,84 @@ const (
 	regionDock  = "dock"
 	regionSide  = "side"
 	regionLayer = "layer"
+
+	// welcomeMaxWidth is the readable measure of the start screen's welcome
+	// hero; longer pane widths keep the hero centered instead of stretching.
+	welcomeMaxWidth = 880
+	// dockMaxWidth is the chat column width of the pinned dock, matching the
+	// frontend conversation measure while staying safe on narrow panes.
+	dockMaxWidth = 736
 )
+
+// nodeHidden reports whether n is absent from the rendered tree.
+func nodeHidden(n *Node) bool {
+	if n == nil {
+		return true
+	}
+	hidden, ok := asBool(n.Props["hidden"])
+	return ok && hidden
+}
+
+// visibleChildren returns n's non-nil, visible children.
+func visibleChildren(n *Node) []*Node {
+	if n == nil || len(n.Children) == 0 {
+		return nil
+	}
+	out := make([]*Node, 0, len(n.Children))
+	for _, child := range n.Children {
+		if !nodeHidden(child) {
+			out = append(out, child)
+		}
+	}
+	return out
+}
+
+// hasVisibleChildren reports whether n renders at least one visible child.
+func hasVisibleChildren(n *Node) bool {
+	return len(visibleChildren(n)) > 0
+}
+
+// isWelcomeOnlyMain reports whether the conversation's main region holds no
+// real transcript content: it is empty, or only the welcome hero (possibly
+// through the older welcome block wrapper) and spacers.
+func isWelcomeOnlyMain(main *Node) bool {
+	if main == nil {
+		return true
+	}
+	hasContent := false
+	var visit func(*Node) bool
+	visit = func(n *Node) bool {
+		if nodeHidden(n) {
+			return true
+		}
+		if n.Kind == "spacer" {
+			return true
+		}
+		if n.Kind == "card" && asString(n.Props["role"]) == "zeta.welcome" {
+			return true
+		}
+		switch n.Kind {
+		case "col", "row", "block":
+			for _, child := range n.Children {
+				if !visit(child) {
+					return false
+				}
+			}
+			if len(n.Children) == 0 && plainText(nodeText(n)) != "" {
+				return false
+			}
+			return true
+		}
+		return false
+	}
+	for _, child := range main.Children {
+		if !visit(child) {
+			hasContent = true
+			break
+		}
+	}
+	return !hasContent
+}
 
 // isRegionID reports whether an id names a surface region column.
 func isRegionID(id string) bool {
@@ -37,17 +114,26 @@ func splitRegions(n *Node) (main, dock, side, layer *Node, ok bool) {
 	if n == nil || len(n.Children) == 0 {
 		return nil, nil, nil, nil, false
 	}
+	count := 0
 	for _, child := range n.Children {
 		if child == nil || !isRegionID(child.ID) {
 			continue
 		}
+		count++
 		switch child.ID {
 		case regionMain:
 			main = child
 		case regionDock:
 			dock = child
 		case regionSide:
-			side = child
+			// The reconciler always emits a side column, even when the guest
+			// has no rail; an empty (or hidden-only) rail must not reserve
+			// width next to the transcript.
+			if hasVisibleChildren(child) {
+				side = child
+			} else {
+				side = nil
+			}
 		case regionLayer:
 			layer = child
 		}
@@ -55,12 +141,6 @@ func splitRegions(n *Node) (main, dock, side, layer *Node, ok bool) {
 	// A real surface root holds several regions (`main` with its `dock` and
 	// often a `layer`); one lone child named `main` is an ordinary page node,
 	// so at least two regions are required to take over the layout.
-	count := 0
-	for _, region := range []*Node{main, dock, side, layer} {
-		if region != nil {
-			count++
-		}
-	}
 	ok = count >= 2
 	return main, dock, side, layer, ok
 }
@@ -107,17 +187,39 @@ func (rc *renderContext) renderMainRegion(main *Node, depth int) {
 	if state != nil {
 		view = view.TrackScroll(state)
 	}
+	centered := isWelcomeOnlyMain(main)
+	gap := gapValue(main.Props["gap"], spaceSM)
 	view.Children(func() {
+		if centered {
+			// A new conversation has no transcript yet: center the welcome
+			// hero in the main area instead of pinning it to the top. MinHeight
+			// Fill keeps it centered in the viewport while still allowing the
+			// hero to scroll when a pane is shorter than it.
+			ui.Column().Style(
+				s.Direction(s.Vertical), s.Align(s.Center), s.Justify(s.Center),
+				s.Width(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Fill),
+				s.Padding(spaceMD), s.Gap(gap),
+			).Children(func() {
+				ui.Column().Style(
+					s.Direction(s.Vertical), s.Align(s.Center),
+					s.Width(s.Fill), s.MaxWidth(s.Px(welcomeMaxWidth)), s.MinWidth(s.Px(0)),
+					s.Gap(gap),
+				).Children(func() {
+					rc.regionChildren(main, depth+1)
+				})
+			})
+			return
+		}
 		// The inner column takes no grow: inside a scroll view it would
 		// stretch to the scrollport and hide the overflow it must show.
 		ui.Column().Style(
 			s.Direction(s.Vertical), s.Align(s.Stretch), s.Width(s.Fill), s.MinWidth(s.Px(0)),
-			s.Gap(gapValue(main.Props["gap"], spaceSM)),
+			s.Gap(gap),
 		).Children(func() {
 			rc.regionChildren(main, depth+1)
 		})
 	})
-	if state != nil {
+	if state != nil && !centered {
 		stickScrollToEnd(state)
 	}
 }
@@ -139,14 +241,20 @@ func stickScrollToEnd(state *ui.ScrollState) {
 // renderDockRegion pins the dock under the main region: the composer and the
 // status rows stay on screen whatever the transcript does.
 func (rc *renderContext) renderDockRegion(dock *Node, depth int) {
-	if dock == nil {
+	if dock == nil || !hasVisibleChildren(dock) {
 		return
 	}
 	ui.Column().Style(
-		s.Direction(s.Vertical), s.Align(s.Stretch), s.Width(s.Fill),
+		s.Direction(s.Vertical), s.Align(s.Center), s.Width(s.Fill),
 		s.NoShrink(true), s.MinWidth(s.Px(0)), s.Overflow(s.Clip),
 	).Children(func() {
-		rc.regionChildren(dock, depth+1)
+		ui.Column().Style(
+			s.Direction(s.Vertical), s.Align(s.Stretch),
+			s.Width(s.Fill), s.MaxWidth(s.Px(dockMaxWidth)), s.MinWidth(s.Px(0)),
+			s.Gap(gapValue(dock.Props["gap"], spaceNone)),
+		).Children(func() {
+			rc.regionChildren(dock, depth+1)
+		})
 	})
 }
 
@@ -156,7 +264,7 @@ const sideMaxWidthPercent = 42
 
 // renderSideRegion draws the fixed right rail a guest asked for.
 func (rc *renderContext) renderSideRegion(side *Node, depth int) {
-	if side == nil {
+	if side == nil || !hasVisibleChildren(side) {
 		return
 	}
 	width := float32(280)

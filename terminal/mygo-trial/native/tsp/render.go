@@ -293,6 +293,10 @@ type renderContext struct {
 	// sideCells marks a subtree inside the surface's `side` region, where a
 	// numeric basis counts terminal cells (including the one-cell divider).
 	sideCells bool
+	// clickDepth counts clickable ancestors while rendering: text inside a
+	// clickable row/chip must let the press reach that control instead of
+	// claiming it for text selection.
+	clickDepth int
 }
 
 // defaultCellWidth and defaultCellHeight are the cell metrics the renderer
@@ -345,6 +349,10 @@ func (rc *renderContext) node(n *Node, depth int) {
 	if depth > maxRenderDepth {
 		rc.unknown(n, depth)
 		return
+	}
+	if clickActionOf(n.Props) != "" || actionProp(n.Props, "dblclick") != "" {
+		rc.clickDepth++
+		defer func() { rc.clickDepth-- }()
 	}
 	switch n.Kind {
 	// Layout and containers

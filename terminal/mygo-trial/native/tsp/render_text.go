@@ -22,7 +22,16 @@ import (
 func (rc *renderContext) textView(n *Node) {
 	props := n.Props
 	text := textProp(props, "spans", "text")
+	role := asString(props["role"])
 	base := rc.styleFor(n, baseTextStyle)
+	switch {
+	case role == "zeta.welcome.wordmark":
+		base = s.Of(base, s.FontSize(font2X), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+	case role == "zeta.welcome.tip-text":
+		base = s.Of(base, s.FontSize(fontSM), s.TextColor(s.Palette.TextMuted))
+	case role == "zeta.composer.usage" || strings.HasPrefix(role, "zeta.composer.info"):
+		base = s.Of(base, s.FontSize(fontXS), s.TextColor(s.Palette.TextMuted))
+	}
 
 	switch asString(props["wrap"]) {
 	case "none":
@@ -61,7 +70,7 @@ func (rc *renderContext) textView(n *Node) {
 		el = rc.richText(text, base)
 	}
 	el = rc.applyNodeMeta(n, el, plainText(text), true)
-	if href == "" && clickActionOf(props) == "" {
+	if href == "" && clickActionOf(props) == "" && rc.clickDepth == 0 {
 		el = el.Selectable()
 	}
 	_ = el
@@ -1044,17 +1053,25 @@ func (rc *renderContext) segView(n *Node) {
 	props := n.Props
 	text := textProp(props, "spans", "text", "label")
 	icon := asString(props["icon"])
+	textStyle := s.Of(s.FontSize(fontXS), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+	if tone := asString(props["tone"]); tone != "" {
+		textStyle = s.Of(textStyle, s.TextColor(toneText(toneOf(tone))))
+	}
 	el := ui.Row().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4),
-		s.Padding(1, 6), s.Radius(radiusSM), s.Background(s.Palette.Surface),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(fontSM),
+		s.MinWidth(s.Px(0)), s.Shrink(1),
 	)))
+	if priority, ok := asNumber(props["priority"]); ok && priority >= 1000 {
+		// Pinned status facts keep their room; lower-priority segments yield
+		// first when the composer bar runs narrow.
+		el = el.Style(s.NoShrink(true))
+	}
 	el = rc.applyNodeMeta(n, el, plainText(text), true)
 	el.Children(func() {
 		if icon != "" {
 			rc.iconGlyph(icon, "")
 		}
-		rc.richText(text, s.Of(s.TextColor(s.Palette.TextMuted)))
+		rc.richText(text, textStyle)
 	})
 }
 
@@ -1127,10 +1144,16 @@ var iconGlyphs = map[string]string{
 	"chev-r":            "›",
 	"chev":              "⌄",
 	"cpu":               "▣",
+	"model":             "▣",
 	"users":             "☰",
+	"agents":            "☰",
 	"brain":             "✦",
 	"wand":              "✦",
 	"sparkles":          "✦",
+	"lightbulb":         "✦",
+	"job":               "▤",
+	"git":               "⑂",
+	"cache":             "◈",
 	"keyboard":          "⌨",
 	"type":              "⌨",
 	"corner-down-right": "↳",

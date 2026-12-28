@@ -514,7 +514,10 @@ func (rc *renderContext) editorView(n *Node) {
 	prompt := textProp(props, "prompt")
 	mode := asString(props["mode"])
 	if prompt == nil && mode == "" {
-		field := ui.Column().Style(rc.styleFor(n, s.Of(s.Direction(s.Vertical), s.Align(s.Stretch))))
+		field := ui.Column().Style(rc.styleFor(n, s.Of(
+			s.Direction(s.Vertical), s.Align(s.Stretch),
+			s.Grow(1), s.Width(s.Fill), s.MinWidth(s.Px(0)),
+		)))
 		field = rc.applyNodeMeta(n, field, "", false)
 		field.Children(mountEditor)
 		return
