@@ -115,7 +115,8 @@ var (
 		s.Height(s.Fill), s.Align(s.Stretch),
 	)
 	gitDockStyle = s.Of(
-		s.Width(s.Px(560)), s.Height(s.Fill), s.MinWidth(s.Px(320)), s.MinHeight(s.Px(0)),
+		s.Width(s.Px(560)), s.MaxWidth(s.Percent(44)), s.MinWidth(s.Px(280)),
+		s.Height(s.Fill), s.MinHeight(s.Px(0)),
 		s.Background(theme.PanelBg), s.Align(s.Stretch), s.NoShrink(true),
 		s.BorderWidth(0, 0, 0, theme.Hairline), s.BorderColor(theme.BorderSubtle),
 	)
@@ -1250,10 +1251,13 @@ func (a *App) blockPageHeader(block *wavesrv.Block, title, subtitle string) ui.E
 			).Children(func() {
 				ui.Text(title).Style(
 					s.FontSize(theme.FontXL), s.FontWeight(s.Semibold),
-					s.Wrap(true), s.MinWidth(s.Px(0)),
+					s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(s.Px(0)),
 				)
 				if subtitle != "" {
-					ui.Text(subtitle).Style(s.FontSize(theme.FontSM), muted, s.Wrap(true))
+					ui.Text(subtitle).Style(
+						s.FontSize(theme.FontSM), muted,
+						s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(s.Px(0)),
+					)
 				}
 			})
 			if block != nil {

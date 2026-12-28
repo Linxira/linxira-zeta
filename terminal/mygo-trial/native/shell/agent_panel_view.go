@@ -15,7 +15,8 @@ import (
 
 var (
 	agentDockStyle = s.Of(
-		s.Width(s.Px(520)), s.Height(s.Fill), s.MinWidth(s.Px(360)), s.MinHeight(s.Px(0)),
+		s.Width(s.Px(520)), s.MaxWidth(s.Percent(44)), s.MinWidth(s.Px(300)),
+		s.Height(s.Fill), s.MinHeight(s.Px(0)),
 		s.Background(theme.PanelBg), s.Align(s.Stretch), s.NoShrink(true),
 		s.BorderWidth(0, 0, 0, theme.Hairline), s.BorderColor(theme.BorderSubtle),
 	)

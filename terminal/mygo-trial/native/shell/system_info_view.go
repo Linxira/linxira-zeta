@@ -330,32 +330,32 @@ func (a *App) renderSystemInfoMetrics() {
 
 		ui.Row().Style(
 			s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Stretch),
-			s.Gap(theme.SpaceMD), s.MinWidth(s.Px(0)),
+			s.Wrap(true), s.Gap(theme.SpaceMD), s.MinWidth(s.Px(0)),
 		).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0))).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(120)), s.Basis(s.Px(140))).Children(func() {
 				a.performanceMetricCard(a.t(i18n.SysinfoCPU), cpuValue, cpuDetail)
 			})
-			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0))).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(120)), s.Basis(s.Px(140))).Children(func() {
 				a.performanceMetricCard(a.t(i18n.SysinfoMemory), memValue, memDetail)
 			})
-			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0))).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(120)), s.Basis(s.Px(140))).Children(func() {
 				a.performanceMetricCard(a.t(i18n.SysinfoGPU), gpuValue, gpuDetail)
 			})
 		})
 		ui.Row().Style(
 			s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Stretch),
-			s.Gap(theme.SpaceMD), s.MinWidth(s.Px(0)),
+			s.Wrap(true), s.Gap(theme.SpaceMD), s.MinWidth(s.Px(0)),
 		).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0))).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(120)), s.Basis(s.Px(140))).Children(func() {
 				a.performanceMetricCard(a.t(i18n.SysinfoVRAM), vramValue, vramDetail)
 			})
 			if hasFan || showUnavailable {
-				ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0))).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(120)), s.Basis(s.Px(140))).Children(func() {
 					a.performanceMetricCard(a.t(i18n.SysinfoFan), fanValue, fanDetail)
 				})
 			}
 			if hasTemp || showUnavailable {
-				ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0))).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(120)), s.Basis(s.Px(140))).Children(func() {
 					a.performanceMetricCard(a.t(i18n.SysinfoTemperature), tempValue, tempDetail)
 				})
 			}
