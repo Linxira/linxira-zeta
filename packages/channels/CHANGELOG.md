@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.45] - 2026-12-28
+
 ### Added
 
 - `channel_send` supports local file attachments with optional captions on QQ/OneBot, Telegram, Feishu, Discord, and Slack; WeChat rejects files explicitly.
