@@ -13,7 +13,11 @@ import type { IrcMessage } from "@linxiraos/zeta/irc/irc-types";
 const received = new Map<string, IrcMessage[]>();
 let registry: AgentRegistryApi;
 
-function registerPeer(id: string, status: "running" | "idle" = "running"): void {
+function registerPeer(
+	id: string,
+	status: "running" | "idle" = "running",
+	outcome?: "injected" | "woken" | "revived",
+): void {
 	const messages: IrcMessage[] = [];
 	received.set(id, messages);
 	registry.register({
@@ -25,7 +29,7 @@ function registerPeer(id: string, status: "running" | "idle" = "running"): void 
 		session: {
 			deliverIrcMessage: async (message: IrcMessage) => {
 				messages.push(message);
-				return status === "idle" ? "woken" : "injected";
+				return outcome ?? (status === "idle" ? "woken" : "injected");
 			},
 		} as AgentSession,
 	});
@@ -63,7 +67,7 @@ describe("write agent:// messaging", () => {
 		const tool = new WriteTool(makeSession());
 		expect(tool.approval({ path: "agent://Scout", content: "question" })).toBe("read");
 		const result = await tool.execute("send", { path: "agent://Scout", content: "question\nanswer?" });
-		expect(result.content).toEqual([{ type: "text", text: "Delivered to Scout." }]);
+		expect(result.content).toEqual([{ type: "text", text: "Delivered to Scout (injected)." }]);
 		expect(result.details?.message).toMatchObject({
 			op: "send",
 			to: "Scout",
@@ -72,6 +76,18 @@ describe("write agent:// messaging", () => {
 		expect(received.get("Scout")?.map(message => [message.from, message.body])).toEqual([
 			["Main", "question\nanswer?"],
 		]);
+	});
+
+	it("names the receipt outcome for woken and revived deliveries", async () => {
+		registerPeer("Idle", "idle", "woken");
+		registerPeer("Parked", "running", "revived");
+		const tool = new WriteTool(makeSession());
+		const woken = await tool.execute("woken", { path: "agent://Idle", content: "wake up" });
+		expect(woken.content).toEqual([{ type: "text", text: "Delivered to Idle (woken)." }]);
+		expect(woken.details?.message?.receipts).toMatchObject([{ to: "Idle", outcome: "woken" }]);
+		const revived = await tool.execute("revived", { path: "agent://Parked", content: "back again" });
+		expect(revived.content).toEqual([{ type: "text", text: "Delivered to Parked (revived)." }]);
+		expect(revived.details?.message?.receipts).toMatchObject([{ to: "Parked", outcome: "revived" }]);
 	});
 
 	it("broadcasts to live peers without reviving parked agents", async () => {
@@ -132,7 +148,7 @@ describe("write agent:// messaging", () => {
 		const toParent = await tool.execute("to-parent", { path: "agent://parent", content: "done?" });
 		expect(toParent.details?.message).toMatchObject({ to: "Main", receipts: [{ to: "Main" }] });
 		const miscased = await tool.execute("to-scout", { path: "agent://scout", content: "found it" });
-		expect(miscased.content).toEqual([{ type: "text", text: "Delivered to Scout." }]);
+		expect(miscased.content).toEqual([{ type: "text", text: "Delivered to Scout (injected)." }]);
 		expect(received.get("Scout")?.map(message => message.body)).toEqual(["found it"]);
 	});
 
@@ -189,7 +205,7 @@ describe("write agent:// messaging", () => {
 		const planMode = new WriteTool(makeSession({ planMode: true }));
 		expect(
 			(await planMode.execute("plan", { path: "agent://Scout", content: "from plan" })).content[0],
-		).toMatchObject({ text: "Delivered to Scout." });
+		).toMatchObject({ text: "Delivered to Scout (injected)." });
 		await expect(planMode.execute("suffix", { path: "agent://Scout/result", content: "oops" })).rejects.toThrow(
 			"JSON-path suffix",
 		);
