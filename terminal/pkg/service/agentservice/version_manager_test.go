@@ -42,7 +42,7 @@ func TestVersionManagerRPCsEndToEndWithFakes(t *testing.T) {
 	t.Cleanup(func() { wavebase.ConfigHome_VarCache = oldConfig })
 	root := acp.ManagedToolsRoot()
 
-	runNpm := func(ctx context.Context, staging, spec string) error {
+	runNpm := func(ctx context.Context, staging, spec, registry string) error {
 		tool := "zetacode"
 		if strings.HasPrefix(spec, "@linxiraos/ide@") {
 			tool = "zetaide"
@@ -66,6 +66,8 @@ func TestVersionManagerRPCsEndToEndWithFakes(t *testing.T) {
 		Getenv:                 func(string) string { return "" },
 		LookPath:               func(string) (string, error) { return "", errors.New("not found") },
 		ProbeVersion:           func(context.Context, string) (string, error) { return "", errors.New("no probe") },
+		NPMConfigRegistry:      func(context.Context) (string, error) { return "", errors.New("no npm config") },
+		DistroNPMRegistry:      func(context.Context) (string, error) { return "", errors.New("no linxira mirror") },
 		RunNpm:                 runNpm,
 		Verify:                 func(context.Context, string, string) error { return nil },
 	}

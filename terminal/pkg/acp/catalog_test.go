@@ -205,7 +205,7 @@ func TestFetchToolNPMIsAtomicAndRollsBackOnFailure(t *testing.T) {
 		Source:  ToolSourceNPM,
 		DestDir: dest,
 		Verify:  verify,
-		RunNpm: func(ctx context.Context, staging string, spec string) error {
+		RunNpm: func(ctx context.Context, staging string, spec string, registry string) error {
 			if spec != "@linxiraos/zeta@1.5.44" {
 				t.Fatalf("unexpected npm spec %q", spec)
 			}
@@ -232,7 +232,7 @@ func TestFetchToolNPMIsAtomicAndRollsBackOnFailure(t *testing.T) {
 		Source:  ToolSourceNPM,
 		DestDir: dest,
 		Verify:  verify,
-		RunNpm: func(ctx context.Context, staging string, spec string) error {
+		RunNpm: func(ctx context.Context, staging string, spec string, registry string) error {
 			return context.Canceled
 		},
 	})

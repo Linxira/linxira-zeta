@@ -55,9 +55,13 @@ that moving a tab or pane tab to a new window updates the backend workspace
 layout.
 
 The native host owns a single-instance lock, a system-tray icon with its own
-logo, Close-to-tray (default on) and Start-at-login (default off) preferences
-in `<profile>/state/native-host.json`, multiple windows bound to backend
-windows, and tear-out for big tabs and pane tabs. The first-run welcome flag
+logo, Close-to-tray (default on) and Start-at-login preferences in
+`<profile>/state/native-host.json`, multiple windows bound to backend windows,
+and tear-out for big tabs and pane tabs. Start-at-login defaults off, except
+that a fresh Linxira OS profile enables it once through the user-level
+`mygo.App.SetOpenAtLogin` hook; an explicit persisted opt-out always wins and
+`ZETA_TERMINAL_LINXIRA_AUTOSTART=0` disables that one-time policy. The
+first-run welcome flag
 lives in `<profile>/state/shell-ui.json`; the window layout comes from
 `window:layout` in `settings.json`. The in-window Settings dialog groups
 Terminal and Zeta Code options with human labels, exposes Start at login,

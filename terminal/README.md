@@ -85,7 +85,13 @@ bundles `zetacode`, `zetaide`, or ACP agent components; Terminal's Settings →
 Version Management page checks for and explicitly installs companion tool
 versions on demand, and ACP agents are installed per agent from the catalog.
 Archive names are canonical `linxira-zeta-terminal-<platform>-<version>` (the
-Windows installer uses the same stem with `.exe`). Web blocks
+Windows installer uses the same stem with `.exe`). On Linxira OS, first-run
+provisioning detects missing active managed `zetacode`/`zetaide` and installs
+them from npm using the system npm mirror (read only `linxira-config`
+selection, then user npm config, then the official registry). It asks for
+confirmation unless the explicit `ZETA_TERMINAL_LINXIRA_AUTO_INSTALL=1` policy
+switch is set; its one-shot marker and lock live under `<config>/bootstrap/`.
+Web blocks
 open managed Terminal windows. File previews render local Markdown, text, unified diffs, CSV/TSV tables, common images and PDFs in-app (PDF previews use the bundled PDF.js viewer with page navigation, zoom and search); other formats hand text and Markdown to `zetaide`, and Office files open in the system browser. There is no in-app Chromium and no in-app Office viewer. MyGo remains beta software; update checks are explicit and never silently overwrite the running host.
 
 ## Shell support

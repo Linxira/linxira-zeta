@@ -96,7 +96,9 @@ func testVersionManagerOptions(t *testing.T, root string) VersionManagerOptions 
 		Getenv:                 func(string) string { return "" },
 		LookPath:               func(string) (string, error) { return "", errors.New("not found") },
 		ProbeVersion:           func(context.Context, string) (string, error) { return "", errors.New("no probe") },
-		RunNpm: func(ctx context.Context, staging, spec string) error {
+		NPMConfigRegistry:      func(context.Context) (string, error) { return "", errors.New("no npm config") },
+		DistroNPMRegistry:      func(context.Context) (string, error) { return "", errors.New("no linxira mirror") },
+		RunNpm: func(ctx context.Context, staging, spec, registry string) error {
 			tool := ToolZetcode
 			if strings.Contains(spec, "/ide@") {
 				tool = ToolZetaide
@@ -303,7 +305,7 @@ func TestVersionManagerInstallActivateRollbackAndResolution(t *testing.T) {
 	root := ManagedToolsRoot()
 	opts := testVersionManagerOptions(t, root)
 	var npmCalls int
-	opts.RunNpm = func(ctx context.Context, staging, spec string) error {
+	opts.RunNpm = func(ctx context.Context, staging, spec string, registry string) error {
 		npmCalls++
 		tool := ToolZetcode
 		if strings.HasPrefix(spec, "@linxiraos/ide@") {
@@ -471,7 +473,7 @@ func TestVersionManagerInstallActivateRollbackAndResolution(t *testing.T) {
 	}
 
 	// A failed fetch preserves the previous install and active version.
-	opts.RunNpm = func(ctx context.Context, staging, spec string) error {
+	opts.RunNpm = func(ctx context.Context, staging, spec string, registry string) error {
 		return context.Canceled
 	}
 	vm = NewVersionManager(opts)
@@ -493,7 +495,7 @@ func TestVersionManagerInstallActivateRollbackAndResolution(t *testing.T) {
 	}
 
 	// Verification failure after npm ran also rolls back.
-	opts.RunNpm = func(ctx context.Context, staging, spec string) error {
+	opts.RunNpm = func(ctx context.Context, staging, spec string, registry string) error {
 		writeFakeToolBinary(t, filepath.Join(staging, "bin"), ToolZetcode)
 		return nil
 	}
@@ -518,7 +520,7 @@ func TestVersionManagerZetaideInstallAndActivationRecord(t *testing.T) {
 	root := ManagedToolsRoot()
 	opts := testVersionManagerOptions(t, root)
 	var specs []string
-	opts.RunNpm = func(ctx context.Context, staging, spec string) error {
+	opts.RunNpm = func(ctx context.Context, staging, spec string, registry string) error {
 		specs = append(specs, spec)
 		if spec != "@linxiraos/ide@1.5.20" {
 			t.Fatalf("unexpected zetaide npm spec %q", spec)
@@ -643,8 +645,8 @@ func TestFetchToolNPMKeepsPackageTreeAndRollsBack(t *testing.T) {
 	tool := ToolZetcode
 	dest := filepath.Join(t.TempDir(), "tools", tool, "1.5.44")
 	verify := func(context.Context, string, string) error { return nil }
-	runNpm := func(version string) func(context.Context, string, string) error {
-		return func(ctx context.Context, staging, spec string) error {
+	runNpm := func(version string) func(context.Context, string, string, string) error {
+		return func(ctx context.Context, staging, spec string, registry string) error {
 			if spec != "@linxiraos/zeta@"+version {
 				t.Fatalf("unexpected spec %q", spec)
 			}
@@ -694,7 +696,7 @@ func TestFetchToolNPMKeepsPackageTreeAndRollsBack(t *testing.T) {
 		Source:  ToolSourceNPM,
 		DestDir: dest,
 		Verify:  verify,
-		RunNpm: func(ctx context.Context, staging, spec string) error {
+		RunNpm: func(ctx context.Context, staging, spec string, registry string) error {
 			return context.Canceled
 		},
 	})
