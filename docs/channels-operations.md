@@ -166,8 +166,9 @@ interactive or print session (`zeta`, `zetacode`, `zetacode --standalone`) is a
 complete agent process but never opens an IM listener and never starts a host
 in the background (ADR-0139). `serve --channels` (or any instance enabled in
 `web.yml`) hosts every enabled channel in the serve process, together with the
-coordinator/workspace router; `channel_send` is available in that hosted
-runtime (see the [`channel_send` tool](./tools/channel_send.md)). There is no
+coordinator/workspace router; `channel_send` (text and supported-platform file
+attachments) is available in that hosted runtime (see the
+[`channel_send` tool](./tools/channel_send.md)). There is no
 CLI-session host and no standalone `--channels` launch flag.
 
 Lifecycle:

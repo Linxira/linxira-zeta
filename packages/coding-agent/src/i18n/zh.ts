@@ -2316,6 +2316,8 @@ export const zh = {
 	cmdShakeAcp: "将对话上下文中的沉重内容抖出",
 	cmdMemoryAcp: "管理记忆",
 	cmdChat: "进入 Personal Harness chat 聊天表面（仅保留 web_search/read；可附带消息）",
+	cmdRoleplay:
+		"进入 Personal Harness 扮演表面（PERSONA/角色 + web_search/read/write/edit/bash/eval 与已启用的渠道工具；可附带消息）",
 	cmdRole: "查看或切换 Personal Harness 角色模拟（PERSONA.md、Team persona、文件或关闭）",
 	cmdBind: "将 Personal Harness 会话绑定到仓库并回到 Coding Agent",
 	cmdCdAcp: "切换会话的工作目录到已存在的目录",

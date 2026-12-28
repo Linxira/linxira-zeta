@@ -7,7 +7,7 @@
  * are ignored).
  *
  * Outbound: `sendMessage` for text (split at Telegram's 4096-character limit),
- * multipart `sendPhoto` for images.
+ * multipart `sendPhoto` for images and `sendDocument` for files.
  */
 
 import { logger } from "@linxiraos/pi-utils";
@@ -49,7 +49,7 @@ export class TelegramChannel implements ChatChannel {
 	readonly capabilities: ChannelCapabilities = {
 		maxTextLength: MAX_TEXT,
 		supportsImages: true,
-		supportsFiles: false,
+		supportsFiles: true,
 		supportsTyping: false,
 	};
 	readonly #botToken: string;
@@ -187,6 +187,24 @@ export class TelegramChannel implements ChatChannel {
 		});
 		if (!res.ok) {
 			throw new Error(`Telegram sendPhoto failed (HTTP ${res.status}): ${await res.text()}`);
+		}
+	}
+
+	async sendFile(
+		to: string,
+		file: { data: Uint8Array; name: string; mime?: string },
+		caption?: string,
+	): Promise<void> {
+		const form = new FormData();
+		form.append("chat_id", to);
+		form.append("document", new Blob([file.data], { type: file.mime ?? "application/octet-stream" }), file.name);
+		if (caption && caption !== "") form.append("caption", caption);
+		const res = await this.#fetch(this.#apiUrl("sendDocument"), {
+			method: "POST",
+			body: form,
+		});
+		if (!res.ok) {
+			throw new Error(`Telegram sendDocument failed (HTTP ${res.status}): ${await res.text()}`);
 		}
 	}
 }

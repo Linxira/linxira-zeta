@@ -8,6 +8,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { TempDir } from "@linxiraos/pi-utils";
+import type { ChannelSendFile } from "../src/channels/channel-send-target";
 import type { ChannelInstanceConfig } from "../src/channels/im-config";
 import { type ChannelToolContext, SessionRouter } from "../src/channels/session-router";
 import type { BotSessionEntry, WebConfig } from "../src/config/web-config";
@@ -18,6 +19,13 @@ interface Sent {
 	instanceId: string;
 	to: string;
 	text: string;
+}
+
+interface SentFile {
+	instanceId: string;
+	to: string;
+	file: ChannelSendFile;
+	caption?: string;
 }
 
 function instance(
@@ -79,6 +87,7 @@ interface Harness {
 	caller: ChannelToolContext;
 	entry: BotSessionEntry;
 	sent: Sent[];
+	sentFiles: SentFile[];
 	observe(records: readonly unknown[]): void;
 }
 
@@ -87,6 +96,7 @@ function createHarness(options: {
 	lastInbound?: { channelId: string; peer: string } | null;
 	activeInbound?: readonly { instanceId: string; peer: string }[];
 	bindings?: readonly { instanceId: string; chatId: string }[];
+	withSendFile?: boolean;
 	dir: string;
 }): Harness {
 	const bot = fakeBotSession();
@@ -103,6 +113,7 @@ function createHarness(options: {
 		createdAt: "2026-12-05T00:00:00.000Z",
 	};
 	const sent: Sent[] = [];
+	const sentFiles: SentFile[] = [];
 	const webConfig = {
 		getWorkspaces: () => [],
 		getImBindings: () => options.bindings ?? [],
@@ -125,6 +136,18 @@ function createHarness(options: {
 		sendText: async (instanceId, to, text) => {
 			sent.push({ instanceId, to, text });
 		},
+		...(options.withSendFile
+			? {
+					sendFile: async (instanceId: string, to: string, file: ChannelSendFile, caption?: string) => {
+						sentFiles.push({
+							instanceId,
+							to,
+							file,
+							...(caption !== undefined ? { caption } : {}),
+						});
+					},
+				}
+			: {}),
 		defaultCwd: options.dir,
 		createBotSessionRuntime: async () => bot.session,
 	});
@@ -132,6 +155,7 @@ function createHarness(options: {
 		router,
 		entry,
 		sent,
+		sentFiles,
 		observe: bot.observe,
 		caller: { sessionKey: entry.id, projectDir: options.dir },
 	};
@@ -293,6 +317,65 @@ describe("turn-scoped channel_send", () => {
 		} finally {
 			await harness.router.stopAll();
 			await open.router.stopAll();
+		}
+	});
+
+	test("push routes a file to the turn-scoped target with its caption", async () => {
+		const harness = await start({ instances: [feishu, telegram], withSendFile: true, dir: dir() });
+		try {
+			harness.observe([imRecord("feishu-main", "feishu", "chat-active", "om_1")]);
+			const file: ChannelSendFile = {
+				data: new Uint8Array([1, 2, 3]),
+				name: "report.pdf",
+				mime: "application/pdf",
+			};
+			await harness.router.push({ file, text: "see attached" }, harness.caller);
+			expect(harness.sent).toEqual([]);
+			expect(harness.sentFiles).toEqual([
+				{ instanceId: "feishu-main", to: "chat-active", file, caption: "see attached" },
+			]);
+
+			// File-only sends carry no caption.
+			await harness.router.push({ file }, harness.caller);
+			expect(harness.sentFiles.at(-1)).toEqual({
+				instanceId: "feishu-main",
+				to: "chat-active",
+				file,
+			});
+		} finally {
+			await harness.router.stopAll();
+		}
+	});
+
+	test("file sends keep the outbound peer allowlist", async () => {
+		const harness = await start({ instances: [feishu], withSendFile: true, dir: dir() });
+		try {
+			harness.observe([imRecord("feishu-main", "feishu", "chat-active", "om_1")]);
+			await expect(
+				harness.router.push(
+					{
+						file: { data: new Uint8Array([1]), name: "notes.txt" },
+						instance: "feishu-main",
+						to: "stranger",
+					},
+					harness.caller,
+				),
+			).rejects.toThrow(/peer "stranger" is not bound or allowed for instance "feishu-main"/);
+			expect(harness.sentFiles).toEqual([]);
+		} finally {
+			await harness.router.stopAll();
+		}
+	});
+
+	test("file sends fail clearly when the runtime has no file sink", async () => {
+		const harness = await start({ instances: [feishu], dir: dir() });
+		try {
+			harness.observe([imRecord("feishu-main", "feishu", "chat-active", "om_1")]);
+			await expect(
+				harness.router.push({ file: { data: new Uint8Array([1]), name: "notes.txt" } }, harness.caller),
+			).rejects.toThrow(/file attachments are unsupported/);
+		} finally {
+			await harness.router.stopAll();
 		}
 	});
 });

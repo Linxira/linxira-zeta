@@ -49,7 +49,7 @@ import { INTENT_FIELD } from "@linxiraos/pi-wire";
 import { DEFAULT_FRAME_DATA_BYTES_BUDGET, frameDataBytesBudget } from "@linxiraos/zeta-compact";
 import { discoverAdvisorConfigs } from "./advisor/config";
 import { cfgAdvisorEnabled } from "./advisor/settings";
-import type { AgentProfileOptions } from "./agent-profile";
+import { type AgentProfileOptions, createAgentToolAdmission, type AgentToolAdmission } from "./agent-profile";
 import {
 	discoverWatchdogFiles,
 	formatActiveRepoWatchdogPrompt,
@@ -113,6 +113,7 @@ import { LiveImageUrlService } from "./blob-broker/live-service";
 import { wrapStreamFnWithBlobUrlFallback } from "./blob-broker/stream-fallback";
 import { initializeWithSettings } from "./discovery";
 import { setInvocationConfiguredExtensions, withZetaExtensionRootScope } from "./discovery/zeta-extension-roots";
+import { getExtensionNameFromPath } from "./discovery/helpers";
 import { disposeVmContextsByOwner } from "./eval/js/context-manager";
 import { getEnabledEvalPreludes, type EvalPreludeDefinition } from "./eval/preludes";
 import { disposeAllKernelSessions, disposeKernelSessionsByOwner } from "./eval/py/executor";
@@ -1676,6 +1677,61 @@ function isLegacyBuiltinToolDefinition(tool: CustomTool | ToolDefinition): boole
 	return !isCustomTool(tool) && "__zetaLegacyBuiltinTool" in tool && tool.__zetaLegacyBuiltinTool === true;
 }
 
+function profileNameList(values: readonly string[] | undefined): string[] {
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const raw of values ?? []) {
+		const name = raw.trim();
+		if (name.length === 0 || seen.has(name)) continue;
+		seen.add(name);
+		out.push(name);
+	}
+	return out;
+}
+
+function extensionMatchesAdmission(
+	admission: AgentToolAdmission,
+	identity: { path?: string; resolvedPath?: string; label?: string; name?: string },
+): boolean {
+	if (!admission.hasPolicy) return true;
+	const candidates = new Set<string>();
+	for (const value of [identity.path, identity.resolvedPath, identity.label, identity.name]) {
+		if (!value) continue;
+		candidates.add(value);
+		candidates.add(getExtensionNameFromPath(value));
+	}
+	for (const candidate of candidates) {
+		if (admission.allowsExtension(candidate)) return true;
+	}
+	return false;
+}
+
+function extensionPathAdmitted(admission: AgentToolAdmission, extensionPath: string, cwd: string): boolean {
+	if (!admission.hasPolicy) return true;
+	return extensionMatchesAdmission(admission, {
+		path: extensionPath,
+		resolvedPath: resolvePath(extensionPath, cwd),
+	});
+}
+
+function loadedExtensionAdmitted(admission: AgentToolAdmission, extension: Extension): boolean {
+	return extensionMatchesAdmission(admission, {
+		path: extension.path,
+		resolvedPath: extension.resolvedPath,
+		label: extension.label,
+	});
+}
+
+function mcpToolAdmitted(
+	admission: AgentToolAdmission,
+	tool: { name: string; mcpServerName?: string; mcpToolName?: string },
+): boolean {
+	if (!admission.hasPolicy) return true;
+	if (admission.allowsMcpTool(tool.name, tool.mcpServerName)) return true;
+	if (tool.mcpToolName === undefined) return false;
+	return admission.allowsMcpTool(tool.mcpToolName, tool.mcpServerName);
+}
+
 const TOOL_DEFINITION_MARKER = Symbol("__isToolDefinition");
 /** Matches the truncation applied to per-server instructions inside `rebuildSystemPrompt`. */
 const MAX_MCP_INSTRUCTIONS_LENGTH = 4000;
@@ -2204,7 +2260,17 @@ async function createAgentSessionScoped(
 	registerSshCleanup();
 	registerEvalCleanup();
 
-	const settings = await (async () => {
+	const admission = createAgentToolAdmission(options.agentProfile?.toolPolicy);
+	const profilePolicy = admission.hasPolicy ? options.agentProfile?.toolPolicy : undefined;
+	const profileMcpServers = profilePolicy ? profileNameList(profilePolicy.mcpServers) : undefined;
+	const profileCustomToolsAllowed = !profilePolicy || profileNameList(profilePolicy.customTools).length > 0;
+	const profileSkillsAllowed = !profilePolicy || profileNameList(profilePolicy.skills).length > 0;
+	const profileCommandsAllowed = !profilePolicy || profileNameList(profilePolicy.commands).length > 0;
+	const profileSystemPrompt = options.agentProfile?.persona?.systemPrompt?.trim() || undefined;
+	const profileAppendPrompt = options.agentProfile?.persona?.appendSystemPrompt?.trim() || undefined;
+	const suppressWorkspacePersona = profileSystemPrompt !== undefined || profileAppendPrompt !== undefined;
+
+	const baseSettings = await (async () => {
 		if (options.settings) return options.settings;
 		if (options.settingsManager) return options.settingsManager;
 		const global = await logger.time("settings", Settings.init, { cwd, agentDir });
@@ -2212,6 +2278,13 @@ async function createAgentSessionScoped(
 		// project's layer from the process-global instance.
 		return findScopedSettings(cwd, agentDir) ?? (await global.cloneForCwd(cwd));
 	})();
+	// A profile's approval mode is session-local: overlay it instead of writing
+	// to the caller/global settings instance, so profiles never leak across
+	// sessions. Plain overlay (not derived): the profile is operator authority.
+	const settings =
+		profilePolicy?.approvalMode === undefined
+			? baseSettings
+			: baseSettings.overlay({ "tools.approvalMode": profilePolicy.approvalMode });
 	// Discovery provider toggles and process-wide setting effects (theme, request limits, …)
 	// follow the newest holder: each top-level session holds both on its settings until disposed,
 	// then hands them back to the previous holder. Subagents and helper sessions never take them,
@@ -2368,17 +2441,19 @@ async function createAgentSessionScoped(
 	promptTemplatesPromise.catch(() => {});
 	const slashCommandsPromise = options.slashCommands
 		? Promise.resolve(options.slashCommands)
-		: logger.time("discoverSlashCommands", discoverSlashCommands, cwd);
+		: profileCommandsAllowed
+			? logger.time("discoverSlashCommands", discoverSlashCommands, cwd)
+			: Promise.resolve<FileSlashCommand[]>([]);
 	slashCommandsPromise.catch(() => {});
 	const customCommandsPromise =
-		options.disableExtensionDiscovery || options.restrictToolNames === true
+		options.disableExtensionDiscovery || options.restrictToolNames === true || !profileCommandsAllowed
 			? Promise.resolve<CustomCommandsLoadResult>({ commands: [], errors: [] })
 			: logger.time("discoverCustomCommands", loadCustomCommandsInternal, { cwd, agentDir });
 	customCommandsPromise.catch(() => {});
 	const skillsSettings = cfgSkills.get(settings);
 	const disabledExtensionIds = cfgDisabledExtensions.get(settings);
 	const discoveredSkillsPromise =
-		options.skills === undefined
+		options.skills === undefined && profileSkillsAllowed
 			? logger.time("discoverSkills", discoverSkills, cwd, agentDir, {
 					...skillsSettings,
 					disabledExtensions: disabledExtensionIds,
@@ -2403,7 +2478,7 @@ async function createAgentSessionScoped(
 			: logger.time("discoverTtsrRules", () => loadCapability<Rule>(ruleCapability.id, { cwd, agentDir }));
 	rawRulesPromise.catch(() => {});
 	const customToolPathsPromise =
-		options.restrictToolNames === true
+		options.restrictToolNames === true || !profileCustomToolsAllowed
 			? undefined
 			: options.preloadedCustomToolPaths !== undefined
 				? Promise.resolve(options.preloadedCustomToolPaths)
@@ -2418,7 +2493,12 @@ async function createAgentSessionScoped(
 	customToolPathsPromise?.catch(() => {});
 	if (
 		isBuiltinTaskPlanned(
-			{ settings, taskDepth: options.taskDepth, restrictToolNames: options.restrictToolNames },
+			{
+				settings,
+				taskDepth: options.taskDepth,
+				restrictToolNames: options.restrictToolNames,
+				toolAdmission: admission,
+			},
 			options.toolNames,
 		)
 	) {
@@ -2877,6 +2957,11 @@ async function createAgentSessionScoped(
 			if (packSkills.warnings.length > 0) skillWarnings = [...skillWarnings, ...packSkills.warnings];
 		}
 	}
+	// A profile's skill allowlist is authoritative over discovered, caller-supplied,
+	// and persona-pack skills alike.
+	if (admission.hasPolicy) {
+		skills = skills.filter(skill => admission.allowsSkill(skill.name));
+	}
 
 	// Bucket discovered rules in one pass now that session history (for restored TTSR state) is ready.
 	const discovered = await (async () => {
@@ -3119,6 +3204,7 @@ async function createAgentSessionScoped(
 				return session?.getFindHintVisible();
 			},
 			restrictToolNames,
+			toolAdmission: admission,
 			get hasEditTool() {
 				const requestedToolNames = options.toolNames ? normalizeToolNames(options.toolNames) : undefined;
 				return restrictToolNames
@@ -3409,8 +3495,12 @@ async function createAgentSessionScoped(
 			evalActive: activeToolNames.has("eval"),
 		});
 
-		// Restricted sessions cannot inherit or discover MCP capabilities.
-		const enableMCP = !restrictToolNames && (options.enableMCP ?? true);
+		// Restricted sessions cannot inherit or discover MCP capabilities. A profile
+		// with no allowed MCP servers connects none at all.
+		const enableMCP =
+			!restrictToolNames &&
+			(options.enableMCP ?? true) &&
+			(profileMcpServers === undefined || profileMcpServers.length > 0);
 		// Daemon-hosted MCP servers (see mcp/host/contract.ts). The mode is process
 		// state read whenever a server is attached, so like the shared-LSP mode below
 		// only a session that binds process state holds it, until disposed. Taken
@@ -3453,6 +3543,7 @@ async function createAgentSessionScoped(
 				evalActive: toolRegistry.has("eval") && activeToolNames.has("eval"),
 			}),
 			extensionRoots: buildSessionExtensionRoots(),
+			...(profileMcpServers === undefined ? {} : { serverNames: profileMcpServers }),
 		};
 		if (enableMCP && !mcpManager && isMainThread()) {
 			if (deferMCPDiscoveryForUI) {
@@ -3551,6 +3642,8 @@ async function createAgentSessionScoped(
 		const builtInToolNames = [...toolRegistry.keys()];
 		let customToolPaths: ToolPathWithSource[] = [];
 		const inlineExtensions: ExtensionFactory[] = [];
+		/** SDK-owned inline factories backing other allowlists (MCP, custom tools, autoresearch). */
+		const internalInlineExtensions = new Set<ExtensionFactory>();
 		/** The startup cwd's file custom tools; loaded below as that cwd's custom-tool generation. */
 		let customToolsFactory: ExtensionFactory | undefined;
 		if (!restrictToolNames) {
@@ -3561,28 +3654,43 @@ async function createAgentSessionScoped(
 			// Forwarding the parent's `LoadedCustomTool[]` directly would route tool
 			// execution back through the parent — wrong for isolated tasks and for
 			// pending-action queueing.
-			customToolPaths = await (customToolPathsPromise ?? Promise.resolve<ToolPathWithSource[]>([]));
-			if (customToolPaths.length > 0) await hydrateFullStartupModelCaches();
-			const customToolsLoadResult = await logger.time("loadCustomTools", () =>
-				loadCustomTools(customToolPaths, cwd, builtInToolNames, action => queueResolveHandler(toolSession, action)),
-			);
-			for (const { path, error } of customToolsLoadResult.errors) {
-				logger.error("Custom tool load failed", { path, error });
+			if (profileCustomToolsAllowed) {
+				customToolPaths = await (customToolPathsPromise ?? Promise.resolve<ToolPathWithSource[]>([]));
+				if (customToolPaths.length > 0) await hydrateFullStartupModelCaches();
+				const customToolsLoadResult = await logger.time("loadCustomTools", () =>
+					loadCustomTools(customToolPaths, cwd, builtInToolNames, action =>
+						queueResolveHandler(toolSession, action),
+					),
+				);
+				for (const { path, error } of customToolsLoadResult.errors) {
+					logger.error("Custom tool load failed", { path, error });
+				}
+				const allowedCustomTools = customToolsLoadResult.tools.filter(
+					entry => !admission.hasPolicy || admission.allowsCustomTool(entry.tool.name),
+				);
+				customToolsFactory = createFileCustomToolsExtension(allowedCustomTools);
 			}
-			customToolsFactory = createFileCustomToolsExtension(customToolsLoadResult.tools);
 
 			inlineExtensions.push(...(options.extensions ?? []));
 			inlineExtensions.push(...(options.topLevelExtensions ?? []));
-			inlineExtensions.push(createAutoresearchExtension);
+			if (extensionMatchesAdmission(admission, { name: "autoresearch" })) {
+				internalInlineExtensions.add(createAutoresearchExtension);
+				inlineExtensions.push(createAutoresearchExtension);
+			}
 			// Discovered MCP tools register through their own extension; the file custom
 			// tools stay a separate per-cwd extension so a cwd change can swap them alone.
 			// On-demand tools and tools.disabled names are excluded here; the session
 			// stores their definitions on the post-construction refresh instead.
 			const startupMcpExtensionTools = initialMcpManagerTools.filter(
-				tool => tool.mcpToolExposure !== "on-demand" && !isToolDisabledBySettings(tool.name, settings),
+				tool =>
+					tool.mcpToolExposure !== "on-demand" &&
+					!isToolDisabledBySettings(tool.name, settings) &&
+					mcpToolAdmitted(admission, tool),
 			);
 			if (startupMcpExtensionTools.length > 0) {
-				inlineExtensions.push(createCustomToolsExtension(startupMcpExtensionTools));
+				const mcpToolsFactory = createCustomToolsExtension(startupMcpExtensionTools);
+				internalInlineExtensions.add(mcpToolsFactory);
+				inlineExtensions.push(mcpToolsFactory);
 			}
 		}
 		// Forward the path list (NOT the loaded tools) to subagents so they
@@ -3604,11 +3712,21 @@ async function createAgentSessionScoped(
 		// the flag and pre-resolved the result already reflects that choice.
 		let extensionPaths: string[];
 		let extensionsResult: LoadExtensionsResult;
+		const filterExtensionPaths = (paths: readonly string[], baseCwd: string): string[] =>
+			admission.hasPolicy
+				? paths.filter(extensionPath => extensionPathAdmitted(admission, extensionPath, baseCwd))
+				: [...paths];
 		if (!restrictToolNames && options.preloadedExtensions) {
+			const preloaded = options.preloadedExtensions;
 			extensionsResult = {
-				...options.preloadedExtensions,
-				extensions: [...options.preloadedExtensions.extensions],
-				preparedExtensions: options.preloadedExtensions.preparedExtensions?.slice(),
+				...preloaded,
+				extensions: preloaded.extensions.filter(extension => loadedExtensionAdmitted(admission, extension)),
+				preparedExtensions: preloaded.preparedExtensions?.filter(prepared =>
+					extensionMatchesAdmission(admission, {
+						path: prepared.path,
+						resolvedPath: prepared.resolvedPath,
+					}),
+				),
 			};
 			// Capture paths for downstream forwarding; filter inline-factory
 			// entries (`<inline-N>`) — those are per-session, not source paths.
@@ -3616,7 +3734,12 @@ async function createAgentSessionScoped(
 		} else if (restrictToolNames || options.preloadedPreparedExtensions) {
 			// Restricted children retain parent hooks, not ambient discovery, new
 			// extension inputs, or parent-bound instances. Tool admission stays clamped.
-			const preparedExtensions = options.preloadedPreparedExtensions ?? [];
+			const preparedExtensions = (options.preloadedPreparedExtensions ?? []).filter(prepared =>
+				extensionMatchesAdmission(admission, {
+					path: prepared.path,
+					resolvedPath: prepared.resolvedPath,
+				}),
+			);
 			// As above, `<inline-N>` source ids are not source paths: a child falling back to
 			// this list would try to import them as modules.
 			extensionPaths = preparedExtensions
@@ -3633,14 +3756,17 @@ async function createAgentSessionScoped(
 				logger.error("Failed to bind extension", { path, error });
 			}
 		} else if (options.preloadedExtensionPaths) {
-			extensionPaths = options.preloadedExtensionPaths;
+			extensionPaths = filterExtensionPaths(options.preloadedExtensionPaths, cwd);
 			extensionsResult = await logger.time("loadExtensions", loadExtensions, extensionPaths, cwd, eventBus);
 			for (const { path, error } of extensionsResult.errors) {
 				logger.error("Failed to load extension", { path, error });
 			}
 		} else {
-			extensionPaths = await logger.time("discoverSessionExtensionPaths", () =>
-				discoverSessionExtensionPaths(options, cwd, settings),
+			extensionPaths = filterExtensionPaths(
+				await logger.time("discoverSessionExtensionPaths", () =>
+					discoverSessionExtensionPaths(options, cwd, settings),
+				),
+				cwd,
 			);
 			extensionsResult = await logger.time("loadExtensions", loadExtensions, extensionPaths, cwd, eventBus);
 			for (const { path, error } of extensionsResult.errors) {
@@ -3674,6 +3800,15 @@ async function createAgentSessionScoped(
 				const factory = inlineExtensions[i];
 				const sourceId = `<inline-${nextInlineExtensionIndex++}>`;
 				const loaded = await loadExtensionFromFactory(factory, cwd, eventBus, extensionsResult.runtime, sourceId);
+				const admitted =
+					internalInlineExtensions.has(factory) ||
+					!admission.hasPolicy ||
+					extensionMatchesAdmission(admission, {
+						path: loaded.path,
+						resolvedPath: loaded.resolvedPath,
+						name: factory.name,
+					});
+				if (!admitted) continue;
 				extensionsResult.extensions.push(loaded);
 				if (i < rebindableInlineExtensionCount) {
 					extensionsResult.preparedExtensions ??= [];
@@ -3707,7 +3842,9 @@ async function createAgentSessionScoped(
 			if (extension) extensionsResult.extensions.push(extension);
 			customToolGenerations.set(scopeKey, { extension, paths: customToolPaths });
 		}
-		const deferredExtensionPaths = restrictToolNames ? [] : (options.deferredExtensionPaths ?? []);
+		const deferredExtensionPaths = restrictToolNames
+			? []
+			: filterExtensionPaths(options.deferredExtensionPaths ?? [], cwd);
 		// Deferred extensions append to the forwarded lists after the session
 		// captured them, so subagents and forks still inherit them.
 		if (deferredExtensionPaths.length > 0) extensionsResult.preparedExtensions ??= [];
@@ -4468,6 +4605,7 @@ async function createAgentSessionScoped(
 			IrcBus.global(),
 			toolSession.executionHost,
 			toolSession.consoleMode,
+			admission.hasPolicy ? (commandName: string) => admission.allowsCommand(commandName) : undefined,
 		);
 		// A dialog waits for the user, not the agent: the session lets the display sleep while one is open.
 		const trackUserWait: UserWaitTracker = dialog => (hasSession ? session.waitForUser(dialog) : dialog());
@@ -4533,11 +4671,17 @@ async function createAgentSessionScoped(
 		const explicitCustomToolsAll =
 			restrictToolNames && options.allowRestrictedCustomTools !== true
 				? []
-				: (options.customTools?.filter(tool => !isLegacyBuiltinToolDefinition(tool)) ?? []);
+				: (options.customTools?.filter(
+						tool =>
+							!isLegacyBuiltinToolDefinition(tool) &&
+							(!admission.hasPolicy || admission.allowsCustomTool(tool.name)),
+					) ?? []);
 		const explicitCustomToolNames = new Set(explicitCustomToolsAll.map(tool => tool.name));
 		const sdkMcpToolsAll = restrictToolNames
 			? []
-			: (options.mcpTools ?? []).filter(tool => !explicitCustomToolNames.has(tool.name));
+			: (options.mcpTools ?? []).filter(
+					tool => !explicitCustomToolNames.has(tool.name) && mcpToolAdmitted(admission, tool),
+				);
 		const explicitCustomTools = explicitCustomToolsAll.filter(tool => {
 			if (isToolDisabledBySettings(tool.name, settings)) {
 				toolsHiddenByDisabled.add(tool.name);
@@ -4585,7 +4729,12 @@ async function createAgentSessionScoped(
 		for (const [name, tool] of toolRegistry) {
 			nativeToolsByName.set(name, tool);
 		}
-		if (!restrictToolNames && !toolRegistry.has("goal") && cfgGoalEnabled.get(settings)) {
+		if (
+			!restrictToolNames &&
+			!toolRegistry.has("goal") &&
+			cfgGoalEnabled.get(settings) &&
+			(!admission.hasPolicy || admission.allowsBuiltin("goal"))
+		) {
 			const goalTool = await logger.time("createTools:goal:session", HIDDEN_TOOLS.goal, toolSession);
 			if (goalTool) {
 				const wrapped = wrapToolWithMetaNotice(goalTool);
@@ -4605,7 +4754,7 @@ async function createAgentSessionScoped(
 			const tool = nativeToolsByName.get(name);
 			return tool ? { tool, makeContext: () => toolContextStore.getContext() } : undefined;
 		});
-		if (deferMCPDiscoveryForUI && mcpManager) {
+		if (deferMCPDiscoveryForUI && mcpManager && !admission.hasPolicy) {
 			for (const name of collectPendingMCPToolNames(options.toolNames)) {
 				if (!toolRegistry.has(name)) {
 					toolRegistry.set(name, createPendingMCPTool(name));
@@ -4629,24 +4778,28 @@ async function createAgentSessionScoped(
 			const added: Tool[] = [];
 			const removed: string[] = [];
 			if (restrictToolNames) return { added, removed };
+			const customToolAllowed = (name: string) => !admission.hasPolicy || admission.allowsCustomTool(name);
 			const wanted: CustomTool[] = [];
 			// Image generation also honors an explicit tool whitelist: custom tools are
 			// force-activated, so `--no-tools` or a list without `generate_image` must
 			// keep it out (issue #5305).
 			const imageGenRequested = !options.toolNames || options.toolNames.includes("generate_image");
-			if (cfgGenerateImageEnabled.get(settings) && imageGenRequested) {
+			if (customToolAllowed("generate_image") && cfgGenerateImageEnabled.get(settings) && imageGenRequested) {
 				wanted.push(imageGenTool as unknown as CustomTool);
 			}
 			// The design bridge is a workspace opt-in, not a user-level setting.
 			// Without `.zeta/design.yml` it stays unregistered, so other repos keep
 			// the standard tool surface and pay no MCP/CLI startup cost.
 			const designRequested =
+				customToolAllowed("design") &&
 				(!options.toolNames || options.toolNames.includes("design")) &&
 				!isToolDisabledBySettings("design", settings);
 			if (designRequested && (await isDesignEnabled(cwd))) {
 				wanted.push(designTool as unknown as CustomTool);
 			}
-			if (cfgSpeechgenEnabled.get(settings)) wanted.push(ttsTool as unknown as CustomTool);
+			if (customToolAllowed(ttsTool.name) && cfgSpeechgenEnabled.get(settings)) {
+				wanted.push(ttsTool as unknown as CustomTool);
+			}
 			const wantedNames = new Set(wanted.map(tool => tool.name));
 			for (const [name, entry] of settingsGatedCustomEntries) {
 				if (wantedNames.has(name)) continue;
@@ -4698,7 +4851,10 @@ async function createAgentSessionScoped(
 		let goalRegistration: Promise<boolean> | undefined;
 		const ensureGoalRegistered = (): Promise<boolean> => {
 			if (toolRegistry.has("goal")) return Promise.resolve(true);
-			if (restrictToolNames || !cfgGoalEnabled.get(settings)) return Promise.resolve(false);
+			if (restrictToolNames || (admission.hasPolicy && !admission.allowsBuiltin("goal"))) {
+				return Promise.resolve(false);
+			}
+			if (!cfgGoalEnabled.get(settings)) return Promise.resolve(false);
 			goalRegistration ??= (async () => {
 				const goalTool = await logger.time("createTools:goal:session", HIDDEN_TOOLS.goal, toolSession);
 				if (!goalTool || toolRegistry.has("goal")) return toolRegistry.has("goal");
@@ -4719,7 +4875,13 @@ async function createAgentSessionScoped(
 		let boardRegistration: Promise<boolean> | undefined;
 		const ensureBoardRegistered = (): Promise<boolean> => {
 			if (toolRegistry.has("board")) return Promise.resolve(true);
-			if (restrictToolNames || isToolDisabledBySettings("board", settings)) return Promise.resolve(false);
+			if (
+				restrictToolNames ||
+				(admission.hasPolicy && !admission.allowsBuiltin("board")) ||
+				isToolDisabledBySettings("board", settings)
+			) {
+				return Promise.resolve(false);
+			}
 			boardRegistration ??= (async () => {
 				const boardTool = await logger.time("createTools:board:session", BUILTIN_TOOLS.board, toolSession);
 				if (!boardTool || toolRegistry.has("board")) return toolRegistry.has("board");
@@ -5043,6 +5205,14 @@ async function createAgentSessionScoped(
 			// blocks (skills, AGENTS files, rules, tree, memory, MCP guidance) that
 			// every later request carries. The escalation rebuilds in `full`.
 			const core = phase === "core";
+			if (profileSystemPrompt !== undefined) {
+				const append = [profileAppendPrompt, options.appendSystemPrompt]
+					.filter((value): value is string => value !== undefined && value.trim().length > 0)
+					.join("\n\n");
+				return {
+					systemPrompt: append.length > 0 ? [profileSystemPrompt, append] : [profileSystemPrompt],
+				};
+			}
 			const promptCwd = sessionManager.getCwd();
 			let activeRepoContext = initialActiveRepoContext;
 			// Re-discover rules and context files from disk on every session-scoped
@@ -5213,15 +5383,21 @@ async function createAgentSessionScoped(
 					appendParts.push(`### ${srvName}\n${truncated}`);
 				}
 			}
+			const explicitAppend = [options.appendSystemPrompt, profileAppendPrompt]
+				.filter((value): value is string => value !== undefined && value.trim().length > 0)
+				.join("\n\n");
+			const hasExplicitAppend = options.appendSystemPrompt !== undefined || profileAppendPrompt !== undefined;
 			const appendSource =
-				options.appendSystemPromptSource ??
-				(options.appendSystemPrompt === undefined ? discoverAppendSystemPromptPath() : undefined);
+				options.appendSystemPromptSource ?? (hasExplicitAppend ? undefined : discoverAppendSystemPromptPath());
 			const appendText = core
 				? undefined
-				: (options.appendSystemPrompt ??
-					(appendSource === undefined
+				: explicitAppend.length > 0
+					? explicitAppend
+					: hasExplicitAppend
 						? undefined
-						: await resolvePromptInput(appendSource, "append system prompt")));
+						: appendSource === undefined
+							? undefined
+							: await resolvePromptInput(appendSource, "append system prompt");
 			const appendPrompt = core ? undefined : composeAppendPrompt(appendParts, appendText);
 			// Owned/in-band tool dialects (non-native) require the full functions-
 			// namespace catalog; native tool calling lets the compact name list suffice.
@@ -5312,6 +5488,7 @@ async function createAgentSessionScoped(
 				resultShaping: spotlightExperiment ? SHAPE_RULE : undefined,
 				workspaceTree: core ? emptyWorkspaceTree : (workspaceTreePromise ?? emptyWorkspaceTree),
 				includeWorkspaceTree,
+				excludeWorkspacePersona: suppressWorkspacePersona,
 				memoryBackend: memoryBackend?.id,
 				securityEnabled: cfgSecurityEnabled.get(settings),
 				settingsApproval: toolSession.settingsApproval === true,
@@ -6246,6 +6423,9 @@ async function createAgentSessionScoped(
 					}
 				: undefined,
 			restrictToolNames,
+			mcpToolFilter: admission.hasPolicy ? tool => mcpToolAdmitted(admission, tool) : undefined,
+			skillFilter: admission.hasPolicy ? name => admission.allowsSkill(name) : undefined,
+			commandFilter: admission.hasPolicy ? name => admission.allowsCommand(name) : undefined,
 			memoryEnabled: !restrictToolNames,
 			memoryAgentDir: agentDir,
 			memoryTaskDepth: taskDepth,
@@ -6255,21 +6435,32 @@ async function createAgentSessionScoped(
 						const tools = await Promise.all(
 							MEMORY_BACKEND_TOOL_NAMES.map(name => BUILTIN_TOOLS[name](toolSession)),
 						);
-						return tools.filter((tool): tool is AgentTool => tool !== null);
+						return tools.filter(
+							(tool): tool is AgentTool =>
+								tool !== null &&
+								!isToolDisabledBySettings(tool.name, settings) &&
+								(!admission.hasPolicy || admission.allowsBuiltin(tool.name)),
+						);
 					},
-			createThinkTool: async () => (await HIDDEN_TOOLS.think(toolSession)) ?? null,
-			createYieldTool: outputSchema => HIDDEN_TOOLS.yield({ ...toolSession, outputSchema, requireYieldTool: true }),
+			createThinkTool:
+				admission.hasPolicy && !admission.allowsBuiltin("think")
+					? undefined
+					: async () => (await HIDDEN_TOOLS.think(toolSession)) ?? null,
+			createYieldTool:
+				admission.hasPolicy && !admission.allowsBuiltin("yield")
+					? undefined
+					: outputSchema => HIDDEN_TOOLS.yield({ ...toolSession, outputSchema, requireYieldTool: true }),
 			...(options.updateSubagentPromptInputs === undefined
 				? {}
 				: { updateSubagentPromptInputs: options.updateSubagentPromptInputs }),
 			createVibeTools:
-				(options.taskDepth ?? 0) === 0 && !options.parentTaskPrefix
+				!admission.hasPolicy && (options.taskDepth ?? 0) === 0 && !options.parentTaskPrefix
 					? () => createVibeTools(toolSession)
 					: undefined,
 			// Team mode reuses the Vibe worker runtime, so it ships only where Vibe
 			// does: the top-level main session, never a task subagent.
 			createTeamTools:
-				(options.taskDepth ?? 0) === 0 && !options.parentTaskPrefix
+				!admission.hasPolicy && (options.taskDepth ?? 0) === 0 && !options.parentTaskPrefix
 					? () => createTeamTools(toolSession)
 					: undefined,
 			builtInToolNames: builtInRegistryToolNames,
@@ -6352,7 +6543,10 @@ async function createAgentSessionScoped(
 				requestTool: name => session.enableToolByName(name),
 				...(reloadOwnedMcpServers ? { reload: () => reloadOwnedMcpServers() } : {}),
 				isToolEnabled: name => session.getEnabledToolNames().includes(name),
-				discovery: { filterExa: true },
+				discovery: {
+					filterExa: true,
+					...(profileMcpServers === undefined ? {} : { serverNames: profileMcpServers }),
+				},
 			});
 			const initialSessionCwd = sessionManager.getCwd();
 			toolSession.designAdmin = createDesignAdmin({
@@ -6620,6 +6814,10 @@ async function createAgentSessionScoped(
 				scopeKey: string,
 				roots: EffectiveExtensionRoots,
 			): Promise<Extension | undefined> => {
+				if (!profileCustomToolsAllowed) {
+					customToolGenerations.set(scopeKey, { extension: undefined, paths: [] });
+					return undefined;
+				}
 				const paths = await discoverCustomToolPaths([], scopeCwd, agentDir, {
 					ambient: roots.mode !== "explicit-only",
 					extensionRoots: roots,
@@ -6630,7 +6828,10 @@ async function createAgentSessionScoped(
 				for (const { path: toolPath, error } of loaded.errors) {
 					logger.error("Custom tool load failed", { path: toolPath, error });
 				}
-				const factory = createFileCustomToolsExtension(loaded.tools);
+				const allowedTools = loaded.tools.filter(
+					entry => !admission.hasPolicy || admission.allowsCustomTool(entry.tool.name),
+				);
+				const factory = createFileCustomToolsExtension(allowedTools);
 				const extension = factory
 					? await loadExtensionFromFactory(
 							factory,
@@ -6693,7 +6894,11 @@ async function createAgentSessionScoped(
 					governedExtensionsByScope.set(scopeKey, scopeGoverned);
 					if (startupGoverned) governedExtensionsByScope.set(startupScopeKey, startupGoverned);
 					governed = new Set([...governedExtensionsByScope.values()].flatMap(scope => [...scope]));
-					enabled = new Set(enabledPaths.map(extensionPath => resolvePath(extensionPath, cwdNow)));
+					enabled = new Set(
+						enabledPaths
+							.filter(extensionPath => extensionPathAdmitted(admission, extensionPath, cwdNow))
+							.map(extensionPath => resolvePath(extensionPath, cwdNow)),
+					);
 					const loadedPaths = new Set(
 						extensionRunner.getLoadedExtensions().map(extension => extension.resolvedPath),
 					);
@@ -6827,7 +7032,7 @@ async function createAgentSessionScoped(
 			);
 			// Live TypeScript custom commands: editing `commands/<name>/index.*`
 			// reloads that module in place and re-advertises the palette.
-			if (!options.disableExtensionDiscovery && !restrictToolNames) {
+			if (!options.disableExtensionDiscovery && !restrictToolNames && profileCommandsAllowed) {
 				const customCommandWatcher = new CustomCommandWatcher({
 					cwd,
 					agentDir,
@@ -7304,13 +7509,21 @@ async function createAgentSessionScoped(
 				for (const { name, config, sourceId } of runtime.pendingProviderRegistrations.splice(0)) {
 					modelRegistry.registerProvider(name, config, sourceId);
 				}
-				const deferredPrepared = loaded.preparedExtensions ?? [];
-				const deferredPaths = loaded.extensions.map(extension => extension.resolvedPath);
+				const deferredPrepared = (loaded.preparedExtensions ?? []).filter(prepared =>
+					extensionMatchesAdmission(admission, {
+						path: prepared.path,
+						resolvedPath: prepared.resolvedPath,
+					}),
+				);
+				const deferredExtensions = loaded.extensions.filter(extension =>
+					loadedExtensionAdmitted(admission, extension),
+				);
+				const deferredPaths = deferredExtensions.map(extension => extension.resolvedPath);
 				forwardedPreparedExtensions.push(...deferredPrepared);
 				extensionPaths.push(...deferredPaths);
 				for (const prepared of deferredPrepared) forwardablePreparedExtensions.set(prepared.resolvedPath, prepared);
 				forwardableExtensionPaths.push(...deferredPaths);
-				await extensionRunner.addExtensions(loaded.extensions);
+				await extensionRunner.addExtensions(deferredExtensions);
 			});
 		}
 		if (startDeferredMCPDiscovery) {

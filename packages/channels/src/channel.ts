@@ -139,12 +139,12 @@ export const CHANNEL_PLATFORM_CAPABILITIES: Record<ChannelPlatform, ChannelCapab
 	feishu: {
 		maxTextLength: Number.POSITIVE_INFINITY,
 		supportsImages: true,
-		supportsFiles: false,
+		supportsFiles: true,
 		supportsTyping: false,
 	},
-	telegram: { maxTextLength: 4_096, supportsImages: true, supportsFiles: false, supportsTyping: false },
+	telegram: { maxTextLength: 4_096, supportsImages: true, supportsFiles: true, supportsTyping: false },
 	discord: { maxTextLength: 2_000, supportsImages: true, supportsFiles: true, supportsTyping: true },
-	qq: { maxTextLength: 4_500, supportsImages: true, supportsFiles: false, supportsTyping: false },
+	qq: { maxTextLength: 4_500, supportsImages: true, supportsFiles: true, supportsTyping: false },
 	slack: { maxTextLength: 40_000, supportsImages: true, supportsFiles: true, supportsTyping: false },
 };
 
@@ -177,7 +177,7 @@ export interface ChatChannel {
 	stop(): Promise<void>;
 	sendText(to: string, text: string, options?: ChannelSendOptions): Promise<void>;
 	sendImage(to: string, image: ChatImage, caption?: string): Promise<void>;
-	/** Optional generic file delivery (Discord multipart, OneBot base64 URL). */
+	/** Optional generic file delivery (Telegram document, Feishu file, Discord multipart, OneBot base64 file segment, Slack upload). */
 	sendFile?(to: string, file: { data: Uint8Array; name: string; mime?: string }, caption?: string): Promise<void>;
 	/** Optional typing indicator (best effort; failures are ignored). */
 	sendTyping?(to: string): Promise<void>;

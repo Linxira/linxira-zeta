@@ -2344,6 +2344,7 @@ export interface Messages {
 	cmdShakeAcp: string;
 	cmdMemoryAcp: string;
 	cmdChat: string;
+	cmdRoleplay: string;
 	cmdRole: string;
 	cmdBind: string;
 	cmdCdAcp: string;

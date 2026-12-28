@@ -87,6 +87,7 @@ function sdkClient(handlers: {
 	get?: (payload: unknown) => Promise<unknown> | unknown;
 	create?: (payload: unknown) => Promise<unknown> | unknown;
 	reply?: (payload: unknown) => Promise<unknown> | unknown;
+	file?: (payload: unknown) => Promise<unknown> | unknown;
 }): FeishuSdkClient {
 	const message = {
 		list: async (payload: unknown) => (await handlers.list?.(payload)) ?? { code: 0, data: { items: [] } },
@@ -96,7 +97,14 @@ function sdkClient(handlers: {
 		reply: async (payload: unknown) =>
 			(await handlers.reply?.(payload)) ?? { code: 0, data: { message_id: "om-out" } },
 	};
-	return { im: { message } } as unknown as FeishuSdkClient;
+	return {
+		im: {
+			message,
+			file: {
+				create: async (payload: unknown) => (await handlers.file?.(payload)) ?? { file_key: "file-key-default" },
+			},
+		},
+	} as unknown as FeishuSdkClient;
 }
 
 type ChannelClient = NonNullable<ConstructorParameters<typeof FeishuChannel>[0]["client"]>;
@@ -1289,6 +1297,69 @@ describe("Feishu outbound messages", () => {
 		const client = sdkClient({ reply: () => ({ code: 230002, msg: "message not found" }) });
 		await expect(sendFeishuText(client, "oc-chat-1", "reply", { replyToMessageId: "om-missing" })).rejects.toThrow(
 			"code=230002",
+		);
+	});
+
+	test("sendFile uploads a stream file, sends a file_key message and a caption", async () => {
+		const uploads: unknown[] = [];
+		const creates: unknown[] = [];
+		const client = sdkClient({
+			file: payload => {
+				uploads.push(payload);
+				return { file_key: "file_v2_abc" };
+			},
+			create: payload => {
+				creates.push(payload);
+				return { code: 0, data: { message_id: "om-out" } };
+			},
+		});
+		const channel = new FeishuChannel({
+			appId: "cli_test",
+			appSecret: "secret",
+			onMessage: () => {},
+			client: client as unknown as NonNullable<ConstructorParameters<typeof FeishuChannel>[0]["client"]>,
+		});
+		expect(channel.capabilities.supportsFiles).toBe(true);
+
+		await channel.sendFile(
+			"oc-chat-1",
+			{ data: new Uint8Array([1, 2, 3]), name: "report.pdf", mime: "application/pdf" },
+			"caption",
+		);
+
+		expect(uploads).toHaveLength(1);
+		const upload = uploads[0] as { data: { file_type: string; file_name: string; file: Buffer } };
+		expect(upload.data.file_type).toBe("stream");
+		expect(upload.data.file_name).toBe("report.pdf");
+		expect(upload.data.file.equals(Buffer.from([1, 2, 3]))).toBe(true);
+
+		expect(creates).toHaveLength(2);
+		const fileMessage = creates[0] as {
+			params: { receive_id_type: string };
+			data: { receive_id: string; msg_type: string; content: string; uuid: string };
+		};
+		expect(fileMessage.params).toEqual({ receive_id_type: "chat_id" });
+		expect(fileMessage.data).toMatchObject({ receive_id: "oc-chat-1", msg_type: "file" });
+		expect(JSON.parse(fileMessage.data.content)).toEqual({ file_key: "file_v2_abc" });
+		expect(typeof fileMessage.data.uuid).toBe("string");
+
+		const captionMessage = creates[1] as {
+			data: { receive_id: string; msg_type: string; content: string };
+		};
+		expect(captionMessage.data).toMatchObject({ receive_id: "oc-chat-1", msg_type: "text" });
+		expect(JSON.parse(captionMessage.data.content)).toEqual({ text: "caption" });
+	});
+
+	test("sendFile fails clearly when the upload returns no file_key", async () => {
+		const client = sdkClient({ file: () => ({}) });
+		const channel = new FeishuChannel({
+			appId: "cli_test",
+			appSecret: "secret",
+			onMessage: () => {},
+			client: client as unknown as NonNullable<ConstructorParameters<typeof FeishuChannel>[0]["client"]>,
+		});
+		await expect(channel.sendFile("oc-chat-1", { data: new Uint8Array([1]), name: "report.pdf" })).rejects.toThrow(
+			"Feishu file upload failed: no file_key returned",
 		);
 	});
 });

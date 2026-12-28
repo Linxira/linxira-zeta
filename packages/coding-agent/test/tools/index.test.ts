@@ -70,7 +70,7 @@ describe("createTools", () => {
 		expect(names).not.toContain("vim");
 	});
 
-	it("registers the local room tools and only exposes im_control with an IM relay", async () => {
+	it("registers the local room tools and exposes IM tools only with their host hooks", async () => {
 		const settings = createSettingsWithOverrides({ "tools.commands": false });
 		const plain = await createTools(createTestSession({ settings }));
 		const plainNames = plain.map(tool => tool.name);
@@ -78,9 +78,36 @@ describe("createTools", () => {
 		expect(plainNames).toContain("local_room_post");
 		expect(plainNames).toContain("local_room_reply");
 		expect(plainNames).not.toContain("im_control");
+		expect(plainNames).not.toContain("channel_send");
 
 		const relayed = await createTools(createTestSession({ settings, imControl: async () => ({ text: "ok" }) }));
 		expect(relayed.map(tool => tool.name)).toContain("im_control");
+
+		const channelHost = await createTools(
+			createTestSession({
+				settings,
+				channelSend: async () => {},
+			}),
+		);
+		expect(channelHost.map(tool => tool.name)).toContain("channel_send");
+
+		const workspaceHost = await createTools(
+			createTestSession({
+				settings,
+				workspaceRun: async () => ({ reply: "ok" }),
+			}),
+		);
+		expect(workspaceHost.map(tool => tool.name)).toContain("workspace_run");
+
+		const disabled = await createTools(
+			createTestSession({
+				settings: createSettingsWithOverrides({ "tools.commands": false, "channels.enabled": false }),
+				channelSend: async () => {},
+				workspaceRun: async () => ({ reply: "ok" }),
+			}),
+		);
+		expect(disabled.map(tool => tool.name)).not.toContain("channel_send");
+		expect(disabled.map(tool => tool.name)).not.toContain("workspace_run");
 	});
 
 	it("normalizes legacy explicit tool names", async () => {

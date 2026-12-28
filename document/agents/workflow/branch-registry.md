@@ -51,6 +51,12 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `fix/history-segment-scans` | fix | Session/history segment scans；worktree `temp/history-segments-fix` | parent | 2026-12-25 | 合入 main 后删 |
 | `fix/token-rate-live-display` | fix | Restore live token-rate display surfaces (`composer.tokenRate`)；无 worktree | parent | 2026-12-27 | 合入 main 后删 |
 | `fix/revert-chat-column` | fix | Chat column revert；无 worktree | parent | 2026-12-25 | 合入 main 后删 |
+| `feat/answer-artifact-core` | feat | answer:// core artifact slice；worktree `temp/answer-artifact-core`（待整合） | answer subagent | 2026-12-27 | 合入 main 后删 |
+| `feat/answer-tui-pin` | feat | TUI pinned answers and async activity；worktree `temp/answer-tui-pin`（已完成待整合） | AnswerTuiPin | 2026-12-27 | 合入 main 后删 |
+| `feat/html-skill-slash` | feat | HTML report skill/slash copy；worktree `temp/html-skill-slash`（待整合） | subagent | 2026-12-27 | 合入 main 后删 |
+| `fix/composer-dup-tui` | fix | TUI composer/status cleanup；worktree `temp/fix-composer-dup-tui`（待 review） | parent | 2026-12-27 | 合入或确认放弃后删 |
+| `feat/im-file-send` | feat | Channel file sending through channel_send/runtime/adapters；worktree `temp/im-file-send`（进行中） | ChannelFileSend | 2026-12-28 | 合入 main 后删 |
+| `feat/im-profile-admission` | feat | Enforce IM agent profile tool policy/persona/presets；worktree `temp/im-profile-admission`（进行中） | ImProfileAdmission | 2026-12-28 | 合入 main 后删 |
 
 
 

@@ -14,6 +14,7 @@
  */
 
 import type { ImMemoryScopes } from "./scopes";
+import type { AgentProfilePreset } from "./presets";
 
 export type AgentProfileApprovalMode = "always-ask" | "write" | "yolo";
 
@@ -82,6 +83,8 @@ export interface ImAgentProfileConfig {
 	persona?: { mode: "file" | "inline" | "workspace"; file?: string; text?: string };
 	model?: { provider: string; model: string };
 	tools: {
+		/** Preset expanded only when `builtin` is empty; see `presets.ts`. */
+		preset?: AgentProfilePreset;
 		builtin: readonly string[];
 		extensions: readonly string[];
 		customTools?: readonly string[];

@@ -18,8 +18,12 @@ import { BUILTIN_TOOL_NAMES } from "../tools/builtin-names";
 import { cfgPresentEnabled, cfgToolsDisabled } from "../tools/settings";
 
 export const PERSONAL_HARNESS_CHAT_TOOLS = ["web_search", "read"] as const;
+/** Working toolset kept by the roleplay surface (plus enabled present/channel tools). */
+export const PERSONAL_HARNESS_ROLEPLAY_TOOLS = ["web_search", "read", "write", "edit", "bash", "eval"] as const;
+/** Host-provided channel tools retained when the runtime already exposes them. */
+export const PERSONAL_HARNESS_ROLEPLAY_CHANNEL_TOOLS = ["channel_send", "workspace_run", "im_control"] as const;
 
-export type PersonalHarnessSurface = "coding" | "chat";
+export type PersonalHarnessSurface = "coding" | "chat" | "roleplay";
 
 export interface PersonalHarnessRole {
 	readonly label: string;
@@ -72,16 +76,28 @@ export function personalHarnessChatAllowedTools(settings: Settings): string[] {
 	return allowed;
 }
 
-/**
- * Compute the `tools.disabled` override for the chat surface from the live
- * enabled set and the setting's current value. Pure helper for tests.
- */
-export function planPersonalHarnessChatTools(
+/** Tools available on the roleplay surface: small script/web set plus enabled channel tools. */
+export function personalHarnessRoleplayAllowedTools(
 	settings: Settings,
+	enabledBefore: readonly string[] = [],
+): string[] {
+	const allowed: string[] = [...PERSONAL_HARNESS_ROLEPLAY_TOOLS];
+	if (cfgPresentEnabled.get(settings)) allowed.push("present");
+	const enabled = new Set(enabledBefore);
+	for (const name of PERSONAL_HARNESS_ROLEPLAY_CHANNEL_TOOLS) {
+		if (enabled.has(name) && !allowed.includes(name)) allowed.push(name);
+	}
+	return allowed;
+}
+
+function buildSurfaceToolPlan(
+	baseAllowed: readonly string[],
 	enabledBefore: readonly string[],
 	previousDisabled: readonly string[],
 ): { allowed: string[]; disabled: string[] } {
-	const allowed = personalHarnessChatAllowedTools(settings);
+	const previousDisabledSet = new Set(previousDisabled);
+	// tools.disabled is absolute: never re-enable a tool the user disabled.
+	const allowed = baseAllowed.filter(name => !previousDisabledSet.has(name));
 	const allowedSet = new Set(allowed);
 	const disabled = new Set(previousDisabled);
 	for (const name of [...BUILTIN_TOOL_NAMES, ...enabledBefore]) {
@@ -91,42 +107,38 @@ export function planPersonalHarnessChatTools(
 	return { allowed, disabled: [...disabled].sort() };
 }
 
+/**
+ * Compute the `tools.disabled` override for the chat surface from the live
+ * enabled set and the setting's current value. Pure helper for tests.
+ */
+export function planPersonalHarnessChatTools(
+	settings: Settings,
+	enabledBefore: readonly string[],
+	previousDisabled: readonly string[],
+): { allowed: string[]; disabled: string[] } {
+	return buildSurfaceToolPlan(personalHarnessChatAllowedTools(settings), enabledBefore, previousDisabled);
+}
+
+/** Compute the `tools.disabled` override for the roleplay surface. Pure helper for tests. */
+export function planPersonalHarnessRoleplayTools(
+	settings: Settings,
+	enabledBefore: readonly string[],
+	previousDisabled: readonly string[],
+): { allowed: string[]; disabled: string[] } {
+	return buildSurfaceToolPlan(
+		personalHarnessRoleplayAllowedTools(settings, enabledBefore),
+		enabledBefore,
+		previousDisabled,
+	);
+}
+
 export interface PersonalHarnessChatResult {
 	readonly changed: boolean;
 	readonly allowed: readonly string[];
 	readonly disabled: readonly string[];
 }
 
-/** Enter the Personal Harness chat box surface: narrow tools and switch the prompt. */
-export async function enterPersonalHarnessChat(session: AgentSession): Promise<PersonalHarnessChatResult> {
-	const state = stateFor(session);
-	const settings = session.settings;
-	if (state.surface === "chat") {
-		return {
-			changed: false,
-			allowed: personalHarnessChatAllowedTools(settings),
-			disabled: cfgToolsDisabled.get(settings),
-		};
-	}
-	const previousDisabled = cfgToolsDisabled.get(settings);
-	const previousProvenance = cfgToolsDisabled.provenance(settings);
-	const enabledBefore = session.getEnabledToolNames();
-	const plan = planPersonalHarnessChatTools(settings, enabledBefore, previousDisabled);
-
-	state.previousActiveTools = [...enabledBefore];
-	state.disabledRestore = { previousValue: [...previousDisabled], previousProvenance };
-	cfgToolsDisabled.override(settings, plan.disabled);
-	await session.reconcileBuiltinTools({ refreshPrompt: false });
-	await session.setActiveToolsByName(plan.allowed);
-	await session.setPersonalHarnessPrompt({ surface: "chat" });
-	state.surface = "chat";
-	return { changed: true, allowed: plan.allowed, disabled: plan.disabled };
-}
-
-/** Leave the chat surface, restoring the prior tools.disabled layer and tool selection. */
-export async function leavePersonalHarnessChat(session: AgentSession): Promise<boolean> {
-	const state = stateFor(session);
-	if (state.surface !== "chat") return false;
+async function restorePersonalHarnessSurfaceTools(session: AgentSession, state: PersonalHarnessState): Promise<void> {
 	const restore = state.disabledRestore;
 	if (restore?.previousProvenance === "runtime") {
 		cfgToolsDisabled.override(session.settings, restore.previousValue);
@@ -137,6 +149,58 @@ export async function leavePersonalHarnessChat(session: AgentSession): Promise<b
 	if (state.previousActiveTools && state.previousActiveTools.length > 0) {
 		await session.setActiveToolsByName(state.previousActiveTools);
 	}
+}
+
+async function enterPersonalHarnessSurface(
+	session: AgentSession,
+	target: "chat" | "roleplay",
+): Promise<PersonalHarnessChatResult> {
+	const state = stateFor(session);
+	const settings = session.settings;
+	if (state.surface === target) {
+		return {
+			changed: false,
+			allowed:
+				target === "chat"
+					? personalHarnessChatAllowedTools(settings)
+					: personalHarnessRoleplayAllowedTools(settings, session.getEnabledToolNames()),
+			disabled: cfgToolsDisabled.get(settings),
+		};
+	}
+	if (state.surface !== "coding") await restorePersonalHarnessSurfaceTools(session, state);
+	const previousDisabled = cfgToolsDisabled.get(settings);
+	const previousProvenance = cfgToolsDisabled.provenance(settings);
+	const enabledBefore = session.getEnabledToolNames();
+	const plan =
+		target === "chat"
+			? planPersonalHarnessChatTools(settings, enabledBefore, previousDisabled)
+			: planPersonalHarnessRoleplayTools(settings, enabledBefore, previousDisabled);
+
+	state.previousActiveTools = [...enabledBefore];
+	state.disabledRestore = { previousValue: [...previousDisabled], previousProvenance };
+	cfgToolsDisabled.override(settings, plan.disabled);
+	await session.reconcileBuiltinTools({ refreshPrompt: false });
+	await session.setActiveToolsByName(plan.allowed);
+	await session.setPersonalHarnessPrompt({ surface: "chat" });
+	state.surface = target;
+	return { changed: true, allowed: plan.allowed, disabled: plan.disabled };
+}
+
+/** Enter the Personal Harness chat box surface: narrow tools and switch the prompt. */
+export async function enterPersonalHarnessChat(session: AgentSession): Promise<PersonalHarnessChatResult> {
+	return enterPersonalHarnessSurface(session, "chat");
+}
+
+/** Enter the Personal Harness roleplay surface: general prompt + small working/script toolset. */
+export async function enterPersonalHarnessRoleplay(session: AgentSession): Promise<PersonalHarnessChatResult> {
+	return enterPersonalHarnessSurface(session, "roleplay");
+}
+
+/** Leave chat/roleplay, restoring the prior tools.disabled layer and tool selection. */
+export async function leavePersonalHarnessChat(session: AgentSession): Promise<boolean> {
+	const state = stateFor(session);
+	if (state.surface === "coding") return false;
+	await restorePersonalHarnessSurfaceTools(session, state);
 	await session.setPersonalHarnessPrompt({ surface: "coding" });
 	state.surface = "coding";
 	state.disabledRestore = undefined;

@@ -1172,7 +1172,7 @@ export class FeishuChannel implements ChatChannel {
 	readonly capabilities: ChannelCapabilities = {
 		maxTextLength: Number.POSITIVE_INFINITY,
 		supportsImages: true,
-		supportsFiles: false,
+		supportsFiles: true,
 		supportsTyping: false,
 	};
 	readonly #options: FeishuChannelOptions;
@@ -1513,6 +1513,43 @@ export class FeishuChannel implements ChatChannel {
 		);
 		if (res.code !== 0) {
 			throw new Error(`Feishu image message failed: code=${String(res.code)} msg=${res.msg ?? ""}`);
+		}
+		if (caption && caption !== "") {
+			await this.sendText(to, caption);
+		}
+	}
+
+	async sendFile(
+		to: string,
+		file: { data: Uint8Array; name: string; mime?: string },
+		caption?: string,
+	): Promise<void> {
+		const client = this.#requireClient();
+		const upload = await client.im.file.create({
+			data: {
+				file_type: "stream",
+				file_name: file.name,
+				file: Buffer.from(file.data),
+			},
+		});
+		const fileKey = upload?.file_key;
+		if (!fileKey) {
+			throw new Error("Feishu file upload failed: no file_key returned");
+		}
+		const uuid = randomUUID();
+		const res = await sendFeishuRequest(outboundLimiterFor(client), "file", () =>
+			client.im.message.create({
+				params: { receive_id_type: "chat_id" },
+				data: {
+					receive_id: to,
+					msg_type: "file",
+					content: JSON.stringify({ file_key: fileKey }),
+					uuid,
+				},
+			}),
+		);
+		if (res.code !== 0) {
+			throw new Error(`Feishu file message failed: code=${String(res.code)} msg=${res.msg ?? ""}`);
 		}
 		if (caption && caption !== "") {
 			await this.sendText(to, caption);

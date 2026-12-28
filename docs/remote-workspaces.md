@@ -229,10 +229,13 @@ is injected as a `[Language: zh-CN]` / `[Language: en]` prefix on the message.
   workspaces (an arbitrary absolute path is rejected); a project-bound bot
   session may only delegate within its own project — cross-project access is
   refused, while the relay coordinator keeps its documented cross-repo role.
-- `channel_send { text, to?, instance?, channel? }` — the coordinator pushes a
-  message to you; `instance`/`to`/`channel` default to the current turn's
-  origin and can target another bot/platform explicitly. Outbound targets must
-  be bound to the instance (`remote.imBindings`) or allowed by the instance
+- `channel_send { text?, file?, name?, to?, instance?, channel? }` — the
+  coordinator pushes a message and/or a local file to you; `text` is the body
+  or caption, and `file` (with optional `name`) attaches a local file on
+  platforms that support outbound files (QQ, Feishu, Telegram, Discord, Slack;
+  WeChat fails explicitly). `instance`/`to`/`channel` default to the current
+  turn's origin and can target another bot/platform explicitly. Outbound targets
+  must be bound to the instance (`remote.imBindings`) or allowed by the instance
   allowlist (`allow.peers`, or `allow.mode: "all"`). The gateway
   `POST /api/channels/send` route enforces the same bound/allowed policy and
   requires a write-scoped credential plus the central 2FA write gate; an

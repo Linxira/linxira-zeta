@@ -1,4 +1,5 @@
 export { createAgentToolAdmission, type AgentToolAdmission } from "./admission";
+export { type AgentProfilePreset, resolveAgentProfileBuiltins, resolveAgentProfilePresetBuiltins } from "./presets";
 export { agentProfileSegment } from "./segment";
 export {
 	resolveImMemoryScopes,

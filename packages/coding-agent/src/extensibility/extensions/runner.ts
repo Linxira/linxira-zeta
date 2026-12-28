@@ -993,6 +993,8 @@ export class ExtensionRunner {
 		/** Explicit execution layout of the owning session; surfaced on ExtensionContext. */
 		private readonly executionHost?: ExecutionHost,
 		private readonly consoleMode?: ConsoleMode,
+		/** Optional per-runtime command allowlist (agent-profile sessions). */
+		private readonly commandFilter?: (commandName: string, extensionPath: string) => boolean,
 	) {
 		this.#uiContext = noOpUIContext;
 		this.#getMemoryFn = getMemory;
@@ -2112,6 +2114,7 @@ export class ExtensionRunner {
 		const commands = new Map<string, RegisteredCommand>();
 		for (const ext of this.extensions) {
 			for (const command of ext.commands.values()) {
+				if (this.commandFilter && !this.commandFilter(command.name, ext.path)) continue;
 				if (reserved?.has(command.name)) {
 					const message = `Extension command '${command.name}' from ${ext.path} conflicts with built-in commands. Skipping.`;
 					this.#commandDiagnostics.push({ type: "warning", message, path: ext.path });
@@ -2133,9 +2136,10 @@ export class ExtensionRunner {
 
 	getCommand(name: string): RegisteredCommand | undefined {
 		for (let index = this.extensions.length - 1; index >= 0; index -= 1) {
-			const command = this.extensions[index]?.commands.get(name);
+			const extension = this.extensions[index];
+			const command = extension?.commands.get(name);
 			if (command) {
-				return command;
+				if (!this.commandFilter || this.commandFilter(name, extension!.path)) return command;
 			}
 		}
 		return undefined;

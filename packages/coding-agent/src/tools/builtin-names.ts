@@ -48,6 +48,8 @@ export const BUILTIN_TOOL_NAMES = [
 	"local_room_reply",
 	"local_room_forward",
 	"im_control",
+	"channel_send",
+	"workspace_run",
 	"present",
 ] as const;
 
@@ -138,6 +140,16 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 		summary: "Control IM workspaces, sessions, language and model",
 		defaultState: "detected",
 		detectedWhen: "the session has an IM relay",
+	},
+	channel_send: {
+		summary: "Send a message or local file to the remote IM channel",
+		defaultState: "detected",
+		detectedWhen: "the session has an IM channel runtime",
+	},
+	workspace_run: {
+		summary: "Delegate a subtask to another workspace session",
+		defaultState: "detected",
+		detectedWhen: "the session has an IM workspace router",
 	},
 	present: {
 		summary: "Write a self-contained HTML report artifact and return a compact card",

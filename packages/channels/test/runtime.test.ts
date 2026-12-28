@@ -210,4 +210,15 @@ describe("channel runtime — new platforms", () => {
 		expect(runtime.status()).toContainEqual(expect.objectContaining({ id: "qq", state: "auth-failed" }));
 		await runtime.stop();
 	});
+
+	test("sendFile fails clearly when the resolved adapter has no file sender", async () => {
+		const created = new Map<ChannelInstanceId, FakeChannel>();
+		const runtime = await startChannels(session(), config({ discord: { enabled: true } }), () => {}, undefined, {
+			createAdapter: createAdapters(created),
+		});
+		await expect(runtime.sendFile("discord", "c1", { data: new Uint8Array([1]), name: "notes.txt" })).rejects.toThrow(
+			/Channel instance discord \(discord\) does not support files/,
+		);
+		await runtime.stop();
+	});
 });

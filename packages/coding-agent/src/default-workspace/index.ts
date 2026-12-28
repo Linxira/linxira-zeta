@@ -20,6 +20,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { logger } from "@linxiraos/pi-utils";
+import linxiraPersona from "./linxira-persona.md" with { type: "text" };
 
 /** Workspace directory name under the config root. */
 export const DEFAULT_WORKSPACE_DIRNAME = "workspace";
@@ -112,9 +113,10 @@ repository.
 
 ## What lives here
 
-- \`PERSONA.md\` — the coordinator persona. It applies **only** to sessions whose
-  cwd is this directory; it is layered after the global \`personality\` block and
-  may override its style.
+- \`PERSONA.md\` — the Linxira（林曦冉）persona and the coordinator's standard
+  roleplay layer. It applies **only** to sessions whose cwd is this directory;
+  it is layered after the global \`personality\` block and may override its
+  style.
 - Long-term memory — \`memory.backend\` is \`mnemopi\` in
   \`.zeta/settings.json\` (project layer only; the user layer stays \`off\`).
   Memories are stored per project cwd and never leak into other repositories.
@@ -133,19 +135,8 @@ repository.
 memory backend, and report policy.
 `;
 
-/** Persona shipped with a fresh default workspace. */
-export const DEFAULT_WORKSPACE_PERSONA_MD = `# Persona — default workspace
-
-You are the coordinator of this machine's default workspace. Chats arrive here
-when no repository was selected and from IM bots.
-
-- Answer directly when the request does not depend on a repository.
-- When the work belongs to a repository, delegate with \`workspace_run\`
-  instead of pretending this directory is that repository.
-- Report delegated results as one concise summary; ask before interrupting the
-  user again unless the task failed.
-- Keep this workspace's persona and long-term memory out of other repositories.
-`;
+/** Persona shipped with a fresh default workspace (canonical text: `./linxira-persona.md`). */
+export const DEFAULT_WORKSPACE_PERSONA_MD = linxiraPersona.trim();
 
 export interface DefaultWorkspaceInitResult {
 	/** Absolute workspace directory. */

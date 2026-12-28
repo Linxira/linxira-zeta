@@ -154,6 +154,29 @@ describe("channel adapter registry", () => {
 		expect(getChannelAdapter("wechat")!.capabilities.discovery).toBe(false);
 	});
 
+	test("declares outbound file support on the capable adapters", () => {
+		expect(CHANNEL_PLATFORM_CAPABILITIES.qq.supportsFiles).toBe(true);
+		expect(CHANNEL_PLATFORM_CAPABILITIES.telegram.supportsFiles).toBe(true);
+		expect(CHANNEL_PLATFORM_CAPABILITIES.feishu.supportsFiles).toBe(true);
+		expect(CHANNEL_PLATFORM_CAPABILITIES.discord.supportsFiles).toBe(true);
+		expect(CHANNEL_PLATFORM_CAPABILITIES.slack.supportsFiles).toBe(true);
+		expect(CHANNEL_PLATFORM_CAPABILITIES.wechat.supportsFiles).toBe(false);
+		const credentials: Record<ChannelPlatform, Record<string, unknown>> = {
+			feishu: { appId: "cli_test", appSecret: "secret" },
+			discord: { botToken: "token" },
+			wechat: {},
+			telegram: { botToken: "123:abc" },
+			qq: { mode: "forward", endpoint: "ws://127.0.0.1:3001" },
+			slack: { botToken: "xoxb-test", appToken: "xapp-test" },
+		};
+		for (const platform of BUILTIN_PLATFORMS) {
+			const channel = construct(platform, credentials[platform]);
+			expect(channel?.capabilities.supportsFiles, platform).toBe(
+				CHANNEL_PLATFORM_CAPABILITIES[platform].supportsFiles,
+			);
+		}
+	});
+
 	test("builds every shipped platform through its registered descriptor", () => {
 		const cases: Array<{
 			platform: ChannelPlatform;

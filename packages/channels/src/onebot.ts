@@ -260,7 +260,7 @@ export class OneBotChannel implements ChatChannel {
 	readonly capabilities: ChannelCapabilities = {
 		maxTextLength: MAX_TEXT,
 		supportsImages: true,
-		supportsFiles: false,
+		supportsFiles: true,
 		supportsTyping: false,
 	};
 
@@ -368,6 +368,25 @@ export class OneBotChannel implements ChatChannel {
 		const target = parseOneBotPeer(to);
 		const message: OneBotSegment[] = [
 			{ type: "image", data: { file: `base64://${Buffer.from(image.data).toString("base64")}` } },
+		];
+		if (caption && caption.trim() !== "") message.push({ type: "text", data: { text: caption } });
+		await this.#enqueue(to, () => this.#sendMessage(target, message));
+	}
+
+	async sendFile(
+		to: string,
+		file: { data: Uint8Array; name: string; mime?: string },
+		caption?: string,
+	): Promise<void> {
+		const target = parseOneBotPeer(to);
+		const message: OneBotSegment[] = [
+			{
+				type: "file",
+				data: {
+					file: `base64://${Buffer.from(file.data).toString("base64")}`,
+					name: file.name,
+				},
+			},
 		];
 		if (caption && caption.trim() !== "") message.push({ type: "text", data: { text: caption } });
 		await this.#enqueue(to, () => this.#sendMessage(target, message));

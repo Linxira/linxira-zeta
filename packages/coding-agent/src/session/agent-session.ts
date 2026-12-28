@@ -1880,8 +1880,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#getEvalPreludes: (() => readonly EvalPreludeDefinition[]) | undefined;
 	#reconcileBrowserMcpFilter: AgentSessionConfig["reconcileBrowserMcpFilter"];
 	#approvalCacheDir?: string;
-	#mcpToolFilter?: (tool: { name: string; mcpServerName?: string }) => boolean;
+	#mcpToolFilter?: (tool: { name: string; mcpServerName?: string; mcpToolName?: string }) => boolean;
 	#skillFilter?: (name: string) => boolean;
+	#commandFilter?: (name: string) => boolean;
 	#updateSubagentPromptInputs: AgentSessionConfig["updateSubagentPromptInputs"];
 	#setMcpServerInstructionsSource: AgentSessionConfig["setMcpServerInstructionsSource"];
 	#skillDescriptions: SkillDescriptionCatalog;
@@ -4238,7 +4239,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		});
 
 		this.#promptTemplates = config.promptTemplates ?? [];
-		this.#slashCommands = config.slashCommands ?? [];
+		// Assigned before SessionTools and the extension runner read them.
+		this.#approvalCacheDir = config.approvalCacheDir;
+		this.#mcpToolFilter = config.mcpToolFilter;
+		this.#skillFilter = config.skillFilter;
+		this.#commandFilter = config.commandFilter;
+		this.#slashCommands = (config.slashCommands ?? []).filter(command => this.#allowsCommand(command.name));
 		this.#extensionRunner = config.extensionRunner;
 		this.#cacheWarmer = config.cacheWarmer;
 		if (config.cacheWarmer) {
@@ -4255,7 +4261,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#getEvalPreludes = config.getEvalPreludes;
 		this.#reconcileBrowserMcpFilter = config.reconcileBrowserMcpFilter;
 		this.#setMcpServerInstructionsSource = config.setMcpServerInstructionsSource;
-		this.#customCommands = config.customCommands ?? [];
+		this.#customCommands = (config.customCommands ?? []).filter(entry => this.#allowsCommand(entry.command.name));
 		const recoveryHost: TurnRecoveryHost = {
 			agent: this.agent,
 			sessionManager: this.sessionManager,
@@ -4683,9 +4689,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#loopGuards = new LoopGuards(streamGuardsHost);
 		this.#agentId = config.agentId;
 		this.#teamPersona = config.teamPersona;
-		this.#approvalCacheDir = config.approvalCacheDir;
-		this.#mcpToolFilter = config.mcpToolFilter;
-		this.#skillFilter = config.skillFilter;
 		this.#updateSubagentPromptInputs = config.updateSubagentPromptInputs;
 		this.#agentRegistry = config.agentRegistry;
 		this.#agentKind = config.agentKind ?? "main";
@@ -10858,10 +10861,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			.then(() =>
 				runWithSessionPluginScope(this.#pluginScope, async () => {
 					resetCapabilities();
-					this.#slashCommands = await loadSlashCommands({
-						cwd: this.sessionManager.getCwd(),
-						extensionRoots: this.effectiveExtensionRoots,
-					});
+					this.#slashCommands = (
+						await loadSlashCommands({
+							cwd: this.sessionManager.getCwd(),
+							extensionRoots: this.effectiveExtensionRoots,
+						})
+					).filter(command => this.#allowsCommand(command.name));
 					// Resets the capability cache again, rediscovers skills, rebuilds the prompt,
 					// and fires the command-metadata notification after both lists are current.
 					await this.#tools.refreshSkills();
@@ -10885,11 +10890,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * back the same commands does not re-advertise the palette.
 	 */
 	applyCustomCommandReload(result: CustomCommandsLoadResult): void {
+		const commands = result.commands.filter(entry => this.#allowsCommand(entry.command.name));
 		const failed = new Map(result.errors.map(({ path: errorPath, error }) => [path.resolve(errorPath), error]));
-		const fresh = new Map(result.commands.map(command => [command.resolvedPath, command]));
+		const fresh = new Map(commands.map(command => [command.resolvedPath, command]));
 		// A stale version is kept only while its name stays unique: when another path
 		// now owns that name, the fresh command wins and the old one is dropped.
-		const freshNames = new Set(result.commands.map(({ command }) => command.name));
+		const freshNames = new Set(commands.map(({ command }) => command.name));
 		const previousSignature = commandMetadataSignature(this.#customCommands);
 		const merged: LoadedCustomCommand[] = [];
 		// Walk the live order first so an edit that only replaces a module's body
@@ -11857,9 +11863,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#promptTemplates;
 	}
 
+	#allowsCommand(name: string): boolean {
+		return this.#commandFilter ? this.#commandFilter(name) : true;
+	}
+
 	/** Replace file-based slash commands used for prompt expansion. */
 	setSlashCommands(slashCommands: FileSlashCommand[]): void {
-		this.#slashCommands = [...slashCommands];
+		this.#slashCommands = slashCommands.filter(command => this.#allowsCommand(command.name));
 	}
 	/** File-based slash commands discovered at session construction (or last set). */
 	get slashCommands(): ReadonlyArray<FileSlashCommand> {
@@ -11879,7 +11889,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Update the MCP prompt commands list. Called when server prompts are (re)loaded. */
 	setMCPPromptCommands(commands: LoadedCustomCommand[]): void {
-		this.#mcpPromptCommands = commands;
+		this.#mcpPromptCommands = commands.filter(entry => this.#allowsCommand(entry.command.name));
 		this.#notifyCommandMetadataChanged();
 	}
 

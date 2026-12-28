@@ -2,6 +2,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { agentProfileSegment } from "./segment";
+import { resolveAgentProfileBuiltins } from "./presets";
 import { resolveImMemoryScopes } from "./scopes";
 import type {
 	AgentProfilePersona,
@@ -109,7 +110,7 @@ export function resolveImAgentProfileRuntime(
 		? { appendSystemPrompt: context.personaText.trim() }
 		: undefined;
 	const toolPolicy = {
-		builtin: dedupeNames(profile.tools.builtin),
+		builtin: resolveAgentProfileBuiltins(profile.tools),
 		extensions: dedupeNames(profile.tools.extensions),
 		customTools: dedupeNames(profile.tools.customTools),
 		mcpServers: dedupeNames(profile.tools.mcpServers),

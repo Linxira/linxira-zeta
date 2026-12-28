@@ -2349,6 +2349,8 @@ export const en = {
 	cmdShakeAcp: "Shake heavy content out of the conversation context",
 	cmdMemoryAcp: "Manage memory",
 	cmdChat: "Enter the Personal Harness chat surface (web_search/read only; optional prompt)",
+	cmdRoleplay:
+		"Enter the Personal Harness roleplay surface (PERSONA/role + web_search/read/write/edit/bash/eval and enabled channel tools; optional prompt)",
 	cmdRole: "Show or switch the Personal Harness role simulation (PERSONA.md, Team persona, file, or off)",
 	cmdBind: "Bind a repository to the Personal Harness session and return to Coding Agent",
 	cmdCdAcp: "Change the session working directory to an existing directory",

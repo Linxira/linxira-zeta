@@ -31,6 +31,7 @@ import { commandConsumed, usage } from "./helpers/parse";
 import {
 	bindPersonalHarnessRepository,
 	enterPersonalHarnessChat,
+	enterPersonalHarnessRoleplay,
 	personalHarnessChatAllowedTools,
 	switchPersonalHarnessRole,
 } from "../personal-harness";
@@ -155,6 +156,26 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				result.changed
 					? `Personal Harness chat surface active (tools: ${tools}).`
 					: `Personal Harness chat surface already active (tools: ${tools}). Use /bind <repo> to return to Coding Agent.`,
+			);
+			return prompt ? { prompt } : commandConsumed();
+		},
+	},
+	{
+		name: "roleplay",
+		aliases: ["rp"],
+		description: () => M.cmdRoleplay,
+		acpDescription: () => M.cmdRoleplay,
+		acpInputHint: "[message]",
+		inlineHint: "[message]",
+		allowArgs: true,
+		handle: async (command, runtime) => {
+			const result = await enterPersonalHarnessRoleplay(runtime.session);
+			const tools = result.allowed.join(", ");
+			const prompt = command.args.trim();
+			await runtime.output(
+				result.changed
+					? `Personal Harness roleplay surface active (tools: ${tools}).`
+					: `Personal Harness roleplay surface already active (tools: ${tools}). Use /bind <repo> to return to Coding Agent.`,
 			);
 			return prompt ? { prompt } : commandConsumed();
 		},

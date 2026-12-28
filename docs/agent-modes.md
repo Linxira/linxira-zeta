@@ -74,8 +74,9 @@ The Personal Harness is for a person rather than a repository.
 
 - The default workspace is kept. `~/.zeta/workspace` (or
   `ZETA_DEFAULT_WORKSPACE`) is the landing point for conversations with no
-  project; it is a real Git-backed directory with `AGENTS.md`, `PERSONA.md`,
-  and project-scoped memory. See [default-workspace.md](./default-workspace.md).
+  project; it is a real Git-backed directory with `AGENTS.md`, `PERSONA.md`
+  (the standard 林曦冉 / Linxira Personal Harness persona), and project-scoped
+  memory. See [default-workspace.md](./default-workspace.md).
 - It does not own a project. A session stays in the default workspace unless
   it is explicitly bound to a repository; a bound session then runs with that
   repository's cwd and lives under its session directory.
@@ -85,7 +86,16 @@ The Personal Harness is for a person rather than a repository.
     (no coding/engineering rules or project context), tool whitelist
     `web_search` + optional `read` (+ `present` when `present.enabled`), while
     keeping SVG/embeds, attachments and multimodal input. Other tools are
-    disabled through a runtime `tools.disabled` override and restored on exit.
+    disabled through a runtime `tools.disabled` override and restored on exit;
+    a user-disabled tool stays disabled.
+  - `/roleplay [message]` (alias `/rp`) — enter the roleplay surface: the same
+    general conversation prompt with the active role/persona, keeping the small
+    working toolset `web_search`, `read`, `write`, `edit`, `bash`, `eval`
+    (+ `present` when enabled) and any already-enabled host channel tools
+    (`channel_send`, `workspace_run`, `im_control`). `task`, `glob`, `grep`,
+    `find`, `wait`, `todo`, and `ask` stay disabled; `tools.disabled` stays
+    absolute. Leaving, `/chat`, or `/bind` restores the previous tools/prompt.
+    It adds no `ModeId` or storage (ADR-0221).
   - `/role [name|default|off]` (alias `/persona`) — with no argument, report
     the active role and `PERSONA.md` content; `default` uses
     `<workspace>/PERSONA.md`; `off` clears the override; a Team persona id/role

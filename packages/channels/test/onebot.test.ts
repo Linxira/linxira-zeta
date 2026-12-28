@@ -164,6 +164,45 @@ describe("OneBotChannel", () => {
 		await channel.stop();
 	});
 
+	test("sendFile sends a base64 file segment with a caption through the send queue", async () => {
+		const sockets: FakeSocket[] = [];
+		const channel = new OneBotChannel({
+			endpoint: "ws://127.0.0.1:3001",
+			selfId: "10001",
+			onMessage: () => {},
+			createSocket: autoOpenFactory(sockets),
+			probeIntervalMs: 0,
+			pingIntervalMs: 0,
+			sleep: async () => {},
+		});
+		expect(channel.capabilities.supportsFiles).toBe(true);
+		await channel.start();
+		const socket = sockets[0]!;
+		const sending = channel.sendFile(
+			"group:42",
+			{ data: new Uint8Array([1, 2, 3, 4]), name: "report.pdf", mime: "application/pdf" },
+			"see attached",
+		);
+		await tick(1);
+		const call = [...socket.jsonSent()]
+			.reverse()
+			.find(frame => frame.action === "send_group_msg" || frame.action === "send_private_msg");
+		expect(call?.action).toBe("send_group_msg");
+		socket.receive({ status: "ok", retcode: 0, data: { message_id: 1 }, echo: call?.echo });
+		await sending;
+
+		const params = call?.params as { group_id?: number; message?: unknown[] } | undefined;
+		expect(params?.group_id).toBe(42);
+		expect(params?.message).toEqual([
+			{
+				type: "file",
+				data: { file: `base64://${Buffer.from([1, 2, 3, 4]).toString("base64")}`, name: "report.pdf" },
+			},
+			{ type: "text", data: { text: "see attached" } },
+		]);
+		await channel.stop();
+	});
+
 	test("downloads image attachments and reports the local path", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "zeta-onebot-"));
 		const sockets: FakeSocket[] = [];

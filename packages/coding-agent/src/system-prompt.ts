@@ -613,6 +613,8 @@ export interface BuildSystemPromptOptions {
 	resultShaping?: string;
 	/** Pre-loaded workspace tree (skips discovery if provided). May be a Promise to allow early kick-off. */
 	workspaceTree?: WorkspaceTree | Promise<WorkspaceTree>;
+	/** Skip the default-workspace PERSONA.md block (an agent profile supplied its own persona). */
+	excludeWorkspacePersona?: boolean;
 	/** Active `memory.backend` id; undefined when memory is off. */
 	memoryBackend?: string;
 	/** Whether the read-only security:// resource namespace is active. */
@@ -963,7 +965,9 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 			: skillsSettings?.enabled !== false
 				? loadSkills({ ...skillsSettings, cwd: resolvedCwd }).then(result => result.skills)
 				: Promise.resolve([]);
-	const workspacePersonaPromise = loadWorkspacePersona(resolvedCwd);
+	const workspacePersonaPromise = options.excludeWorkspacePersona
+		? Promise.resolve(null)
+		: loadWorkspacePersona(resolvedCwd);
 	const activeRepoContextPromise =
 		providedActiveRepoContext !== undefined
 			? Promise.resolve(providedActiveRepoContext)

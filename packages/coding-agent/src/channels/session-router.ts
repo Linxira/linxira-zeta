@@ -43,7 +43,7 @@ import type { AgentSessionEvent } from "../session/agent-session-events";
 import { SessionManager } from "../session/session-manager";
 import { FileSessionStorage } from "../session/session-storage";
 import { isImSession, sameSessionOrigin, type SessionOrigin } from "../session/session-origin";
-import type { ChannelSendRequest, ChannelSendTarget } from "./channel-send-target";
+import type { ChannelSendFile, ChannelSendRequest, ChannelSendTarget } from "./channel-send-target";
 import type { ImControlParams, ImControlResult } from "./im-control";
 import { isOutboundPeerAllowed, outboundPeerDeniedMessage } from "./outbound-policy";
 import {
@@ -517,6 +517,12 @@ export class SessionRouter {
 		text: string,
 		options?: ChannelSendOptions,
 	) => Promise<void>;
+	readonly #sendFile?: (
+		channelId: ChannelInstanceId,
+		to: string,
+		file: ChannelSendFile,
+		caption?: string,
+	) => Promise<void>;
 	/** IM channel tool sinks forwarded to bot sessions (undefined in CLI mode). */
 	readonly #channelSend?: (opts: ChannelSendRequest, caller?: ChannelToolContext) => Promise<void>;
 	readonly #workspaceRun?: (
@@ -607,6 +613,8 @@ export class SessionRouter {
 			userId?: string;
 		}[];
 		sendText: (channelId: ChannelInstanceId, to: string, text: string, options?: ChannelSendOptions) => Promise<void>;
+		/** File delivery sink for channel_send; absent in text-only runtimes. */
+		sendFile?: (channelId: ChannelInstanceId, to: string, file: ChannelSendFile, caption?: string) => Promise<void>;
 		/** Default cwd for newly created bot sessions (defaults to process.cwd()). */
 		defaultCwd?: string;
 		/** channel_send sink for bot sessions (defaults to the coordinator's pattern). */
@@ -640,6 +648,7 @@ export class SessionRouter {
 		};
 		this.#getActiveInbound = options.getActiveInbound ?? (() => []);
 		this.#sendText = options.sendText;
+		this.#sendFile = options.sendFile;
 		this.#defaultCwd = options.defaultCwd ?? process.cwd();
 		this.#channelSend = options.channelSend;
 		this.#workspaceRun = options.workspaceRun;
@@ -3166,9 +3175,10 @@ export class SessionRouter {
 	}
 
 	/**
-	 * Push text through the channel runtime (channel_send tool sink). Outbound
-	 * targets are checked against the target instance's peer allowlist: an
-	 * agent cannot use the tool to message a peer the operator never authorized.
+	 * Push text and/or a file through the channel runtime (channel_send tool
+	 * sink). Outbound targets are checked against the target instance's peer
+	 * allowlist: an agent cannot use the tool to message a peer the operator
+	 * never authorized.
 	 */
 	async push(opts: ChannelSendRequest, caller?: ChannelToolContext): Promise<void> {
 		const target = this.resolvePush(opts, caller);
@@ -3177,6 +3187,14 @@ export class SessionRouter {
 		if (!instance || !isOutboundPeerAllowed(instance, target.to, this.#webConfig.getImBindings())) {
 			throw new Error(outboundPeerDeniedMessage(target.channelId, target.to));
 		}
+		if (opts.file !== undefined) {
+			if (!this.#sendFile) {
+				throw new Error("channel_send: file attachments are unsupported on this channel runtime");
+			}
+			await this.#sendFile(target.channelId, target.to, opts.file, opts.text);
+			return;
+		}
+		if (opts.text === undefined) throw new Error("channel_send: no text or file to send");
 		await this.#sendText(target.channelId, target.to, opts.text);
 	}
 

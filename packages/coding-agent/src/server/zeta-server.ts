@@ -713,6 +713,11 @@ export class ZetaServer {
 				if (!runtime) throw new Error("IM channels are not started");
 				return runtime.sendText(channelId, to, text, options);
 			},
+			sendFile: (channelId, to, file, caption) => {
+				const runtime = this.#channelRuntimeRef;
+				if (!runtime) throw new Error("IM channels are not started");
+				return runtime.sendFile(channelId, to, file, caption);
+			},
 			defaultCwd: defaultWorkspace,
 			channelSend: (opts, caller) => this.#channelSendHook(opts, caller),
 			workspaceRun: (opts, caller) => this.#workspaceRunHook(opts, caller),

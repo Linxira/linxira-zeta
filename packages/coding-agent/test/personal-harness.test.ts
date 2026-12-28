@@ -13,9 +13,11 @@ import { TempDir } from "@linxiraos/pi-utils";
 import {
 	bindPersonalHarnessRepository,
 	enterPersonalHarnessChat,
+	enterPersonalHarnessRoleplay,
 	leavePersonalHarnessChat,
 	personalHarnessState,
 	planPersonalHarnessChatTools,
+	planPersonalHarnessRoleplayTools,
 	switchPersonalHarnessRole,
 } from "../src/personal-harness";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
@@ -119,6 +121,61 @@ describe("Personal Harness surfaces", () => {
 		expect(plan.disabled).not.toContain("present");
 	});
 
+	it("respects user-disabled tools in the chat plan", () => {
+		const settings = Settings.isolated({ "tools.disabled": ["read"], "present.enabled": false });
+		const plan = planPersonalHarnessChatTools(settings, ["read", "web_search"], ["read"]);
+		expect(plan.allowed).toEqual(["web_search"]);
+		expect(plan.disabled).toContain("read");
+	});
+
+	it("roleplay tool plan keeps script/web tools and enabled channel tools while dropping unrelated ones", () => {
+		const settings = Settings.isolated({ "present.enabled": true });
+		const plan = planPersonalHarnessRoleplayTools(
+			settings,
+			[
+				"read",
+				"write",
+				"edit",
+				"bash",
+				"web_search",
+				"eval",
+				"channel_send",
+				"workspace_run",
+				"im_control",
+				"task",
+				"glob",
+				"todo",
+			],
+			["todo"],
+		);
+		expect(plan.allowed).toEqual([
+			"web_search",
+			"read",
+			"write",
+			"edit",
+			"bash",
+			"eval",
+			"present",
+			"channel_send",
+			"workspace_run",
+			"im_control",
+		]);
+		expect(plan.disabled).toContain("task");
+		expect(plan.disabled).toContain("glob");
+		expect(plan.disabled).toContain("todo");
+		expect(plan.disabled).not.toContain("bash");
+		expect(plan.disabled).not.toContain("channel_send");
+	});
+
+	it("roleplay plan never re-enables a user-disabled tool", () => {
+		const settings = Settings.isolated({ "present.enabled": false });
+		const plan = planPersonalHarnessRoleplayTools(settings, ["read", "write", "bash"], ["read", "bash"]);
+		expect(plan.allowed).not.toContain("read");
+		expect(plan.allowed).not.toContain("bash");
+		expect(plan.disabled).toContain("read");
+		expect(plan.disabled).toContain("bash");
+	});
+
 	it("switches to chat tools/prompt and restores coding behavior on bind", async () => {
 		const workspace = await tempDir("zeta-chat-workspace-");
 		const repo = await tempDir("zeta-chat-repo-");
@@ -142,6 +199,44 @@ describe("Personal Harness surfaces", () => {
 		const bound = await bindPersonalHarnessRepository(session, repo);
 		expect(bound).toMatchObject({ ok: true });
 		expect(path.resolve(session.sessionManager.getCwd())).toBe(path.resolve(repo));
+		expect(personalHarnessState(session).surface).toBe("coding");
+		expect(session.systemPrompt.join("\n")).toContain("You are Zeta's trusted coding assistant");
+		expect([...session.getEnabledToolNames()].sort()).toEqual([...initialTools].sort());
+	});
+
+	it("roleplay surface keeps working tools, switches to chat, and restores on leave", async () => {
+		const workspace = await tempDir("zeta-roleplay-");
+		const session = await createSession(workspace);
+		await session.setActiveToolsByName(session.getEnabledToolNames());
+		const initialTools = session.getEnabledToolNames();
+
+		const roleplay = await enterPersonalHarnessRoleplay(session);
+		expect(roleplay.changed).toBe(true);
+		expect(personalHarnessState(session).surface).toBe("roleplay");
+		const roleplayTools = session.getEnabledToolNames();
+		for (const name of ["web_search", "read", "write", "edit", "bash", "eval"]) {
+			expect(roleplayTools).toContain(name);
+		}
+		expect(roleplayTools).not.toContain("task");
+		expect(roleplayTools).not.toContain("todo");
+		expect(roleplayTools).not.toContain("glob");
+		expect(session.systemPrompt.join("\n")).toContain("Personal Harness chat surface");
+		expect(session.systemPrompt.join("\n")).not.toContain("You are Zeta's trusted coding assistant");
+
+		const chat = await enterPersonalHarnessChat(session);
+		expect(chat.changed).toBe(true);
+		expect(personalHarnessState(session).surface).toBe("chat");
+		expect(session.getEnabledToolNames()).not.toContain("bash");
+		expect(session.getEnabledToolNames()).not.toContain("write");
+		expect(session.getEnabledToolNames()).not.toContain("eval");
+		expect(session.getEnabledToolNames()).toContain("web_search");
+		expect(session.getEnabledToolNames()).toContain("read");
+
+		const again = await enterPersonalHarnessRoleplay(session);
+		expect(again.changed).toBe(true);
+		expect(personalHarnessState(session).surface).toBe("roleplay");
+		expect(session.getEnabledToolNames()).toContain("bash");
+		await leavePersonalHarnessChat(session);
 		expect(personalHarnessState(session).surface).toBe("coding");
 		expect(session.systemPrompt.join("\n")).toContain("You are Zeta's trusted coding assistant");
 		expect([...session.getEnabledToolNames()].sort()).toEqual([...initialTools].sort());

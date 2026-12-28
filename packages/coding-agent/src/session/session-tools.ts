@@ -124,8 +124,10 @@ export interface SessionToolsHost {
 	agent: Agent;
 	sessionManager: SessionManager;
 	settings: Settings;
-	/** Live Profile/settings filter, reevaluated when a queued refresh applies. */
-	mcpToolFilter?: (tool: { name: string; mcpServerName?: string }) => boolean;
+	/** Zeta skill admission filter (name allowlist from the session's agent profile). */
+	skillFilter?: (name: string) => boolean;
+	/** Zeta MCP tool admission filter. */
+	mcpToolFilter?: (tool: { name: string; mcpServerName?: string; mcpToolName?: string }) => boolean;
 	buildMcpRefreshAnalysis?: (
 		tools: CustomTool[],
 		names: readonly string[],
@@ -696,6 +698,7 @@ export class SessionTools {
 	#skillWarnings: SkillWarning[];
 	#skillsSettings: SkillsSettings | undefined;
 	#skillsReloadable: boolean;
+	#skillFilter?: (name: string) => boolean;
 	/** The skill rediscovery in flight, shared by concurrent misses (see {@link shareSkillRediscovery}). */
 	#skillsRediscovery: Promise<readonly Skill[]> | undefined;
 	/** Earliest time (ms since epoch) a name no loaded skill owns may start another rediscovery. */
@@ -815,7 +818,8 @@ export class SessionTools {
 			restoredReply && restoredPromptDigest
 				? { reply: restoredReply, promptDigest: restoredPromptDigest }
 				: undefined;
-		this.#skills = options.skills ?? [];
+		this.#skillFilter = host.skillFilter;
+		this.#skills = (options.skills ?? []).filter(skill => this.#allowsSkill(skill.name));
 		this.#promptSkills = this.#skills;
 		this.#skillWarnings = options.skillWarnings ?? [];
 		this.#skillsSettings = options.skillsSettings;
@@ -946,9 +950,14 @@ export class SessionTools {
 		return this.#skillsReloadable;
 	}
 
+	/** Whether the session's agent profile admits this skill name; absent filter admits all. */
+	#allowsSkill(name: string): boolean {
+		return this.#skillFilter ? this.#skillFilter(name) : true;
+	}
+
 	/** Stores a re-pointed fixed skill list (see `rediscoverSkills`) and refreshes prompt metadata. */
 	async replaceSkills(skills: readonly Skill[]): Promise<void> {
-		this.#skills = [...skills];
+		this.#skills = skills.filter(skill => this.#allowsSkill(skill.name));
 		this.#promptSkills = this.#skills;
 		if (this.#host.agentKind() === "main") {
 			setActiveSkills(this.#skills);
@@ -1017,7 +1026,11 @@ export class SessionTools {
 			disabledExtensions: cfgDisabledExtensions.get(this.#host.settings),
 			extensionRoots: this.#host.effectiveExtensionRoots(),
 		});
-		return { discovered, skillsSettings };
+		if (!this.#skillFilter) return { discovered, skillsSettings };
+		return {
+			discovered: { ...discovered, skills: discovered.skills.filter(skill => this.#allowsSkill(skill.name)) },
+			skillsSettings,
+		};
 	}
 
 	/** Diagnostics produced while loading the current skills. */

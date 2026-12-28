@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Added
+
+- Personal Harness roleplay surface (ADR-0221): `/roleplay [message]` (alias `/rp`) keeps the general conversation prompt and active persona while enabling a small working toolset (`web_search`, `read`, `write`, `edit`, `bash`, `eval`, optional `present`, and already-enabled host channel tools); unrelated built-ins stay off, `tools.disabled` remains absolute, and the previous tool layer restores on `/chat`, `/bind`, or leave. No new ModeId or storage.
+- `channel_send` now sends local files (optional caption/filename) through IM adapters that support files: QQ/OneBot, Telegram, Feishu, Discord, and Slack; WeChat rejects files explicitly. `channel_send` and `workspace_run` are now registered per-session built-ins gated by the channel hooks and `channels.enabled`, with outbound peer authorization unchanged.
+- IM agent profiles now enforce their declared policy at session creation: `tools.preset` (`roleplay` / `read-only-chat` / `companion`) expands when `tools.builtin` is empty (explicit non-empty builtin wins), built-in/extension/custom-tool/MCP/skill/command allowlists are enforced, profile persona is applied without duplicating workspace `PERSONA.md`, and profile approval mode is a session-local overlay; `tools.disabled` stays absolute.
+
+### Changed
+
+- Fresh default workspaces now seed `PERSONA.md` with the standard 林曦冉 (Linxira) Personal Harness persona: an adult "不上学的女大" voice (娇 4 / 傲 3 / 邪恶 2 / 欢愉 1), colloquial speech rules, honest tool/memory boundaries, context-aware group/private behaviour, and no third-party identities or prompt text; existing workspaces are not overwritten.
+
 ## [1.5.44] - 2026-12-27
 
 ### Added

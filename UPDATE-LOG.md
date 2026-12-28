@@ -5,6 +5,10 @@
 ### Zeta 1.5.44
 
 - Personal Harness 表面（ADR-0216）：`/chat` 聊天盒（通用对话提示词，工具白名单 `web_search`/`read`/可选 `present`），`/role`/`/persona` 回放 `PERSONA.md` 或只读复用 Team persona，`/bind <repo>` 显式绑定仓库回到 Coding Agent；不新增 ModeId 或存储。
+- Personal Harness 扮演表面（ADR-0221）：`/roleplay`（别名 `/rp`）沿用通用对话提示词与当前人设，保留小型工作工具集（`web_search`/`read`/`write`/`edit`/`bash`/`eval`、可选 `present` 与已启用的渠道工具）；排除 `task`/`glob`/`grep`/`find`/`wait`/`todo`/`ask`，`tools.disabled` 绝对生效，`/chat`、`/bind` 或离开时恢复原工具层；不新增 ModeId 或存储。
+- IM 文件发送与渠道工具接线：`channel_send` 支持本地文件与可选说明文字，QQ/OneBot、Telegram、Feishu、Discord、Slack 发送文件，微信明确拒绝；`channel_send` 与 `workspace_run` 正式注册为按会话 hook + `channels.enabled` 门控的内置工具，出站 peer 授权策略不变。
+- IM Agent Profile 实用化：`tools.preset`（`roleplay`/`read-only-chat`/`companion`）在 `tools.builtin` 为空时展开、显式白名单优先且不被预设扩权；builtin/扩展/自定义工具/MCP/skills/commands 白名单进入会话创建并生效，profile persona 注入且不重复默认工作区 `PERSONA.md`，approvalMode 作为会话级 overlay；`tools.disabled` 仍绝对生效。
+- Personal Harness 标准人设：默认工作区新初始化的 `PERSONA.md` 改为林曦冉（Linxira）标准设定——「不上学的女大」底色（娇 4 / 傲 3 / 邪恶 2 / 欢愉 1）、自然口语与群聊/私聊场合感、工具/事实/记忆的诚实边界；不含第三方身份或限定提示词，已有工作区文件不覆盖。
 - Ultra Plan 补齐（ADR-0217）：`/plan` 与 `/plan-ultra` 在 TUI/ACP/RPC/网关门禁/IM 入口共用同一个 headless handler；三套 workflow 差异表补齐；Plan → Goal 以 `origin: "plan"` 在状态栏/首屏/Pages Hub 可读。
 - Waiting 序列组件（ADR-0218）：`zeta.waiting` / `zeta.waiting.item` 两行起步、可展开全部后台 job，数据复用 `wakeSources` + async job 快照；TSP 字段 `jobId`/`description`/`artifact`/`expanded`/`project`。
 - 外部 agent catalog/broker/launcher（ADR-0214）：Codex/Claude/OpenCode/Antigravity 一等 ACP，OMP 可选，Pi/DeepSeek Harness/Gemini CLI 适配器；逐消息 Deny/Allow once/Always allow 并审计/可撤销；凭据按引用通过 AuthStorage/auth-broker/auth-gateway 解析，启动只注入私有 env；走现有 task/Team 闭环。

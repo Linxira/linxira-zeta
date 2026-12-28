@@ -16,7 +16,17 @@ export interface ChannelSendTarget {
 	channel?: string;
 }
 
-/** One agent-initiated push: body plus its optional target selectors. */
+/** One outbound file payload accepted by `channel_send` sinks and the channel runtime. */
+export interface ChannelSendFile {
+	data: Uint8Array;
+	name: string;
+	mime?: string;
+}
+
+/** One agent-initiated push: text and/or a file, plus its optional target selectors. */
 export interface ChannelSendRequest extends ChannelSendTarget {
-	text: string;
+	/** Message body; serves as the caption when a file is attached. */
+	text?: string;
+	/** Optional file attachment delivered through the channel. */
+	file?: ChannelSendFile;
 }

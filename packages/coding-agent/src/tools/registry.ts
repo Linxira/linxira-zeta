@@ -64,6 +64,8 @@ import { AstGrepTool } from "./ast-grep";
 import { BashTool } from "./bash";
 import { BoardTool } from "./board";
 import { CalendarTool } from "./calendar";
+import { ChannelSendTool } from "./channel-send";
+import { WorkspaceRunTool } from "./workspace-run";
 import { type BuiltinToolName, type HiddenToolName, normalizeToolName, normalizeToolNames } from "./builtin-names";
 import { type CheckpointState, CheckpointTool, type CompletedRewindState, RewindTool } from "./checkpoint";
 import { ContextNotesTool, NewContextTool } from "./context-notes";
@@ -114,6 +116,7 @@ import {
 	cfgAstGrepEnabled,
 	cfgAsyncEnabled,
 	cfgBoardEnabled,
+	cfgChannelsEnabled,
 	cfgCheckpointEnabled,
 	cfgDebugEnabled,
 	cfgFindEnabled,
@@ -201,6 +204,12 @@ export interface FileChangeReport {
 }
 
 /** Session context for tool factories */
+/** Built-in allowlist contract an agent profile passes into the shared tool planner. */
+export interface BuiltinToolAdmission {
+	readonly hasPolicy: boolean;
+	allowsBuiltin(name: string): boolean;
+}
+
 export interface ToolSession {
 	/** Current working directory */
 	cwd: string;
@@ -393,6 +402,12 @@ export interface ToolSession {
 	 * required yield tool). Suppresses automatic tool-set expansion.
 	 */
 	restrictToolNames?: boolean;
+	/**
+	 * Per-runtime agent-profile built-in allowlist. Present only for profile
+	 * sessions; `hasPolicy` makes the allowlist authoritative over settings
+	 * defaults and auto-includes while `tools.disabled` still subtracts names.
+	 */
+	toolAdmission?: BuiltinToolAdmission;
 	/** Task recursion depth (0 = top-level, 1 = first child, etc.) */
 	taskDepth?: number;
 	/**
@@ -727,6 +742,8 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	local_room_reply: s => new LocalRoomReplyTool(s),
 	local_room_forward: s => new LocalRoomForwardTool(s),
 	im_control: s => new ImControlTool(s),
+	channel_send: s => new ChannelSendTool(s),
+	workspace_run: s => new WorkspaceRunTool(s),
 	present: PresentTool.createIf,
 };
 
@@ -763,13 +780,14 @@ function canUseTaskTool(session: Pick<ToolSession, "settings" | "taskDepth">): b
 
 /** Whether startup can begin the agent scan for the requested built-in task tool. */
 export function isBuiltinTaskPlanned(
-	session: Pick<ToolSession, "settings" | "taskDepth" | "restrictToolNames">,
+	session: Pick<ToolSession, "settings" | "taskDepth" | "restrictToolNames" | "toolAdmission">,
 	toolNames?: readonly string[],
 ): boolean {
 	return (
 		canUseTaskTool(session) &&
 		(toolNames === undefined
-			? session.restrictToolNames !== true
+			? session.restrictToolNames !== true &&
+				(!session.toolAdmission?.hasPolicy || session.toolAdmission.allowsBuiltin("task"))
 			: toolNames.some(name => normalizeToolName(name) === "task"))
 	);
 }
@@ -910,6 +928,10 @@ async function buildBuiltinToolPlan(
 	}
 	const editDisabled = cfgEditMode.get(session.settings) === "none";
 	const isToolAllowed = (name: string) => {
+		// Agent-profile admission is authoritative for the built-in surface. It
+		// runs before every settings gate so a profile cannot re-enable a name
+		// `tools.disabled` removed (that gate lives in isBuiltinAllowedByToolProfile).
+		if (session.toolAdmission?.hasPolicy && !session.toolAdmission.allowsBuiltin(name)) return false;
 		// The exposure tier constrains built-ins (plus absolute tools.disabled);
 		// hidden/internal and non-built-in tools pass through.
 		if (!isBuiltinAllowedByToolProfile(name, session.settings)) return false;
@@ -995,6 +1017,12 @@ async function buildBuiltinToolPlan(
 		if (name === "tracking_update") return cfgTrackingEnabled.get(session.settings);
 		if (name.startsWith("local_room_")) return true;
 		if (name === "im_control") return session.imControl !== undefined;
+		if (name === "channel_send") {
+			return session.channelSend !== undefined && cfgChannelsEnabled.get(session.settings);
+		}
+		if (name === "workspace_run") {
+			return session.workspaceRun !== undefined && cfgChannelsEnabled.get(session.settings);
+		}
 		if (name === "present") return cfgPresentEnabled.get(session.settings);
 		if (name === "persona_manage") return (session.taskDepth ?? 0) === 0 && session.teamPersona === undefined;
 		if (name === "plugin_manager") {
@@ -1021,14 +1049,14 @@ async function buildBuiltinToolPlan(
 		initialAutoFind === undefined || cfgFindEnabled.get(session.settings) !== "auto"
 			? isToolAllowed
 			: (name: string) => (name === "find" ? initialAutoFind : isToolAllowed(name));
-	const candidates = requestedTools?.filter(
-		name => (name in BUILTIN_TOOLS || name in HIDDEN_TOOLS) && isAllowedForCreation(name),
-	) ?? [
-		...Object.keys(BUILTIN_TOOLS).filter(isAllowedForCreation),
-		...(externalThinkingActive ? ["think"] : []),
-		...(includeYield ? ["yield"] : []),
-		...(goalModeActive ? ["goal"] : []),
-	];
+	const candidates =
+		requestedTools?.filter(name => (name in BUILTIN_TOOLS || name in HIDDEN_TOOLS) && isAllowedForCreation(name)) ??
+		[
+			...Object.keys(BUILTIN_TOOLS),
+			...(externalThinkingActive ? ["think"] : []),
+			...(includeYield ? ["yield"] : []),
+			...(goalModeActive ? ["goal"] : []),
+		].filter(isAllowedForCreation);
 	const names = candidates.filter(name => name !== "ask" || !goalModeBlocksAsk());
 	return { requestedTools, names, isAllowed: isToolAllowed };
 }

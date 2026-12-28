@@ -201,7 +201,7 @@ export interface AgentSessionConfig {
 	/** Zeta approval-cache location for remembered grants. */
 	approvalCacheDir?: string;
 	/** Zeta MCP tool admission filter. */
-	mcpToolFilter?: (tool: { name: string; mcpServerName?: string }) => boolean;
+	mcpToolFilter?: (tool: { name: string; mcpServerName?: string; mcpToolName?: string }) => boolean;
 	/** Snapshot current MCP precedence for reconnects and command-driven refreshes. */
 	buildMcpRefreshAnalysis?: (
 		tools: CustomTool[],
@@ -210,6 +210,8 @@ export interface AgentSessionConfig {
 	) => Promise<AnalysisMcpRefreshInput>;
 	/** Zeta skill admission filter. */
 	skillFilter?: (name: string) => boolean;
+	/** Zeta command admission filter (extension, custom, file, and MCP-prompt commands). */
+	commandFilter?: (name: string) => boolean;
 	sessionManager: SessionManager;
 	settings: Settings;
 	/**

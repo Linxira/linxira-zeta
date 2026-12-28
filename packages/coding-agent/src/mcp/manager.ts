@@ -234,6 +234,8 @@ export interface MCPDiscoverOptions {
 	filterBrowser?: boolean;
 	/** Session-local extension roots for post-startup rediscovery (explicit + mode + configured). */
 	extensionRoots?: EffectiveExtensionRoots;
+	/** Server allowlist for a per-agent profile; unlisted servers are never connected. */
+	serverNames?: readonly string[];
 	/** What the session offers natively, for built-in transforms; omitted: none applies. */
 	builtinTransforms?: MCPTransformContext;
 	/** Called when MCP server connection state changes. */
@@ -823,6 +825,7 @@ export class MCPManager implements MCPManagerApi {
 				filterExa: options?.filterExa,
 				filterBrowser: options?.filterBrowser,
 				extensionRoots: options?.extensionRoots,
+				serverNames: options?.serverNames,
 				builtinTransforms: options?.builtinTransforms,
 			});
 		} catch (error) {
@@ -903,6 +906,7 @@ export class MCPManager implements MCPManagerApi {
 			filterExa: options?.filterExa,
 			filterBrowser: options?.filterBrowser,
 			extensionRoots: options?.extensionRoots,
+			serverNames: options?.serverNames,
 			builtinTransforms: options?.builtinTransforms,
 		});
 		// A reload/dispose that ran while configs loaded supersedes this reconcile.
@@ -964,6 +968,7 @@ export class MCPManager implements MCPManagerApi {
 			filterExa: options.filterExa,
 			filterBrowser: options.filterBrowser,
 			extensionRoots: options.extensionRoots,
+			serverNames: options.serverNames,
 			builtinTransforms: options.builtinTransforms,
 		});
 		// Every server whose resolution depends on the flag: project-level ones
@@ -999,6 +1004,7 @@ export class MCPManager implements MCPManagerApi {
 			filterExa: options?.filterExa,
 			filterBrowser: false,
 			extensionRoots: options?.extensionRoots,
+			serverNames: options?.serverNames,
 			builtinTransforms: options?.builtinTransforms,
 		});
 		const browserConfigs: Record<string, MCPServerConfig> = {};

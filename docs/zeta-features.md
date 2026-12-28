@@ -319,7 +319,7 @@ display replicas are never advertised as peers. See
 
 Three product modes share one runtime: the **Coding Agent** (project cwd and
 the existing coding prompt; OFFICIAL/IMPLEMENTED), the **Personal Harness**
-(the kept default workspace, several main agents, computer control, and a
+(the kept default workspace, `/chat` and `/roleplay` surfaces, several main agents, computer control, and a
 project only when explicitly bound; OFFICIAL/PARTIAL), and **Team mode** (a main
 session with Vibe-backed workers and durable Team/mains rooms;
 OFFICIAL/PARTIAL). [agent-modes.md](./agent-modes.md) defines them

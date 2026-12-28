@@ -56,6 +56,7 @@ export {
 	type ChannelAllowlists,
 	type PeerIdentity,
 } from "./auth";
+export { DEFAULT_MAX_ATTACHMENT_BYTES } from "./attachments";
 export {
 	DENY_BY_DEFAULT_CHANNELS,
 	CHANNEL_PLATFORM_CAPABILITIES,
@@ -776,7 +777,11 @@ export async function startChannels(
 		sendFile: async (instanceId, to, file, caption) => {
 			const channel = channels.get(instanceId);
 			if (!channel) throw new Error(`Channel instance not enabled: ${instanceId}`);
-			if (!channel.sendFile) throw new Error(`Channel instance ${instanceId} does not support files`);
+			if (typeof channel.sendFile !== "function") {
+				throw new Error(
+					`Channel instance ${instanceId} (${channel.platform}) does not support files (unsupported)`,
+				);
+			}
 			await channel.sendFile(to, file, caption);
 		},
 		stop: async () => {

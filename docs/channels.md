@@ -104,6 +104,32 @@ just to name a chat. The model sees `chat "Engineering" (oc-group-1)` in its IM
 envelope, and the same `chatName`/`chatExternal` fields are stored on the
 durable transcript entry.
 
+## Agent profiles and presets
+
+`imAgents[]` profiles are enforced when the bot session is created; they are
+not metadata-only:
+
+- `tools.preset` expands when `tools.builtin` is empty. A non-empty
+  `tools.builtin` is the operator's explicit allowlist and is never widened by
+  the preset.
+  - `read-only-chat`: `read`, `web_search`, plus `present` when enabled.
+  - `roleplay`: `read`, `write`, `edit`, `bash`, `web_search`, `eval`, plus
+    `present` when enabled and `im_control` / `channel_send` / `workspace_run`
+    when the runtime exposes and permits them.
+  - `companion`: the broad assistant set (including task/glob/memory tools and
+    the legacy migrated tools) limited to built-ins registered in the runtime.
+- `extensions`, `customTools`, `mcpServers`, `mcpTools`, `skills`, and `commands`
+  are allowlists: `[]` means none. `mcpServers: []` connects no MCP server.
+  `tools.disabled` remains absolute and always subtracts from the profile.
+- `persona` (`file` / `inline` / `workspace`) is applied to the session. An
+  explicit persona replaces the default-workspace persona block to avoid
+  duplication; `workspace` mode keeps loading `PERSONA.md` as before.
+- `approvalMode` is applied as a session-local `tools.approvalMode` overlay and
+  never mutates the caller's settings.
+- `channel_send` / `workspace_run` are available only when the session has the
+  matching host hook and `channels.enabled` is not `false`. Outbound file
+  support follows the channel adapter capability (`supportsFiles`/`sendFile`).
+
 ## Local configuration and credentials
 
 Each account is a separate `channels.instances` entry with its own note,
@@ -179,11 +205,11 @@ others' history. Use different conversations when isolation is required. See
 
 | Area                                 | Status                        | Where it stands                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| WeChat / Feishu / Telegram adapters  | **IMPLEMENTED**               | Real server adapters in `packages/channels/src/{wechat,feishu,telegram}.ts`, hosted by the CLI/TUI session and `zetacode serve` from one runtime. The desktop shell and GUI settings page read/write the same `web.yml`.                                                                                                                                                 |
+| WeChat / Feishu / Telegram adapters  | **IMPLEMENTED**               | Real server adapters in `packages/channels/src/{wechat,feishu,telegram}.ts`, hosted by the CLI/TUI session and `zetacode serve` from one runtime. The desktop shell and GUI settings page read/write the same `web.yml`. Feishu and Telegram support outbound file delivery (`sendFile`); WeChat does not.                                                                                                                                                 |
 | Slack adapter                        | **IMPLEMENTED**               | Official Slack Web API + Socket Mode in `packages/channels/src/slack.ts`: DM/group/channel/thread, mention/reply gate, thread context + bounded channel history, attachments, discovery, bot membership, file upload, dedupe/own-bot filtering and reconnect; plus the OAuth v2 installed-app browser login (`channels login <id> --oauth`). See [Slack](#slack).                                         |
 | Slack hosted MCP binding             | **IMPLEMENTED (CONFIG + OAUTH)** | Hosted `https://mcp.slack.com/mcp` OAuth user-token configuration through the existing MCP config/`/mcp reauth`/`mcp_manage`/CLI surfaces, including explicit Slack endpoints and refresh. Agent tool surface only; it is not an inbound channel listener or IM entrance. See [Slack hosted MCP binding](#hosted-slack-mcp-binding-agent-assisted-not-a-channel-listener). |
-| Discord adapter                      | **IMPLEMENTED**               | Official Bot API (Gateway v10 + REST) in `packages/channels/src/discord.ts`: guild channels, threads and DMs, @mention/reply or plain `!` command trigger, bounded one-time history backfill, channel/thread labels, slash `/help` + `/status`, attachments, split at 2 000 chars, 429 handling, resume/reconnect.                                                                                                                                               |
-| QQ adapter (OneBot v11)              | **IMPLEMENTED CODE / OWNER-PAUSED (2026-11-12)** | Generic OneBot v11 client in `packages/channels/src/onebot.ts` is retained unchanged: forward or reverse WebSocket, Bearer token, group/private, images, `echo` correlation, reconnect and `get_status` health. **No bridge is bundled or auto-installed; there is no official QQ Bot API adapter and no live validation.** Not recommended or supported, and not a release asset; see [ADR-0035](../document/adr/0035-pause-qq-wecom-channels.md). |
+| Discord adapter                      | **IMPLEMENTED**               | Official Bot API (Gateway v10 + REST) in `packages/channels/src/discord.ts`: guild channels, threads and DMs, @mention/reply or plain `!` command trigger, bounded one-time history backfill, channel/thread labels, slash `/help` + `/status`, attachments, file upload, split at 2 000 chars, 429 handling, resume/reconnect.                                                                                                                                               |
+| QQ adapter (OneBot v11)              | **IMPLEMENTED CODE / OWNER-PAUSED (2026-11-12)** | Generic OneBot v11 client in `packages/channels/src/onebot.ts` is retained unchanged: forward or reverse WebSocket, Bearer token, group/private, images, base64 file segments, `echo` correlation, reconnect and `get_status` health. **No bridge is bundled or auto-installed; there is no official QQ Bot API adapter and no live validation.** Not recommended or supported, and not a release asset; see [ADR-0035](../document/adr/0035-pause-qq-wecom-channels.md). |
 | WeCom / 企业微信 adapter             | **NOT IMPLEMENTED / OWNER-PAUSED (2026-11-12)** | No WeCom adapter, callback, long connection, or webhook/group-robot support exists in the tree. Both WeCom interface families require IP/enterprise/developer/user-admission allowlists; Feishu is the existing enterprise channel. See [ADR-0035](../document/adr/0035-pause-qq-wecom-channels.md). |
 | TIM adapter                          | **PLANNED** — not implemented | No TIM/Tencent-IM adapter exists in the tree; the WeChat/Feishu/Telegram/Discord/QQ adapters are compiled in, but TIM has no code. |
 | Channel + chat → agent target        | **IMPLEMENTED**               | In `serve`, each channel+chat resolves to exactly one target: `!agent use` override, active bot session/project, persisted workspace binding, channel-default workspace, else the relay coordinator (the default-workspace bot). See [Remote Workspaces & IM Relay](./remote-workspaces.md).                                                                             |
@@ -427,9 +453,12 @@ event itself carries only `thread_id`.
 Outbound answers reply to the originating message with `im.message.reply`
 (`reply_in_thread: true` when the inbound belongs to a thread) and a `uuid`
 that is reused across retries; ordinary sends use `im.message.create` with its
-own dedupe `uuid`. All text/image message sends share a 5 QPS token bucket and
-retry rate-limit responses (`230020`, `99991400`, `99991401`, `11232`, HTTP
+own dedupe `uuid`. All text/image/file message sends share a 5 QPS token bucket
+and retry rate-limit responses (`230020`, `99991400`, `99991401`, `11232`, HTTP
 429) with exponential backoff or the platform's `x-ogw-ratelimit-reset` value.
+Generic outbound files upload through `im.file.create` (`file_type: "stream"`,
+30 MB platform limit) and send as a `msg_type: "file"` message with `file_key`;
+a caption follows as a text message.
 
 ### Application scopes
 
@@ -445,7 +474,7 @@ Configure only the receive scopes needed by the deployment:
 | Quoted/thread context | `im:message:readonly` or `im:message.history:readonly`; group history also needs `im:message.group_msg` |
 
 `im.message.create`/`im.message.reply` need one of `im:message`,
-`im:message:send_as_bot`, or `im:message:send`; image upload needs
+`im:message:send_as_bot`, or `im:message:send`; image and file upload need
 `im:resource` or `im:resource:upload`. Subscribe the **Receive messages**
 event under **Messenger**; without the matching subscription Feishu never
 pushes those messages. The bot's own `open_id` is resolved via
