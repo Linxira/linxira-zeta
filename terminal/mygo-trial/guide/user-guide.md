@@ -109,8 +109,7 @@ Open Settings with the gear button at the bottom of the right widget rail (`Ctrl
 | User Guide | `F1` | `F1` |
 ## Troubleshooting and known limits
 
-- **Windows shell prompt**: install Nushell or PowerShell 7+. Windows PowerShell 5.1 and `cmd.exe` are intentionally rejected.
-- **Linux window**: install GTK 4 and WebKitGTK 6.0 runtime packages. Zeta Terminal ships no Chromium.
+- **Windows shell prompt**: install Nushell or PowerShell 7+. Windows PowerShell 5.1 and `cmd.exe` are intentionally rejected. **Linux window**: install GTK 4 and WebKitGTK 6.0 runtime packages. Zeta Terminal ships no Chromium.
 - **Browser automation**: on Linux use an external Chromium/CDP browser; WebKitGTK automation is not available.
 - **Cwd shells**: shells without OSC 7 integration fall back to workspace/block cwd metadata; they do not invent a cwd.
 - **Resource limits**: hard CPU/memory caps are available only for local Linux (user systemd) and Windows (Job Object) terminals. macOS, SSH and WSL are read-only: the panel shows the reason and disables Apply. A Linux terminal that was started without a scope must be restarted once after saving a limit; the panel provides the restart action. These caps are operational limits, not a security sandbox.

@@ -109,8 +109,7 @@
 | 用户指南 | `F1` | `F1` |
 ## 故障排查与已知限制
 
-- **Windows Shell 提示**：请安装 Nushell 或 PowerShell 7+。Windows PowerShell 5.1 和 `cmd.exe` 会被明确拒绝。
-- **Linux 窗口**：安装 GTK 4 和 WebKitGTK 6.0 运行库。Zeta Terminal 不内置 Chromium。
+- **Windows Shell 提示**：请安装 Nushell 或 PowerShell 7+。Windows PowerShell 5.1 和 `cmd.exe` 会被明确拒绝。**Linux 窗口**：安装 GTK 4 和 WebKitGTK 6.0 运行库。Zeta Terminal 不内置 Chromium。
 - **浏览器自动化**：Linux 请使用外部 Chromium/CDP；WebKitGTK 不提供自动化能力。
 - **工作目录同步**：未集成 OSC 7 的 Shell 会回退到工作区/区块 cwd 元数据，不会猜测路径。
 - **资源限制**：硬性 CPU/内存上限仅适用于本地 Linux（用户 systemd）和 Windows（Job Object）终端。macOS、SSH 与 WSL 只读，面板显示原因并禁用应用。启动时没有 scope 的 Linux 终端在保存限制后需要重启一次；面板提供重启操作。这些上限是运行限制，不是安全沙箱。

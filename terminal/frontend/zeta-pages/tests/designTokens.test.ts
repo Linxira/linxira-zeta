@@ -223,10 +223,12 @@ describe("shared design tokens", () => {
 		expect(constant("FontLG")).toBe(16);
 		expect(constant("FontXL")).toBe(18);
 		expect(constant("Font2XL")).toBe(22);
-		// MyGo keeps its selectable terminal palette (Light+ / Dark+) in app_theme.go.
+		// MyGo uses the Tern/Geist-style chrome palette in app_theme.go.
 		const appTheme = readOutside("../../mygo-trial/native/theme/app_theme.go");
-		expect(appTheme).toContain('t.Background = s.Hex("#ffffff")');
-		expect(appTheme).toContain('t.Background = s.Hex("#1e1e1e")');
+		expect(appTheme).toContain('t.Background = s.Hex("#fbfbfa")');
+		expect(appTheme).toContain('t.Background = s.Hex("#0f0f12")');
+		expect(appTheme).toContain('t.Accent = s.Hex("#2f63f0")');
+		expect(appTheme).toContain('t.Accent = s.Hex("#2a5fe0")');
 	});
 
 	test("page stylesheets consume the shared tokens and do not redeclare the palette", () => {
