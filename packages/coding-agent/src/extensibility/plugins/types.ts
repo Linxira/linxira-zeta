@@ -41,6 +41,17 @@ export interface PluginManifest {
 	/** Command files (relative paths from package root) */
 	commands?: string[];
 
+	/**
+	 * Workspace directories where this plugin may activate, as absolute paths
+	 * or `~`-prefixed home-relative paths (ADR-0227). When absent or empty the
+	 * plugin is unrestricted. Relative entries are ignored with a warning; if
+	 * the field is present and no valid entry remains, the plugin is ineligible
+	 * everywhere rather than becoming unrestricted. Eligibility is computed
+	 * per session cwd and ANDed with configured/session enablement; it is a
+	 * load-scope convenience gate, not a security boundary.
+	 */
+	workspacePaths?: string[];
+
 	/** Feature definitions for selective installation */
 	features?: Record<string, PluginFeature>;
 

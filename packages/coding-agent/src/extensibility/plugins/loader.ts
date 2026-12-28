@@ -5,8 +5,10 @@
  * tools/hooks/extensions/commands based on manifest entries and enabled features.
  */
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import {
+	expandTilde,
 	getPluginCacheDir,
 	getPluginDataDir,
 	getPluginStateDir,
@@ -17,6 +19,7 @@ import {
 	isEnoent,
 	logger,
 	normalizePathForComparison,
+	pathIsWithinLexical,
 	PLUGINS_LOCKFILE_CANONICAL,
 } from "@linxiraos/pi-utils";
 import { getConfigDirPaths } from "../../config";
@@ -35,6 +38,7 @@ import {
 } from "./session-scope";
 import {
 	type InstalledPlugin,
+	type PluginManifest,
 	type PluginPackageJson,
 	type PluginRuntimeConfig,
 	type PluginStorage,
@@ -80,11 +84,14 @@ function enabledPluginsCacheKey(
 	// entry taken outside must not answer an inside read. `storageHome` is part
 	// of the key because each runtime gets distinct host-managed storage dirs.
 	// The live session scope id+revision is part of the key because session
-	// overrides and session-owned installs change the resolved set.
+	// overrides and session-owned installs change the resolved set. The
+	// resolved home is part of the key because `workspacePaths` expands `~`
+	// against it.
 	const panels = panelActivation().enabled ? "panels" : "no-panels";
 	const storage = storageHome === undefined ? "" : path.resolve(storageHome);
+	const resolvedHome = path.resolve(home ?? os.homedir());
 	const scopeKey = sessionPluginScopeCacheKey(scope);
-	return `${path.resolve(cwd)}\0${home === undefined ? "" : path.resolve(home)}\0${storage}\0${panels}\0${scopeKey}`;
+	return `${path.resolve(cwd)}\0${resolvedHome}\0${storage}\0${panels}\0${scopeKey}`;
 }
 
 function clearEnabledPluginsCache(): void {
@@ -144,20 +151,88 @@ function isUnreadableRoot(err: unknown): boolean {
 	return isEacces(err) || hasFsCode(err, "EPERM");
 }
 
+interface WorkspaceScope {
+	/** True when the manifest declares a non-empty `workspacePaths` gate. */
+	restricted: boolean;
+	/** Resolved absolute allowed directories (empty when restricted to nothing). */
+	allowedDirs: string[];
+}
+
+/**
+ * Resolve `manifest.workspacePaths` for `pluginName` (ADR-0227).
+ *
+ * Absent or empty means unrestricted. Entries must be absolute or `~`-prefixed
+ * home-relative paths; relative/malformed entries are ignored with a warning.
+ * When the field is present and no valid entry remains the plugin is
+ * restricted to nothing — it never falls back to unrestricted.
+ */
+function resolveWorkspaceScope(pluginName: string, manifest: PluginManifest, home: string): WorkspaceScope {
+	const raw = manifest.workspacePaths;
+	if (raw === undefined) return { restricted: false, allowedDirs: [] };
+	if (!Array.isArray(raw)) {
+		logger.warn("plugins: ignoring invalid workspacePaths declaration", {
+			plugin: pluginName,
+			value: raw,
+		});
+		return { restricted: true, allowedDirs: [] };
+	}
+	if (raw.length === 0) return { restricted: false, allowedDirs: [] };
+
+	const allowedDirs: string[] = [];
+	for (const entry of raw) {
+		if (typeof entry !== "string" || entry.trim() === "") {
+			logger.warn("plugins: ignoring invalid workspacePaths entry", {
+				plugin: pluginName,
+				entry,
+				reason: "expected a non-empty absolute or ~-prefixed path",
+			});
+			continue;
+		}
+		const expanded = expandTilde(entry, home);
+		if (!path.isAbsolute(expanded)) {
+			logger.warn("plugins: ignoring relative workspacePaths entry", {
+				plugin: pluginName,
+				entry,
+				reason: "workspacePaths entries must be absolute or start with ~",
+			});
+			continue;
+		}
+		allowedDirs.push(path.resolve(expanded));
+	}
+	return { restricted: true, allowedDirs };
+}
+
+/**
+ * Whether a plugin may activate in the session workspace `cwd`.
+ *
+ * Uses lexical path containment on resolved paths (path-segment boundary, not
+ * string prefix). Symlinks are deliberately not resolved: this is a
+ * convenience load-scope gate, not a security boundary.
+ */
+function isWorkspaceEligible(pluginName: string, manifest: PluginManifest, cwd: string, home: string): boolean {
+	const { restricted, allowedDirs } = resolveWorkspaceScope(pluginName, manifest, home);
+	if (!restricted) return true;
+	const resolvedCwd = path.resolve(cwd);
+	return allowedDirs.some(allowedDir => pathIsWithinLexical(allowedDir, resolvedCwd));
+}
+
 /**
  * Per-root enumeration of plugins from `<root>/node_modules`,
  * `<root>/package.json#dependencies`, and `<root>/zeta-plugins.lock.json#plugins`.
- * Honors `projectOverrides.disabled` and `projectOverrides.features`. Returns an
+ * Honors `projectOverrides.disabled` and `projectOverrides.features`, and gates
+ * `manifest.workspacePaths` against the session workspace `cwd`. Returns an
  * empty array when the root has no `node_modules` yet.
  */
 async function collectPluginsAtRoot(
 	root: string,
+	cwd: string,
 	projectOverrides: ProjectPluginOverrides,
 	scope: ScopedInstalledPlugin["scope"],
 	home?: string,
 	storageHome?: string,
 	sessionScope?: SessionPluginScope,
 ): Promise<ScopedInstalledPlugin[]> {
+	const workspaceHome = path.resolve(home ?? os.homedir());
 	const nodeModulesPath = path.join(root, "node_modules");
 	if (!fs.existsSync(nodeModulesPath)) return [];
 
@@ -286,7 +361,14 @@ async function collectPluginsAtRoot(
 		// project override list. A live session override then adjusts the
 		// resolved state without touching persisted state.
 		const baseEnabled = runtimeState?.enabled !== false && !(projectOverrides.disabled?.includes(name) ?? false);
-		const enabled = sessionScope ? sessionScope.getEnabled(sessionPluginKeys(name), baseEnabled) : baseEnabled;
+		const configuredEnabled = sessionScope
+			? sessionScope.getEnabled(sessionPluginKeys(name), baseEnabled)
+			: baseEnabled;
+		// Effective enablement = configured/session enablement AND workspace
+		// eligibility. Session overrides cannot bypass the workspace gate, and
+		// ineligible plugins are listed disabled rather than dropped so the
+		// inventory stays truthful for the current cwd.
+		const enabled = configuredEnabled && isWorkspaceEligible(name, manifest, cwd, workspaceHome);
 
 		// Resolve enabled features (project overrides take precedence)
 		const enabledFeatures = projectOverrides.features?.[name] ?? runtimeState?.enabledFeatures ?? null;
@@ -365,6 +447,9 @@ async function loadEnabledPlugins(
  * out. A project entry shadows a user entry with the same package name only
  * when the project copy is enabled, matching `MarketplaceManager`'s
  * `shadowedBy` rule: a disabled project install leaves the user copy active.
+ * Workspace-restricted plugins (`manifest.workspacePaths`) report the
+ * effective state for `cwd`, so an ineligible plugin appears with
+ * `enabled: false` without rewriting persisted state.
  */
 export async function listInstalledPlugins(
 	cwd: string,
@@ -375,7 +460,15 @@ export async function listInstalledPlugins(
 	const projectOverrides = await loadProjectOverrides(cwd);
 
 	const userRoot = getPluginsDir(home);
-	const userPlugins = await collectPluginsAtRoot(userRoot, projectOverrides, "user", home, storageHome, sessionScope);
+	const userPlugins = await collectPluginsAtRoot(
+		userRoot,
+		cwd,
+		projectOverrides,
+		"user",
+		home,
+		storageHome,
+		sessionScope,
+	);
 
 	let projectPlugins: ScopedInstalledPlugin[] = [];
 	const projectRegistryPath = await resolveActiveProjectRegistryPath(cwd);
@@ -384,6 +477,7 @@ export async function listInstalledPlugins(
 		if (normalizePathForComparison(projectRoot) !== normalizePathForComparison(userRoot)) {
 			projectPlugins = await collectPluginsAtRoot(
 				projectRoot,
+				cwd,
 				projectOverrides,
 				"project",
 				home,
