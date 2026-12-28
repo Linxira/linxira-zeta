@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { TempDir } from "@linxiraos/pi-utils";
+import { setLanguage } from "../src/i18n";
 import { resumeLeaseRefusal } from "../src/main";
 
 const SESSION_STORAGE_MODULE = path.join(import.meta.dir, "../src/session/session-storage.ts");
@@ -58,10 +59,16 @@ describe("startup resume lease preflight", () => {
 				noSession: false,
 			});
 			expect(refusal).toContain("running in another zetacode process");
+			setLanguage("zh");
+			expect(
+				resumeLeaseRefusal(manager, { resume: sessionId, continue: false, fork: undefined, noSession: false }),
+			).toContain("正在另一个 zetacode 进程中运行");
+			setLanguage("en");
 			expect(
 				resumeLeaseRefusal(manager, { resume: undefined, continue: false, fork: "all", noSession: false }),
 			).toBeUndefined();
 		} finally {
+			setLanguage("en");
 			owner.stdin.end();
 			await owner.exited;
 		}

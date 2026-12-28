@@ -58,11 +58,17 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/im-file-send` | feat | Channel file sending through channel_send/runtime/adapters；worktree `temp/im-file-send`（进行中） | ChannelFileSend | 2026-12-28 | 合入 main 后删 |
 | `feat/im-profile-admission` | feat | Enforce IM agent profile tool policy/persona/presets；worktree `temp/im-profile-admission`（进行中） | ImProfileAdmission | 2026-12-28 | 合入 main 后删 |
 | `feat/terminal-pdf-viewer` | feat | Zeta Terminal native in-app PDF preview (embedded PDF.js viewer)；worktree `temp/terminal-pdf`；已整合到 main 工作树（未提交，待验证后回收） | TerminalPdfViewer | 2026-12-28 | 合入 main 后删 |
+| `feat/main-agent-delegation` | feat | ADR-0226 task-level `delegate_main` + user-authorized mode commands；worktree `temp/main-delegation`（已合入 main，merge `167b6966a97`，待回收） | MainDelegation | 2026-12-28 | 合入 main 后删 |
+| `feat/plugin-workspace-scope` | feat | ADR-0227 manifest `zeta.workspacePaths` workspace-scoped plugin activation；worktree `temp/plugin-workspace-scope`（已合入 main，merge `1c8f8ec3db8`，待回收） | PluginWorkspaceScope | 2026-12-28 | 合入 main 后删 |
 | `feat/terminal-ssh-connections` | feat | Zeta Terminal direct SSH connection profile UI over existing Wave backend；worktree `temp/terminal-ssh`；已整合到 main 工作树（未提交，待验证后回收） | TerminalSshConnections | 2026-12-28 | 合入 main 后删 |
 | `feat/terminal-lkb-view` | feat | Zeta Terminal read-only LKB knowledge-base view；worktree `temp/terminal-lkb`；已整合到 main 工作树（未提交，待验证后回收） | TerminalLkbView | 2026-12-28 | 合入 main 后删 |
 | `feat/terminal-native-sqlite` | feat | Zeta Terminal embedded read-only SQLite engine for Database view；worktree `temp/terminal-db`；已整合到 main 工作树（未提交，待验证后回收） | TerminalNativeSqlite | 2026-12-28 | 合入 main 后删 |
 | `feat/terminal-notes-preview` | feat | Zeta Terminal Notes Markdown edit/preview toggle；worktree `temp/terminal-notes`；已整合到 main 工作树（未提交，待验证后回收） | TerminalNotesPreview | 2026-12-28 | 合入 main 后删 |
 | `feat/terminal-font-settings` | feat | Zeta Terminal native font/cursor display settings；worktree `temp/terminal-font`；已整合到 main 工作树（未提交，待验证后回收） | TerminalFontSettings | 2026-12-28 | 合入 main 后删 |
+| `feat/terminal-linxira-bootstrap` | feat | Zeta Terminal Linux/Linxira OS detection + first-run npm tool provisioning/autostart；worktree `temp/terminal-linxira-bootstrap` | TerminalLinxiraBootstrap | 2026-12-28 | 合入 main 后删 |
+| `fix/agent-ask-target-and-receipts` | fix | `ask_session` cwd selectors skip empty sessions + explicit delivery receipt outcomes；worktree `temp/agent-ask-fixes` | AgentAskFixes | 2026-12-28 | 合入 main 后删 |
+| `docs/plugin-shape-disambiguation` | docs | Clarify plugin shapes vs layers, root plugin.json overload, marketplace source/default catalog docs；worktree `temp/plugin-docs-shape` | PluginDocsShape | 2026-12-28 | 合入 main 后删 |
+| `feat/terminal-html-preview` | feat | MyGo native rendered HTML preview via untrusted WebView LoadFile (no server/temp file)；worktree `temp/terminal-html-preview` | TerminalHtmlPreview | 2026-12-28 | 合入 main 后删 |
 
 
 

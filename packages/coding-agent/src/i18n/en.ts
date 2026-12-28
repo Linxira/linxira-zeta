@@ -599,6 +599,8 @@ export const en = {
 	ssStatusRunning: "running",
 	ssStopAction: "stop",
 	ssStopUnavailable: "This session is running in another Zeta process; close it there first.",
+	sessionLeaseRefusalFmt: sessionId =>
+		`Session ${sessionId} is running in another zetacode process. Start/wait for the Zeta host and attach (--attach-session), or fork the conversation.`,
 	ssNoSessionsFound: "  No sessions found",
 	ssJustNow: "just now",
 	ssMinuteAgoFmt: "%s minute%s ago",

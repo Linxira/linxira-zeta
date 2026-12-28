@@ -3,7 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-12-18
 - **Deciders:** Zeta owner (decision recorded 2026-12-18)
-- **Links:** [ADR-0162](0162-release-order-clean-main-mygo-team-tsp.md), [ADR-0160](0160-terminal-native-go-ui.md), [ADR-0124](0124-terminal-1-5-25-mygo-host.md), [Terminal release workflow](../../.github/workflows/terminal-release.yml), [Terminal packager](../../scripts/package-terminal-mygo.ts), [release process](../release.md)
+- **Amendment:** [ADR-0228](0228-activate-terminal-1-5-45-release.md) (2026-12-28) activates the `zeta-terminal-v1.5.45` component release for the owner-directed Linux image; the general dormant-line default below remains otherwise unchanged.
+- **Links:** [0162](0162-release-order-clean-main-mygo-team-tsp.md), [0160](0160-terminal-native-go-ui.md), [0124](0124-terminal-1-5-25-mygo-host.md), [Terminal release workflow](../../.github/workflows/terminal-release.yml), [Terminal packager](../../scripts/package-terminal-mygo.ts), [release process](../release.md)
 
 ## Context
 

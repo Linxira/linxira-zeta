@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Added
+
+- `channel_send` supports local file attachments with optional captions on QQ/OneBot, Telegram, Feishu, Discord, and Slack; WeChat rejects files explicitly.
+- IM agent profiles now enforce their declared tool presets, allowlists, persona, and approval-mode overlays at session creation while keeping `tools.disabled` absolute.
+
 ## [1.5.44] - 2026-12-27
 
 - No user-visible changes.

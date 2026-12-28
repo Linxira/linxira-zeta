@@ -10,10 +10,36 @@
 > Upstream is read-only reference only; later manual intake is recorded in
 > [`upstream-manual-implementations.md`](./upstream-manual-implementations.md)
 > ([ADR-0115](adr/0115-upstream-reference-manual-implementation.md)).
-> **Current line:** 1.5.x. Latest published Zeta: **1.5.43**; npm 1.5.43 is
-> deferred by the owner. Next: **1.5.44**, Zeta + Zeta Terminal in one batch.
+> **Current line:** 1.5.x. Latest published Zeta: **1.5.44**; npm 1.5.44 is
+> published. Next: **1.5.45**, with Zeta + Zeta Terminal 1.5.45 releasing in
+> one owner-directed batch (ADR-0228); post-release Terminal TSP/notification
+> polish continues separately.
 
-## Current execution plan (updated 2026-12-27 — 1.5.44)
+## Current execution plan (updated 2026-12-28 — main-agent delegation + Linxira/Terminal)
+
+The owner accepted the 2026-12-28 batch plan: task-level main-agent
+delegation first, explicit user-authorized mode commands, then long-term
+worker relationships and main-created group chats. Keep the existing 1.5.44
+invariants: no 2.0 work, no second runtime/scheduler, Linux first-class,
+Windows second-class, no visible browser/GUI, and do not replace the user's
+local binaries. ADR-0226 records the bounded-assignment/control boundary.
+
+| Batch | Near-term status | Work |
+| --- | --- | --- |
+| **0. Current-batch closeout** | `TerminalHtmlPreview` (`5fd77d36a99`), `AgentAskFixes` (`f39b5536fed`), `TerminalLinxiraBootstrap` (`6bae3fbf829`), `MainDelegation` (`ab2f7516019`), and `PluginWorkspaceScope` (`d1bb8fa96dd`) are integrated on main; `PluginDocsShape` edits remain uncommitted | Finish `PluginDocsShape` and `zeta-plugins` docs + `linxira-system` skeleton review. Keep each slice's focused tests and branch-registry row. |
+| **1. Linxira/Terminal system loop** | Workspace-scoped plugin activation integrated (`d1bb8fa96dd`, focused tests 25 pass); Terminal bootstrap integrated (`6bae3fbf829`); remaining Batch 1 slices pending | Finish `linxira-system` skills/pages/capabilities; workspace-scoped plugin activation via optional `zeta.workspacePaths` for only `~/Linxira/system` and `~/Linxira/debug` is integrated (no new scope/registry, no fake allowlist); Terminal first-run provisioning core is integrated (confirm/progress/rollback, registry resolution); still need quick buttons + Resume rail, plugin install hookup, read-only Crash Watch event notification channel with confirm-before-`linxira-crash investigate`, and `/usr/bin/zetacode` wrapper ownership decision. |
+| **2. Task-level main delegation (P0)** | Integrated on main (`ab2f7516019`, ADR-0226); combined focused tests 44 pass / 0 fail across 5 files | `delegate_main` bounded assignment and `control_main` user-authorized Vibe/Team/exit commands landed with docs/tests. Keep `mode` tool restrictions and `agent://` artifact semantics unchanged; two-process MeshNode path is implemented but still needs a live two-process E2E check. |
+| **3. Long-term worker model** | Design decision pending; not part of this ADR | Decide true subagent (existing `task`/Vibe worker contract, unchanged `agent://`) vs managed main (independent main + explicit revocable supervisor binding). Any persistent reporting line needs its own ADR and explicit ADR-0112 exception. Team/Rooms use IRC/room log; no duplicate delivery. |
+| **4. Main-created group chats** | Later | Reuse Rooms/Team room infrastructure so a main can create/invite peers to a group chat, manage membership/rounds/replies, and keep one room log. No second transport/store/scheduler, no authority transfer, no automatic cross-room forwarding. |
+
+Near-term acceptance for Batch 2: focused tests for cross-main assignment
+result/artifact correlation, async completion/cancel/timeout, busy/offline and
+loop prevention, user-authorized Vibe/Team/exit commands and denial paths, and
+an unchanged traditional `task`/`agent://` path. Batch 1 acceptance remains the
+existing Terminal/Linxira checks; nothing in Batch 2 changes the 1.5.44
+external-agent or release-scope gates.
+
+## 1.5.44 execution plan (updated 2026-12-27 — 1.5.44)
 
 The 1.5.44 batch has seven slices. Do not start 2.0 work or add a second
 runtime/scheduler. Linux is first-class, Windows second-class; no visible

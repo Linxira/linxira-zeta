@@ -142,13 +142,15 @@ Historical 1.5.10 readiness notes are archived in [`release-archive.md`](./relea
   reserved for explicit manual owner confirmation, and no component script may
   select it automatically. The migration matrix is
   [historical cutover record](./release-lines.md).
-  **Terminal release hold (ADR-0163, 2026-12-18):** the
-  `zeta-terminal-vX.Y.Z` line stays prepared but dormant until the Zeta Code
-  2.0 release decision. Do not create Terminal release tags, dispatch
+  **Terminal release hold (ADR-0163, 2026-12-18; amended by ADR-0228, 2026-12-28):** the
+  `zeta-terminal-vX.Y.Z` line stays prepared and dormant by default until the
+  Zeta Code 2.0 release decision, except for the owner-directed
+  `zeta-terminal-v1.5.45` component release required for the next Linux image
+  (ADR-0228). Do not create Terminal release tags, dispatch
   `terminal-release.yml` to publish, attach Terminal assets to a Zetacode
-  release, or invoke the Terminal `notify-packages` handoff before then;
-  non-publishing P2–P6 validation may continue. Existing published Terminal
-  releases remain immutable.
+  release, or invoke the Terminal `notify-packages` handoff outside an
+  owner-directed release; non-publishing P2–P6 validation may continue.
+  Existing published Terminal releases remain immutable.
   **Clean-branch pre-1.6.0 gate (ADR-0161/ADR-0162):** before tagging 1.6.0,
   rebuild `main` as owner-only release history, archive the predecessor history
   on `archive/upstream-pre-2.0`, keep old tags/releases immutable, and land

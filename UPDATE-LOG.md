@@ -2,6 +2,17 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.45
+
+- 任务级主代理委派（ADR-0226）：新增 `delegate_main` 与用户授权的 `control_main`；支持同步/异步关联结果、结构化字段与 artifact 引用、超时/取消/忙/离线拒绝、委派链防循环，以及经目标自身 mode controller 执行的 Vibe/Team/退出命令与审计；传统 `task`/`agent://` 工件与普通 `mode` 限制保持不变。
+- workspace 作用域插件（ADR-0227）：插件 manifest 可声明 `zeta.workspacePaths`（绝对路径或 `~` 开头），只在允许的工作区目录生效；session override 不能绕过，持久化状态不改写。
+- Team 子房间与有序轮次（ADR-0222）：支持 subrooms、串行模拟轮次、大房间切换与模型选角；Team UI/agent 链接与底部 HUD 布局同步修正。
+- Personal Harness 与 IM 实用化（ADR-0221）：新增 `/roleplay`（别名 `/rp`）；`channel_send` 支持 QQ/OneBot、Telegram、Feishu、Discord、Slack 本地文件发送；IM Agent Profile 的工具预设/白名单/人设/approvalMode 在会话创建时生效；默认工作区新初始化林曦冉（Linxira）标准人设。
+- Zeta Terminal 原生基础（ADR-0223/ADR-0224）：内嵌 PDF.js 预览、只读嵌入式 SQLite Database、直连 SSH 配置、只读 LKB 知识库、Notes 实时 Markdown 预览、系统 WebView 原生 HTML 预览；Nushell OSC 133 滚动与字体/光标设置修复。
+- Linxira OS 首启与自启：检测 Linxira OS、只读查询 `linxira-config` npm 镜像、用户级首启 provisioning（确认/进度/回滚/失败标记）与一次性登录自启（保留显式 opt-out）。
+- 跨会话提问修复：`ask_session` 跳过空会话并返回准确回执；会话锁拒绝提示支持中英文；活动 Team 工作区面板格式修正。
+- Zeta Terminal 1.5.45 独立组件发布（ADR-0228）：按 owner 指示激活 `zeta-terminal-v1.5.45` 发布线，Linux x64 / Windows x64 薄 host-only 包与 ACP/版本管理/原生基础一并发布；后续 TSP 显示、更新通知与提示音继续在下一批打磨。
+
 ### Zeta 1.5.44
 
 - Personal Harness 表面（ADR-0216）：`/chat` 聊天盒（通用对话提示词，工具白名单 `web_search`/`read`/可选 `present`），`/role`/`/persona` 回放 `PERSONA.md` 或只读复用 Team persona，`/bind <repo>` 显式绑定仓库回到 Coding Agent；不新增 ModeId 或存储。

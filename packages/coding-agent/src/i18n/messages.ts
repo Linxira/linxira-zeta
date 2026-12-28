@@ -638,6 +638,7 @@ export interface Messages {
 	ssStatusRunning: string; // running
 	ssStopAction: string; // stop
 	ssStopUnavailable: string; // error shown when another process owns the running session
+	sessionLeaseRefusalFmt: (sessionId: string) => string; // Session <id> is running in another zetacode process; attach or fork
 	ssNoSessionsFound: string; //   No sessions found
 	ssJustNow: string; // just now
 	ssMinuteAgoFmt: string; // %s minute%s ago

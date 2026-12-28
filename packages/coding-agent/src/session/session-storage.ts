@@ -17,6 +17,7 @@ import { peekFileEnds } from "@linxiraos/pi-utils/peek-file";
 import { isPidAlive } from "@linxiraos/pi-utils/pid";
 import { Snowflake } from "@linxiraos/pi-utils/snowflake";
 import { toError } from "@linxiraos/pi-utils/type-guards";
+import { M } from "../i18n";
 import { readSessionHeaderIdSync } from "./session-header-id";
 import { SESSION_TITLE_SLOT_BYTES } from "./session-entries";
 import {
@@ -733,7 +734,7 @@ export function localResumeLeaseRefusal(
 		release();
 		return undefined;
 	}
-	return `Session ${sessionId} is running in another zetacode process. Start/wait for the Zeta host and attach (--attach-session), or fork the conversation.`;
+	return M.sessionLeaseRefusalFmt(sessionId);
 }
 
 /** Session ids whose lease is held, and those whose lease could not be probed; the rest are free. */

@@ -601,6 +601,8 @@ export const zh = {
 	ssStatusRunning: "运行中",
 	ssStopAction: "停止",
 	ssStopUnavailable: "该会话正在另一个 Zeta 进程中运行，请先在那里关闭。",
+	sessionLeaseRefusalFmt: sessionId =>
+		`会话 ${sessionId} 正在另一个 zetacode 进程中运行。请先启动/等待 Zeta host 并使用 --attach-session 附加，或分叉该对话。`,
 	ssNoSessionsFound: "  未找到会话",
 	ssJustNow: "刚刚",
 	ssMinuteAgoFmt: "%s 分钟前",

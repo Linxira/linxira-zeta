@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Team subrooms, ordered rounds, and the big-room switch render in the Team UI; agent links open the focused subagent directly, and the stacked bottom HUD/welcome hero keep their layout.
+
 ## [1.5.44] - 2026-12-27
 
 - Fullscreen transcript pointer and wheel mapping account for fixed header rows; TSP `rate` units normalize with a single `/s`; SIXEL/iTerm2 images keep their restoration sequence beside the side rail.
