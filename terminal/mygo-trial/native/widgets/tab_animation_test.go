@@ -64,7 +64,7 @@ func TestTabAnimationHoverAndActiveTargets(t *testing.T) {
 	if work.bg.Target() != theme.TabActiveBg {
 		t.Fatalf("active background target = %v, want the active fill", work.bg.Target())
 	}
-	if work.border.Target() != s.Palette.Accent {
+	if work.border.Target() != theme.AccentMark {
 		t.Fatalf("active border target = %v, want the accent", work.border.Target())
 	}
 	if other.bg.Target() != s.Transparent {
@@ -111,7 +111,7 @@ func TestTabAnimationHoverAndActiveTargets(t *testing.T) {
 	if other.bg.Target() != theme.TabActiveBg {
 		t.Fatalf("new background target = %v, want the active fill", other.bg.Target())
 	}
-	if other.border.Target() != s.Palette.Accent {
+	if other.border.Target() != theme.AccentMark {
 		t.Fatalf("new border target = %v, want the accent", other.border.Target())
 	}
 	if other.bg.Peek() == other.bg.Target() {
@@ -121,7 +121,7 @@ func TestTabAnimationHoverAndActiveTargets(t *testing.T) {
 	if got := other.bg.Peek(); got != theme.TabActiveBg {
 		t.Fatalf("resting background = %v, want the active fill", got)
 	}
-	if got := other.border.Peek(); got != s.Palette.Accent {
+	if got := other.border.Peek(); got != theme.AccentMark {
 		t.Fatalf("resting border = %v, want the accent", got)
 	}
 	if got := work.bg.Peek(); got != s.Transparent {
@@ -230,7 +230,7 @@ func TestTabAnimationReduceMotionLandsAtOnce(t *testing.T) {
 	if got := other.bg.Peek(); got != theme.TabActiveBg {
 		t.Fatalf("reduced-motion selection = %v, want the active fill", got)
 	}
-	if got := other.border.Peek(); got != s.Palette.Accent {
+	if got := other.border.Peek(); got != theme.AccentMark {
 		t.Fatalf("reduced-motion border = %v, want the accent", got)
 	}
 }

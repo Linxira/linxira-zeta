@@ -32,7 +32,7 @@ var (
 	)
 	tabActiveStyle = s.Of(
 		tabBaseStyle, s.Background(theme.TabActiveBg), s.TextColor(s.Palette.Text),
-		s.BorderWidth(0, 0, theme.ActiveLine, 0), s.BorderColor(s.Palette.Accent),
+		s.BorderWidth(0, 0, theme.ActiveLine, 0), s.BorderColor(theme.AccentMark),
 	)
 	bigTabBaseStyle = s.Of(
 		s.Height(theme.BigTabHeight), s.Direction(s.Horizontal), s.Align(s.Center),
@@ -45,7 +45,7 @@ var (
 	)
 	bigTabActiveStyle = s.Of(
 		bigTabBaseStyle, s.Background(theme.TabActiveBg), s.TextColor(s.Palette.Text),
-		s.BorderColor(s.Palette.Accent),
+		s.BorderColor(theme.AccentMark),
 	)
 	smallTabBaseStyle = s.Of(
 		s.Height(theme.SmallTabHeight), s.Direction(s.Horizontal), s.Align(s.Center),
@@ -93,7 +93,7 @@ var (
 	)
 	railButtonActiveStyle = s.Of(
 		railButtonBaseStyle,
-		s.Background(theme.RowActiveBg), s.TextColor(s.Palette.Accent),
+		s.Background(theme.RowActiveBg), s.TextColor(theme.AccentInk),
 	)
 
 	tabCloseStyle = s.Of(
@@ -223,7 +223,7 @@ func RailButton(icon *ui.SVG, label, accessibleLabel string, active bool, onClic
 // PrimaryButton is the shared primary action button.
 func PrimaryButton(label string, onClick func()) ui.Element {
 	return ui.PrimaryButton(label).
-		Style(s.Height(theme.ControlSM), s.Padding(0, theme.SpaceSM),
+		Style(s.Height(theme.ControlMD), s.Padding(0, theme.SpaceMD),
 			s.FontSize(theme.FontSM), s.Radius(theme.RadiusSM)).
 		OnClick(onClick)
 }
@@ -369,7 +369,7 @@ func TabFrom(spec TabSpec) ui.Element {
 			if spec.Icon != nil {
 				color := s.Palette.TextMuted
 				if spec.Active {
-					color = s.Palette.Accent
+					color = theme.AccentInk
 				}
 				iconSize := float32(theme.IconSM)
 				if spec.Variant == TabSmall {
@@ -446,7 +446,7 @@ func SectionLabel(text string) ui.Element {
 func StatusBadge(text string, tone theme.Tone) ui.Element {
 	return ui.Row().Style(s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceTiny),
-		s.Padding(1, theme.SpaceSM), s.Radius(theme.RadiusPill),
+		s.Padding(1, theme.SpaceSM), s.Radius(theme.RadiusSM),
 		s.Background(theme.ToneSoftBg(tone)), s.TextColor(theme.ToneText(tone)),
 		s.BorderWidth(theme.Hairline), s.BorderColor(theme.ToneBorder(tone)),
 		s.FontSize(theme.FontXS), s.FontWeight(s.Medium),

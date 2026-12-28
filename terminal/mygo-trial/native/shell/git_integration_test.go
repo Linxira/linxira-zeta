@@ -84,7 +84,10 @@ func TestNativeShellGitDockReusesRenderers(t *testing.T) {
 		},
 		LastCommit: "abc123 Initial",
 	})
-	app.gitBranches.Set([]gitops.Branch{{Name: "main", Current: true, Subject: "Initial"}})
+	app.gitBranches.Set([]gitops.Branch{
+		{Name: "main", Current: true, Subject: "chore: bump version to 1.5.44"},
+		{Name: "feat/answer-tui-pin", Subject: "feat(ui): restore live token-rate surfaces and composerTokenRate"},
+	})
 	app.gitLog.Set([]gitops.Commit{{OID: "abc123", Short: "abc123", Subject: "Initial commit", Author: "Ada", Date: "2026-12-22"}})
 	app.gitDiff.Set("diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-old\n+new\n")
 	app.gitSelectedCommit.Set("abc123")
@@ -102,10 +105,28 @@ func TestNativeShellGitDockReusesRenderers(t *testing.T) {
 	app.gitPaneTab.Set("branches")
 	app.gitBranchFilter.Set("")
 	tt = ui.NewTester(app.View, 1400, 860)
-	for _, want := range []string{"main", "current", "Initial"} {
+	for _, want := range []string{"main", "current", "chore: bump version to 1.5.44", "feat/answer-tui-pin"} {
 		if !tt.HasText(want) {
 			t.Fatalf("git branches dock missing %q; texts=%v", want, tt.Texts())
 		}
+	}
+	nameRect, ok := tt.Find("main")
+	if !ok {
+		t.Fatal("git branches dock missing main row rect")
+	}
+	subjectRect, ok := tt.Find("chore: bump version to 1.5.44")
+	if !ok {
+		t.Fatal("git branches dock missing main subject rect")
+	}
+	nextRect, ok := tt.Find("feat/answer-tui-pin")
+	if !ok {
+		t.Fatal("git branches dock missing second branch rect")
+	}
+	if subjectRect.Y < nameRect.Y+nameRect.H {
+		t.Fatalf("branch subject overlaps its name: name=%+v subject=%+v", nameRect, subjectRect)
+	}
+	if nextRect.Y < subjectRect.Y+subjectRect.H {
+		t.Fatalf("branch rows overlap: subject=%+v next=%+v", subjectRect, nextRect)
 	}
 	tt.Close()
 

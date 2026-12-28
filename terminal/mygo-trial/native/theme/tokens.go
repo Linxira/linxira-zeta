@@ -71,8 +71,8 @@ const (
 	ToolbarHeight    = 32
 	PaneBarHeight    = 30
 	BottomBarHeight  = 48
-	RightRailWidth   = 48
-	RailButtonWidth  = 44
+	RightRailWidth   = 64
+	RailButtonWidth  = 60
 	RailButtonHeight = 46
 	RailFontSize     = 10
 	SidebarWidth     = 220
@@ -87,50 +87,62 @@ const (
 
 // Adaptive semantic colors beyond MyGo's base palette. Every pair is made
 // once here; packages select a Tone or a named color instead of writing hex
-// values inline. Light values follow VS Code Light+ diffs and status colors;
-// dark values follow Dark+.
+// values inline. The chrome palette and hairlines follow Tern's Geist design
+// tokens (MIT; values adapted, no Tern code vendored), so Terminal's native
+// shell, TSP surfaces and settings share the same quiet neutral ladder.
 var (
-	// Chrome layers. The editor canvas is Palette.Background; sidebar and
-	// toolbars use SidebarBg/ToolbarBg, cards and dialogs lift onto CardBg /
-	// OverlayBg, and inset surfaces (code blocks, badges, list wells) use
-	// InsetBg. Adaptive LightDark pairs keep both appearances coherent.
-	SidebarBg    = s.LightDark(s.Hex("#f3f3f3"), s.Hex("#252526"))
-	ToolbarBg    = s.LightDark(s.Hex("#f3f3f3"), s.Hex("#252526"))
-	PanelBg      = s.LightDark(s.Hex("#f8f8f8"), s.Hex("#202020"))
-	CardBg       = s.LightDark(s.Hex("#ffffff"), s.Hex("#252526"))
-	OverlayBg    = s.LightDark(s.Hex("#ffffff"), s.Hex("#252526"))
-	InsetBg      = s.LightDark(s.Hex("#f6f6f6"), s.Hex("#2a2a2a"))
-	RowActiveBg  = s.LightDark(s.Hex("#e7edf5"), s.Hex("#37373d"))
-	TabActiveBg  = s.LightDark(s.Hex("#ffffff"), s.Hex("#1e1e1e"))
-	BorderSubtle = s.LightDark(s.Hex("#ececec"), s.Hex("#333333"))
-	ShadowColor  = s.LightDark(s.RGBA(0, 0, 0, 0.16), s.RGBA(0, 0, 0, 0.48))
+	// Chrome layers. The opaque ladder is Tern's bg-1..bg-6: sunken fields,
+	// page/sidebar/toolbar, pane, card, raised card and overlay. Hairlines are
+	// Tern's l1/l2/l3 ink washes, never a solid gray border.
+	SidebarBg    = s.LightDark(s.Hex("#efefec"), s.Hex("#09090b"))                    // bg-2
+	ToolbarBg    = s.LightDark(s.Hex("#efefec"), s.Hex("#09090b"))                    // bg-2
+	PanelBg      = s.LightDark(s.Hex("#fbfbfa"), s.Hex("#0f0f12"))                    // bg-3
+	CardBg       = s.LightDark(s.Hex("#f6f6f5"), s.Hex("#17171a"))                    // bg-4
+	OverlayBg    = s.LightDark(s.Hex("#f5f5f4"), s.Hex("#232326"))                    // bg-6
+	InsetBg      = s.LightDark(s.Hex("#ededeb"), s.Hex("#070709"))                    // bg-1
+	RowActiveBg  = s.LightDark(s.RGBA(24, 26, 44, 0.10), s.RGBA(255, 255, 255, 0.10)) // fill-3
+	TabActiveBg  = s.LightDark(s.Hex("#fbfbfa"), s.Hex("#0f0f12"))                    // bg-3
+	BorderSubtle = s.LightDark(s.RGBA(24, 26, 44, 0.06), s.RGBA(255, 255, 255, 0.07)) // l1
+	ShadowColor  = s.LightDark(s.RGBA(0, 0, 0, 0.12), s.RGBA(0, 0, 0, 0.55))
 
-	SmallTabActiveBg   = s.LightDark(s.Hex("#dbeafe"), s.Hex("#1e3a54"))
-	SmallTabActiveText = s.LightDark(s.Hex("#0b5cab"), s.Hex("#8ec8ff"))
+	// Accent roles mirror Tern's split between a bright mark for rings and
+	// borders, a readable ink for text/icons and a contrast-safe fill for
+	// white text on primary controls.
+	AccentMark        = s.LightDark(s.Hex("#3d6fff"), s.Hex("#5a8cff"))
+	AccentInk         = s.LightDark(s.Hex("#2448c4"), s.Hex("#9dbcff"))
+	AccentFill        = s.LightDark(s.Hex("#2f63f0"), s.Hex("#2a5fe0"))
+	AccentFillHover   = s.LightDark(s.Hex("#2957d3"), s.Hex("#3f6fe5"))
+	AccentFillPressed = s.LightDark(s.Hex("#224bc2"), s.Hex("#557fe9"))
+	AccentTint        = s.LightDark(s.RGBA(61, 111, 255, 0.10), s.RGBA(90, 140, 255, 0.12))
+	AccentTintStrong  = s.LightDark(s.RGBA(61, 111, 255, 0.16), s.RGBA(90, 140, 255, 0.20))
+	DangerFill        = s.LightDark(s.Hex("#bf3038"), s.Hex("#b52c35"))
 
-	ColorInfo    = s.LightDark(s.Hex("#005fb8"), s.Hex("#3794ff"))
-	ColorPending = s.LightDark(s.Hex("#8250df"), s.Hex("#c586c0"))
-	ColorUser    = s.LightDark(s.Hex("#1f4f9c"), s.Hex("#9cdcfe"))
+	SmallTabActiveBg   = AccentTintStrong
+	SmallTabActiveText = AccentInk
 
-	BgInfo    = s.LightDark(s.Hex("#e8f2ff"), s.Hex("#16283a"))
-	BgSuccess = s.LightDark(s.Hex("#e6ffec"), s.Hex("#12261e"))
-	BgWarning = s.LightDark(s.Hex("#fff8c5"), s.Hex("#2d2a12"))
-	BgError   = s.LightDark(s.Hex("#ffebe9"), s.Hex("#2d1517"))
-	BgPending = s.LightDark(s.Hex("#f3efff"), s.Hex("#241b2f"))
-	BgUser    = s.LightDark(s.Hex("#eef4ff"), s.Hex("#1a2333"))
+	ColorInfo    = AccentInk
+	ColorPending = s.LightDark(s.Hex("#7540bd"), s.Hex("#a86af4"))
+	ColorUser    = s.LightDark(s.Hex("#a63a1d"), s.Hex("#ff9a73"))
 
-	BgAdd   = s.LightDark(s.Hex("#e6ffec"), s.Hex("#12261e"))
-	TextAdd = s.LightDark(s.Hex("#1a7f37"), s.Hex("#7ee787"))
-	BgDel   = s.LightDark(s.Hex("#ffebe9"), s.Hex("#2d1517"))
-	TextDel = s.LightDark(s.Hex("#cd3131"), s.Hex("#ffa198"))
+	BgInfo    = AccentTint
+	BgSuccess = s.LightDark(s.RGBA(47, 174, 116, 0.10), s.RGBA(62, 207, 142, 0.12))
+	BgWarning = s.LightDark(s.RGBA(217, 138, 11, 0.10), s.RGBA(245, 165, 36, 0.12))
+	BgError   = s.LightDark(s.RGBA(229, 72, 77, 0.10), s.RGBA(255, 97, 102, 0.12))
+	BgPending = s.LightDark(s.RGBA(168, 106, 244, 0.10), s.RGBA(168, 106, 244, 0.12))
+	BgUser    = AccentTint
 
-	CodeBg     = s.LightDark(s.Hex("#f6f8fa"), s.Hex("#181818"))
-	CodeBorder = s.LightDark(s.Hex("#e5e5e5"), s.Hex("#333333"))
+	BgAdd   = s.LightDark(s.RGBA(47, 174, 116, 0.10), s.RGBA(62, 207, 142, 0.12))
+	TextAdd = s.LightDark(s.Hex("#15784b"), s.Hex("#3ecf8e"))
+	BgDel   = s.LightDark(s.RGBA(229, 72, 77, 0.10), s.RGBA(255, 97, 102, 0.12))
+	TextDel = s.LightDark(s.Hex("#c4262e"), s.Hex("#ff7b7f"))
 
-	// CardShadow and OverlayShadow add real depth to raised chrome without
-	// drifting from the neutral palette. They resolve through ShadowColor.
-	CardShadow    = s.BoxShadow{Y: 1, Blur: 4, Color: ShadowColor}
-	OverlayShadow = s.BoxShadow{Y: 8, Blur: 24, Color: ShadowColor}
+	CodeBg     = s.LightDark(s.Hex("#ededeb"), s.Hex("#070709"))
+	CodeBorder = s.LightDark(s.RGBA(24, 26, 44, 0.06), s.RGBA(255, 255, 255, 0.07))
+
+	// CardShadow and OverlayShadow keep Tern's light contact shadow under
+	// cards and a deeper drop under floating dialogs.
+	CardShadow    = s.BoxShadow{Y: 1, Blur: 2, Color: ShadowColor}
+	OverlayShadow = s.BoxShadow{Y: 10, Blur: 24, Color: ShadowColor}
 
 	// AnsiColors mirrors the classic VS Code integrated terminal defaults:
 	// Dark+ for the dark appearance and Light+ for the light appearance.
@@ -180,7 +192,7 @@ const (
 func ToneText(tone Tone) s.Color {
 	switch tone {
 	case ToneAccent:
-		return s.Palette.Accent
+		return AccentInk
 	case ToneInfo:
 		return ColorInfo
 	case ToneSuccess:
@@ -203,6 +215,8 @@ func ToneText(tone Tone) s.Color {
 // ToneSoftBg returns the subtle tinted background of a tone.
 func ToneSoftBg(tone Tone) s.Color {
 	switch tone {
+	case ToneAccent:
+		return AccentTint
 	case ToneInfo:
 		return BgInfo
 	case ToneSuccess:
@@ -224,7 +238,7 @@ func ToneSoftBg(tone Tone) s.Color {
 func ToneBorder(tone Tone) s.Color {
 	switch tone {
 	case ToneAccent:
-		return s.Palette.Accent
+		return AccentMark
 	case ToneInfo:
 		return ColorInfo
 	case ToneSuccess:

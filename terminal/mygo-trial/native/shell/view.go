@@ -47,7 +47,7 @@ var (
 		s.Height(theme.ControlMD), s.Padding(0, theme.SpaceXS),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceXS),
 		s.Background(s.Palette.SurfacePressed),
-		s.BorderWidth(0, 0, theme.ActiveLine, 0), s.BorderColor(s.Palette.Accent),
+		s.BorderWidth(0, 0, theme.ActiveLine, 0), s.BorderColor(theme.AccentMark),
 		s.Radius(theme.RadiusMD),
 	)
 	workspaceInputStyle = s.Of(
@@ -64,8 +64,8 @@ var (
 	)
 	windowCloseStyle = s.Of(
 		windowControlStyle,
-		s.Hover(s.Background(s.Palette.Danger), s.TextColor(s.Palette.AccentText)),
-		s.Pressed(s.Background(s.Palette.Danger), s.TextColor(s.Palette.AccentText)),
+		s.Hover(s.Background(theme.DangerFill), s.TextColor(s.Palette.AccentText)),
+		s.Pressed(s.Background(theme.DangerFill), s.TextColor(s.Palette.AccentText)),
 	)
 	macWindowControlStyle = s.Of(
 		s.Width(14), s.Height(14), s.Radius(7),
@@ -96,7 +96,7 @@ var (
 		s.Height(theme.ControlSM), s.Padding(0, theme.SpaceXS),
 		s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Background(s.Palette.SurfacePressed),
-		s.BorderWidth(0, 0, theme.ActiveLine, 0), s.BorderColor(s.Palette.Accent),
+		s.BorderWidth(0, 0, theme.ActiveLine, 0), s.BorderColor(theme.AccentMark),
 		s.Radius(theme.RadiusMD),
 	)
 	tabRenameInputStyle = s.Of(
@@ -156,7 +156,7 @@ var (
 		s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch),
 	)
 	paneFocusStyle = s.Of(
-		s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Accent),
+		s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Focus),
 	)
 	errorBodyStyle = s.Of(
 		s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.SpaceXL),
@@ -324,7 +324,7 @@ func (a *App) renderStudioStage() {
 		ui.Row().Style(studioStageHeaderStyle).Children(func() {
 			ui.Icon(widgets.Icons.Expand).Style(
 				s.Width(theme.IconSM), s.Height(theme.IconSM),
-				s.TextColor(s.Palette.Accent),
+				s.TextColor(theme.AccentInk),
 			)
 			ui.Text(a.t(i18n.LayoutStudioName)).Style(
 				s.FontSize(theme.FontSM), s.FontWeight(s.Semibold), s.SingleLine(true),
@@ -361,7 +361,7 @@ func (a *App) renderWorkspaceSwitcher() {
 		btn.Children(func() {
 			ui.Icon(widgets.Icons.Workspace).Style(
 				s.Width(theme.IconSM), s.Height(theme.IconSM),
-				s.TextColor(s.Palette.Accent),
+				s.TextColor(theme.AccentInk),
 			)
 			ui.Text(name).Style(workspaceNameStyle)
 			ui.Icon(widgets.Icons.ChevronDown).Style(
@@ -375,7 +375,7 @@ func (a *App) renderWorkspaceRenameRow() {
 	ui.Row().Style(workspaceRenameRowStyle).Children(func() {
 		ui.Icon(widgets.Icons.Workspace).Style(
 			s.Width(theme.IconSM), s.Height(theme.IconSM),
-			s.TextColor(s.Palette.Accent),
+			s.TextColor(theme.AccentInk),
 		)
 		ui.TextInput(a.workspaceRenameDraft).
 			OnSubmit(a.commitWorkspaceRename).
@@ -458,7 +458,7 @@ func (a *App) renderTabs() {
 					ui.Row().Style(tabRenameRowStyle).Children(func() {
 						ui.Icon(widgets.Icons.Terminal).Style(
 							s.Width(theme.IconSM), s.Height(theme.IconSM),
-							s.TextColor(s.Palette.Accent),
+							s.TextColor(theme.AccentInk),
 						)
 						ui.TextInput(a.tabRenameDraft).
 							OnSubmit(a.commitRenameTab).
@@ -643,7 +643,7 @@ func (a *App) renderGitDock() {
 			ui.Row().Style(dockHeaderStyle).Children(func() {
 				ui.Icon(widgets.Icons.Commit).Style(
 					s.Width(theme.IconSM), s.Height(theme.IconSM),
-					s.TextColor(s.Palette.Accent),
+					s.TextColor(theme.AccentInk),
 				)
 				ui.Text(a.t(i18n.GitDockTitle)).Style(
 					s.FontSize(theme.FontSM), s.FontWeight(s.Semibold), s.SingleLine(true),
@@ -681,9 +681,8 @@ func (a *App) renderGitDock() {
 	})
 }
 
-// renderRightRail is the permanent 48px right widget rail, Wave-style:
-// terminal, files, web, system info, resource manager, Git and bottom
-// settings.
+// renderRightRail is the permanent 64px right widget rail: terminal, files,
+// web, system info, resource manager, Git and bottom settings.
 func (a *App) renderRightRail() {
 	ui.Column().Style(rightRailStyle).Role(ui.RoleNavigation).Label(a.t(i18n.RailLabel)).Children(func() {
 		ui.Dynamic(func() {

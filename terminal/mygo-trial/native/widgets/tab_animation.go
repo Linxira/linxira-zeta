@@ -262,7 +262,7 @@ func (a *TabAnimation) borderColor() s.Color {
 	}
 	switch {
 	case a.active:
-		return s.Palette.Accent
+		return theme.AccentMark
 	case a.hovered:
 		return theme.BorderSubtle
 	}

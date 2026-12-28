@@ -118,7 +118,7 @@ func TestApplicationThemesUseOwnPalette(t *testing.T) {
 	}
 }
 
-func TestApplicationPaletteIsClassicSoftwarePalette(t *testing.T) {
+func TestApplicationPaletteFollowsTernGeistTokens(t *testing.T) {
 	light := LightTheme()
 	dark := DarkTheme()
 	checks := []struct {
@@ -126,19 +126,36 @@ func TestApplicationPaletteIsClassicSoftwarePalette(t *testing.T) {
 		got  s.Color
 		want s.Color
 	}{
-		{"light background (Light+)", light.Background, s.Hex("#ffffff")},
-		{"light surface (Light+)", light.Surface, s.Hex("#f3f3f3")},
-		{"light accent (Light+ button)", light.Accent, s.Hex("#005fb8")},
-		{"light text (Light+)", light.Text, s.Hex("#333333")},
-		{"dark background (Dark+)", dark.Background, s.Hex("#1e1e1e")},
-		{"dark surface (Dark+)", dark.Surface, s.Hex("#252526")},
-		{"dark accent (Dark+ focus)", dark.Accent, s.Hex("#007acc")},
-		{"dark text (Dark+)", dark.Text, s.Hex("#d4d4d4")},
+		{"light background (Tern bg-3)", light.Background, s.Hex("#fbfbfa")},
+		{"light surface (Tern bg-2)", light.Surface, s.Hex("#efefec")},
+		{"light accent fill (Tern accent-fill)", light.Accent, s.Hex("#2f63f0")},
+		{"light text (Tern t1)", light.Text, s.Hex("#1b1c20")},
+		{"light muted (Tern t3)", light.TextMuted, s.Hex("#6a6c74")},
+		{"dark background (Tern bg-3)", dark.Background, s.Hex("#0f0f12")},
+		{"dark surface (Tern bg-2)", dark.Surface, s.Hex("#09090b")},
+		{"dark accent fill (Tern accent-fill)", dark.Accent, s.Hex("#2a5fe0")},
+		{"dark text (Tern t1)", dark.Text, s.Hex("#ededed")},
+		{"dark muted (Tern t3)", dark.TextMuted, s.Hex("#8a8a92")},
 	}
 	for _, tc := range checks {
 		if tc.got != tc.want {
 			t.Errorf("%s = %v, want %v", tc.name, tc.got, tc.want)
 		}
+	}
+	if !AccentMark.IsSet() || !AccentInk.IsSet() || !AccentFill.IsSet() || !DangerFill.IsSet() {
+		t.Error("adaptive accent role tokens must be set")
+	}
+	if ToneBorder(ToneAccent) != AccentMark {
+		t.Errorf("accent border = %v, want AccentMark", ToneBorder(ToneAccent))
+	}
+	if ToneText(ToneAccent) != AccentInk {
+		t.Errorf("accent text = %v, want AccentInk", ToneText(ToneAccent))
+	}
+	if ToneSoftBg(ToneAccent) != AccentTint {
+		t.Errorf("accent soft background = %v, want AccentTint", ToneSoftBg(ToneAccent))
+	}
+	if got := DarkTheme().AccentText; got != s.Hex("#ffffff") {
+		t.Errorf("dark accent text = %v, want #ffffff", got)
 	}
 	if CardShadow.Color != ShadowColor || !CardShadow.Color.IsSet() {
 		t.Errorf("card shadow must use the adaptive shadow token: %+v", CardShadow)

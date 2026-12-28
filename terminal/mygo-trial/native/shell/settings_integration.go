@@ -648,7 +648,7 @@ func (a *App) renderSettingsDialog() {
 		).Children(func() {
 			ui.Icon(widgets.Icons.Settings).Style(
 				s.Width(theme.IconMD), s.Height(theme.IconMD),
-				s.TextColor(s.Palette.Accent),
+				s.TextColor(theme.AccentInk),
 			)
 			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.Gap(1)).Children(func() {
 				ui.Text(a.t(i18n.SettingsTitle)).Style(
@@ -698,7 +698,7 @@ func (a *App) renderSettingsNav(st *settingsState) {
 		ui.Row().Style(
 			s.Width(s.Fill), s.Height(theme.ControlMD), s.Padding(0, theme.SpaceSM),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceXS),
-			s.Background(theme.CardBg), s.Radius(theme.RadiusMD),
+			s.Background(theme.InsetBg), s.Radius(theme.RadiusMD),
 			s.BorderWidth(theme.Hairline), s.BorderColor(theme.BorderSubtle),
 		).Children(func() {
 			ui.Icon(widgets.Icons.Search).Style(
@@ -755,7 +755,7 @@ func (a *App) renderSettingsNavItem(st *settingsState, item settingsNavItem) {
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
 			s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer),
 			s.FontSize(theme.FontSM), s.FontWeight(s.Semibold),
-			s.Background(theme.SmallTabActiveBg), s.TextColor(theme.SmallTabActiveText),
+			s.Background(theme.RowActiveBg), s.TextColor(s.Palette.Text),
 		)
 	}
 	ui.Row().Style(rowStyle).Role(ui.RoleButton).OnClick(func() {
@@ -766,7 +766,7 @@ func (a *App) renderSettingsNavItem(st *settingsState, item settingsNavItem) {
 			s.Width(theme.DotSize), s.Height(theme.DotSize), s.Radius(theme.RadiusPill),
 			s.Background(func() s.Color {
 				if active {
-					return s.Palette.Accent
+					return theme.AccentMark
 				}
 				return s.Transparent
 			}()),

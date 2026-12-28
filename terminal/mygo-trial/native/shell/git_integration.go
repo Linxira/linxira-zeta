@@ -629,12 +629,13 @@ func (a *App) renderBranchesSidebar() {
 					for _, branch := range shown {
 						branch := branch
 						ui.Row().Style(s.Of(
-							s.Width(s.Fill), s.Height(theme.FileRowHeight), s.Padding(0, theme.SpaceSM),
+							s.Width(s.Fill), s.MinHeight(theme.ControlLG+theme.SpaceMD+theme.SpaceTiny),
+							s.Padding(theme.SpaceXS, theme.SpaceSM),
 							s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceXS),
 							s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)),
 							s.Dynamic(func() s.Attr {
 								if branch.Current {
-									return s.Background(theme.SmallTabActiveBg)
+									return s.Background(theme.RowActiveBg)
 								}
 								return s.Attr{}
 							}()),
@@ -651,22 +652,26 @@ func (a *App) renderBranchesSidebar() {
 						}).Children(func() {
 							ui.Icon(widgets.Icons.Commit).Style(
 								s.Width(theme.IconSM), s.Height(theme.IconSM),
-								s.TextColor(s.Palette.Accent),
+								s.TextColor(theme.AccentInk),
+								s.NoShrink(true),
 							)
 							ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.Gap(1)).Children(func() {
 								ui.Row().Style(s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceXS)).Children(func() {
 									ui.Text(branch.Name).Style(
 										s.FontSize(theme.FontSM), s.FontWeight(s.Semibold), s.SingleLine(true),
+										s.MinWidth(s.Px(0)),
 									)
 									if branch.Current {
 										ui.Text(a.t(i18n.GitBranchCurrent)).Style(
-											s.FontSize(theme.FontXS), s.TextColor(s.Palette.Accent),
+											s.FontSize(theme.FontXS), s.TextColor(theme.AccentInk),
+											s.NoShrink(true),
 										)
 									}
 								})
 								if branch.Subject != "" {
 									ui.Text(branch.Subject).Style(
 										s.FontSize(theme.FontXS), muted, s.SingleLine(true),
+										s.MinWidth(s.Px(0)),
 									)
 								}
 							})
