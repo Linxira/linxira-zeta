@@ -92,7 +92,7 @@ selection, then user npm config, then the official registry). It asks for
 confirmation unless the explicit `ZETA_TERMINAL_LINXIRA_AUTO_INSTALL=1` policy
 switch is set; its one-shot marker and lock live under `<config>/bootstrap/`.
 Web blocks
-open managed Terminal windows. File previews render local Markdown, text, unified diffs, CSV/TSV tables, common images and PDFs in-app (PDF previews use the bundled PDF.js viewer with page navigation, zoom and search); other formats hand text and Markdown to `zetaide`, and Office files open in the system browser. There is no in-app Chromium and no in-app Office viewer. MyGo remains beta software; update checks are explicit and never silently overwrite the running host.
+open managed Terminal windows. File previews render local Markdown, text, unified diffs, CSV/TSV tables, common images, PDFs and HTML in-app (PDF previews use the bundled PDF.js viewer with page navigation, zoom and search; HTML previews render in the system WebView as untrusted pages); other formats hand text and Markdown to `zetaide`, and Office files open in the system browser. There is no in-app Chromium and no in-app Office viewer. MyGo remains beta software; update checks are explicit and never silently overwrite the running host.
 
 ## Shell support
 

@@ -194,7 +194,7 @@ func (a *App) View() {
 		a.watchGitDockWidth()
 		a.registerResourcePanelPruneWatch()
 		a.registerTerminalPruneWatch()
-		a.registerPDFPreviewPruneWatch()
+		a.registerPreviewPruneWatch()
 		ui.Dynamic(func() {
 			_ = a.locale.Get()
 			a.renderShellContent()
