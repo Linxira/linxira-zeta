@@ -37,16 +37,17 @@ const (
 )
 
 type ToolFetchOptions struct {
-	Tool      string
-	Version   string
-	Source    ToolFetchSource
-	DestDir   string
-	AssetURL  string
-	SHA256    string
-	Client    *http.Client
-	RunNpm    func(ctx context.Context, staging string, spec string) error
-	Verify    func(ctx context.Context, binary string, version string) error
-	Extractor func(archive string, staging string) error
+	Tool        string
+	Version     string
+	Source      ToolFetchSource
+	DestDir     string
+	AssetURL    string
+	SHA256      string
+	NPMRegistry string
+	Client      *http.Client
+	RunNpm      func(ctx context.Context, staging string, spec string, registry string) error
+	Verify      func(ctx context.Context, binary string, version string) error
+	Extractor   func(archive string, staging string) error
 }
 
 type ToolInstallRecord struct {
@@ -106,7 +107,18 @@ func validateFetchedBinary(ctx context.Context, binary string, version string) e
 	return nil
 }
 
-func runNpmInstallManaged(ctx context.Context, staging string, spec string) error {
+func npmInstallArgs(staging string, spec string, registry string) []string {
+	normalizedRegistry := normalizeNPMRegistryURL(registry)
+	if normalizedRegistry == "" {
+		normalizedRegistry = DefaultNPMRegistryURL
+	}
+	return []string{
+		"install", "--prefix", staging, "--no-save", "--no-audit", "--no-fund",
+		"--registry=" + normalizedRegistry, spec,
+	}
+}
+
+func runNpmInstallManaged(ctx context.Context, staging string, spec string, registry string) error {
 	npmName := "npm"
 	if runtime.GOOS == "windows" {
 		npmName = "npm.cmd"
@@ -115,9 +127,17 @@ func runNpmInstallManaged(ctx context.Context, staging string, spec string) erro
 	if err != nil {
 		return fmt.Errorf("npm is required to fetch %s: %w", spec, err)
 	}
-	cmd := exec.CommandContext(ctx, path, "install", "--prefix", staging, "--no-save", "--no-audit", "--no-fund", spec)
+	cmd := exec.CommandContext(ctx, path, npmInstallArgs(staging, spec, registry)...)
+	// npm is a console program; never flash a window when Terminal is a GUI
+	// process. The child inherits the environment, so HTTPS_PROXY/HTTP_PROXY
+	// and other standard npm settings are respected.
+	cmd.SysProcAttr = processSysProcAttr()
 	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("npm install %s failed: %w: %s", spec, err, strings.TrimSpace(string(output)))
+		detail := strings.TrimSpace(string(output))
+		if len(detail) > 4096 {
+			detail = detail[:4096] + "..."
+		}
+		return fmt.Errorf("npm install %s failed: %w: %s", spec, err, detail)
 	}
 	return nil
 }
@@ -257,11 +277,19 @@ func FetchTool(ctx context.Context, opts ToolFetchOptions) (*ToolInstallRecord, 
 	}
 	switch source {
 	case ToolSourceNPM:
+		registry := strings.TrimSpace(opts.NPMRegistry)
+		if registry == "" {
+			registry = DefaultNPMRegistryURL
+		}
+		normalizedRegistry := normalizeNPMRegistryURL(registry)
+		if normalizedRegistry == "" {
+			return nil, fmt.Errorf("invalid npm registry %q", registry)
+		}
 		runNpm := opts.RunNpm
 		if runNpm == nil {
 			runNpm = runNpmInstallManaged
 		}
-		if err := runNpm(ctx, staging, packageName+"@"+version); err != nil {
+		if err := runNpm(ctx, staging, packageName+"@"+version, normalizedRegistry); err != nil {
 			return nil, err
 		}
 	case ToolSourceGitHub:

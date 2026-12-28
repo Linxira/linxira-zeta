@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
@@ -110,6 +111,9 @@ type TerminalUpdateResult struct {
 type VersionManagerOptions struct {
 	Root                   string
 	NPMRegistryURL         string
+	NPMRegistryTimeout     time.Duration
+	NPMConfigRegistry      func(ctx context.Context) (string, error)
+	DistroNPMRegistry      func(ctx context.Context) (string, error)
 	GitHubAPIURL           string
 	TerminalReleaseRepo    string
 	Client                 *http.Client
@@ -119,18 +123,21 @@ type VersionManagerOptions struct {
 	Getenv                 func(string) string
 	LookPath               func(string) (string, error)
 	ProbeVersion           func(ctx context.Context, binary string) (string, error)
-	RunNpm                 func(ctx context.Context, staging string, spec string) error
+	RunNpm                 func(ctx context.Context, staging string, spec string, registry string) error
 	Verify                 func(ctx context.Context, binary string, version string) error
 }
 
-// DefaultVersionManagerOptions returns production defaults.
+// DefaultVersionManagerOptions returns production defaults. NPMRegistryURL is
+// intentionally empty: registry resolution consults the explicit option,
+// ZETA_TERMINAL_NPM_REGISTRY, the read-only Linxira OS selection, npm config,
+// and finally https://registry.npmjs.org.
 func DefaultVersionManagerOptions() VersionManagerOptions {
 	return VersionManagerOptions{
 		Root:                   ManagedToolsRoot(),
-		NPMRegistryURL:         DefaultNPMRegistryURL,
 		GitHubAPIURL:           DefaultGitHubAPIURL,
 		TerminalReleaseRepo:    DefaultTerminalReleaseRepo,
 		Timeout:                defaultVersionCheckTimeout,
+		NPMRegistryTimeout:     defaultNPMRegistryConfigTimeout,
 		CurrentTerminalVersion: wavebase.WaveVersion,
 		Getenv:                 os.Getenv,
 		LookPath:               exec.LookPath,
@@ -143,6 +150,9 @@ func DefaultVersionManagerOptions() VersionManagerOptions {
 type VersionManager struct {
 	root                   string
 	npmRegistryURL         string
+	npmRegistryTimeout     time.Duration
+	npmConfigRegistry      func(ctx context.Context) (string, error)
+	distroNPMRegistry      func(ctx context.Context) (string, error)
 	githubAPIURL           string
 	terminalReleaseRepo    string
 	client                 *http.Client
@@ -152,8 +162,11 @@ type VersionManager struct {
 	getenv                 func(string) string
 	lookPath               func(string) (string, error)
 	probeVersion           func(ctx context.Context, binary string) (string, error)
-	runNpm                 func(ctx context.Context, staging string, spec string) error
+	runNpm                 func(ctx context.Context, staging string, spec string, registry string) error
 	verify                 func(ctx context.Context, binary string, version string) error
+
+	registryOnce sync.Once
+	registryURL  string
 }
 
 // NewVersionManager normalizes options and applies production defaults.
@@ -161,6 +174,9 @@ func NewVersionManager(opts VersionManagerOptions) *VersionManager {
 	m := &VersionManager{
 		root:                   strings.TrimSpace(opts.Root),
 		npmRegistryURL:         strings.TrimSpace(opts.NPMRegistryURL),
+		npmRegistryTimeout:     opts.NPMRegistryTimeout,
+		npmConfigRegistry:      opts.NPMConfigRegistry,
+		distroNPMRegistry:      opts.DistroNPMRegistry,
 		githubAPIURL:           strings.TrimSpace(opts.GitHubAPIURL),
 		terminalReleaseRepo:    strings.TrimSpace(opts.TerminalReleaseRepo),
 		client:                 opts.Client,
@@ -176,8 +192,16 @@ func NewVersionManager(opts VersionManagerOptions) *VersionManager {
 	if m.root == "" {
 		m.root = ManagedToolsRoot()
 	}
-	if m.npmRegistryURL == "" {
-		m.npmRegistryURL = DefaultNPMRegistryURL
+	if m.npmRegistryTimeout <= 0 {
+		m.npmRegistryTimeout = defaultNPMRegistryConfigTimeout
+	}
+	if m.npmConfigRegistry == nil {
+		m.npmConfigRegistry = defaultNPMConfigRegistry
+	}
+	if m.distroNPMRegistry == nil {
+		m.distroNPMRegistry = func(ctx context.Context) (string, error) {
+			return ProbeLinxiraNPMRegistry(ctx, nil)
+		}
 	}
 	if m.githubAPIURL == "" {
 		m.githubAPIURL = DefaultGitHubAPIURL
@@ -802,13 +826,15 @@ func (m *VersionManager) Install(ctx context.Context, tool, rawVersion string, c
 			Deduplicated: true,
 		}, nil
 	}
+	registry := m.ResolveNPMRegistry(ctx)
 	opts := ToolFetchOptions{
-		Tool:    tool,
-		Version: version,
-		Source:  ToolSourceNPM,
-		DestDir: destDir,
-		RunNpm:  m.runNpm,
-		Verify:  m.verify,
+		Tool:        tool,
+		Version:     version,
+		Source:      ToolSourceNPM,
+		DestDir:     destDir,
+		NPMRegistry: registry,
+		RunNpm:      m.runNpm,
+		Verify:      m.verify,
 	}
 	record, err := FetchTool(ctx, opts)
 	if err != nil {
@@ -865,12 +891,29 @@ func (m *VersionManager) newRequest(ctx context.Context, method, endpoint string
 	return req, cancel, nil
 }
 
+// ResolveNPMRegistry returns the normalized npm registry used for metadata
+// checks and installs. The result is cached for this VersionManager so one
+// operation does not probe npm config more than once.
+func (m *VersionManager) ResolveNPMRegistry(ctx context.Context) string {
+	m.registryOnce.Do(func() {
+		m.registryURL = ResolveNPMRegistry(ctx, NPMRegistryOptions{
+			Explicit:          m.npmRegistryURL,
+			Getenv:            m.getenv,
+			DistroRegistry:    m.distroNPMRegistry,
+			NPMConfigRegistry: m.npmConfigRegistry,
+			Timeout:           m.npmRegistryTimeout,
+			Default:           DefaultNPMRegistryURL,
+		})
+	})
+	return m.registryURL
+}
+
 func (m *VersionManager) latestNPMVersion(ctx context.Context, tool string) (string, string, error) {
 	pkg, err := toolPackageName(tool)
 	if err != nil {
 		return "", "", err
 	}
-	endpoint := strings.TrimRight(m.npmRegistryURL, "/") + "/" + url.PathEscape(pkg)
+	endpoint := strings.TrimRight(m.ResolveNPMRegistry(ctx), "/") + "/" + url.PathEscape(pkg)
 	req, cancel, err := m.newRequest(ctx, http.MethodGet, endpoint)
 	if err != nil {
 		return "", "", err

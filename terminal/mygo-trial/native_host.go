@@ -29,7 +29,9 @@ import (
 var trayIconPNG []byte
 
 type nativeHostPrefs struct {
-	CloseToTray *bool `json:"closeToTray,omitempty"`
+	CloseToTray             *bool `json:"closeToTray,omitempty"`
+	Autostart               *bool `json:"autostart,omitempty"`
+	AutostartDefaultApplied bool  `json:"autostartDefaultApplied,omitempty"`
 }
 
 type openWindowOptions struct {
@@ -68,6 +70,11 @@ type nativeHost struct {
 	locale      string
 	startErr    error
 
+	// Hooks keep login autostart and Linxira OS detection injectable in tests.
+	openAtLogin    func() bool
+	setOpenAtLogin func(bool) error
+	isLinxiraOS    func() bool
+
 	// Backend control hooks are installed by the native entrypoint. They let
 	// the tray manage the embedded wavesrv without exposing process details to
 	// the shell package.
@@ -78,13 +85,16 @@ type nativeHost struct {
 
 func newNativeHost(client *wavesrv.Client, storageDir, homeDir, cdpEndpoint string) *nativeHost {
 	host := &nativeHost{
-		client:      client,
-		storageDir:  storageDir,
-		homeDir:     homeDir,
-		cdpEndpoint: cdpEndpoint,
-		windows:     make(map[string]*nativeWindowSession),
-		closeToTray: loadHostPrefs(storageDir),
-		locale:      i18n.DefaultLocale,
+		client:         client,
+		storageDir:     storageDir,
+		homeDir:        homeDir,
+		cdpEndpoint:    cdpEndpoint,
+		windows:        make(map[string]*nativeWindowSession),
+		closeToTray:    loadHostPrefs(storageDir),
+		locale:         i18n.DefaultLocale,
+		openAtLogin:    mygo.App.OpenAtLogin,
+		setOpenAtLogin: mygo.App.SetOpenAtLogin,
+		isLinxiraOS:    isLinxiraOS,
 	}
 	return host
 }
@@ -110,39 +120,42 @@ func (host *nativeHost) backendAction(action func() error) {
 	}()
 }
 
-func (host *nativeHost) hostPrefsPath() string {
-	if host.storageDir == "" {
+func hostPrefsFilePath(storageDir string) string {
+	if storageDir == "" {
 		return ""
 	}
-	return filepath.Join(host.storageDir, "native-host.json")
+	return filepath.Join(storageDir, "native-host.json")
 }
 
-func loadHostPrefs(storageDir string) bool {
-	closeToTray := true
-	if storageDir == "" {
-		return closeToTray
+func (host *nativeHost) hostPrefsPath() string {
+	return hostPrefsFilePath(host.storageDir)
+}
+
+func loadHostPrefsFile(storageDir string) nativeHostPrefs {
+	path := hostPrefsFilePath(storageDir)
+	if path == "" {
+		return nativeHostPrefs{}
 	}
-	data, err := os.ReadFile(filepath.Join(storageDir, "native-host.json"))
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return closeToTray
+		return nativeHostPrefs{}
 	}
 	var prefs nativeHostPrefs
-	if err := json.Unmarshal(data, &prefs); err == nil && prefs.CloseToTray != nil {
-		closeToTray = *prefs.CloseToTray
+	if err := json.Unmarshal(data, &prefs); err != nil {
+		return nativeHostPrefs{}
 	}
-	return closeToTray
+	return prefs
 }
 
-func writeHostPrefs(storageDir string, closeToTray bool) error {
-	if storageDir == "" {
+func writeHostPrefsFile(storageDir string, prefs nativeHostPrefs) error {
+	path := hostPrefsFilePath(storageDir)
+	if path == "" {
 		return nil
 	}
-	path := filepath.Join(storageDir, "native-host.json")
 	if err := os.MkdirAll(storageDir, 0o700); err != nil {
 		return err
 	}
-	val := closeToTray
-	data, err := json.Marshal(nativeHostPrefs{CloseToTray: &val})
+	data, err := json.Marshal(prefs)
 	if err != nil {
 		return err
 	}
@@ -155,6 +168,27 @@ func writeHostPrefs(storageDir string, closeToTray bool) error {
 		return err
 	}
 	return nil
+}
+
+func loadHostPrefs(storageDir string) bool {
+	closeToTray := true
+	if prefs := loadHostPrefsFile(storageDir); prefs.CloseToTray != nil {
+		closeToTray = *prefs.CloseToTray
+	}
+	return closeToTray
+}
+
+func writeHostPrefs(storageDir string, closeToTray bool) error {
+	prefs := loadHostPrefsFile(storageDir)
+	val := closeToTray
+	prefs.CloseToTray = &val
+	return writeHostPrefsFile(storageDir, prefs)
+}
+
+func updateHostPrefs(storageDir string, update func(*nativeHostPrefs)) error {
+	prefs := loadHostPrefsFile(storageDir)
+	update(&prefs)
+	return writeHostPrefsFile(storageDir, prefs)
 }
 
 func (host *nativeHost) post(fn func()) {
@@ -205,15 +239,58 @@ func (host *nativeHost) setCloseToTray(enabled bool) error {
 	return nil
 }
 
+func (host *nativeHost) autostartEnabled() bool {
+	if host.openAtLogin != nil {
+		return host.openAtLogin()
+	}
+	return false
+}
+
 func (host *nativeHost) setAutostart(enabled bool) error {
-	if err := mygo.App.SetOpenAtLogin(enabled); err != nil {
+	if host.setOpenAtLogin == nil {
+		return fmt.Errorf("open at login is unavailable")
+	}
+	if err := host.setOpenAtLogin(enabled); err != nil {
 		log.Printf("Zeta Terminal: set open at login: %v", err)
 		return err
+	}
+	if err := updateHostPrefs(host.storageDir, func(prefs *nativeHostPrefs) {
+		val := enabled
+		prefs.Autostart = &val
+	}); err != nil {
+		log.Printf("Zeta Terminal: save start at login preference: %v", err)
 	}
 	if runtime.GOOS == "linux" && host.trayReady && host.tray != nil {
 		host.tray.SetMenu(host.buildTrayMenu(host.currentLocale()))
 	}
 	return nil
+}
+
+// applyLinxiraAutostartDefault enables user-level login autostart once on a
+// fresh Linxira OS profile. It is a no-op on other systems, after the
+// one-time marker, or when the user explicitly opted out.
+func (host *nativeHost) applyLinxiraAutostartDefault() {
+	if host.smoke {
+		return
+	}
+	isLinxira := host.isLinxiraOS
+	if isLinxira == nil {
+		isLinxira = isLinxiraOS
+	}
+	enabled, err := ensureLinxiraAutostartDefault(host.storageDir, autostartDefaultDeps{
+		IsLinxiraOS:    isLinxira,
+		OpenAtLogin:    host.autostartEnabled,
+		SetOpenAtLogin: host.setOpenAtLogin,
+		Getenv:         os.Getenv,
+		Logf:           log.Printf,
+	})
+	if err != nil {
+		log.Printf("Zeta Terminal: Linxira OS autostart default: %v", err)
+		return
+	}
+	if enabled {
+		log.Print("Zeta Terminal: enabled start at login for this Linxira OS profile")
+	}
 }
 
 func (host *nativeHost) buildTrayMenu(locale string) *mygo.Menu {
@@ -252,7 +329,7 @@ func (host *nativeHost) buildTrayMenu(locale string) *mygo.Menu {
 		{
 			Label:   t(i18n.TrayStartAtLogin),
 			Type:    mygo.MenuItemCheckbox,
-			Checked: mygo.App.OpenAtLogin(),
+			Checked: host.autostartEnabled(),
 			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
 				if err := host.setAutostart(item.Checked); err != nil {
 					item.SetChecked(!item.Checked)
@@ -313,6 +390,7 @@ func (host *nativeHost) start(smoke bool, smokeCh chan error) {
 	if smoke {
 		host.closeToTray = false
 	} else {
+		host.applyLinxiraAutostartDefault()
 		host.createTray()
 	}
 	launchedAtLogin := !smoke && mygo.App.WasOpenedAtLogin()
@@ -387,7 +465,7 @@ func (host *nativeHost) openWindow(windowID string, opts openWindowOptions) *nat
 			host.showWindow(windowID)
 		},
 		Autostart: func() bool {
-			return mygo.App.OpenAtLogin()
+			return host.autostartEnabled()
 		},
 		SetAutostart: func(enabled bool) error {
 			return host.setAutostart(enabled)

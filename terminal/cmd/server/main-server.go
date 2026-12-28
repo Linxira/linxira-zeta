@@ -18,6 +18,7 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/authkey"
 	"github.com/wavetermdev/waveterm/pkg/blockcontroller"
 	"github.com/wavetermdev/waveterm/pkg/blocklogger"
+	"github.com/wavetermdev/waveterm/pkg/bootstrap"
 	"github.com/wavetermdev/waveterm/pkg/filestore"
 	"github.com/wavetermdev/waveterm/pkg/jobcontroller"
 	"github.com/wavetermdev/waveterm/pkg/panichandler"
@@ -416,6 +417,15 @@ func grabAndRemoveEnvVars() error {
 	return nil
 }
 
+func runLinxiraProvisioning() {
+	defer func() {
+		panichandler.PanicHandler("runLinxiraProvisioning", recover())
+	}()
+	if _, err := bootstrap.Run(context.Background(), bootstrap.DefaultProvisionOptions()); err != nil {
+		log.Printf("linxira provisioning stopped: %v", err)
+	}
+}
+
 func clearTempFiles() error {
 	ctx, cancelFn := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancelFn()
@@ -564,6 +574,7 @@ func main() {
 	setupTelemetryConfigHandler()
 	go updateTelemetryCountsLoop()
 	go startupActivityUpdate(firstLaunch) // must be after startConfigWatcher()
+	go runLinxiraProvisioning()
 	blocklogger.InitBlockLogger()
 	jobcontroller.InitJobController()
 	blockcontroller.InitBlockController()
