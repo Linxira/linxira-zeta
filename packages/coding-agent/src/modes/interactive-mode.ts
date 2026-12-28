@@ -114,7 +114,7 @@ import planModeApprovedPrompt from "../prompts/system/plan-mode-approved.md" wit
 import planModeCompactInstructionsPrompt from "../prompts/system/plan-mode-compact-instructions.md" with { type: "text" };
 import type { AgentHubRegistry } from "../registry/agent-hub-types";
 import { AgentRegistry, MAIN_AGENT_ID } from "../registry/agent-registry";
-import { registerPersistedSubagents } from "../registry/persisted-agents";
+import { registerPersistedSubagents, sessionFileBelongsToRoot } from "../registry/persisted-agents";
 import type { AgentCostSnapshot } from "./view-model/overlays/agent-hub-projection";
 import { DEFAULT_TURN_FOOTER_FIELDS } from "./view-model/overlays/usage-row";
 import { sumSubagentTreeCost } from "./agent-hub-runtime";
@@ -2242,14 +2242,9 @@ export class InteractiveMode implements InteractiveModeContext {
 			cfgGitChildRepoDiscovery.listen(this.settings, () => this.statusLine.invalidateVcs()),
 		);
 		this.shell.transcript.onSelect = href => this.#onTranscriptSelect(href);
-		// Running task cards link to the agent's activity; fleet buttons act on their item.
+		// Task-card agent rows open that agent; fleet buttons act on their item.
 		this.shell.transcript.onAction = (act, value) => {
 			if (this.#handleAgentAction(act)) return;
-			const legacy = this.#legacyAgentAction(act);
-			if (legacy !== undefined) {
-				this.#openAgentFromAction(legacy);
-				return;
-			}
 			this.#onFleetAction(act, value);
 		};
 		const host = this.shell.host;
@@ -2337,11 +2332,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	/** A reply's transcript control (retry, copy, switch model, a turn's hold-menu action). */
 	#onTranscriptAction(act: string, message: AssistantMessage | undefined, copyText?: string): void {
 		if (this.#handleAgentAction(act)) return;
-		const legacy = this.#legacyAgentAction(act);
-		if (legacy !== undefined) {
-			this.#openAgentFromAction(legacy);
-			return;
-		}
 		switch (act) {
 			case "retry":
 				void this.#inputController.handleRetry();
@@ -2391,28 +2381,62 @@ export class InteractiveMode implements InteractiveModeContext {
 	/**
 	 * One table for every agent link (ADR-0207 D8): the dock HUDs, the sidebar,
 	 * the pill and the transcript all emit `agents.hub.open` or
-	 * `agents.agent.open:<id>`, and only this method decides what they open.
-	 * Returns whether the action was an agent link.
+	 * `agents.agent.open:<id>`, and only this method decides what they open:
+	 * the hub title opens the Agent Hub, an agent row opens that subagent
+	 * directly. Old task cards' pre-D8 prefixes are still accepted here too
+	 * (`subagents.focus=` opens the agent directly, `subagents.activity=` opens
+	 * its Hub activity). Returns whether the action was an agent link.
 	 */
 	#handleAgentAction(act: string): boolean {
 		const target = parseAgentAction(act);
-		if (!target) return false;
-		if ("hub" in target) this.showAgentHub({ initialSection: "agents" });
-		else this.#openAgentFromAction(target.agentId);
-		return true;
-	}
-
-	/** The pre-D8 task-card spelling as an agent id, or undefined for any other action. */
-	#legacyAgentAction(act: string): string | undefined {
-		for (const prefix of [LEGACY_TASK_AGENT_FOCUS_ACT, LEGACY_TASK_AGENT_ACTIVITY_ACT]) {
-			if (act.startsWith(prefix)) return act.slice(prefix.length);
+		if (target) {
+			if ("hub" in target) this.showAgentHub({ initialSection: "agents" });
+			else this.#openAgentFromAction(target.agentId);
+			return true;
 		}
-		return undefined;
+		if (act.startsWith(LEGACY_TASK_AGENT_FOCUS_ACT)) {
+			this.#openAgentFromAction(act.slice(LEGACY_TASK_AGENT_FOCUS_ACT.length));
+			return true;
+		}
+		if (act.startsWith(LEGACY_TASK_AGENT_ACTIVITY_ACT)) {
+			this.showAgentHub({ activityAgentId: act.slice(LEGACY_TASK_AGENT_ACTIVITY_ACT.length) });
+			return true;
+		}
+		return false;
 	}
 
-	/** One agent's activity page in the Agent Hub. */
+	/**
+	 * Open one subagent directly (the dock HUD/sidebar rows and task cards). A
+	 * mirrored remote row (attach mode or a collab guest) is readable but not
+	 * locally revivable: focusing it would fail or make this client a second
+	 * writer of the host transcript, so open its transcript viewer instead.
+	 */
 	#openAgentFromAction(id: string): void {
-		this.showAgentHub({ activityAgentId: id });
+		if (this.#isRemoteMirroredAgent(id)) {
+			this.showAgentHub({ initialAgentId: id });
+			return;
+		}
+		if (id === this.focusedAgentId) {
+			// Reaffirming the current view is still the user's latest click.
+			this.invalidatePendingFocus();
+			return;
+		}
+		this.focusAgentSession(id).catch((error: unknown) =>
+			this.showStatus(error instanceof Error ? error.message : String(error)),
+		);
+	}
+
+	/** Whether `id` names a mirrored remote agent row this client may only read. */
+	#isRemoteMirroredAgent(id: string): boolean {
+		if (this.collabGuest) return this.collabGuest.agentRegistry.get(id) !== undefined;
+		if (!this.backendAttach) return false;
+		const ref = AgentRegistry.global().get(id);
+		if (!ref) return false;
+		if (ref.session === null) return true;
+		const sessionFile = this.backendAttach.canonicalSessionPath ?? this.sessionManager.getSessionFile() ?? null;
+		return (
+			sessionFile !== null && ref.sessionFile !== null && sessionFileBelongsToRoot(ref.sessionFile, sessionFile)
+		);
 	}
 
 	/** Flip the pinned jump list between its collapsed few and the full list, overriding the setting. */
