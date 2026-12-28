@@ -6,15 +6,19 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // shellPrefs is the persisted shell-ui.json state. Sidebar fields are kept so
 // files written by older builds round-trip without losing data even though the
 // left sidebar is gone; WelcomeSeen records that the user chose "Don't show
-// again" for the first-run guide on this profile.
+// again" for the first-run guide on this profile. GitDockWidth stores the
+// Git dock's width in DIPs.
 type shellPrefs struct {
 	SidebarWidth     float32 `json:"sidebarWidth,omitempty"`
 	SidebarCollapsed bool    `json:"sidebarCollapsed,omitempty"`
+	GitDockWidth     float32 `json:"gitDockWidth,omitempty"`
 	WelcomeSeen      bool    `json:"welcomeSeen,omitempty"`
 }
 
@@ -38,13 +42,45 @@ func (a *App) ensureShellState() {
 			_ = json.Unmarshal(data, &prefs)
 		}
 	}
-	a.savedShellPrefs = prefs
 	a.welcomeSeen = prefs.WelcomeSeen
+	width := clampGitDockWidth(prefs.GitDockWidth)
+	prefs.GitDockWidth = width
+	a.savedShellPrefs = prefs
+	if a.gitDockWidth != nil {
+		a.gitDockWidth.Set(width)
+	}
 	if a.sidebarCollapsed != nil {
 		a.sidebarCollapsed.Set(false)
 	}
 	if !a.welcomeSeen && a.shellPrefsPath() != "" && a.welcomeOpen != nil {
 		a.welcomeOpen.Set(true)
+	}
+}
+
+// watchGitDockWidth persists drag and double-click reset changes to the dock
+// width, preserving the other fields in shell-ui.json (notably welcomeSeen).
+func (a *App) watchGitDockWidth() {
+	if a == nil || a.gitDockWidth == nil {
+		return
+	}
+	ui.Watch(func() float32 { return a.gitDockWidth.Get() }, func(width, prev float32) {
+		if prev == 0 {
+			return
+		}
+		a.persistGitDockWidth(width)
+	})
+}
+
+func (a *App) persistGitDockWidth(width float32) {
+	if a == nil {
+		return
+	}
+	width = clampGitDockWidth(width)
+	prefs := a.savedShellPrefs
+	prefs.GitDockWidth = width
+	a.savedShellPrefs = prefs
+	if path := a.shellPrefsPath(); path != "" {
+		_ = writeShellPrefs(path, prefs)
 	}
 }
 

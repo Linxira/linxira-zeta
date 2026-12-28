@@ -85,9 +85,11 @@ const (
 	WorkspaceFallbackName    Key = "workspace.fallbackName"
 
 	// Git right dock.
-	GitDockTitle   Key = "git.dockTitle"
-	GitChangesTab  Key = "git.changesTab"
-	GitBranchesTab Key = "git.branchesTab"
+	GitDockTitle          Key = "git.dockTitle"
+	GitChangesTab         Key = "git.changesTab"
+	GitBranchesTab        Key = "git.branchesTab"
+	GitDockResizeLabel    Key = "git.dockResizeLabel"
+	GitHistoryResizeLabel Key = "git.historyResizeLabel"
 
 	// Top chrome.
 	ChromeCommandPalette Key = "chrome.commandPalette"
@@ -386,9 +388,11 @@ func init() {
 		WorkspaceFallbackName:    {"Workspace", "工作区"},
 
 		// Git dock.
-		GitDockTitle:   {"Git", "Git"},
-		GitChangesTab:  {"Changes", "更改"},
-		GitBranchesTab: {"Branches", "分支"},
+		GitDockTitle:          {"Git", "Git"},
+		GitChangesTab:         {"Changes", "更改"},
+		GitBranchesTab:        {"Branches", "分支"},
+		GitDockResizeLabel:    {"Resize Git dock", "调整 Git 面板宽度"},
+		GitHistoryResizeLabel: {"Resize commit list", "调整提交列表宽度"},
 
 		// Top chrome.
 		ChromeCommandPalette: {"Command palette", "命令面板"},

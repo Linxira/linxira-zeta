@@ -110,15 +110,19 @@ var (
 		s.Width(s.Fill), s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
 		s.Direction(s.Horizontal), s.Align(s.Stretch),
 	)
+	mainSplitHostStyle = s.Of(
+		s.Grow(1), s.Height(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+		s.Align(s.Stretch), s.Overflow(s.Clip),
+	)
 	mainCanvasStyle = s.Of(
 		s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
 		s.Height(s.Fill), s.Align(s.Stretch),
 	)
 	gitDockStyle = s.Of(
-		s.Width(s.Px(560)), s.MaxWidth(s.Percent(44)), s.MinWidth(s.Px(280)),
-		s.Height(s.Fill), s.MinHeight(s.Px(0)),
-		s.Background(theme.PanelBg), s.Align(s.Stretch), s.NoShrink(true),
+		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+		s.Background(theme.PanelBg), s.Align(s.Stretch),
 		s.BorderWidth(0, 0, 0, theme.Hairline), s.BorderColor(theme.BorderSubtle),
+		s.Shadow(theme.CardShadow),
 	)
 	dockHeaderStyle = s.Of(
 		s.Width(s.Fill), s.Height(theme.ToolbarHeight), s.Padding(0, theme.SpaceSM),
@@ -187,6 +191,7 @@ func (a *App) View() {
 		a.registerLocaleWatch()
 		a.registerWelcomeLanguageWatch()
 		a.registerSidebarModeBridge()
+		a.watchGitDockWidth()
 		a.registerResourcePanelPruneWatch()
 		a.registerTerminalPruneWatch()
 		ui.Dynamic(func() {
@@ -245,17 +250,27 @@ func (a *App) renderShellContent() {
 			ui.Show(a.leftRailOpen, func() {
 				a.renderLeftRail()
 			})
-			if layout == layoutStudio {
-				a.renderStudioStage()
-			} else {
-				ui.Column().Style(mainCanvasStyle).Children(func() {
-					ui.Dynamic(a.renderMain)
+			ui.Column().Style(mainSplitHostStyle).Children(func() {
+				split := ui.Split(a.gitDockWidth, func() {
+					if layout == layoutStudio {
+						a.renderStudioStage()
+					} else {
+						ui.Column().Style(mainCanvasStyle).Children(func() {
+							ui.Dynamic(a.renderMain)
+						})
+					}
+				}, func() {
+					ui.Column().Style(gitDockStyle).Children(func() {
+						a.renderGitDock()
+					})
 				})
-			}
-			ui.Show(a.gitPaneOpen, func() {
-				ui.Column().Style(gitDockStyle).Children(func() {
-					a.renderGitDock()
-				})
+				split.Second().
+					Collapsed(func() bool { return !a.gitPaneOpen.Get() }).
+					Label(func() string { return a.t(i18n.GitDockResizeLabel) }).
+					Handle(gitDockHandleWidth).
+					Reset(gitDockDefaultWidth).
+					LimitsFunc(gitDockSplitLimits).
+					Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)))
 			})
 			ui.Show(a.agentPanelOpen, func() {
 				ui.Column().Style(agentDockStyle).Children(func() {
@@ -634,35 +649,13 @@ func (a *App) renderMacWindowControls() {
 func (a *App) renderGitDock() {
 	ui.Dynamic(func() {
 		_ = a.locale.Get()
+		_ = a.Snapshot.Get()
 		a.ensureGitForWorkspace()
 		st := a.gitStatus.Get()
 		tab := a.gitPaneTab.Get()
-		ui.Column().Style(
-			s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
-			s.Align(s.Stretch),
-		).Children(func() {
-			ui.Row().Style(dockHeaderStyle).Children(func() {
-				ui.Icon(widgets.Icons.Commit).Style(
-					s.Width(theme.IconSM), s.Height(theme.IconSM),
-					s.TextColor(theme.AccentInk),
-				)
-				ui.Text(a.t(i18n.GitDockTitle)).Style(
-					s.FontSize(theme.FontSM), s.FontWeight(s.Semibold), s.SingleLine(true),
-				)
-				widgets.Tab(tab == "changes", a.t(i18n.GitChangesTab), nil, nil, func() { a.gitPaneTab.Set("changes") })
-				widgets.Tab(tab == "branches", a.t(i18n.GitBranchesTab), nil, nil, func() { a.gitPaneTab.Set("branches") })
-				widgets.Tab(tab == "history", a.t(i18n.GitHistoryTab), nil, nil, func() { a.gitPaneTab.Set("history") })
-				widgets.Tab(tab == "diff", a.t(i18n.GitDiffTab), nil, nil, func() { a.gitPaneTab.Set("diff") })
-				ui.Box().Style(s.Grow(1))
-				widgets.CompactIconButton(widgets.Icons.Reload, a.t(i18n.GitRefresh), a.refreshGit)
-				widgets.CompactIconButton(widgets.Icons.Close, a.t(i18n.CommonClose), func() { a.gitPaneOpen.Set(false) })
-			})
-			if msg := a.gitError.Get(); msg != "" {
-				ui.Text(msg).Style(
-					s.Padding(theme.SpaceSM), s.FontSize(theme.FontXS),
-					s.TextColor(s.Palette.Danger), s.Wrap(true),
-				)
-			}
+		ui.Column().Style(gitDockStyle).Children(func() {
+			a.renderGitDockHeader(tab)
+			a.renderGitDockErrorRow()
 			ui.Column().Style(
 				s.Grow(1), s.Width(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
 				s.Align(s.Stretch),

@@ -208,6 +208,7 @@ type App struct {
 	gitBranches          *ui.Signal[[]gitops.Branch]
 	gitLog               *ui.Signal[[]gitops.Commit]
 	gitDiff              *ui.Signal[string]
+	gitDiffError         *ui.Signal[string]
 	gitCommitMessage     *ui.Signal[string]
 	gitBranchFilter      *ui.Signal[string]
 	gitBranchSelected    *ui.Signal[string]
@@ -231,7 +232,12 @@ type App struct {
 	gitLoading           *ui.Signal[bool]
 	gitError             *ui.Signal[string]
 	gitDir               string
+	gitContextKey        string
+	gitDockWidth         *ui.Signal[float32]
+	gitHistorySplit      *ui.Signal[float32]
 	gitRefreshSeq        uint64
+	gitDiffSeq           uint64
+	gitSeqMu             sync.Mutex
 	settingsStates       map[string]*settingsState
 	blockMenus           map[string]*ui.Signal[bool]
 	connectionDialogs    map[string]*ui.Signal[bool]
@@ -383,6 +389,7 @@ func NewApp(client *wavesrv.Client) *App {
 		gitBranches:          ui.NewSignalFunc([]gitops.Branch{}, equalBranches),
 		gitLog:               ui.NewSignalFunc([]gitops.Commit{}, equalCommits),
 		gitDiff:              ui.NewSignal(""),
+		gitDiffError:         ui.NewSignal(""),
 		gitCommitMessage:     ui.NewSignal(""),
 		gitBranchFilter:      ui.NewSignal(""),
 		gitBranchSelected:    ui.NewSignal(""),
@@ -398,6 +405,8 @@ func NewApp(client *wavesrv.Client) *App {
 		leftRail:             newLeftRail(),
 		gitLoading:           ui.NewSignal(false),
 		gitError:             ui.NewSignal(""),
+		gitDockWidth:         ui.NewSignal(float32(gitDockDefaultWidth)),
+		gitHistorySplit:      ui.NewSignal(float32(gitHistoryDefaultShare)),
 		blockMenus:           make(map[string]*ui.Signal[bool]),
 		connectionDialogs:    make(map[string]*ui.Signal[bool]),
 		focusTargets:         make(map[string]ui.Element),
