@@ -99,9 +99,7 @@ export async function executeSend(
 				? `Failed: ${to} ${unavailable ? "is not running" : "could not receive the message"}. ${receipt.error ?? ""}`.trimEnd()
 				: receipt.outcome === "queued"
 					? `Queued for ${to} — that workspace is offline; the message will be delivered when its process starts.`
-					: receipt.outcome === "revived"
-						? `Queued for ${to} (was parked; revived).`
-						: `Delivered to ${to}.`;
+					: `Delivered to ${to} (${receipt.outcome}).`;
 	}
 	return {
 		content: [{ type: "text", text }],

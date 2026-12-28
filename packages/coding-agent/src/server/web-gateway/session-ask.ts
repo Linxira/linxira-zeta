@@ -213,6 +213,7 @@ export async function resolveAskTarget(
 	if (!selector.cwd) return null;
 	const requested = resolveEquivalentPath(selector.cwd);
 	const infos = (await listSessions())
+		.filter(info => info.empty !== true)
 		.filter(info => excludeSessionId === undefined || info.id !== excludeSessionId)
 		.filter(info => matchesRequestedProject(info, requested))
 		.sort(sortNewestFirst);

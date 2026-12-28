@@ -65,6 +65,22 @@ function writeSessionFixture(
 	fs.utimesSync(file, new Date(options.modifiedMs), new Date(options.modifiedMs));
 }
 
+function writeEmptySessionFixture(file: string, options: { id: string; cwd: string; modifiedMs: number }): void {
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	const timestamp = new Date(options.modifiedMs).toISOString();
+	const header = {
+		type: "session" as const,
+		version: 4,
+		id: options.id,
+		segmentId: options.id,
+		createdAt: timestamp,
+		timestamp,
+		cwd: options.cwd,
+	};
+	fs.writeFileSync(file, `${JSON.stringify(header)}\n`, "utf8");
+	fs.utimesSync(file, new Date(options.modifiedMs), new Date(options.modifiedMs));
+}
+
 function sessionFile(cwd: string, id: string): string {
 	return path.join(SessionManager.getDefaultSessionDir(cwd), `2026-12-20T00-00-00-000Z_${id}.jsonl`);
 }
@@ -138,6 +154,41 @@ describe("resolveAskTarget", () => {
 		expect(explicit).toMatchObject({ sessionId: betaC, cwd: betaDir, title: "Beta newest" });
 		expect(await resolveAskTarget({ sessionId: "missing-session" })).toBeNull();
 		expect(await resolveAskTarget({ sessionId: betaC }, betaC)).toBeNull();
+	});
+
+	it("skips empty sessions for cwd selection while still resolving an explicit empty id", async () => {
+		const alphaEmpty = "sess-alpha-empty";
+		writeEmptySessionFixture(sessionFile(alphaDir, alphaEmpty), {
+			id: alphaEmpty,
+			cwd: alphaDir,
+			modifiedMs: Date.now(),
+		});
+		invalidateSessionListCache();
+		expect((await resolveAskTarget({ cwd: alphaDir }))?.sessionId).toBe(alphaB);
+		expect((await resolveAskTarget({ cwd: alphaDir, which: 0 }))?.sessionId).toBe(alphaB);
+		expect((await resolveAskTarget({ cwd: alphaDir, which: 1 }))?.sessionId).toBe(alphaA);
+		expect((await resolveAskTarget({ cwd: alphaDir, which: 2 }))?.sessionId).toBeUndefined();
+		expect((await resolveAskTarget({ cwd: alphaDir, which: "oldest" }))?.sessionId).toBe(alphaA);
+		expect(await resolveAskTarget({ sessionId: alphaEmpty })).toMatchObject({
+			sessionId: alphaEmpty,
+			cwd: alphaDir,
+		});
+	});
+
+	it("returns null for a cwd selector when only empty sessions exist", async () => {
+		const gammaDir = tempDir.join("gamma");
+		const gammaEmpty = "sess-gamma-empty";
+		fs.mkdirSync(gammaDir, { recursive: true });
+		writeEmptySessionFixture(sessionFile(gammaDir, gammaEmpty), {
+			id: gammaEmpty,
+			cwd: gammaDir,
+			modifiedMs: Date.now(),
+		});
+		invalidateSessionListCache();
+		expect(await resolveAskTarget({ cwd: gammaDir })).toBeNull();
+		expect(await resolveAskTarget({ cwd: gammaDir, which: "oldest" })).toBeNull();
+		expect(await resolveAskTarget({ cwd: gammaDir, which: 0 })).toBeNull();
+		expect((await resolveAskTarget({ sessionId: gammaEmpty }))?.sessionId).toBe(gammaEmpty);
 	});
 
 	it("builds a provenance envelope without hiding the message", () => {

@@ -19,9 +19,9 @@
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `message` | `string` | Yes | The question; copied verbatim into the target transcript under a provenance envelope. |
-| `sessionId` | `string` | No | Exact canonical session id or historical segment alias. Cannot be combined with `cwd`. |
+| `sessionId` | `string` | No | Exact canonical session id or historical segment alias. Cannot be combined with `cwd`. Explicit ids resolve any listable session, including empty stubs. |
 | `cwd` | `string` | No | Repository/workspace to select from; relative paths resolve against the caller's cwd. Defaults to the caller's cwd when `sessionId` is absent. |
-| `index` | `number` | No | `0`/omitted = latest session in `cwd`; `1` = the one before it; and so on. The caller's own session is never a candidate. |
+| `index` | `number` | No | `0`/omitted = latest non-empty session in `cwd`; `1` = the one before it; and so on. Empty session stubs are excluded from `cwd` selection and the index counts only the remaining sessions. The caller's own session is never a candidate. |
 | `timeoutMs` | `number` | No | Maximum wait for the target turn, clamped to 1 s–10 min; default 120 s. |
 
 ## Outputs

@@ -358,6 +358,9 @@ describe("agent:// multi-root peers", () => {
 
 		expect(sent.map(entry => entry.to)).toEqual(["300/sess-beta", "300/Main", "300"]);
 		expect(sent.every(entry => entry.localOnly === false)).toBeTrue();
+		expect(toRoot.content).toEqual([{ type: "text", text: "Delivered to 300/sess-beta (injected)." }]);
+		expect(toPrimary.content).toEqual([{ type: "text", text: "Delivered to 300/Main (injected)." }]);
+		expect(toPeer.content).toEqual([{ type: "text", text: "Delivered to 300 (injected)." }]);
 		expect(toRoot.details?.message?.toLabel).toBe("Beta");
 		expect(toPrimary.details?.message?.toLabel).toBe("Alpha");
 		expect(toPeer.details?.message?.toLabel).toBe("Alpha");
