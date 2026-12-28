@@ -26,6 +26,7 @@ import (
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/gitops"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/i18n"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/panels"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/sound"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/sysmon"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/term"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
@@ -127,7 +128,6 @@ type App struct {
 	sshConnBusy          *ui.Signal[string]
 	sshConnActionErr     *ui.Signal[string]
 	sshConnEditRaw       map[string]any
-	settingsSection      *ui.Signal[string]
 	settingsRev          *ui.Signal[int]
 	maximized            *ui.Signal[bool]
 	locale               *ui.Signal[string]
@@ -159,6 +159,17 @@ type App struct {
 	configSettings  map[string]any
 	configVersion   string
 	configBuildTime string
+
+	soundPlayer     sound.Player
+	updateNotice    *ui.Signal[terminalUpdateNotice]
+	updateMu        sync.Mutex
+	updateStarted   bool
+	updateNotified  string
+	lastUpdateCheck versionUpdateCheck
+	windowAttached  bool
+	configApplied   bool
+	bellIndicators  map[string]*ui.Signal[bool]
+	bellTimers      map[string]*time.Timer
 
 	perfMu       sync.Mutex
 	perfSnapshot sysmon.Snapshot
@@ -295,6 +306,13 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if win == nil {
 		return
 	}
+	a.windowAttached = true
+	a.configMu.RLock()
+	configApplied := a.configApplied
+	a.configMu.RUnlock()
+	if configApplied {
+		a.onUpdateNotificationsConfigApplied()
+	}
 	win.OnMaximize(func() {
 		if a.maximized != nil {
 			a.maximized.Set(true)
@@ -386,8 +404,11 @@ func NewApp(client *wavesrv.Client) *App {
 		sshConnOrder:         ui.NewSignal(""),
 		sshConnBusy:          ui.NewSignal(""),
 		sshConnActionErr:     ui.NewSignal(""),
-		settingsSection:      ui.NewSignal("terminal-general"),
 		settingsRev:          ui.NewSignal(0),
+		updateNotice:         ui.NewSignal(terminalUpdateNotice{}),
+		soundPlayer:          sound.NewAudioPlayer(),
+		bellIndicators:       make(map[string]*ui.Signal[bool]),
+		bellTimers:           make(map[string]*time.Timer),
 		maximized:            ui.NewSignal(false),
 		locale:               ui.NewSignal(i18n.DefaultLocale),
 		perfRev:              ui.NewSignal(0),
@@ -927,6 +948,7 @@ func (a *App) Close() {
 	}
 	a.closeAllPDFPreviews()
 	a.closeAllHTMLPreviews()
+	a.stopBellIndicators()
 	if a.leftRail != nil && a.leftRail.view != nil {
 		a.leftRail.view.Destroy()
 		a.leftRail.view = nil
@@ -1063,6 +1085,7 @@ func (a *App) applyFullConfig(settings map[string]any, version, buildTime string
 	}
 	a.configMu.Lock()
 	a.configSettings = copied
+	a.configApplied = true
 	if v := strings.TrimSpace(version); v != "" {
 		a.configVersion = v
 	}
@@ -1076,6 +1099,7 @@ func (a *App) applyFullConfig(settings map[string]any, version, buildTime string
 	}
 	a.setLocale(i18n.Resolve(lang))
 	a.applyWindowLayout(configStringValue(copied, layoutSettingKey))
+	a.onUpdateNotificationsConfigApplied()
 }
 
 func (a *App) configString(key string) string {
@@ -1201,6 +1225,9 @@ func (a *App) applySavedSettings(updates map[string]any, st *settingsState) {
 		}
 	}
 	a.syncSavedTermSettings(updates)
+	if _, ok := updates[settingKeyUpdateNotifications]; ok {
+		a.onUpdateNotificationsConfigApplied()
+	}
 	a.bumpSettingsRev()
 }
 

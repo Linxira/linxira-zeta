@@ -127,6 +127,19 @@
         "term:bellindicator": {
           "type": "boolean"
         },
+        "term:desktopnotifications": {
+          "type": "boolean"
+        },
+        "term:updatenotifications": {
+          "type": "boolean"
+        },
+        "term:notificationsound": {
+          "type": "string",
+          "enum": [
+            "zeta",
+            "none"
+          ]
+        },
         "term:osc52": {
           "type": "string",
           "enum": [

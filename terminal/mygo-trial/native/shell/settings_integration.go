@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/i18n"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/sound"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/wavesrv"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/widgets"
@@ -156,19 +157,33 @@ var settingsKnownSpecs = []settingSpec{
 		Kind: settingKindBool, Default: "false",
 	},
 	{
-		Key: "term:bellsound", Section: "terminal",
+		Key: "term:bellsound", Section: "notifications",
 		Label: i18n.SettingsBellSound, Description: i18n.SettingsBellSoundDesc,
 		Kind: settingKindBool, Default: "false",
 	},
 	{
-		Key: "term:bellindicator", Section: "terminal",
+		Key: "term:bellindicator", Section: "notifications",
 		Label: i18n.SettingsBellIndicator, Description: i18n.SettingsBellIndicatorDesc,
 		Kind: settingKindBool, Default: "true",
 	},
 	{
-		Key: "term:desktopnotifications", Section: "terminal",
+		Key: "term:desktopnotifications", Section: "notifications",
 		Label: i18n.SettingsDesktopNotifications, Description: i18n.SettingsDesktopNotificationsDesc,
 		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: settingKeyUpdateNotifications, Section: "notifications",
+		Label: i18n.SettingsUpdateNotifications, Description: i18n.SettingsUpdateNotificationsDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: settingKeyNotificationSound, Section: "notifications",
+		Label: i18n.SettingsNotificationSound, Description: i18n.SettingsNotificationSoundDesc,
+		Kind: settingKindString, Default: notificationSoundPackZeta,
+		Options: []settingOptionSpec{
+			{Value: notificationSoundPackZeta, Label: i18n.SettingsNotificationSoundZeta},
+			{Value: notificationSoundPackNone, Label: i18n.SettingsNotificationSoundNone},
+		},
 	},
 	{
 		Key: "term:cursor", Section: "terminal",
@@ -229,6 +244,7 @@ var (
 	settingsTerminalNav = []settingsNavItem{
 		{ID: "terminal-general", Label: i18n.SettingsNavTerminalGeneral, Section: "general"},
 		{ID: "terminal-terminal", Label: i18n.SettingsNavTerminalTerminal, Section: "terminal"},
+		{ID: "terminal-notifications", Label: i18n.SettingsNavNotifications, Section: "notifications"},
 		{ID: "terminal-browser", Label: i18n.SettingsNavTerminalBrowser, Section: "browser"},
 	}
 	settingsZetaNav = []settingsNavItem{
@@ -853,6 +869,9 @@ func (a *App) renderSettingsSection(st *settingsState, item settingsNavItem) {
 	if strings.HasPrefix(item.ID, "terminal-") {
 		groupLabel = a.t(i18n.SettingsNavTerminal)
 		subtitle = a.t(i18n.SettingsTerminalSectionDesc)
+		if item.Section == "notifications" {
+			subtitle = a.t(i18n.SettingsNotificationsSectionDesc)
+		}
 	} else if item.Section == "versions" || item.Section == "agents" {
 		groupLabel = a.t(i18n.SettingsNavManage)
 		if item.Section == "versions" {
@@ -893,6 +912,8 @@ func (a *App) renderSettingsSection(st *settingsState, item settingsNavItem) {
 				})
 			case "browser":
 				a.renderBrowserEngineCard()
+			case "notifications":
+				a.renderNotificationSettingsIntro(st)
 			}
 			for _, spec := range settingsKnownSpecs {
 				if spec.Section != item.Section {
@@ -1131,6 +1152,56 @@ func (a *App) renderBrowserEngineCard() {
 		ui.Text(engine).Style(s.FontSize(theme.FontSM))
 		ui.Text(a.t(i18n.SettingsBrowserEngineDesc)).Style(s.FontSize(theme.FontXS), muted, s.Wrap(true))
 	})
+}
+
+func (a *App) renderNotificationSettingsIntro(st *settingsState) {
+	ui.Column().Style(
+		s.Width(s.Fill), s.Padding(theme.SpaceMD, theme.SpaceLG),
+		s.Radius(theme.RadiusLG), s.Background(theme.ToneSoftBg(theme.ToneInfo)),
+		s.BorderWidth(theme.Hairline), s.BorderColor(theme.ToneBorder(theme.ToneInfo)),
+		s.Gap(theme.SpaceSM), s.Align(s.Stretch),
+	).Children(func() {
+		ui.Row().Style(
+			s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
+		).Children(func() {
+			ui.Icon(widgets.Icons.Bell).Style(
+				s.Width(theme.IconSM), s.Height(theme.IconSM),
+				s.TextColor(theme.ToneText(theme.ToneInfo)),
+			)
+			ui.Text(a.t(i18n.SettingsNotificationsIntroTitle)).Style(
+				s.FontSize(theme.FontSM), s.FontWeight(s.Semibold),
+				s.TextColor(theme.ToneText(theme.ToneInfo)), s.Grow(1), s.SingleLine(true),
+			)
+		})
+		ui.Text(a.t(i18n.SettingsNotificationsIntroBody)).Style(
+			s.FontSize(theme.FontXS), s.TextColor(s.Palette.Text), s.Wrap(true),
+		)
+		ui.Row().Style(
+			s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
+		).Children(func() {
+			ui.Button(a.t(i18n.SettingsNotificationSoundTest)).
+				Label(a.t(i18n.SettingsNotificationSoundTest)).
+				Disabled(func() bool {
+					spec := settingsSpecByKey[settingKeyNotificationSound]
+					return st.currentValue(spec) == notificationSoundPackNone
+				}).
+				OnClick(func() { a.testNotificationSound(st) })
+			ui.Text(a.t(i18n.SettingsNotificationSoundTestHint)).Style(
+				s.FontSize(theme.FontXS), muted, s.Wrap(true),
+			)
+		})
+	})
+}
+
+// testNotificationSound plays the completion cue using the sound pack
+// currently selected in the settings sheet, without waiting for Save.
+func (a *App) testNotificationSound(st *settingsState) {
+	if st == nil {
+		return
+	}
+	spec := settingsSpecByKey[settingKeyNotificationSound]
+	pack := sound.ResolvePack(st.currentValue(spec))
+	a.playNotificationCue(sound.CueCompletion, pack)
 }
 
 func optionIndex(options []string, value string) int {

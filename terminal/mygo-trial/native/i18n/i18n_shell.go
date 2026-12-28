@@ -219,6 +219,25 @@ const (
 	CanvasUntitled          Key = "canvas.untitled"
 	CanvasItemCountFormat   Key = "canvas.itemCountFormat"
 
+	// Notification settings, update notice and terminal bell.
+	SettingsNavNotifications          Key = "settings.nav.notifications"
+	SettingsNotificationsSectionDesc  Key = "settings.notifications.sectionDesc"
+	SettingsNotificationsIntroTitle   Key = "settings.notifications.introTitle"
+	SettingsNotificationsIntroBody    Key = "settings.notifications.introBody"
+	SettingsNotificationSound         Key = "settings.notificationSound"
+	SettingsNotificationSoundDesc     Key = "settings.notificationSoundDesc"
+	SettingsNotificationSoundZeta     Key = "settings.notificationSoundZeta"
+	SettingsNotificationSoundNone     Key = "settings.notificationSoundNone"
+	SettingsNotificationSoundTest     Key = "settings.notificationSoundTest"
+	SettingsNotificationSoundTestHint Key = "settings.notificationSoundTestHint"
+	SettingsUpdateNotifications       Key = "settings.updateNotifications"
+	SettingsUpdateNotificationsDesc   Key = "settings.updateNotificationsDesc"
+	UpdateBannerFormat                Key = "update.bannerFormat"
+	UpdateBannerAction                Key = "update.bannerAction"
+	UpdateNotificationTitle           Key = "update.notificationTitle"
+	UpdateNotificationBody            Key = "update.notificationBody"
+	TerminalBellIndicator             Key = "terminal.bellIndicator"
+
 	// Version manager and native agents settings.
 	SettingsNavManage                    Key = "settings.nav.manage"
 	SettingsNavVersionManager            Key = "settings.nav.versionManager"
@@ -591,6 +610,25 @@ func init() {
 		CanvasLimitReached:      {"This canvas has reached its item or size limit.", "此画布已达到项目数或大小上限。"},
 		CanvasUntitled:          {"Untitled", "未命名"},
 		CanvasItemCountFormat:   {"Items: %d", "项目：%d"},
+
+		// Notification settings, update notice and terminal bell.
+		SettingsNavNotifications:          {"Notifications", "通知"},
+		SettingsNotificationsSectionDesc:  {"Control desktop notifications, terminal bell feedback, update alerts, and Zeta's synthesized notification sounds.", "控制桌面通知、终端响铃反馈、更新提醒以及 Zeta 合成的通知提示音。"},
+		SettingsNotificationsIntroTitle:   {"How notification sounds work", "通知声音如何工作"},
+		SettingsNotificationsIntroBody:    {"Zeta Code reports completion, input-required, and error events through OSC 9/99 terminal notifications. Zeta Terminal maps them to its own synthesized completion, waiting, and error tones, and sends the system notification silently while Zeta's tone plays so the OS does not play a second sound. Choose None to silence Zeta's tones and let the system's native notification sound play instead. The terminal bell uses the same sound pack.", "Zeta Code 通过 OSC 9/99 终端通知上报完成、等待输入和错误事件。Zeta Terminal 会将这些事件映射为自己合成的完成、等待和错误提示音，并在播放自身提示音时静默发送系统通知，避免系统再播放一次声音。选择“无”可关闭 Zeta 的提示音，改由系统原生通知声音播放。终端响铃也使用同一提示音包。"},
+		SettingsNotificationSound:         {"Notification sound pack", "通知提示音包"},
+		SettingsNotificationSoundDesc:     {"Tones synthesized in Go for OSC 9/99 notifications and the terminal bell. No external or system audio files are used.", "用于 OSC 9/99 通知和终端响铃的 Go 合成提示音，不使用任何外部或系统音频文件。"},
+		SettingsNotificationSoundZeta:     {"Zeta tones", "Zeta 提示音"},
+		SettingsNotificationSoundNone:     {"None", "无"},
+		SettingsNotificationSoundTest:     {"Play test sound", "播放测试音"},
+		SettingsNotificationSoundTestHint: {"Plays the completion tone from the selected pack.", "播放所选提示音包中的完成提示音。"},
+		SettingsUpdateNotifications:       {"Update notifications", "更新通知"},
+		SettingsUpdateNotificationsDesc:   {"Check for a newer Zeta Terminal release in the background and notify you once per available version. Nothing is installed or opened without your confirmation.", "在后台检查是否有新的 Zeta Terminal 版本，每个可用版本只提醒一次。未经你确认，不会安装任何内容或打开浏览器。"},
+		UpdateBannerFormat:                {"Zeta Terminal %s is available.", "Zeta Terminal %s 已发布。"},
+		UpdateBannerAction:                {"Review update", "查看更新"},
+		UpdateNotificationTitle:           {"Zeta Terminal update available", "Zeta Terminal 有可用更新"},
+		UpdateNotificationBody:            {"Version %s is available. Open the Version Manager to review the release.", "版本 %s 已发布。打开版本管理查看发布信息。"},
+		TerminalBellIndicator:             {"Terminal bell", "终端响铃"},
 
 		// Version manager and native agents settings.
 		SettingsNavManage:                    {"MANAGE", "管理"},

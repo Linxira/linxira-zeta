@@ -52,6 +52,8 @@ type BlockOptions struct {
 	OnKey func(mods ui.Modifiers, key ui.Key) bool
 	// OnTitle reports the program's title (OSC 0/2).
 	OnTitle func(title string)
+	// OnBell reports a BEL from the terminal program.
+	OnBell func()
 	// OnExit reports the connected PTY ending or disconnecting.
 	OnExit func(code int)
 	// OnResize reports the final grid size the terminal view is using.
@@ -153,6 +155,7 @@ func NewBlock(opts BlockOptions) (*Block, error) {
 		Keybinds:         opts.Keybinds,
 		OnKey:            opts.OnKey,
 		OnTitle:          opts.OnTitle,
+		OnBell:           opts.OnBell,
 		OnExit:           opts.OnExit,
 		OnResize:         opts.OnResize,
 	}

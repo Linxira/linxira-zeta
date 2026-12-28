@@ -76,6 +76,8 @@ type SettingsType struct {
 	TermBellSound              *bool    `json:"term:bellsound,omitempty"`
 	TermBellIndicator          *bool    `json:"term:bellindicator,omitempty"`
 	TermDesktopNotifications   *bool    `json:"term:desktopnotifications,omitempty"`
+	TermUpdateNotifications    *bool    `json:"term:updatenotifications,omitempty"`
+	TermNotificationSound      string   `json:"term:notificationsound,omitempty" jsonschema:"enum=zeta,enum=none"`
 	TermOsc52                  string   `json:"term:osc52,omitempty" jsonschema:"enum=focus,enum=always"`
 	TermDurable                *bool    `json:"term:durable,omitempty"`
 	TermShowSplitButtons       bool     `json:"term:showsplitbuttons,omitempty"`

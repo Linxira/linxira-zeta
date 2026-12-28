@@ -114,6 +114,63 @@ func TestTermDisableWebGlFalseSurvivesFullConfig(t *testing.T) {
 	}
 }
 
+func TestNotificationSettingsRoundTrip(t *testing.T) {
+	configDir := t.TempDir()
+	oldConfigHome := wavebase.ConfigHome_VarCache
+	wavebase.ConfigHome_VarCache = configDir
+	t.Cleanup(func() {
+		wavebase.ConfigHome_VarCache = oldConfigHome
+	})
+
+	fullConfig := ReadFullConfig()
+	if fullConfig.Settings.TermUpdateNotifications == nil || !*fullConfig.Settings.TermUpdateNotifications {
+		t.Fatalf("default term:updatenotifications = %v, want true", fullConfig.Settings.TermUpdateNotifications)
+	}
+	if fullConfig.Settings.TermNotificationSound != "zeta" {
+		t.Fatalf("default term:notificationsound = %q, want zeta", fullConfig.Settings.TermNotificationSound)
+	}
+
+	// The setconfig RPC path accepts the new keys and persists explicit false.
+	if err := SetBaseConfigValue(waveobj.MetaMapType{
+		ConfigKey_TermUpdateNotifications:  false,
+		ConfigKey_TermNotificationSound:    "none",
+		ConfigKey_TermDesktopNotifications: false,
+		ConfigKey_TermBellSound:            true,
+	}); err != nil {
+		t.Fatalf("set notification settings: %v", err)
+	}
+	fullConfig = ReadFullConfig()
+	if fullConfig.Settings.TermUpdateNotifications == nil || *fullConfig.Settings.TermUpdateNotifications {
+		t.Fatalf("term:updatenotifications = %v, want explicit false", fullConfig.Settings.TermUpdateNotifications)
+	}
+	if fullConfig.Settings.TermNotificationSound != "none" {
+		t.Fatalf("term:notificationsound = %q, want none", fullConfig.Settings.TermNotificationSound)
+	}
+	if fullConfig.Settings.TermDesktopNotifications == nil || *fullConfig.Settings.TermDesktopNotifications {
+		t.Fatalf("term:desktopnotifications = %v, want explicit false", fullConfig.Settings.TermDesktopNotifications)
+	}
+	if fullConfig.Settings.TermBellSound == nil || !*fullConfig.Settings.TermBellSound {
+		t.Fatalf("term:bellsound = %v, want explicit true", fullConfig.Settings.TermBellSound)
+	}
+
+	data, err := json.Marshal(fullConfig)
+	if err != nil {
+		t.Fatalf("marshal full config: %v", err)
+	}
+	var payload struct {
+		Settings map[string]any `json:"settings"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		t.Fatalf("unmarshal full config: %v", err)
+	}
+	if got, ok := payload.Settings[ConfigKey_TermUpdateNotifications]; !ok || got != false {
+		t.Fatalf("term:updatenotifications payload = %v (present=%v), want false", got, ok)
+	}
+	if got, ok := payload.Settings[ConfigKey_TermNotificationSound]; !ok || got != "none" {
+		t.Fatalf("term:notificationsound payload = %v (present=%v), want none", got, ok)
+	}
+}
+
 func TestSetConnectionsConfigValueMergesAndDeletesEmptyEntry(t *testing.T) {
 	configDir := t.TempDir()
 	oldConfigHome := wavebase.ConfigHome_VarCache

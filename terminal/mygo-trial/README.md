@@ -77,6 +77,24 @@ so model discovery prefers that CLI. In development, `-cli <path>` (or an
 exported `ZETACODE_PATH`) pins the CLI every agent pane launches; without
 either, `acp.BundledZetcode()` stays ahead of PATH for packaged builds.
 
+The bell button and the `window.notifications` command palette entry open the
+dedicated **Notifications** settings page. It groups desktop notifications
+(`term:desktopnotifications`), bell sound and indicator
+(`term:bellsound`/`term:bellindicator`), update notifications
+(`term:updatenotifications`, default on) and the notification sound pack
+(`term:notificationsound`: `zeta`, the self-composed pack, or `none`) with a
+test-sound action and an explanation of the sound mapping. The startup update
+check calls `VersionManagerCheck` for the Terminal tool in the background,
+shows an in-app banner and a non-silent system notification at most once per
+available version (persisted in `<profile>/state/shell-ui.json`), and never
+installs or opens a release page without the Version Manager confirmation.
+Zeta Code OSC 9/99 completion, input-required and error notifications and the
+terminal bell map to short tones synthesized in Go with MyGo's `audio` package
+(`native/sound`); no external or system audio files are used, the system
+notification is sent silent while Zeta's tone plays, `Sound: "silent"`
+suppresses sound, and an unavailable audio output is logged once without
+crashing the host.
+
 Terminal layouts follow `window:layout`: **Tiled** (default) keeps terminal tabs
 in the top strip and opens the left rail only for workspaces and conversations;
 **Sidebar** hides the top strip and moves terminal tabs into the left rail;
