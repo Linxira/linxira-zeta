@@ -85,34 +85,97 @@ func equalDiffLines(a, b []DiffLine) bool {
 // Set updates the patch source.
 func (v *DiffView) Set(patch string) { v.lines.Set(ParseUnifiedDiff(patch)) }
 
-// View renders the diff with scrollable, selectable rows.
+// View renders the diff inside an inset well whose single scrollport
+// owns both axes. Rows keep their intrinsic width so long NoWrap lines
+// stay reachable horizontally instead of being clipped.
 func (v *DiffView) View() ui.Element {
-	return ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Background(s.Palette.Background)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
-			ui.Dynamic(func() {
-				for _, line := range v.lines.Get() {
-					ui.Text(line.Text).Selectable().Style(
-						s.FontSize(theme.FontSM), s.NoWrap(true), diffLineStyle(line.Kind),
-					)
-				}
+	return ui.Column().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+		s.Padding(theme.SpaceSM), s.Align(s.Stretch), s.Background(s.Palette.Background),
+	).Children(func() {
+		ui.ScrollView().Style(
+			s.Width(s.Fill), s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+			s.Overflow(s.ScrollBoth),
+			s.Background(theme.CodeBg),
+			s.BorderWidth(theme.Hairline), s.BorderColor(theme.CodeBorder),
+			s.Radius(theme.RadiusMD),
+		).Children(func() {
+			ui.Column().Style(
+				s.MinWidth(s.Fill), s.Align(s.Stretch), s.Padding(theme.SpaceXS, 0),
+			).Children(func() {
+				ui.Dynamic(func() {
+					for _, line := range v.lines.Get() {
+						diffLineRow(line)
+					}
+				})
 			})
 		})
 	})
 }
 
-func diffLineStyle(kind DiffLineKind) s.Attr {
+func diffLineRow(line DiffLine) {
+	text := line.Text
+	if text == "" {
+		text = " "
+	}
+	ui.Row().Style(diffRowStyle(line.Kind)).Children(func() {
+		ui.Box().Style(diffGutterStyle(line.Kind))
+		ui.Text(text).Selectable().Style(diffTextStyle(line.Kind))
+	})
+}
+
+func diffRowStyle(kind DiffLineKind) s.Attr {
+	base := s.Of(
+		s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(theme.SpaceXS),
+	)
 	switch kind {
 	case DiffAdd:
-		return s.Of(s.Width(s.Fill), s.Padding(theme.Hairline, theme.SpaceMD), s.Background(theme.BgAdd), s.TextColor(theme.TextAdd))
+		return s.Of(base, s.Padding(theme.Hairline, theme.SpaceMD), s.Background(theme.BgAdd))
 	case DiffDel:
-		return s.Of(s.Width(s.Fill), s.Padding(theme.Hairline, theme.SpaceMD), s.Background(theme.BgDel), s.TextColor(theme.TextDel))
+		return s.Of(base, s.Padding(theme.Hairline, theme.SpaceMD), s.Background(theme.BgDel))
 	case DiffHunk:
-		return s.Of(s.Width(s.Fill), s.Padding(theme.Hairline, theme.SpaceMD), s.Background(s.Palette.Surface), s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))
+		return s.Of(base, s.Padding(theme.Hairline, theme.SpaceMD), s.Background(s.Palette.Surface))
 	case DiffHeader:
-		return s.Of(s.Width(s.Fill), s.Padding(theme.SpaceTiny, theme.SpaceMD), s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text), s.FontWeight(s.Semibold))
-	case DiffMeta:
-		return s.Of(s.Width(s.Fill), s.Padding(theme.Hairline, theme.SpaceMD), theme.TextMuted)
+		return s.Of(base, s.Padding(theme.SpaceTiny, theme.SpaceMD), s.Background(s.Palette.Surface))
 	default:
-		return s.Of(s.Width(s.Fill), s.Padding(theme.Hairline, theme.SpaceMD))
+		return s.Of(base, s.Padding(theme.Hairline, theme.SpaceMD))
+	}
+}
+
+func diffGutterStyle(kind DiffLineKind) s.Attr {
+	rail := s.Transparent
+	switch kind {
+	case DiffAdd:
+		rail = theme.TextAdd
+	case DiffDel:
+		rail = theme.TextDel
+	case DiffHunk:
+		rail = s.Palette.Accent
+	case DiffHeader, DiffMeta:
+		rail = s.Palette.TextMuted
+	}
+	return s.Of(
+		s.Width(s.Px(theme.ActiveLine)), s.MinWidth(s.Px(theme.ActiveLine)),
+		s.NoShrink(true), s.AlignSelf(s.Stretch), s.Background(rail),
+	)
+}
+
+func diffTextStyle(kind DiffLineKind) s.Attr {
+	base := s.Of(
+		s.FontSize(theme.FontSM), s.NoWrap(true), s.NoShrink(true), s.AlignSelf(s.Start),
+	)
+	switch kind {
+	case DiffAdd:
+		return s.Of(base, s.TextColor(theme.TextAdd))
+	case DiffDel:
+		return s.Of(base, s.TextColor(theme.TextDel))
+	case DiffHunk:
+		return s.Of(base, s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))
+	case DiffHeader:
+		return s.Of(base, s.TextColor(s.Palette.Text), s.FontWeight(s.Semibold))
+	case DiffMeta:
+		return s.Of(base, theme.TextMuted)
+	default:
+		return s.Of(base, s.TextColor(s.Palette.Text))
 	}
 }
