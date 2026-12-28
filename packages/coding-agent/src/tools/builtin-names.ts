@@ -26,6 +26,8 @@ export const BUILTIN_TOOL_NAMES = [
 	"wait",
 	"todo",
 	"mode",
+	"delegate_main",
+	"control_main",
 	"time",
 	"calendar",
 	"board",
@@ -87,6 +89,14 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	wait: { summary: "Wait for background jobs", defaultState: "on" },
 	todo: { summary: "Track a todo list", defaultState: "on" },
 	mode: { summary: "Enter or leave a session mode", defaultState: "on" },
+	delegate_main: {
+		summary: "Delegate a bounded task to another main agent and correlate its result",
+		defaultState: "on",
+	},
+	control_main: {
+		summary: "Run one user-approved mode command on another main agent",
+		defaultState: "on",
+	},
 	time: { summary: "Report the current time and control time injection", defaultState: "on" },
 	calendar: { summary: "Read and edit project calendar events", defaultState: "on" },
 	board: { summary: "Read and edit project board cards", defaultState: "off" },

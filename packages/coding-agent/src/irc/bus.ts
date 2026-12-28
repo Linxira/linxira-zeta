@@ -38,11 +38,29 @@ export interface IrcWaitFilter {
 	 * the outstanding direct question (see {@link IrcBusApi.unansweredSends}).
 	 */
 	repliesFrom?: readonly string[];
+	/**
+	 * Only accept messages whose `metadata[key]` strictly equals `value`.
+	 * Serializable so it survives the worker-thread bus proxy; used to correlate
+	 * main-delegation results by their assignment id without consuming ordinary
+	 * peer traffic.
+	 */
+	metadataEquals?: { key: string; value: string };
 }
 
 /** Whether a bus wait under `filter` consumes `msg`. */
 function ircWaitAccepts(filter: IrcWaitFilter, msg: IrcMessage): boolean {
 	if (filter.from !== undefined && msg.from !== filter.from) return false;
+	if (filter.metadataEquals) {
+		const metadata = msg.metadata;
+		if (
+			metadata === undefined ||
+			metadata === null ||
+			typeof metadata !== "object" ||
+			metadata[filter.metadataEquals.key] !== filter.metadataEquals.value
+		) {
+			return false;
+		}
+	}
 	if (!filter.directOnly || (!msg.broadcast && !msg.progress)) return true;
 	return !msg.progress && (filter.repliesFrom?.includes(msg.from) ?? false);
 }

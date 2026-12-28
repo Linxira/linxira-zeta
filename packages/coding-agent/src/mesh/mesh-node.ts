@@ -220,6 +220,8 @@ export class MeshNode {
 		body: string;
 		replyTo?: string;
 		metadata?: Record<string, unknown>;
+		/** Fail instead of persisting to the offline mailbox when the target is not live. */
+		noQueue?: boolean;
 	}): Promise<MeshSendResult> {
 		const raw = input.to.trim();
 		let parsed: ParsedAddress;
@@ -251,6 +253,7 @@ export class MeshNode {
 		};
 		if (input.replyTo !== undefined) envelope.replyTo = input.replyTo;
 		if (input.metadata !== undefined) envelope.metadata = input.metadata;
+		if (input.noQueue === true) envelope.noQueue = true;
 		if (serializedSize(envelope) > MESH_MAX_ENVELOPE_BYTES) {
 			return { to: raw, outcome: "failed", error: `Message exceeds the ${MESH_MAX_ENVELOPE_BYTES} byte limit.` };
 		}
@@ -294,7 +297,15 @@ export class MeshNode {
 				if (result) return { to: raw, outcome: result.outcome, ...(result.error && { error: result.error }) };
 			}
 			// Parked peer or an endpoint that stopped answering: the persistent
-			// path is the only one that cannot lose the message.
+			// path is the only one that cannot lose the message — unless the sender
+			// explicitly forbade offline queueing.
+			if (envelope.noQueue === true) {
+				return {
+					to: raw,
+					outcome: "failed",
+					error: `Target ${raw} is not reachable; offline queueing is disabled.`,
+				};
+			}
 			await this.#queue(envelope, target.record);
 			return { to: raw, outcome: "queued" };
 		}
@@ -317,6 +328,9 @@ export class MeshNode {
 			if (denial) return { to: raw, outcome: "failed", error: denial };
 		}
 
+		if (envelope.noQueue === true) {
+			return { to: raw, outcome: "failed", error: `Target ${raw} is offline; offline queueing is disabled.` };
+		}
 		await this.#mailbox.enqueue(targetWorkspaceId, parsed.agent, envelope);
 		return { to: raw, outcome: "queued" };
 	}
@@ -487,6 +501,9 @@ export class MeshNode {
 		const inboundDenial = await this.#inboundDenial(envelope, agent);
 		if (inboundDenial) return { ok: false, error: inboundDenial };
 		if (agent.status === "parked" || agent.status === "gone") {
+			if (envelope.noQueue === true) {
+				return { ok: false, error: `Target agent "${localId}" is offline; offline queueing is disabled.` };
+			}
 			await this.#mailbox.enqueue(this.workspaceId, agent.id, envelope);
 			await this.#drainAgent(agent.id, true);
 			this.#remember(envelope.id);
@@ -511,6 +528,13 @@ export class MeshNode {
 		if (agent.status === "running" || agent.status === "idle") {
 			const result = await this.#options.deliver(envelope, agent.id);
 			if (result.outcome !== "failed") return { to: raw, outcome: result.outcome };
+		}
+		if (envelope.noQueue === true) {
+			return {
+				to: raw,
+				outcome: "failed",
+				error: `Target agent "${localId}" is not live; offline queueing is disabled.`,
+			};
 		}
 		await this.#mailbox.enqueue(this.workspaceId, agent.id, envelope);
 		await this.#drainAgent(agent.id, true);

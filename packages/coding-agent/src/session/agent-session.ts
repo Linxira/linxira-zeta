@@ -1838,6 +1838,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#ircWakeTurnObserver:
 		| ((records: AgentMessage[]) => ((error?: unknown) => void | Promise<void>) | undefined)
 		| undefined;
+	/**
+	 * Additional turn observers that coexist with the single {@link #ircWakeTurnObserver}
+	 * slot (SessionRouter's reply correlator, the task executor's run monitor). Used by
+	 * main-agent delegation, which correlates only the wake turn answering its assignment.
+	 */
+	readonly #ircWakeTurnObservers = new Set<
+		(records: AgentMessage[]) => ((error?: unknown) => void | Promise<void>) | undefined
+	>();
+	/** Pre-delivery IRC message interceptor (control_main target-side execution). */
+	#ircMessageInterceptor: ((msg: IrcMessage) => boolean | Promise<boolean>) | undefined;
 	/** Active {@link holdIrcWakes} holds. */
 	#ircWakeHolds = 0;
 	/** IRC wakes waiting out a context replacement (see {@link #wakeForIrc}). */
@@ -2615,16 +2625,38 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (!open.turnEnded) return undefined;
 			void this.#closeTurnObservation(open);
 		}
-		let finish: TurnObservation["finish"] | undefined;
-		try {
-			finish = this.#ircWakeTurnObserver?.(records);
-		} catch (error) {
-			logger.warn("Turn observer failed to start", { error: String(error) });
-		}
-		if (!finish) return undefined;
+		const finishes: Array<(error?: unknown) => void | Promise<void>> = [];
+		const start = (
+			observer: ((records: AgentMessage[]) => ((error?: unknown) => void | Promise<void>) | undefined) | undefined,
+		): void => {
+			if (!observer) return;
+			try {
+				const finish = observer(records);
+				if (finish) finishes.push(finish);
+			} catch (error) {
+				logger.warn("Turn observer failed to start", { error: String(error) });
+			}
+		};
+		start(this.#ircWakeTurnObserver);
+		for (const observer of Array.from(this.#ircWakeTurnObservers)) start(observer);
+		if (finishes.length === 0) return undefined;
+		const finish = async (error?: unknown): Promise<void> => {
+			for (const finishObserver of finishes) {
+				try {
+					await finishObserver(error);
+				} catch (finishError) {
+					logger.warn("Turn observer finish failed", { error: String(finishError) });
+				}
+			}
+		};
 		const observation: TurnObservation = { finish, turnEnded: false, closed: false, turnError: undefined };
 		this.#openTurnObservation = observation;
 		return observation;
+	}
+
+	/** Whether any wake-turn observer (single slot or added observer) is installed. */
+	#hasIrcWakeTurnObserver(): boolean {
+		return this.#ircWakeTurnObserver !== undefined || this.#ircWakeTurnObservers.size > 0;
 	}
 
 	/**
@@ -4083,6 +4115,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			planModeEnabled: () => this.#planModeState?.enabled === true,
 			emitSessionEvent: event => this.#emitSessionEvent(event),
 			wakeForIrc: records => this.#wakeForIrc(records),
+			interceptIrcMessage: msg => this.#ircMessageInterceptor?.(msg) ?? false,
 		};
 		this.#irc = new IrcBridge(ircHost);
 		const prewalkHost: PrewalkCoordinatorHost = {
@@ -4451,7 +4484,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					return;
 				}
 				const observation =
-					this.#ircWakeTurnObserver && !this.#openTurnObservation
+					this.#hasIrcWakeTurnObserver() && !this.#openTurnObservation
 						? this.#startTurnObservation(messages)
 						: undefined;
 				let turnError: unknown;
@@ -4530,8 +4563,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// A subagent whose messages get turns of their own (its run holds them,
 			// or its wake observer answers them) never extends a finished turn with
 			// one: that turn's text is its result.
-			const keepPeerMessages =
-				boundary === "stop" && (this.#ircWakeHolds > 0 || this.#ircWakeTurnObserver !== undefined);
+			const keepPeerMessages = boundary === "stop" && (this.#ircWakeHolds > 0 || this.#hasIrcWakeTurnObserver());
 			let hasDelivery = false;
 			const queued: AsideMessage[] = this.#irc.drainPending({ keepPeerMessages }).map(record => () => record);
 			queued.push(...this.yieldQueue.drainLazy());
@@ -8467,7 +8499,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					releasePending(false);
 					const coalescedSources = new Set([options.source]);
 					let observation: TurnObservation | undefined;
-					const onStart = this.#ircWakeTurnObserver
+					const onStart = this.#hasIrcWakeTurnObserver()
 						? () => {
 								observation = this.#startTurnObservation(options.turnRecords ?? []);
 							}
@@ -17922,6 +17954,29 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		observer: ((records: AgentMessage[]) => ((error?: unknown) => void | Promise<void>) | undefined) | undefined,
 	): void {
 		this.#ircWakeTurnObserver = observer;
+	}
+
+	/**
+	 * Add a wake-turn observer without replacing the single legacy slot. Every
+	 * installed observer sees the same wake turn's records and finish callbacks
+	 * run in order; returns the unsubscribe.
+	 */
+	addIrcWakeTurnObserver(
+		observer: (records: AgentMessage[]) => ((error?: unknown) => void | Promise<void>) | undefined,
+	): () => void {
+		this.#ircWakeTurnObservers.add(observer);
+		return () => {
+			this.#ircWakeTurnObservers.delete(observer);
+		};
+	}
+
+	/**
+	 * Install (or clear) a pre-delivery IRC message interceptor. Returning true
+	 * marks the message handled without injecting it into the transcript; used by
+	 * target-side `control_main` execution and assignment admission checks.
+	 */
+	setIrcMessageInterceptor(interceptor: ((msg: IrcMessage) => boolean | Promise<boolean>) | undefined): void {
+		this.#ircMessageInterceptor = interceptor;
 	}
 
 	/**

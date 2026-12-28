@@ -8,6 +8,8 @@ export * from "../task";
 export * from "../web/search";
 export * from "./ask";
 export * from "./ask-session";
+export * from "./control-main";
+export * from "./delegate-main";
 export * from "./ast-edit";
 export * from "./ast-grep";
 export * from "./bash";
