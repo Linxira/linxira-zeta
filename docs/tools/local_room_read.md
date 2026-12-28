@@ -33,7 +33,7 @@
   a `members:` line of `displayName (memberId, role)`; then each retained event
   as `#<seq> <sentAt> <actor.name>: <body>` with `(reply to #N)` when the event
   answers another one. `details.events` carries the event records.
-- Reserved active-Team rooms require membership. Owner access is also bound to the source session, so navigating to a different transcript cannot read or post into the earlier Team as that owner. The list hides reserved rooms the caller cannot read.
+- Reserved active-Team rooms require membership. Owner access is also bound to the source session, so navigating to a different transcript cannot read or post into the earlier Team as that owner. The list hides reserved rooms the caller cannot read; Team subrooms are visible only to their members (and the owner), and a disabled big Team room is hidden from workers. With a subroom `roomId`, the ordered log and members are returned like any other room.
 
 ## Side Effects
 

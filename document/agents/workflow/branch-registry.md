@@ -60,10 +60,17 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 
 
 
+
 ## 已退役（删除前登记）
 
 | 分支 | SHA | 退役日期 | 原因 |
 |---|---|---|---|
+| `fix/start-guest` | `9087ebd962f6c41f1ea9f5df076829dddc77ac45` | 2026-12-28 | 并入 main（ef8d3511578）；worktree `temp/start-guest` 已删 |
+| `fix/git-diff-scroll` | `2806ac56966891b56a48adae6cfeda5d0f1a2a13` | 2026-12-28 | 并入 main（e3cff011f08）；worktree `temp/git-diff` 已删 |
+| `fix/tsp-start-native` | `4d0660daed76f0ef671d4a866b92cc0ea547854e` | 2026-12-28 | 并入 main（38cefbe0618）；worktree `temp/tsp-start` 已删 |
+| `fix/git-dock-resize` | `8d3531e40ca87b82364c45c461dd93a9d25b18f1` | 2026-12-28 | 并入 main（e9f302eec41）；worktree `temp/git-dock` 已删 |
+| `fix/tui-agent-routing` | `b96cfcb31c0fdd3342deefc3b3124bddfca226cc` | 2026-12-28 | 并入 main（9198d2bdf1a）；worktree `temp/tui-agent-routing` 已删 |
+| `fix/tui-hud-layout` | `39f37da4334ff33eb87c2a467ae3cfc793747127` | 2026-12-28 | 并入 main（633bd68e2f5）；worktree `temp/tui-hud-layout` 已删 |
 | `feat/official-marketplace` | `a3a443acb7861e1d8335c67870182832dbf5ad51` | 2026-12-27 | 并入 main（默认官方 marketplace `zeta-official`、CLI/session scope、`example-panel` inspect 暴露）；worktree `temp/official-marketplace` 已删 |
 | `feat/terminal-acp-panel` | `a5a3d6aaa9c2bd905aa5d2bfe5fb1dfca7cd86ac` | 2026-12-27 | 并入 main（MyGo 原生 per-panel ACP 面板）；worktree `temp/terminal-acp-panel` 已删 |
 | `feat/terminal-react-acp` | `dc7e7f2d8b65168e8bcf1c02908cdee866c937d0` | 2026-12-27 | 并入 main（React per-panel ACP + Agents 设置）；worktree `temp/terminal-react-acp` 已删 |

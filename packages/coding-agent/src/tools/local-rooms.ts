@@ -18,7 +18,14 @@ import { RoomError } from "../rooms/errors";
 import { recordRoomReply, roomRuntime } from "../rooms/transport";
 import type { RoomEvent } from "../rooms/types";
 import { VibeSessionRegistry } from "../vibe/runtime";
-import { isTeamRoomId, post as postTeamRoom, reply as replyTeamRoom, teamRoomScopeForMember } from "../vibe/team-rooms";
+import {
+	isTeamRoomId,
+	post as postTeamRoom,
+	postSubroom,
+	reply as replyTeamRoom,
+	replySubroom,
+	teamRoomScopeForMember,
+} from "../vibe/team-rooms";
 import type { Tool, ToolSession } from "./index";
 
 /**
@@ -100,7 +107,7 @@ export class LocalRoomReadTool implements AgentTool<typeof readSchema, { rooms?:
 					if (!isTeamRoomId(room.id)) return true;
 					if (!memberId) return false;
 					try {
-						teamRoomScopeForMember(room.id, memberId, teamSourceSessionId(this.session));
+						teamRoomScopeForMember(room.id, memberId, teamSourceSessionId(this.session), "read");
 						return true;
 					} catch {
 						return false;
@@ -120,7 +127,7 @@ export class LocalRoomReadTool implements AgentTool<typeof readSchema, { rooms?:
 				};
 			}
 			if (isTeamRoomId(params.roomId))
-				teamRoomScopeForMember(params.roomId, sender(this.session), teamSourceSessionId(this.session));
+				teamRoomScopeForMember(params.roomId, sender(this.session), teamSourceSessionId(this.session), "read");
 			const snapshot = rooms.snapshot(params.roomId, {
 				...(params.afterSeq === undefined ? {} : { afterSeq: params.afterSeq }),
 				...(params.limit === undefined ? {} : { limit: params.limit }),
@@ -163,8 +170,11 @@ export class LocalRoomPostTool implements AgentTool<typeof postSchema, { event?:
 		try {
 			const memberId = sender(this.session);
 			if (isTeamRoomId(params.roomId)) {
-				const scope = teamRoomScopeForMember(params.roomId, memberId, teamSourceSessionId(this.session));
-				const result = await postTeamRoom(scope.owner, memberId, params.body, scope.room);
+				const scope = teamRoomScopeForMember(params.roomId, memberId, teamSourceSessionId(this.session), "write");
+				const result =
+					"subroom" in scope
+						? await postSubroom(scope.owner, memberId, params.body, scope.subroom)
+						: await postTeamRoom(scope.owner, memberId, params.body, scope.room);
 				return { content: [{ type: "text", text: `Posted #${result.event.seq} to room ${params.roomId}.` }] };
 			}
 			const { rooms } = roomRuntime();
@@ -242,7 +252,27 @@ export class LocalRoomReplyTool implements AgentTool<typeof replySchema, { seq: 
 		try {
 			const memberId = sender(this.session);
 			if (isTeamRoomId(params.roomId)) {
-				const scope = teamRoomScopeForMember(params.roomId, memberId, teamSourceSessionId(this.session));
+				const scope = teamRoomScopeForMember(params.roomId, memberId, teamSourceSessionId(this.session), "write");
+				if ("subroom" in scope) {
+					const result = await replySubroom(
+						scope.owner,
+						memberId,
+						params.body,
+						params.replyTo,
+						scope.subroom,
+						params.roundId,
+					);
+					const next = [...(result.next ?? [])];
+					return {
+						content: [
+							{
+								type: "text",
+								text: `Replied as #${result.event.seq}${next.length > 0 ? `; next: ${next.join(", ")}` : ""}.`,
+							},
+						],
+						details: { seq: result.event.seq, next },
+					};
+				}
 				const result = await replyTeamRoom(scope.owner, memberId, params.body, params.replyTo, scope.room);
 				return {
 					content: [{ type: "text", text: `Replied as #${result.event.seq}.` }],

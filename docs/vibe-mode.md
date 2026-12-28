@@ -79,6 +79,29 @@ declared source that cannot be resolved fails rather than delivering into the
 currently viewed conversation. Plan, Goal and Vibe entry reject an active Team
 session before changing mode.
 
+### Team subrooms, ordered rounds, and casting
+
+The default Team has one `team` room. When the Team has more than 20 direct
+first-level workers, the owner recommends partitioning them into Team subrooms
+(by module or circle) after user confirmation; at or below 20 no subroom is
+proactive and one big room is enough. `team_config` exposes `subroom.create`,
+`subroom.list`, `subroom.round.start`, `subroom.round.stop`, and the
+`team.room` enable/disable switch (ADR-0222). Subrooms are scoped to direct
+workers and reference-only messages; `team.room` can be disabled for grouped
+simulations while preserving owner audit history.
+
+Ordered rounds give debates/theatre/simulations a deterministic speaker order
+(A1→A2→A3→A4→B1→B2→B3→B4): only the next speaker is notified, and their
+`local_room_reply` with the delivered `roundId` advances the serial round. This
+is message-delivery ordering, not a second task scheduler or rank.
+
+Model/persona casting reuses existing worker configuration: `team_config
+role.put` (`model`/`thinking`, `write: false` for stage roles), `persona_manage`
+(instructions/model/thinking), `vibe_spawn` (`persona`/`model`/`thinking`), and
+`vibe_configure`. Non-code role-play uses a `docs`/`dir` project scope as the
+stage; no separate cast store is added. An optional subroom `lead` is only a
+functional coordinator label inside its circle, never a rank or extra authority.
+
 
 ## Enabling and disabling
 

@@ -629,8 +629,10 @@ export class RoomLog {
 	}
 
 	listRoundTargets(roundId: string): RoomRoundTarget[] {
+		// Serial speaking order is the caller-supplied target order; retain SQLite
+		// insertion order instead of alphabetizing member ids.
 		return this.#db
-			.query<DbRoundTargetRow, [string]>("SELECT * FROM room_round_targets WHERE round_id = ? ORDER BY member_id")
+			.query<DbRoundTargetRow, [string]>("SELECT * FROM room_round_targets WHERE round_id = ? ORDER BY rowid")
 			.all(roundId)
 			.map(toTarget);
 	}

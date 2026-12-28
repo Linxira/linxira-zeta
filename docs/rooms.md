@@ -119,6 +119,41 @@ mode, spawn, kill, lifecycle, or governance authority. Failed notifications stay
 pending oldest-first and can be retried after worker restore or source return.
 Team exit revokes membership and pending rounds, retaining history.
 
+### Team subrooms, ordered rounds, and simulation mode
+
+By default a Team has only the single `team` room. The owner may create
+Team-scoped subrooms (`subroom.create`) with an ordered subset of direct
+first-level workers; the owner is always a member/observer, nested descendants
+and foreign agents are rejected, and an optional `lead` is only a functional
+circle-coordinator label (no rank or extra authority). Subrooms reuse the same
+SQLite log, reference-only reference notifications (`local_room_read`), and
+IrcBus delivery; messages never forward across rooms automatically.
+
+- **Threshold:** recommend (never auto-create) subroom partitioning only when
+  the Team has more than 20 direct first-level workers. At or below 20 the
+  single Team room is the default; explicit user requests may still create a
+  subroom. `subroom.list` reports the worker count and recommendation.
+- **Subroom routing:** explicit `@mentions` target matching members; an
+  unmentioned worker post notifies the other subroom workers (the owner observes
+  without being paged unless mentioned); a reply routes back to the replied
+  sender; an owner post defaults to the subroom workers.
+- **Ordered rounds:** `subroom.round.start` opens a serial round with an explicit
+  `order` (e.g. A1→A2→A3→A4→B1→B2→B3→B4) and opening prompt. The delivery
+  coordinator notifies only the current speaker; their `local_room_reply` with
+  the delivered `roundId` advances to the next speaker. `subroom.round.stop`
+  stops open rounds. This is message ordering, not a second task scheduler.
+- **Big room switch:** `team_config { op: "team.room", enabled: false }` stops
+  open Team-room notification rounds and blocks workers from reading/posting in
+  the big room while retaining its log for owner audit; Team subrooms continue
+  to work. Re-enable it with `enabled: true`.
+- **Casting:** role/persona/model configuration remains the existing worker
+  configuration (`team_config role.put` with `model`/`thinking`, `persona_manage`,
+  `vibe_spawn` with `model`/`thinking`/`persona`, `vibe_configure`). For
+  role-play stages with no coding repository, define a read-only role with a
+  `docs`/`dir` project scope as the stage; no separate cast store is added.
+
+Team exit revokes subroom membership and pending rounds while retaining history.
+
 External IM first reaches its bound main as a real user entry with immutable
 per-message provenance. The owner can explicitly call `im_control` operation
 `route_team_room` to forward one message or summary with that stored source

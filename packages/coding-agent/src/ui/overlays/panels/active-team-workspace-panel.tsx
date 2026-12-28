@@ -574,6 +574,9 @@ function workspaceContent(
 			{model.reposError ? (
 				<text role="zeta.team.workspace.repos-error" spans={[{ s: "error", t: model.reposError }]} wrap="word" />
 			) : null}
+			{model.snapshot?.warning ? (
+				<text role="zeta.team.workspace.warning" spans={[{ s: "warning", t: model.snapshot.warning }]} wrap="word" />
+			) : null}
 			<row key="columns" grow={1} gap="md" min={{ h: 0 }}>
 				<col
 					key="sidebar"

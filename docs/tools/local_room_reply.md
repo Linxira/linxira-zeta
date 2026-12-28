@@ -43,7 +43,9 @@
 - Appends the reply to the room log with a new host-assigned seq.
 - With `roundId`, advances the serial round through
   `RoomDeliveryCoordinator.advance`, which may deliver the next turn to member
-  sessions (including reviving a parked member). The reply itself never
+  sessions (including reviving a parked member). In a Team subroom ordered round
+  (`subroom.round.start`), the delivered reference includes `roundId`; a reply
+  carrying it advances to the next speaker in the order. The reply itself never
   broadcasts to the room.
 
 ## Errors

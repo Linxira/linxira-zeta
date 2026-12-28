@@ -12,13 +12,24 @@ import { RoomError } from "../rooms/errors";
 import { RoomService, extractRoomMentions } from "../rooms/service";
 import { createAgentRoomDeliveryPort, resetRoomRuntimeForTests, roomRuntime } from "../rooms/transport";
 import type { Room, RoomActor, RoomEvent, RoomEventKind, RoomMember } from "../rooms/types";
-export { isTeamRoomId } from "../rooms/types";
+import { isTeamSubroomId } from "../rooms/types";
+export { isTeamRoomId, isTeamSubroomId } from "../rooms/types";
 import type { VibeOwnerScope } from "./runtime";
 
 export type TeamRoomName = "team" | "mains" | "leader";
 export type TeamMemberRole = "owner" | "worker";
 export type TeamWorkerLifecycle = "resident" | "ephemeral";
 export type TeamRoomOwner = Readonly<VibeOwnerScope>;
+
+/** More than this many direct first-level workers recommends (never auto-creates) Team subrooms. */
+export const TEAM_SUBROOM_RECOMMEND_THRESHOLD = 20;
+
+export interface TeamSubroomRecommendation {
+	readonly threshold: number;
+	readonly workerCount: number;
+	readonly recommended: boolean;
+	readonly message: string;
+}
 
 export interface TeamWorkerInput {
 	readonly id: string;
@@ -39,6 +50,8 @@ export interface TeamRoomMemberView {
 	readonly generation?: number;
 	readonly lifecycle?: TeamWorkerLifecycle;
 	readonly homeSessionId?: string;
+	/** Functional coordinator label inside a Team subroom; never a rank or extra authority. */
+	readonly lead?: boolean;
 	readonly status?: "running" | "idle" | "parked" | "aborted" | "gone";
 	readonly createdAt?: string;
 }
@@ -68,6 +81,20 @@ export interface TeamRoomView {
 	readonly unreadBy: Readonly<Record<string, number>>;
 }
 
+export interface TeamSubroomView {
+	readonly room: "subroom";
+	readonly roomId: string;
+	readonly slug: string;
+	readonly name: string;
+	readonly lead?: string;
+	readonly createdAt: string;
+	readonly updatedAt: string;
+	readonly members: readonly TeamRoomMemberView[];
+	readonly events: readonly TeamRoomEventView[];
+	readonly lastSeq: number;
+	readonly unreadBy: Readonly<Record<string, number>>;
+}
+
 export interface TeamRoomSnapshot {
 	readonly teamKey: string;
 	readonly ownerScope: TeamRoomOwner;
@@ -76,6 +103,22 @@ export interface TeamRoomSnapshot {
 	readonly mains: TeamRoomView;
 	/** Present only after an eligible 3–5 main Leader room has been reconciled. */
 	readonly leader?: TeamRoomView;
+	/** Team-scoped subrooms; empty by default. */
+	readonly subrooms: readonly TeamSubroomView[];
+	/** Recommendation only: >20 direct first-level workers recommends grouping, never auto-creates. */
+	readonly subroomRecommendation: TeamSubroomRecommendation;
+	/** False after the owner disables the big Team room for a grouped simulation. */
+	readonly teamRoomEnabled: boolean;
+}
+
+export interface TeamSubroomPostResult {
+	readonly teamKey: string;
+	readonly subroom: string;
+	readonly roomId: string;
+	readonly event: TeamRoomEventView;
+	readonly deliveries: readonly TeamRoomDeliveryView[];
+	readonly roundId?: string;
+	readonly next?: readonly string[];
 }
 
 export interface TeamRoomHistory {
@@ -242,6 +285,92 @@ function roomId(owner: TeamRoomOwner, room: TeamRoomName): string {
 	return `${room}_${teamKeyForScope(owner)}`;
 }
 
+const TEAM_SUBROOM_ID = /^sub_([0-9a-f]{16})_([a-z0-9][a-z0-9-]{0,31})$/;
+
+function subroomId(owner: TeamRoomOwner, slug: string): string {
+	return `sub_${teamKeyForScope(owner)}_${slug}`;
+}
+
+function subroomParts(id: string): { readonly teamKey: string; readonly slug: string } | undefined {
+	const match = TEAM_SUBROOM_ID.exec(id);
+	return match ? { teamKey: match[1]!, slug: match[2]! } : undefined;
+}
+
+function normalizeSubroomName(value: string): string {
+	const slug = value
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-+|-+$/g, "")
+		.slice(0, 32)
+		.replace(/-+$/g, "");
+	if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(slug)) {
+		throw new RoomError("A Team subroom name must contain a letter or digit (max 32 chars: a-z, 0-9, hyphen).");
+	}
+	return slug;
+}
+
+function isTeamSubroomForOwner(owner: TeamRoomOwner, id: string): string | undefined {
+	const parts = subroomParts(id);
+	return parts && parts.teamKey === teamKeyForScope(owner) ? parts.slug : undefined;
+}
+
+function teamSubroomRooms(owner: TeamRoomOwner): Room[] {
+	const teamKey = teamKeyForScope(owner);
+	return store()
+		.listRooms()
+		.filter(room => subroomParts(room.id)?.teamKey === teamKey);
+}
+
+/** Whether the big Team room accepts new posts. Subrooms are unaffected by this switch. */
+export function isTeamRoomEnabled(owner: TeamRoomOwner): boolean {
+	const ownerMember = store().log.getMember(roomId(owner, "team"), owner.ownerId);
+	return ownerMember?.metadata?.teamChatDisabled !== true;
+}
+
+/**
+ * Enable or disable the Team big room. Disabling stops open Team-room
+ * notification rounds and retains the durable log for audit; workers lose
+ * read/write access through `teamRoomScopeForMember` and new posts reject.
+ */
+export function setTeamRoomEnabled(owner: TeamRoomOwner, enabled: boolean): boolean {
+	const rooms = store();
+	rooms.log.transaction(() => {
+		const target = requireActive(owner, "team");
+		const ownerMember = rooms.log.getMember(target.id, owner.ownerId);
+		if (!ownerMember) throw new RoomError("This Team scope has no owner membership");
+		const { createdAt: _createdAt, ...rest } = ownerMember;
+		rooms.log.updateMember({
+			...rest,
+			metadata: { ...ownerMember.metadata, teamChatDisabled: !enabled },
+		});
+		if (!enabled) {
+			for (const round of rooms.log.listRounds(target.id)) {
+				if (round.status !== "open") continue;
+				for (const roundTarget of rooms.log.listRoundTargets(round.roundId)) {
+					if (roundTarget.status === "pending" || roundTarget.status === "delivered") {
+						rooms.log.setTargetStatus(round.roundId, roundTarget.memberId, "failed");
+					}
+				}
+				rooms.log.setRoundStatus(round.roundId, "stopped");
+			}
+		}
+	});
+	return enabled;
+}
+
+export function subroomRecommendationForCount(workerCount: number): TeamSubroomRecommendation {
+	const recommended = workerCount > TEAM_SUBROOM_RECOMMEND_THRESHOLD;
+	return {
+		threshold: TEAM_SUBROOM_RECOMMEND_THRESHOLD,
+		workerCount,
+		recommended,
+		message: recommended
+			? `${workerCount} direct first-level workers exceed ${TEAM_SUBROOM_RECOMMEND_THRESHOLD}; prefer Team subrooms grouped by module or circle after user confirmation.`
+			: `Single Team room is the default; no subroom recommendation at or below ${TEAM_SUBROOM_RECOMMEND_THRESHOLD} direct first-level workers.`,
+	};
+}
+
 function requireMain(agentId: string): void {
 	const ref = AgentRegistry.global().get(agentId);
 	if (!ref || !isRootAgentRef(ref)) throw new RoomError(`"${agentId}" is not a registered main agent`);
@@ -324,13 +453,17 @@ export function ensureTeam(owner: TeamRoomOwner, homeSessionId?: string): TeamRo
 					name: `${room}-${teamKeyForScope(owner)}`,
 				});
 			}
+			const existingOwner = rooms.log.getMember(id, owner.ownerId);
 			putMember(rooms, {
 				roomId: id,
 				memberId: owner.ownerId,
 				role: "main",
 				displayName: ref.displayName,
 				homeSessionId: homeSessionId ?? owner.parentSessionId,
-				metadata: ownerMetadata(owner),
+				metadata: {
+					...ownerMetadata(owner),
+					...(existingOwner?.metadata?.teamChatDisabled === true ? { teamChatDisabled: true } : {}),
+				},
 			});
 		}
 	});
@@ -403,6 +536,33 @@ export function syncMembers(owner: TeamRoomOwner, workers: readonly TeamWorkerIn
 					...(worker.lifecycle ? { lifecycle: worker.lifecycle } : {}),
 				},
 			});
+		}
+		const teamKey = teamKeyForScope(owner);
+		for (const room of rooms.listRooms()) {
+			if (subroomParts(room.id)?.teamKey !== teamKey) continue;
+			for (const member of rooms.log.listMembers(room.id)) {
+				if (member.memberId === owner.ownerId) continue;
+				if (!ids.has(member.memberId)) {
+					retireMember(rooms, room.id, member.memberId);
+					continue;
+				}
+				const teamMember = rooms.log.getMember(target.id, member.memberId);
+				if (!teamMember) continue;
+				const { createdAt: _createdAt, ...rest } = member;
+				rooms.log.updateMember({
+					...rest,
+					displayName: teamMember.displayName,
+					...(teamMember.homeSessionId ? { homeSessionId: teamMember.homeSessionId } : {}),
+					metadata: {
+						...member.metadata,
+						...teamMember.metadata,
+						...(typeof member.metadata?.subroomOrder === "number"
+							? { subroomOrder: member.metadata.subroomOrder }
+							: {}),
+						...(member.metadata?.subroomLead === true ? { subroomLead: true } : {}),
+					},
+				});
+			}
 		}
 	});
 	return snapshot(owner);
@@ -541,6 +701,23 @@ export function leaveTeam(owner: TeamRoomOwner): void {
 				});
 			}
 		}
+		const teamKey = teamKeyForScope(normalized);
+		for (const room of rooms.listRooms()) {
+			if (subroomParts(room.id)?.teamKey !== teamKey) continue;
+			for (const round of rooms.log.listRounds(room.id))
+				if (round.status === "open") rooms.log.setRoundStatus(round.roundId, "stopped");
+			for (const member of rooms.log.listMembers(room.id)) {
+				if (member.memberId !== normalized.ownerId) {
+					rooms.log.deleteMember(room.id, member.memberId);
+					continue;
+				}
+				const { createdAt: _createdAt, ...rest } = member;
+				rooms.log.updateMember({
+					...rest,
+					metadata: { ...member.metadata, active: false },
+				});
+			}
+		}
 	});
 }
 
@@ -572,6 +749,7 @@ function memberView(member: RoomMember): TeamRoomMemberView {
 			? { lifecycle: metadata.lifecycle }
 			: {}),
 		...(member.homeSessionId ? { homeSessionId: member.homeSessionId } : {}),
+		...(metadata?.subroomLead === true ? { lead: true } : {}),
 		createdAt: member.createdAt,
 		...(ref ? { status: ref.status } : { status: "gone" as const }),
 	};
@@ -645,12 +823,76 @@ export function tailTeamRoomEvents(
 	};
 }
 
+/** Owner first, then workers by their subroom speaking order, then insertion order. */
+function orderedSubroomMembers(rooms: RoomService, roomId: string): RoomMember[] {
+	return rooms.log
+		.listMembers(roomId)
+		.map((member, index) => ({ member, index }))
+		.sort((a, b) => {
+			const aMain = a.member.role === "main";
+			const bMain = b.member.role === "main";
+			if (aMain !== bMain) return aMain ? -1 : 1;
+			const aOrder = typeof a.member.metadata?.subroomOrder === "number" ? a.member.metadata.subroomOrder : a.index;
+			const bOrder = typeof b.member.metadata?.subroomOrder === "number" ? b.member.metadata.subroomOrder : b.index;
+			return aOrder - bOrder || a.index - b.index;
+		})
+		.map(entry => entry.member);
+}
+
+function subroomViewFromRoom(owner: TeamRoomOwner, room: Room, options: TeamRoomReadOptions = {}): TeamSubroomView {
+	const rooms = store();
+	const slug = subroomParts(room.id)?.slug ?? room.name;
+	const members = orderedSubroomMembers(rooms, room.id);
+	const lastSeq = rooms.log.lastEvent(room.id)?.seq ?? 0;
+	const unreadBy: Record<string, number> = {};
+	for (const member of members)
+		unreadBy[member.memberId] = Math.max(
+			0,
+			lastSeq - (rooms.log.readCursor(room.id, member.memberId)?.readThroughSeq ?? 0),
+		);
+	const lead = members.find(member => member.metadata?.subroomLead === true)?.memberId;
+	return {
+		room: "subroom",
+		roomId: room.id,
+		slug,
+		name: slug,
+		...(lead === undefined ? {} : { lead }),
+		createdAt: room.createdAt,
+		updatedAt: room.updatedAt,
+		members: members.map(memberView),
+		events: rooms.log.listEvents(room.id, options).map(eventView),
+		lastSeq,
+		unreadBy,
+	};
+}
+
+function listSubroomViews(owner: TeamRoomOwner, options: TeamRoomReadOptions = {}): TeamSubroomView[] {
+	return teamSubroomRooms(owner).map(room => subroomViewFromRoom(owner, room, options));
+}
+
+/** Read-only Team subrooms for the active/inactive Team scope, without creating anything. */
+export function listSubrooms(owner: TeamRoomOwner, options: TeamRoomReadOptions = {}): readonly TeamSubroomView[] {
+	validateRead(options);
+	return listSubroomViews(owner, options);
+}
+
+export function subroomRecommendation(owner: TeamRoomOwner): TeamSubroomRecommendation {
+	const team = store().log.getRoom(roomId(owner, "team"));
+	const count = team
+		? store()
+				.log.listMembers(team.id)
+				.filter(member => member.metadata?.teamRole === "worker").length
+		: 0;
+	return subroomRecommendationForCount(count);
+}
+
 /** Read-only projection of both durable rooms and current registry status. */
 export function snapshot(owner: TeamRoomOwner, options: TeamRoomReadOptions = {}): TeamRoomSnapshot {
 	validateRead(options);
+	const normalized = normalizeOwner(owner);
 	const rooms = store();
 	const view = (room: TeamRoomName, displayName: string): TeamRoomView => {
-		const id = roomId(owner, room);
+		const id = roomId(normalized, room);
 		const target = rooms.getRoom(id);
 		const lastSeq = rooms.log.lastEvent(id)?.seq ?? 0;
 		const members = rooms.listMembers(id);
@@ -674,19 +916,26 @@ export function snapshot(owner: TeamRoomOwner, options: TeamRoomReadOptions = {}
 	};
 	const team = view("team", "Team");
 	const mains = view("mains", "Mains");
-	const leader = rooms.log.getRoom(roomId(owner, "leader")) ? view("leader", "Leader") : undefined;
+	const leader = rooms.log.getRoom(roomId(normalized, "leader")) ? view("leader", "Leader") : undefined;
 	return {
-		teamKey: teamKeyForScope(owner),
-		ownerScope: normalizeOwner(owner),
-		owner: team.members.find(member => member.agentId === owner.ownerId) ?? {
-			agentId: owner.ownerId,
+		teamKey: teamKeyForScope(normalized),
+		ownerScope: normalized,
+		owner: team.members.find(member => member.agentId === normalized.ownerId) ?? {
+			agentId: normalized.ownerId,
 			role: "owner",
-			label: owner.ownerId,
+			label: normalized.ownerId,
 		},
 		team,
 		mains,
 		...(leader ? { leader } : {}),
+		subrooms: listSubroomViews(normalized, options),
+		subroomRecommendation: subroomRecommendationFromMembers(team.members),
+		teamRoomEnabled: isTeamRoomEnabled(normalized),
 	};
+}
+
+function subroomRecommendationFromMembers(members: readonly TeamRoomMemberView[]): TeamSubroomRecommendation {
+	return subroomRecommendationForCount(members.filter(member => member.role === "worker").length);
 }
 
 /**
@@ -749,6 +998,11 @@ async function appendAndDeliver(
 	const rooms = store();
 	const text = body.trim();
 	if (!text) throw new RoomError("A Team room message must not be empty");
+	if (room === "team" && !isTeamRoomEnabled(owner)) {
+		throw new RoomError(
+			'Team room chat is disabled; use a Team subroom or re-enable it with team_config { op: "team.room", enabled: true }.',
+		);
+	}
 	const appended = rooms.log.transaction(() => {
 		const target = requireActive(owner, room);
 		const sender = rooms.log.getMember(target.id, senderId);
@@ -869,12 +1123,14 @@ export function deliverPendingTeamRoomEvents(
 async function drainTeamRoom(owner: TeamRoomOwner, room: TeamRoomName): Promise<TeamRoomDeliveryView[]> {
 	const rooms = store();
 	const target = requireActive(owner, room);
+	if (room === "team" && !isTeamRoomEnabled(owner)) return [];
 	const baseTransport = createAgentRoomDeliveryPort();
 	const transport: typeof baseTransport = {
 		...baseTransport,
 		deliver(member, context, event, round) {
 			const actorLabel = event.actor.kind === "agent" ? "agent" : event.actor.kind;
-			const replyHint = `Trigger #${event.seq} from ${event.actor.name} (${actorLabel}:${event.actor.id}). Reply with local_room_reply { roomId: "${target.id}", replyTo: ${event.seq} }; an unmentioned reply returns to that sender when they are a room member.`;
+			const roundHint = round.mode === "serial" ? `, roundId: "${round.roundId}"` : "";
+			const replyHint = `Trigger #${event.seq} from ${event.actor.name} (${actorLabel}:${event.actor.id}). Reply with local_room_reply { roomId: "${target.id}", replyTo: ${event.seq}${roundHint} }; an unmentioned reply returns to that sender when they are a room member.`;
 			return baseTransport.deliver(member, `${context}\n${replyHint}`, event, round);
 		},
 	};
@@ -923,6 +1179,402 @@ async function drainTeamRoom(owner: TeamRoomOwner, room: TeamRoomName): Promise<
 		}
 	}
 	return deliveries;
+}
+
+interface SubroomContext {
+	readonly owner: TeamRoomOwner;
+	readonly team: Room;
+	readonly room: Room;
+	readonly slug: string;
+}
+
+function subroomContext(owner: TeamRoomOwner, name: string): SubroomContext {
+	const normalized = normalizeOwner(owner);
+	const team = requireActive(normalized, "team");
+	const slug = normalizeSubroomName(name);
+	const id = subroomId(normalized, slug);
+	const room = store().log.getRoom(id);
+	if (!room || !store().log.getMember(id, normalized.ownerId)) {
+		throw new RoomError(`Unknown Team subroom "${slug}"`);
+	}
+	return { owner: normalized, team, room, slug };
+}
+
+/**
+ * Create or reconcile a Team subroom. Membership is an ordered subset of the
+ * Team owner's direct first-level workers; the Team owner is always a member
+ * (observer/host) and the optional `lead` is a functional-coordinator label
+ * with no extra authority.
+ */
+export function createSubroom(
+	owner: TeamRoomOwner,
+	input: { readonly name: string; readonly members: readonly string[]; readonly lead?: string },
+): TeamSubroomView {
+	const normalized = normalizeOwner(owner);
+	const team = requireActive(normalized, "team");
+	const rooms = store();
+	const slug = normalizeSubroomName(input.name);
+	const requested = input.members.map(id => id.trim());
+	if (requested.length === 0) throw new RoomError("A Team subroom needs at least one direct first-level worker");
+	const memberIds = [...new Set(requested)];
+	const teamMembers = rooms.log.listMembers(team.id);
+	const teamWorkers = new Map(
+		teamMembers.filter(member => member.metadata?.teamRole === "worker").map(member => [member.memberId, member]),
+	);
+	for (const id of memberIds) {
+		if (id === normalized.ownerId) {
+			throw new RoomError("The Team owner is always a subroom member; do not list it in members");
+		}
+		const worker = teamWorkers.get(id);
+		if (!worker) {
+			const ref = AgentRegistry.global().get(id);
+			if (!ref || ref.kind !== "sub" || ref.parentId !== normalized.ownerId) {
+				throw new RoomError(`"${id}" is not a direct first-level worker of "${normalized.ownerId}"`);
+			}
+			throw new RoomError(`"${id}" is not an active worker in this Team`);
+		}
+	}
+	const lead = input.lead?.trim();
+	if (lead && !memberIds.includes(lead)) {
+		throw new RoomError(`Subroom lead "${lead}" must be one of the listed workers`);
+	}
+	const id = subroomId(normalized, slug);
+	rooms.log.transaction(() => {
+		if (!rooms.log.getRoom(id)) {
+			rooms.log.insertRoom({ id, kind: "main", name: slug });
+		}
+		const ownerTeamMember = teamMembers.find(member => member.memberId === normalized.ownerId);
+		if (!ownerTeamMember) throw new RoomError("This Team scope has no owner membership");
+		putMember(rooms, {
+			roomId: id,
+			memberId: normalized.ownerId,
+			role: "main",
+			displayName: ownerTeamMember.displayName,
+			homeSessionId: ownerTeamMember.homeSessionId ?? normalized.parentSessionId,
+			metadata: { ...ownerMetadata(normalized), subroomOwner: true },
+		});
+		const wanted = new Set(memberIds);
+		for (const existing of rooms.log.listMembers(id)) {
+			if (existing.memberId !== normalized.ownerId && !wanted.has(existing.memberId)) {
+				retireMember(rooms, id, existing.memberId);
+			}
+		}
+		memberIds.forEach((memberId, index) => {
+			const worker = teamWorkers.get(memberId)!;
+			putMember(rooms, {
+				roomId: id,
+				memberId,
+				role: "resident",
+				displayName: worker.displayName,
+				...(worker.homeSessionId ? { homeSessionId: worker.homeSessionId } : {}),
+				metadata: {
+					...worker.metadata,
+					subroomOrder: index,
+					subroomLead: lead === memberId,
+				},
+			});
+		});
+	});
+	return subroomViewFromRoom(normalized, rooms.getRoom(id)!, {});
+}
+
+export async function deliverPendingSubroomEvents(
+	owner: TeamRoomOwner,
+	slug: string,
+	onlyRoundId?: string,
+): Promise<TeamRoomDeliveryView[]> {
+	const normalized = normalizeOwner(owner);
+	const key = subroomId(normalized, normalizeSubroomName(slug));
+	const task = (deliveryTails.get(key) ?? Promise.resolve())
+		.catch(() => {})
+		.then(() => drainSubroom(normalized, normalizeSubroomName(slug), onlyRoundId));
+	deliveryTails.set(key, task);
+	void task
+		.finally(() => {
+			if (deliveryTails.get(key) === task) deliveryTails.delete(key);
+		})
+		.catch(() => {});
+	return task;
+}
+
+/** Retry every pending Team subroom round for a scope; called when a worker becomes ready. */
+export async function deliverPendingAllSubroomEvents(owner: TeamRoomOwner): Promise<void> {
+	for (const room of listSubrooms(owner)) {
+		await deliverPendingSubroomEvents(owner, room.slug);
+	}
+}
+
+async function drainSubroom(owner: TeamRoomOwner, slug: string, onlyRoundId?: string): Promise<TeamRoomDeliveryView[]> {
+	const ctx = subroomContext(owner, slug);
+	const rooms = store();
+	const target = ctx.room;
+	const baseTransport = createAgentRoomDeliveryPort();
+	const transport: typeof baseTransport = {
+		...baseTransport,
+		deliver(member, context, event, round) {
+			const actorLabel = event.actor.kind === "agent" ? "agent" : event.actor.kind;
+			const roundHint = round.mode === "serial" ? `, roundId: "${round.roundId}"` : "";
+			const replyHint = `Trigger #${event.seq} from ${event.actor.name} (${actorLabel}:${event.actor.id}). Reply with local_room_reply { roomId: "${target.id}", replyTo: ${event.seq}${roundHint} }; an unmentioned reply returns to that sender when they are a room member.`;
+			return baseTransport.deliver(member, `${context}\n${replyHint}`, event, round);
+		},
+	};
+	const blocked = new Set<string>();
+	const coordinator = new RoomDeliveryCoordinator(
+		rooms,
+		{
+			deliver(member, context, event, round) {
+				if (blocked.has(member.memberId)) return Promise.resolve("failed");
+				if (!rooms.log.getMember(target.id, ctx.owner.ownerId) || !rooms.log.getMember(target.id, member.memberId))
+					return Promise.resolve("failed");
+				const ref = AgentRegistry.global().get(member.memberId);
+				if (member.metadata?.teamRole === "owner") {
+					if (member.memberId !== ctx.owner.ownerId) return Promise.resolve("failed");
+					const scope = ownerScopeMetadata(member.metadata?.ownerScope);
+					const manager = ref?.session?.sessionManager;
+					const ownerManagerMatches =
+						scope !== undefined &&
+						manager !== undefined &&
+						manager.getSessionId() === scope.parentSessionId &&
+						(manager.getSessionFile() ? path.resolve(manager.getSessionFile()!) : null) ===
+							scope.parentSessionFile;
+					const attachedOwnerMatches =
+						manager !== undefined &&
+						member.homeSessionId !== undefined &&
+						manager.getSessionId() === member.homeSessionId;
+					if (scope && !ownerManagerMatches && !attachedOwnerMatches) return Promise.resolve("failed");
+				} else {
+					if (!ref || ref.kind !== "sub" || ref.parentId !== ctx.owner.ownerId) return Promise.resolve("failed");
+					if (
+						typeof member.metadata?.sourceSessionFile === "string" &&
+						(!ref.sessionFile || path.resolve(ref.sessionFile) !== member.metadata.sourceSessionFile)
+					)
+						return Promise.resolve("failed");
+				}
+				return transport.deliver(member, context, event, round);
+			},
+		},
+		true,
+	);
+	const deliveries: TeamRoomDeliveryView[] = [];
+	for (const round of rooms.log.listRounds(target.id).sort((a, b) => a.triggerSeq - b.triggerSeq)) {
+		if (onlyRoundId !== undefined && round.roundId !== onlyRoundId) continue;
+		const result = await coordinator.deliverRound(round.roundId);
+		for (const item of result.deliveries) {
+			if (!item.accepted) blocked.add(item.memberId);
+			deliveries.push({ agentId: item.memberId, seq: item.seq, outcome: item.outcome, accepted: item.accepted });
+		}
+	}
+	return deliveries;
+}
+
+export function postSubroom(
+	owner: TeamRoomOwner,
+	senderId: string,
+	body: string,
+	name: string,
+	targets?: readonly string[],
+): Promise<TeamSubroomPostResult> {
+	return appendSubroomMessage(owner, senderId, body, name, targets === undefined ? {} : { targets });
+}
+
+export function replySubroom(
+	owner: TeamRoomOwner,
+	senderId: string,
+	body: string,
+	replyTo: number | undefined,
+	name: string,
+	roundId?: string,
+): Promise<TeamSubroomPostResult> {
+	return appendSubroomMessage(owner, senderId, body, name, {
+		...(replyTo === undefined ? {} : { replyTo }),
+		...(roundId === undefined ? {} : { roundId }),
+	});
+}
+
+async function appendSubroomMessage(
+	owner: TeamRoomOwner,
+	senderId: string,
+	body: string,
+	name: string,
+	options: {
+		readonly targets?: readonly string[];
+		readonly replyTo?: number;
+		readonly roundId?: string;
+		readonly metadata?: Readonly<Record<string, unknown>>;
+	} = {},
+): Promise<TeamSubroomPostResult> {
+	const ctx = subroomContext(owner, name);
+	const rooms = store();
+	const target = ctx.room;
+	const text = body.trim();
+	if (!text) throw new RoomError("A Team subroom message must not be empty");
+	const member = rooms.log.getMember(target.id, senderId);
+	if (!member) throw new RoomError(`"${senderId}" is not a member of this Team subroom`);
+	if (member.metadata?.teamRole === "owner" && senderId !== ctx.owner.ownerId) {
+		throw new RoomError("Invalid Team subroom owner membership");
+	}
+	if (options.roundId !== undefined) {
+		const reply = rooms.postTeamAgentReply({
+			roomId: target.id,
+			actor: { kind: "agent", id: member.memberId, name: member.displayName },
+			body: text,
+			...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
+			roundId: options.roundId,
+		});
+		const deliveries = await deliverPendingSubroomEvents(ctx.owner, ctx.slug, options.roundId);
+		return {
+			teamKey: teamKeyForScope(ctx.owner),
+			subroom: ctx.slug,
+			roomId: target.id,
+			event: eventView(reply.event),
+			deliveries,
+			roundId: options.roundId,
+			next: reply.nextTargets.map(next => next.memberId),
+		};
+	}
+	const appended = rooms.log.transaction(() => {
+		const replyEvent = options.replyTo === undefined ? undefined : rooms.log.getEvent(target.id, options.replyTo);
+		if (options.replyTo !== undefined && !replyEvent) {
+			throw new RoomError("Reply target is not in this Team subroom");
+		}
+		const members = orderedSubroomMembers(rooms, target.id);
+		let selectedTargets = options.targets;
+		if (selectedTargets === undefined) {
+			const mentioned = new Set(extractRoomMentions(text).map(value => value.toLocaleLowerCase()));
+			const matched = members.filter(candidate => {
+				if (candidate.memberId === senderId) return false;
+				const moduleRole =
+					typeof candidate.metadata?.moduleRole === "string"
+						? candidate.metadata.moduleRole.toLowerCase()
+						: undefined;
+				return (
+					mentioned.has(candidate.memberId.toLocaleLowerCase()) ||
+					mentioned.has(candidate.displayName.toLocaleLowerCase()) ||
+					(moduleRole !== undefined && mentioned.has(moduleRole))
+				);
+			});
+			if (matched.length > 0) selectedTargets = matched.map(candidate => candidate.memberId);
+		}
+		if (
+			selectedTargets === undefined &&
+			replyEvent?.actor.kind === "agent" &&
+			replyEvent.actor.id !== senderId &&
+			members.some(candidate => candidate.memberId === replyEvent.actor.id)
+		) {
+			selectedTargets = [replyEvent.actor.id];
+		}
+		let recipients: RoomMember[];
+		if (selectedTargets !== undefined) {
+			const selected = new Set(selectedTargets);
+			for (const id of selected) {
+				if (!members.some(candidate => candidate.memberId === id)) {
+					throw new RoomError(`"${id}" is not a member of this Team subroom`);
+				}
+			}
+			recipients = members.filter(candidate => candidate.memberId !== senderId && selected.has(candidate.memberId));
+		} else {
+			// A subroom is a peer group: notifications default to its worker
+			// members, while the owner observes without being paged unless named.
+			recipients = members.filter(
+				candidate => candidate.memberId !== senderId && candidate.metadata?.teamRole === "worker",
+			);
+		}
+		const metadata =
+			options.metadata ??
+			(selectedTargets === undefined ? undefined : { targets: recipients.map(entry => entry.memberId) });
+		const event = rooms.log.appendEvent({
+			roomId: target.id,
+			kind: "agent",
+			actor: { kind: "agent", id: member.memberId, name: member.displayName },
+			body: text,
+			mentions: extractRoomMentions(text),
+			...(metadata ? { metadata } : {}),
+			...(options.replyTo === undefined ? {} : { replyTo: options.replyTo }),
+		});
+		if (recipients.length === 0) return { event };
+		const round = rooms.log.createRound(
+			target.id,
+			event.seq,
+			"parallel",
+			recipients.map(entry => entry.memberId),
+		);
+		rooms.log.attachEventRound(target.id, event.seq, round.roundId);
+		return { event: { ...event, roundId: round.roundId }, round };
+	});
+	const deliveries = appended.round
+		? await deliverPendingSubroomEvents(ctx.owner, ctx.slug, appended.round.roundId)
+		: [];
+	return {
+		teamKey: teamKeyForScope(ctx.owner),
+		subroom: ctx.slug,
+		roomId: target.id,
+		event: eventView(appended.event),
+		deliveries,
+	};
+}
+
+export async function startSubroomRound(
+	owner: TeamRoomOwner,
+	input: { readonly subroom: string; readonly prompt: string; readonly order?: readonly string[] },
+): Promise<TeamSubroomPostResult> {
+	const ctx = subroomContext(owner, input.subroom);
+	const rooms = store();
+	const ownerMember = rooms.log.getMember(ctx.room.id, ctx.owner.ownerId);
+	if (!ownerMember) throw new RoomError("This Team scope has no owner membership in the subroom");
+	const workers = orderedSubroomMembers(rooms, ctx.room.id).filter(member => member.metadata?.teamRole === "worker");
+	const workerIds = new Set(workers.map(member => member.memberId));
+	const order =
+		input.order === undefined
+			? workers.map(member => member.memberId)
+			: [...new Set(input.order.map(id => id.trim()))];
+	if (order.length === 0) throw new RoomError("A Team subroom round needs at least one speaking worker");
+	for (const id of order) {
+		if (!workerIds.has(id)) throw new RoomError(`"${id}" is not a worker member of Team subroom "${ctx.slug}"`);
+	}
+	const promptText = input.prompt.trim();
+	if (!promptText) throw new RoomError("A Team subroom round needs an opening prompt");
+	const appended = rooms.log.transaction(() => {
+		const event = rooms.log.appendEvent({
+			roomId: ctx.room.id,
+			kind: "agent",
+			actor: { kind: "agent", id: ctx.owner.ownerId, name: ownerMember.displayName },
+			body: promptText,
+			mentions: extractRoomMentions(promptText),
+			metadata: { subroomRound: "serial", order },
+		});
+		const round = rooms.log.createRound(ctx.room.id, event.seq, "serial", order);
+		rooms.log.attachEventRound(ctx.room.id, event.seq, round.roundId);
+		return { event: { ...event, roundId: round.roundId }, round };
+	});
+	const deliveries = await deliverPendingSubroomEvents(ctx.owner, ctx.slug, appended.round.roundId);
+	return {
+		teamKey: teamKeyForScope(ctx.owner),
+		subroom: ctx.slug,
+		roomId: ctx.room.id,
+		event: eventView(appended.event),
+		deliveries,
+		roundId: appended.round.roundId,
+	};
+}
+
+export async function stopSubroomRound(
+	owner: TeamRoomOwner,
+	subroom: string,
+	roundId: string,
+): Promise<{ readonly event: TeamRoomEventView; readonly roundId: string }> {
+	const ctx = subroomContext(owner, subroom);
+	const round = store().log.getRound(roundId);
+	if (!round || round.roomId !== ctx.room.id) {
+		throw new RoomError(`Unknown round "${roundId}" in Team subroom "${ctx.slug}"`);
+	}
+	const ownerMember = store().log.getMember(ctx.room.id, ctx.owner.ownerId);
+	if (!ownerMember) throw new RoomError("This Team scope has no owner membership in the subroom");
+	const event = await roomRuntime().coordinator.stop(roundId, {
+		kind: "agent",
+		id: ctx.owner.ownerId,
+		name: ownerMember.displayName,
+	});
+	return { event: eventView(event), roundId };
 }
 
 /** Host-authored provenance is rendered as the IM user, never as the main agent. */
@@ -1094,12 +1746,23 @@ export function postImIngress(
 	});
 }
 
-/** Resolve a reserved room for an authenticated tool caller; caller identity is host supplied. */
+/** Resolved reservation scope for one tool caller: built-in room or Team subroom. */
+export type TeamRoomScope =
+	| { readonly owner: TeamRoomOwner; readonly roomId: string; readonly room: TeamRoomName }
+	| { readonly owner: TeamRoomOwner; readonly roomId: string; readonly subroom: string };
+
+/**
+ * Resolve a reserved room for an authenticated tool caller; caller identity is
+ * host supplied. `mode` applies the Team-big-room disable switch: writes are
+ * always refused while disabled; workers also lose read access while the owner
+ * retains audit reads.
+ */
 export function teamRoomScopeForMember(
 	id: string,
 	memberId: string,
 	sourceSessionId?: string | null,
-): { owner: TeamRoomOwner; room: TeamRoomName } {
+	mode: "read" | "write" = "write",
+): TeamRoomScope {
 	const rooms = store();
 	const members = rooms.listMembers(id);
 	const owner = ownerScopeMetadata(members.find(member => member.metadata?.ownerScope)?.metadata?.ownerScope);
@@ -1123,11 +1786,21 @@ export function teamRoomScopeForMember(
 		)
 			throw new RoomError("This Team belongs to another source transcript");
 	}
+	if (isTeamSubroomId(id)) {
+		const slug = isTeamSubroomForOwner(owner, id);
+		if (!slug) throw new RoomError("Invalid Team subroom scope");
+		return { owner, roomId: id, subroom: slug };
+	}
 	const room: TeamRoomName =
 		id === roomId(owner, "team") ? "team" : id === roomId(owner, "mains") ? "mains" : "leader";
 	if (id !== roomId(owner, room)) throw new RoomError("Invalid Team room scope");
 	if (room === "mains" || room === "leader") requireMain(memberId);
-	return { owner, room };
+	if (room === "team" && !isTeamRoomEnabled(owner) && (mode === "write" || memberId !== owner.ownerId)) {
+		throw new RoomError(
+			'Team room chat is disabled; use a Team subroom or re-enable it with team_config { op: "team.room", enabled: true }.',
+		);
+	}
+	return { owner, roomId: id, room };
 }
 
 /** Drop process-local transport state; callers own injected test connections. */

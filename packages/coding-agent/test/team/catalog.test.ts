@@ -766,6 +766,14 @@ describe("team_config operations, retirement and observability", () => {
 			teamKey: "team-key",
 			ownerScope: { ownerId: "Main", parentSessionId: "p", parentSessionFile: "/tmp/p.jsonl" },
 			owner: { agentId: "Main", role: "owner", label: "Main" },
+			subrooms: [],
+			subroomRecommendation: {
+				threshold: 20,
+				workerCount: 0,
+				recommended: false,
+				message: "Single Team room is the default.",
+			},
+			teamRoomEnabled: true,
 			team: {
 				room: "team",
 				roomId: "team_room",

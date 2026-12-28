@@ -328,8 +328,32 @@ export class RoomService {
 		replyTo?: number;
 		roundId?: string;
 	}): ReplyResult {
+		return this.#appendAgentReply(options, false);
+	}
+
+	/** Owner-scoped Team runtime reply path: same log/round semantics, Team guard checked by the owner runtime. */
+	postTeamAgentReply(options: {
+		roomId: string;
+		actor: RoomActor;
+		body: string;
+		replyTo?: number;
+		roundId?: string;
+	}): ReplyResult {
+		return this.#appendAgentReply(options, true);
+	}
+
+	#appendAgentReply(
+		options: {
+			roomId: string;
+			actor: RoomActor;
+			body: string;
+			replyTo?: number;
+			roundId?: string;
+		},
+		teamOwned: boolean,
+	): ReplyResult {
 		const room = this.getRoom(options.roomId);
-		if (isTeamRoomId(room.id)) throw new RoomError("Reply through the owner-scoped Team room API");
+		if (!teamOwned && isTeamRoomId(room.id)) throw new RoomError("Reply through the owner-scoped Team room API");
 		const member = this.log.getMember(room.id, options.actor.id);
 		if (!member) throw new RoomError(`Agent "${options.actor.id}" is not a member of room "${room.name}"`);
 		const body = options.body.trim();
@@ -386,8 +410,17 @@ export class RoomService {
 	}
 
 	stopRound(roomId: string, roundId: string, actor: RoomActor): RoomEvent {
+		return this.#stopRound(roomId, roundId, actor, false);
+	}
+
+	/** Owner-scoped Team runtime stop path: same log/round semantics, Team guard checked by the owner runtime. */
+	stopTeamRound(roomId: string, roundId: string, actor: RoomActor): RoomEvent {
+		return this.#stopRound(roomId, roundId, actor, true);
+	}
+
+	#stopRound(roomId: string, roundId: string, actor: RoomActor, teamOwned: boolean): RoomEvent {
 		const room = this.getRoom(roomId);
-		if (isTeamRoomId(room.id)) throw new RoomError("Team room messages cannot control worker turns");
+		if (!teamOwned && isTeamRoomId(room.id)) throw new RoomError("Team room messages cannot control worker turns");
 		const round = this.log.getRound(roundId);
 		if (!round || round.roomId !== room.id) throw new RoomError(`Unknown round "${roundId}"`);
 		for (const target of this.log.listRoundTargets(roundId)) {

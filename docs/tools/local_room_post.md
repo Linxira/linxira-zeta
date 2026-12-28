@@ -37,7 +37,7 @@
   another repository's tracking.
 - A user-triggered round opened by the post may schedule delivery to its
   targets; the posting agent itself is not broadcast to.
-- Reserved active-Team rooms use `vibe/team-rooms.ts`: sender membership is enforced, and a post notifies other members with a room id/seq reference. `@id`/`@label`/`@moduleRole` mentions that resolve to current members route the delivery only to those members (worker-to-worker mentions included; self-mentions are ignored); no resolved mention keeps the room default (the main for Team, peers for Mains/Leader). It cannot grant execution or governance authority.
+- Reserved active-Team rooms use `vibe/team-rooms.ts`: sender membership is enforced, and a post notifies other members with a room id/seq reference. `@id`/`@label`/`@moduleRole` mentions that resolve to current members route the delivery only to those members (worker-to-worker mentions included; self-mentions are ignored); no resolved mention keeps the room default (the main for Team, peers for Mains/Leader). In a Team subroom, no mention defaults to the other subroom workers (the owner observes without being paged unless mentioned); an owner post defaults to all subroom workers. It cannot grant execution or governance authority. A disabled big Team room rejects posts until the owner re-enables it; subrooms remain available.
 
 ## Errors
 

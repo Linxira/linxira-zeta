@@ -137,7 +137,15 @@ export const ROOM_KINDS: readonly RoomKind[] = ["super", "repo", "main"];
 export const ROOM_ROLES: readonly RoomMemberRole[] = ["super", "repo", "main", "resident"];
 export const ROOM_DELIVERY_MODES: readonly RoomDeliveryMode[] = ["parallel", "serial", "mention"];
 
+const TEAM_BUILTIN_ROOM_ID = /^(?:team|mains|leader)_[0-9a-f]{16}$/;
+const TEAM_SUBROOM_ROOM_ID = /^sub_[0-9a-f]{16}_[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** Reserved active-Team subroom ids are owner-scoped and never generic contacts rooms. */
+export function isTeamSubroomId(id: string): boolean {
+	return TEAM_SUBROOM_ROOM_ID.test(id);
+}
+
 /** Reserved active-Team log rooms are governed by vibe/team-rooms, never contacts mutations. */
 export function isTeamRoomId(id: string): boolean {
-	return /^(?:team|mains|leader)_[0-9a-f]{16}$/.test(id);
+	return TEAM_BUILTIN_ROOM_ID.test(id) || TEAM_SUBROOM_ROOM_ID.test(id);
 }

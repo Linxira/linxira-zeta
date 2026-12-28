@@ -11,6 +11,7 @@ import { buildRoomContext } from "./context";
 import { RoomError } from "./errors";
 import type { RoomService } from "./service";
 import type { Room, RoomDeliveryMode, RoomEvent, RoomMember, RoomRound, RoomRoundTarget } from "./types";
+import { isTeamRoomId } from "./types";
 
 export type RoomDeliveryOutcome = "injected" | "woken" | "revived" | "queued" | "failed";
 
@@ -132,7 +133,9 @@ export class RoomDeliveryCoordinator {
 			.listRoundTargets(roundId)
 			.filter(target => target.status === "delivered")
 			.map(target => target.memberId);
-		const event = this.rooms.stopRound(round.roomId, roundId, actor);
+		const event = isTeamRoomId(this.rooms.getRoom(round.roomId).id)
+			? this.rooms.stopTeamRound(round.roomId, roundId, actor)
+			: this.rooms.stopRound(round.roomId, roundId, actor);
 		if (!this.port.abort) return event;
 		const room = this.rooms.getRoom(round.roomId);
 		for (const memberId of delivered) {

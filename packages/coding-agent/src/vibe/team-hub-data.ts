@@ -121,6 +121,7 @@ export function projectActiveTeamHub(
 		teamKey: rooms.teamKey,
 		label: rooms.owner.label,
 		ownerId: rooms.owner.agentId,
+		...(rooms.subroomRecommendation?.recommended ? { warning: rooms.subroomRecommendation.message } : {}),
 		agents,
 		rooms: [rooms.team, rooms.mains, ...(rooms.leader ? [rooms.leader] : [])].map(room => ({
 			id: room.roomId,

@@ -122,6 +122,7 @@ import { type VibeBroadcastOutcome, type VibeCli, type VibeGoalOp, type VibeGoal
 import { cfgTaskAgentAccountPools, cfgTaskEnableLsp } from "../task/settings";
 import {
 	deliverPendingTeamRoomEvents,
+	deliverPendingAllSubroomEvents,
 	isActiveTeamScope,
 	leaveTeam,
 	post as postTeamRoom,
@@ -1071,6 +1072,7 @@ export class VibeSessionRegistry {
 		if (!this.#teamScopes.has(scopeKey(scope, "")) || !isActiveTeamScope(scope)) return;
 		await deliverPendingTeamRoomEvents(scope);
 		await deliverPendingTeamRoomEvents(scope, "mains");
+		await deliverPendingAllSubroomEvents(scope);
 	}
 
 	/** Reconcile only the Team owner whose exact source owns these direct workers. */
@@ -1094,6 +1096,7 @@ export class VibeSessionRegistry {
 		syncMembers(scope, workers);
 		await deliverPendingTeamRoomEvents(scope);
 		await deliverPendingTeamRoomEvents(scope, "mains");
+		await deliverPendingAllSubroomEvents(scope);
 	}
 
 	/**

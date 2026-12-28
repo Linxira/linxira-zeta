@@ -679,6 +679,14 @@ describe("Team worker commands, pages ops, teacher and graph version", () => {
 			teamKey: `team-${sequence}`,
 			ownerScope: scope,
 			owner: { agentId: mainId, role: "owner", label: "Main" },
+			subrooms: [],
+			subroomRecommendation: {
+				threshold: 20,
+				workerCount: 1,
+				recommended: false,
+				message: "Single Team room is the default.",
+			},
+			teamRoomEnabled: true,
 			team: {
 				room: "team",
 				roomId: `team_room_${sequence}`,

@@ -374,6 +374,7 @@ import {
 	cfgTuiScrollbar,
 	cfgTuiShowLinkUrl,
 	cfgTuiSidebar,
+	cfgTuiHudLayout,
 	cfgTuiWheelLines,
 	cfgTuiTextSizing,
 	cfgTuiTight,
@@ -518,6 +519,7 @@ const cfgLiveUiSettings = combine({
 	"tui.imeSafeCursor": cfgTuiImeSafeCursor,
 	"tui.showLinkUrl": cfgTuiShowLinkUrl,
 	"tui.sidebar": cfgTuiSidebar,
+	"tui.hudLayout": cfgTuiHudLayout,
 	"display.chatStyle": cfgDisplayChatStyle,
 	autocompleteMaxVisible: cfgAutocompleteMaxVisible,
 	"spelling.typoDetection": cfgSpellingTypoDetection,
@@ -2090,6 +2092,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		);
 		this.#frame.setSidebarEnabled(cfgTuiSidebar.get(this.settings));
 		this.#frame.setChatStyle(cfgDisplayChatStyle.get(this.settings));
+		this.#frame.setHudLayout(cfgTuiHudLayout.get(this.settings));
 		// The status line is the rail's Git watcher: a new branch/status key
 		// refreshes the cached snapshot; an unchanged one does no IO.
 		this.#effect(() => {
@@ -2434,9 +2437,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (!ref) return false;
 		if (ref.session === null) return true;
 		const sessionFile = this.backendAttach.canonicalSessionPath ?? this.sessionManager.getSessionFile() ?? null;
-		return (
-			sessionFile !== null && ref.sessionFile !== null && sessionFileBelongsToRoot(ref.sessionFile, sessionFile)
-		);
+		return sessionFile !== null && ref.sessionFile !== null && sessionFileBelongsToRoot(ref.sessionFile, sessionFile);
 	}
 
 	/** Flip the pinned jump list between its collapsed few and the full list, overriding the setting. */
@@ -4103,6 +4104,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		let resetDisplay = false;
 
 		if (any("tui.sidebar")) this.#frame.setSidebarEnabled(next["tui.sidebar"]);
+		if (any("tui.hudLayout")) this.#frame.setHudLayout(next["tui.hudLayout"]);
 		if (any("display.chatStyle")) this.#frame.setChatStyle(next["display.chatStyle"]);
 		// `git.enabled` also gates the sidebar's Git panel: clear or refetch it.
 		if (any("git.enabled")) void this.#sidebarGit.refresh();

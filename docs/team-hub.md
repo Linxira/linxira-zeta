@@ -22,6 +22,17 @@ defaults to all main peers. An external IM binding defaults to the bound main;
 `room` and `agent` delivery are explicit. See
 [IM runtime UI](./im-runtime-ui.md).
 
+Team-scoped subrooms are created by the owner through `team_config`
+(`subroom.create`, `subroom.list`, `subroom.round.start`, `subroom.round.stop`)
+and are reached by workers through `local_room_read`/`post`/`reply`. They are
+the optional grouping layer recommended only above 20 direct first-level
+workers; the default is still the single Team room. `team_config` operation
+`team.room` can disable the big room for grouped simulations while retaining
+its log for the owner. Each subroom may name an optional `lead` as a functional
+circle coordinator label without rank or extra authority. See
+[ADR-0222](../document/adr/0222-team-subrooms-ordered-simulation-and-casting.md)
+and [Rooms](./rooms.md#team-subrooms-ordered-rounds-and-simulation-mode).
+
 ## Current Team Hub (TUI and headless)
 
 `/team hub` joins durable Team/mains room membership with source-scoped Vibe

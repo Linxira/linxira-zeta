@@ -39,6 +39,14 @@ function rooms(memberIds: readonly string[]): TeamRoomSnapshot {
 		teamKey: "team-key",
 		ownerScope: scope,
 		owner: { agentId: "Main", role: "owner", label: "Main" },
+		subrooms: [],
+		subroomRecommendation: {
+			threshold: 20,
+			workerCount: memberIds.length,
+			recommended: false,
+			message: "Single Team room is the default.",
+		},
+		teamRoomEnabled: true,
 		team: {
 			...base,
 			room: "team",
