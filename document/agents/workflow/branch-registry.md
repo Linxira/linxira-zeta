@@ -53,14 +53,6 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/answer-tui-pin` | feat | TUI pinned answers and async activity；worktree `temp/answer-tui-pin`（已完成待整合） | AnswerTuiPin | 2026-12-27 | 合入 main 后删 |
 | `feat/html-skill-slash` | feat | HTML report skill/slash copy；worktree `temp/html-skill-slash`（待整合） | subagent | 2026-12-27 | 合入 main 后删 |
 | `fix/composer-dup-tui` | fix | TUI composer/status cleanup；worktree `temp/fix-composer-dup-tui`（待 review） | parent | 2026-12-27 | 合入或确认放弃后删 |
-| `feat/im-file-send` | feat | Channel file sending through channel_send/runtime/adapters；worktree `temp/im-file-send`（进行中） | ChannelFileSend | 2026-12-28 | 合入 main 后删 |
-| `feat/im-profile-admission` | feat | Enforce IM agent profile tool policy/persona/presets；worktree `temp/im-profile-admission`（进行中） | ImProfileAdmission | 2026-12-28 | 合入 main 后删 |
-| `feat/terminal-pdf-viewer` | feat | Zeta Terminal native in-app PDF preview (embedded PDF.js viewer)；worktree `temp/terminal-pdf`；已整合到 main 工作树（未提交，待验证后回收） | TerminalPdfViewer | 2026-12-28 | 合入 main 后删 |
-| `feat/terminal-ssh-connections` | feat | Zeta Terminal direct SSH connection profile UI over existing Wave backend；worktree `temp/terminal-ssh`；已整合到 main 工作树（未提交，待验证后回收） | TerminalSshConnections | 2026-12-28 | 合入 main 后删 |
-| `feat/terminal-lkb-view` | feat | Zeta Terminal read-only LKB knowledge-base view；worktree `temp/terminal-lkb`；已整合到 main 工作树（未提交，待验证后回收） | TerminalLkbView | 2026-12-28 | 合入 main 后删 |
-| `feat/terminal-native-sqlite` | feat | Zeta Terminal embedded read-only SQLite engine for Database view；worktree `temp/terminal-db`；已整合到 main 工作树（未提交，待验证后回收） | TerminalNativeSqlite | 2026-12-28 | 合入 main 后删 |
-| `feat/terminal-notes-preview` | feat | Zeta Terminal Notes Markdown edit/preview toggle；worktree `temp/terminal-notes`；已整合到 main 工作树（未提交，待验证后回收） | TerminalNotesPreview | 2026-12-28 | 合入 main 后删 |
-| `feat/terminal-font-settings` | feat | Zeta Terminal native font/cursor display settings；worktree `temp/terminal-font`；已整合到 main 工作树（未提交，待验证后回收） | TerminalFontSettings | 2026-12-28 | 合入 main 后删 |
 | `docs/plugin-shape-disambiguation` | docs | Clarify plugin shapes vs layers, root plugin.json overload, marketplace source/default catalog docs；worktree `temp/plugin-docs-shape` | PluginDocsShape | 2026-12-28 | 合入 main 后删 |
 
 
@@ -247,6 +239,14 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/plugin-workspace-scope` | `d1bb8fa96dd560914fd254f78d69d22fa9a2a293` | 2026-12-28 | merged into main; worktree removed |
 | `feat/terminal-html-preview` | `5fd77d36a99f43a3e67b20abaadc41d41094f225` | 2026-12-28 | merged into main; worktree removed |
 | `feat/terminal-linxira-bootstrap` | `6bae3fbf8294dff190e4ee036baf313943419b45` | 2026-12-28 | merged into main; worktree removed |
+| `feat/terminal-native-sqlite` | `9b0d1a9eb70feadeb8e18b5de3935dfa3cc60ec4` | 2026-12-28 | integrated into main; worktree removed；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-28/branch-cleanup/branches-2.bundle` |
+| `feat/terminal-font-settings` | `19888e0b3690eda5148fba6147a6c72011b3287c` | 2026-12-28 | integrated into main; worktree removed；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-28/branch-cleanup/branches-2.bundle` |
+| `feat/terminal-lkb-view` | `6191233d1b9f7f7cdcdd508237ec9b49e42dc6d6` | 2026-12-28 | integrated into main; worktree removed；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-28/branch-cleanup/branches-2.bundle` |
+| `feat/terminal-notes-preview` | `28d2665b8e999c5ad2a1dbcee0b5800541eec944` | 2026-12-28 | integrated into main; worktree removed；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-28/branch-cleanup/branches-2.bundle` |
+| `feat/terminal-pdf-viewer` | `958cd53eb5a426749fd66c988722fd6f43af667a` | 2026-12-28 | integrated into main; worktree removed；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-28/branch-cleanup/branches-2.bundle` |
+| `feat/terminal-ssh-connections` | `da27709ad47a8b9df1298e47490cab353b8c5b7d` | 2026-12-28 | integrated into main; worktree removed；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-28/branch-cleanup/branches-2.bundle` |
+| `feat/im-file-send` | `159ce7381394bc43c86c2e20e772f8999df752a8` | 2026-12-28 | integrated into main; worktree removed；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-28/branch-cleanup/branches-2.bundle` |
+| `feat/im-profile-admission` | `89e1464d1ed6d6b3e3e222747fb9507c5cb16d59` | 2026-12-28 | integrated into main; worktree removed；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-28/branch-cleanup/branches-2.bundle` |
 
 ## 2026-11-21 审计快照
 
