@@ -57,6 +57,12 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `fix/composer-dup-tui` | fix | TUI composer/status cleanup；worktree `temp/fix-composer-dup-tui`（待 review） | parent | 2026-12-27 | 合入或确认放弃后删 |
 | `feat/im-file-send` | feat | Channel file sending through channel_send/runtime/adapters；worktree `temp/im-file-send`（进行中） | ChannelFileSend | 2026-12-28 | 合入 main 后删 |
 | `feat/im-profile-admission` | feat | Enforce IM agent profile tool policy/persona/presets；worktree `temp/im-profile-admission`（进行中） | ImProfileAdmission | 2026-12-28 | 合入 main 后删 |
+| `feat/terminal-pdf-viewer` | feat | Zeta Terminal native in-app PDF preview (embedded PDF.js viewer)；worktree `temp/terminal-pdf`；已整合到 main 工作树（未提交，待验证后回收） | TerminalPdfViewer | 2026-12-28 | 合入 main 后删 |
+| `feat/terminal-ssh-connections` | feat | Zeta Terminal direct SSH connection profile UI over existing Wave backend；worktree `temp/terminal-ssh`；已整合到 main 工作树（未提交，待验证后回收） | TerminalSshConnections | 2026-12-28 | 合入 main 后删 |
+| `feat/terminal-lkb-view` | feat | Zeta Terminal read-only LKB knowledge-base view；worktree `temp/terminal-lkb`；已整合到 main 工作树（未提交，待验证后回收） | TerminalLkbView | 2026-12-28 | 合入 main 后删 |
+| `feat/terminal-native-sqlite` | feat | Zeta Terminal embedded read-only SQLite engine for Database view；worktree `temp/terminal-db`；已整合到 main 工作树（未提交，待验证后回收） | TerminalNativeSqlite | 2026-12-28 | 合入 main 后删 |
+| `feat/terminal-notes-preview` | feat | Zeta Terminal Notes Markdown edit/preview toggle；worktree `temp/terminal-notes`；已整合到 main 工作树（未提交，待验证后回收） | TerminalNotesPreview | 2026-12-28 | 合入 main 后删 |
+| `feat/terminal-font-settings` | feat | Zeta Terminal native font/cursor display settings；worktree `temp/terminal-font`；已整合到 main 工作树（未提交，待验证后回收） | TerminalFontSettings | 2026-12-28 | 合入 main 后删 |
 
 
 

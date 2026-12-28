@@ -1,6 +1,6 @@
 # LKB 客户端边界（Zeta 侧）
 
-> 状态：边界设计，尚未实现 Zeta 客户端代码。  
+> 状态：Terminal 只读客户端视图已实现（`knowledgebase` 原生块）；其余客户端/管理能力仍未实现。  
 > 交互对象：Linxira Knowledge Base（`Linxira-OS/linxira-knowledge-base`，CLI/二进制 `lkb`）。  
 > LKB 是独立组织仓库，由 LKB 维护者运营。本文只定义 Zeta 作为客户端如何接入，
 > 不复制 LKB 的 schema、存储、检索或服务端实现。
@@ -136,8 +136,16 @@ LKB 的公开契约（以其仓库文档为准）：
 
 ## 10. 未实现 / 开放项
 
-- Zeta 当前没有 LKB 客户端代码、内置 MCP server 条目或管理 UI；本文是接入边界，
-  不是已交付功能。
+- Terminal 的原生 **Knowledge Base** 只读视图已实现：`GET /openapi.json` 能力探测，
+  `GET /api/v1/spaces`、`GET /api/v1/pages`、`GET /api/v1/pages/{space}/{slug}`、
+  `POST /api/v1/query`（search/answer）以及 Markdown 页面阅读；配置仅从
+  `LKB_URL`（默认 `http://127.0.0.1:7331`）与 `LKB_TOKEN` / `LKB_API_TOKEN`
+  环境变量读取，token 不进区块元数据、设置、日志、URL 或错误文本。视图不发起
+  写/删除/管理请求，不在本地建索引或持久缓存，401/403/409/429/5xx/网络错误按
+  fail-closed 显示。LKB 当前只读 `/api/v1/query` 没有 `external_session_id` 字段；
+  绑定它是单独的 `kb.write` 接口，视图默认不调用。
+- Zeta 当前没有桌面管理 UI、内置 MCP server 条目或 LKB 写/管理能力；本文其余边界
+  仍是待实现或由 LKB 侧负责。
 - LKB 当前没有 OIDC/SAML/SCIM；团队/企业身份依赖可信反代 Header SSO。
 - 个人笔记、空间维护、审计导出都在 LKB 侧实现，Zeta 不复制这些能力。
 - 需要 LKB 维护者确认的接口细节（token 生命周期、OpenAPI 版本策略、审计字段

@@ -129,8 +129,8 @@ func TestNuStartupConfigRendering(t *testing.T) {
 		`let zeta_wshbindir = "C:\\Zeta\\bin"`,
 		"source " + userConfig,
 		`shell: "nushell"`,
-		"shell_integration.osc7",
-		"shell_integration.osc133",
+		"shell_integration.osc7 true",
+		"shell_integration.osc133 false",
 		"shell_integration.osc9_9 false",
 		"16162;M",
 		"16162;D",
@@ -179,18 +179,18 @@ func TestNuStartupConfigParses(t *testing.T) {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
 	cmd := exec.Command(nuPath, "--config", configFile, "-c",
-		`print ($env.config.hooks.pre_prompt | length); print ($env.ZETA_NU_SI_FIRST_PROMPT? | default false)`)
+		`print ($env.config.hooks.pre_prompt | length); print ($env.ZETA_NU_SI_FIRST_PROMPT? | default false); print ($env.config.shell_integration.osc133 | to json -r)`)
 	cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+configHome, "APPDATA="+configHome)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("nu failed to parse generated config: %v\n%s", err, out)
 	}
 	outLines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(outLines) < 2 {
+	if len(outLines) < 3 {
 		t.Fatalf("unexpected Nu integration output: %q", out)
 	}
-	lastTwo := outLines[len(outLines)-2:]
-	if lastTwo[0] != "1" || lastTwo[1] != "true" {
+	lastThree := outLines[len(outLines)-3:]
+	if lastThree[0] != "1" || lastThree[1] != "true" || lastThree[2] != "false" {
 		t.Fatalf("unexpected Nu integration output: %q", out)
 	}
 }

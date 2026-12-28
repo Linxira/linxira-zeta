@@ -49,6 +49,9 @@ Run `zetacode` in a terminal block to start the coding agent. The `agent:rendere
 
 With TSP enabled, open a new terminal block after changing the setting. TSP supports transcript, tool cards, pickers, dialogs and composer input; an unresponsive or unsupported guest falls back to terminal output. Plain text and Markdown text surfaces are selectable; right-clicking a selection copies it to the clipboard (clickable tree/picker rows keep their action and do not hijack the click). Zeta Code reports cwd changes back to the terminal so the Files tree follows the active workspace.
 
+## SSH connections
+
+Direct SSH connects a terminal block to an ordinary OpenSSH host and is separate from Zetacode Remote SSH. Open **SSH connections** from the File menu, add panel, or command palette to add, edit, or remove profiles stored through the backend in `connections.json` (name, host, optional user, port, identity key path and display order). The identity field is a path only — Zeta Terminal never reads, copies, or displays key contents; authentication still comes from the OpenSSH key or ssh-agent configuration. Host aliases from your OpenSSH config are listed read-only. `Ctrl+G` / `Cmd+G` lists local, configured profiles and OpenSSH hosts with their status; choosing a host opens or switches a terminal block on that connection.
 ## Remote SSH
 
 Remote SSH lets a remote `zetacode serve` own the session and execution while Zeta Terminal only displays it. Open **Remote SSH** from the command palette, the window menu, or the add panel: **Add host** records a name, address, user, port, identity key path and remote cwd through the bundled `zetacode remote add`; **Edit** updates an existing entry; **Remove** asks for confirmation before deleting it from `ssh.json`. The key field is a path only — Zeta Terminal never reads, copies or displays key file contents, and authentication still comes from the key or ssh-agent configured for SSH. Choosing a host opens a terminal block running the bundled `zetacode remote attach <host>`, which starts a managed loopback-only SSH tunnel and attaches the full TUI. Sessions, tools and model calls stay on the remote host; closing the local view does not stop the remote session. A paired phone or another browser sees the same inventory read-only at `/remote`, served by `zetacode serve`: name, address, user, ports and remote cwd, never key paths or credentials, and the phone never opens SSH itself. SSH endpoints do not ask for a separate Zeta TOTP.
@@ -56,30 +59,29 @@ Remote SSH lets a remote `zetacode serve` own the session and execution while Ze
 ## Browser and preview blocks
 Web blocks use the system WebView (WebView2 on Windows, WebKitGTK on Linux) with native browser chrome and tabs; the right-rail **Web** button opens this surface at `web:defaulturl` (the Zeta repository by default), and new tabs use the same homepage. Address-bar searches use Bing when the UI language is Chinese and Google when it is English; a custom `web:defaultsearch` template takes precedence. Set `web:defaulturl` to `about:blank` if you prefer a blank browser start page. On Windows the agent can automate embedded pages through WebView2 CDP. On Linux, WebKitGTK has no CDP endpoint, so agent browser automation uses the external Chromium/CDP fallback.
 
-Preview blocks render local Markdown, text, unified diffs, CSV/TSV tables and common images. Other formats open in an external application or `zetaide` when available.
+Preview blocks render local Markdown, text, unified diffs, CSV/TSV tables, common images and PDFs in-app. PDF previews use the bundled PDF.js viewer (no network or system browser) and provide page navigation, fit width/page, zoom and text search; missing, corrupt, encrypted or over-128 MiB PDFs show an in-view error, and remote PDFs show the remote hint. Other formats open in an external application or `zetaide` when available.
 ## Notes, Notebook, Kanban, Canvas and Database
 The add panel after the tabs opens built-in local documents:
 
-- **Notes**: a Markdown note saved with the block (bounded to 256 KiB). The status line shows saved / unsaved / saving / failed and offers retry.
+- **Notes**: a Markdown note saved with the block (bounded to 256 KiB), with **Edit** and **Preview** modes; Preview renders headings, lists, inline formatting and code live from the current unsaved text. The status line shows saved / unsaved / saving / failed and offers retry.
 - **Notebook**: an ordered Markdown/text cell list saved as versioned JSON with the block; add, delete, move and change cell kinds. It is a notebook editor, not a Jupyter kernel and it does not execute code.
 - **Kanban**: columns and cards saved as versioned JSON; add/delete columns and cards, edit text and move cards between columns. Movement is menu-driven.
 - **Canvas**: a bounded native sticky-note/shape scene saved with the block; add, delete and edit items, drag or nudge them with the keyboard, and reset.
-- **Database**: a read-only SQLite explorer. Choose a regular local `.db`/`.sqlite` file, browse tables/views and run one `SELECT`, read-only `PRAGMA` or `EXPLAIN` at a time. It invokes a system `sqlite3` with a fixed argument list, a 5-second timeout and bounded output; if `sqlite3` is not installed the view says so instead of pretending to read the file. Results are never persisted.
+- **Database**: a read-only SQLite explorer. Choose a regular local `.db`/`.sqlite` file, browse tables/views and run one `SELECT`, read-only `PRAGMA` or `EXPLAIN` at a time. It uses an embedded read-only SQLite engine (no external `sqlite3` needed), with a statement allowlist, a 5-second timeout and bounded rows/output; missing, unreadable or invalid files show an explicit error. Results are never persisted.
+- **Knowledge Base**: a read-only view of an external Linxira Knowledge Base (LKB) server. Configure the server with `LKB_URL` (default `http://127.0.0.1:7331`, matching `lkb serve` solo) and an optional Bearer token from `LKB_TOKEN` or `LKB_API_TOKEN`. Browse spaces/pages, read wiki pages, and run Search or Answer with citations, degraded channels, confidence and `knowledge_as_of`; it never sends write/delete/admin requests, keeps no local index and fails closed when LKB is unreachable or unauthorized.
 
 These documents are local to their block: there is no document server, sync, sharing or repository write. Malformed saved metadata opens a safe empty view and keeps the original value until you edit or reset. Screen-cast is not part of this phase.
-
 ## Settings and language
 
 Open Settings with the gear button at the bottom of the right widget rail (`Ctrl+,` / `Cmd+,`) or from the tray. The native settings dialog groups options into **Terminal** and **Zeta Code** sections with human-readable labels and descriptions instead of raw setting keys:
 
 - **General**: start at login, close to tray, interface language and window layout (`window:layout`: Tiled, Sidebar or Studio; Floating and Dock are reserved).
-- **Appearance / Editor / Terminal**: native theme, editor and terminal behavior such as scrollback and inline images.
+- **Appearance / Editor / Terminal**: native theme, editor and terminal behavior such as terminal font family, font size (default 12, range 4–64), cursor shape/blinking, scrollback and inline images. Font changes apply live to open native terminals without restarting their shells.
 - **Agent**: agent renderer (`tui` or `tsp`), ACP agent catalog with explicit Install/Uninstall of managed npm components, quick version management for Zeta Code/Zeta IDE/Zeta Terminal, and related Zeta Code options.
 - **Models**: edits the agent files in `ZETA_CODING_AGENT_DIR` or `~/.zeta/agent`: `models.yml` as text and `.env` one row per key. Stored values are masked; **Replace** sets a new one. Untouched lines keep their bytes; **Save files** is atomic per file. `zetacode` and `serve` read the same files.
 - **Settings**: raw `settings.json` access for advanced keys; only known keys are shown with labels in the regular sections.
 
 `app:language` accepts `en` or `zh-CN`; it applies to the native UI and tray, and is shared with configured agent sessions. `agent:renderer` selects `tui` or `tsp` for new agent panes. The built-in Help guide and welcome tutorial can be switched between English and Simplified Chinese. Native MyGo surfaces currently use opaque theme surfaces; window acrylic/translucency is disabled.
-
 ## Keyboard shortcuts
 
 | Action | Windows/Linux | macOS |
@@ -105,7 +107,6 @@ Open Settings with the gear button at the bottom of the right widget rail (`Ctrl
 | Command palette | `Ctrl+Shift+P` | `Cmd+Shift+P` |
 | Search terminal output | `Ctrl+F` | `Cmd+F` |
 | User Guide | `F1` | `F1` |
-
 ## Troubleshooting and known limits
 
 - **Windows shell prompt**: install Nushell or PowerShell 7+. Windows PowerShell 5.1 and `cmd.exe` are intentionally rejected.

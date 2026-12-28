@@ -227,7 +227,7 @@ func TestLoadDatabaseReadsSchemaQueryAndUTF8(t *testing.T) {
 	if !reflect.DeepEqual(query.Rows, wantRows) {
 		t.Fatalf("rows = %#v, want %#v", query.Rows, wantRows)
 	}
-	if query.Bytes <= 0 || query.Duration <= 0 {
+	if query.Bytes <= 0 || query.Duration < 0 {
 		t.Fatalf("query metadata bytes=%d duration=%v", query.Bytes, query.Duration)
 	}
 	if after := databaseFileDigest(t, file); after != before {

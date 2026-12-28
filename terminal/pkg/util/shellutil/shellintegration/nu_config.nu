@@ -4,8 +4,10 @@
 # modified. The first thing this file does is source the user's normal config,
 # then it installs Zeta's shell integration on top. Requires Nu >= 0.100.0.
 #
-# Protocol: OSC 16162 (Wave/Zeta shell integration) plus Nu's native OSC 133
-# prompt/command markers and OSC 7 working-directory reporting.
+# Protocol: OSC 16162 (Wave/Zeta shell integration) plus Nu's OSC 7
+# working-directory reporting. Nu's native OSC 133 prompt/command markers stay
+# off: its prompt redraw emits a terminal-width cursor-forward sequence that
+# the native VT viewport turns into an extra scroll line after every command.
 
 let zeta_wshbindir = {{.WSHBINDIR_NU}}
 let zeta_nu_info = (version)
@@ -27,13 +29,16 @@ zeta-add-wsh-path
 
 if (($zeta_nu_info.major > 0) or ($zeta_nu_info.minor >= 100)) {
     try {
-        # Let Nu emit its own OSC 133 A/B/C/D and OSC 7 metadata.
+        # Let Nu emit its own OSC 7 metadata only. Native OSC 133 is disabled
+        # because its prompt redraw sends a cursor-forward-by-width sequence
+        # after every submitted line; the native VT viewport scrolls up one
+        # row. Zeta's pre_prompt/pre_execution hooks supply OSC 16162 instead.
         # OSC 9;9 is Nu's ConEmu-style working-directory report: it is shell
         # metadata Zeta would otherwise read as a desktop notification.
         $env.config = (
             $env.config
             | upsert shell_integration.osc7 true
-            | upsert shell_integration.osc133 true
+            | upsert shell_integration.osc133 false
             | upsert shell_integration.osc9_9 false
         )
 

@@ -49,37 +49,39 @@
 
 启用 TSP 后请新建终端块再启动智能体。TSP 支持会话记录、工具卡片、选择器、对话框和输入框；无法响应或不支持 TSP 的客户程序会回退到终端输出。普通文本与 Markdown 文本可选择；选中后右键可复制到剪贴板（可点击的树/选择器行保留自己的操作，不会劫持点击）。Zeta Code 会把工作目录变化上报给终端，文件树会跟随当前工作区。
 
+## SSH 连接
+
+直接 SSH 将终端块连接到普通 OpenSSH 主机，与 Zetacode 远程 SSH 是不同入口。从文件菜单、添加面板或命令面板打开 **SSH 连接**，可添加、编辑或删除通过后端保存在 `connections.json` 的配置（名称、主机、可选用户、端口、身份密钥路径与显示顺序）。身份字段只填路径——Zeta Terminal 从不读取、复制或显示密钥文件内容；认证仍由 OpenSSH 密钥或 ssh-agent 配置完成。OpenSSH config 中的主机别名以只读方式列出。`Ctrl+G` / `Cmd+G` 会列出本地、已配置连接与 OpenSSH 主机及其状态；选择主机后会在该连接上打开或切换终端块。
+
 ## 远程 SSH
 
 远程 SSH 让远端 `zetacode serve` 拥有会话和执行，Zeta Terminal 只负责显示。从命令面板、窗口菜单或添加面板打开 **远程 SSH**：**添加主机** 通过随包 `zetacode remote add` 记录名称、地址、用户、端口、身份密钥路径与远程工作目录；**编辑** 更新已有条目；**删除** 会先确认再从 `ssh.json` 删除。密钥字段只填路径——Zeta Terminal 从不读取、复制或显示密钥文件内容，认证仍由 SSH 配置的密钥或 ssh-agent 完成。选择主机后会创建运行随包 `zetacode remote attach <host>` 的终端块，它启动受控的仅 loopback SSH 隧道并 attach 完整 TUI。会话、工具与模型调用都在远端；关闭本地视图不会停止远端会话。已配对的手机或其他浏览器可在 `/remote` 只读查看同一份清单（由 `zetacode serve` 提供）：名称、地址、用户、端口与远程目录，不包含密钥路径或凭据，手机本身不会建立 SSH 连接。SSH 端点不会额外要求 Zeta TOTP。
-
 ## 浏览器与预览块
 网页块使用系统 WebView（Windows 为 WebView2，Linux 为 WebKitGTK），带原生浏览器栏和标签页；右侧栏的 **网页** 按钮按 `web:defaulturl` 打开（默认是 Zeta 仓库），新建标签页也使用该首页。地址栏搜索在中文界面默认使用必应、英文界面默认使用 Google；自定义 `web:defaultsearch` 模板优先。若希望浏览器从空白页开始，把 `web:defaulturl` 设为 `about:blank`。Windows 上智能体可通过 WebView2 CDP 自动化内嵌页面；Linux 的 WebKitGTK 没有 CDP，智能体浏览器自动化使用外部 Chromium/CDP 回退。
 
-预览块可渲染本地 Markdown、文本、统一 diff、CSV/TSV 表格和常见图片；其他格式会在外部应用或可用的 `zetaide` 中打开。
+预览块可原生渲染本地 Markdown、文本、统一 diff、CSV/TSV 表格、常见图片与 PDF。PDF 预览使用内嵌 PDF.js（不联网、不打开系统浏览器），支持翻页、适宽/适页、缩放与文本搜索；缺失、损坏、加密或超过 128 MiB 的 PDF 会在视图内报错，远程 PDF 显示远程提示；其他格式会在外部应用或可用的 `zetaide` 中打开。
 ## 笔记、笔记本、看板、画布与数据库
 标签页后方的添加面板可打开内置本地文档：
 
-- **笔记**：随区块保存的 Markdown 笔记（上限 256 KiB），状态行显示已保存/未保存/保存中/失败并支持重试。
+- **笔记**：随区块保存的 Markdown 笔记（上限 256 KiB），支持 **编辑** / **预览** 模式；预览会用当前尚未保存的文本实时渲染标题、列表、行内格式与代码。状态行显示已保存/未保存/保存中/失败并支持重试。
 - **笔记本**：随区块保存为版本化 JSON 的有序 Markdown/文本单元格；可添加、删除、移动与切换格式。它是笔记本编辑器，不是 Jupyter 内核，不执行代码。
 - **看板**：以版本化 JSON 保存列与卡片；可增删列/卡片、编辑文本并在列间移动卡片。移动通过菜单完成。
 - **画布**：随区块保存的有界原生便签/形状场景；可添加、删除、编辑文本，拖动或键盘微移，并可重置。
-- **数据库**：只读 SQLite 浏览器。选择本地普通 `.db`/`.sqlite` 文件，浏览表/视图并一次执行一条 `SELECT`、只读 `PRAGMA` 或 `EXPLAIN`。它使用固定参数调用系统 `sqlite3`，5 秒超时、输出有界；未安装 `sqlite3` 时明确提示，不会假装读取文件。查询结果不持久化。
+- **数据库**：只读 SQLite 浏览器。选择本地普通 `.db`/`.sqlite` 文件，浏览表/视图并一次执行一条 `SELECT`、只读 `PRAGMA` 或 `EXPLAIN`。它使用内嵌的只读 SQLite 引擎（无需外部 `sqlite3`），带语句白名单、5 秒超时与有界行/输出；文件缺失、不可读或不是有效 SQLite 数据库时会明确报错。查询结果不持久化。
+- **知识库**：外部 Linxira Knowledge Base（LKB）的只读视图。用 `LKB_URL` 配置服务地址（默认 `http://127.0.0.1:7331`，对应 `lkb serve` 单人模式），从 `LKB_TOKEN` 或 `LKB_API_TOKEN` 读取可选 Bearer token。可浏览空间/页面、阅读 wiki 页面，并运行搜索或问答，显示引用、降级通道、置信度与 `knowledge_as_of`；不会发起写/删除/管理请求，不建本地索引，LKB 不可达或鉴权失败时明确报错。
 
 这些文档只属于对应区块：没有文档服务器、同步、共享或仓库写入。损坏的元数据会打开安全的空状态，并在用户编辑或重置前保留原值。屏幕投射不在本阶段。
-
 ## 设置与语言
 
 通过右侧 Widget 栏底部的设置按钮（`Ctrl+,` / `Cmd+,`）或托盘菜单打开设置。原生设置对话框按 **Terminal** 和 **Zeta Code** 分组，使用人类可读的标签和说明，不显示原始设置键：
 
 - **General**：开机启动、关闭到托盘、界面语言和窗口布局（`window:layout`：平铺、侧栏或工作室；浮动与停靠栏为预留模式）。
-- **Appearance / Editor / Terminal**：原生主题、编辑器和终端行为（如回滚行数、内联图片）。
+- **Appearance / Editor / Terminal**：原生主题、编辑器和终端行为（终端字体、字体大小（默认 12，范围 4–64）、光标形状/闪烁、回滚行数、内联图片）；字体修改会实时应用到已打开的终端，不重启 shell。
 - **Agent**：智能体渲染器（`tui` 或 `tsp`）、ACP 智能体目录（显式安装/卸载受管 npm 组件）、Zeta Code/Zeta IDE/Zeta Terminal 快捷版本管理，以及相关 Zeta Code 选项。
 - **模型**：编辑 `ZETA_CODING_AGENT_DIR` 或 `~/.zeta/agent` 下的 agent 文件：`models.yml` 按文本、`.env` 一行一个键；已存值只显示掩码，点 **替换** 才写入。未改动的行保持原字节；**保存文件** 按文件原子写入；`zetacode` 与 `serve` 读取同一组文件。
 - **Settings**：高级用户在 Settings（`waveconfig`）块中直接编辑 `settings.json`；常用已知键会在普通分组中以带标签的控件呈现。
 
 `app:language` 接受 `en` 或 `zh-CN`，会应用到原生界面和托盘，并与已配置的智能体会话共享。`agent:renderer` 选择新智能体窗格使用 `tui` 还是 `tsp`。内置帮助指南和欢迎引导也可以在英文和简体中文之间切换。原生 MyGo 界面目前统一使用不透明主题表面；窗口亚克力/半透明暂时关闭。
-
 ## 键盘快捷键
 
 | 操作 | Windows/Linux | macOS |
@@ -105,7 +107,6 @@
 | 命令面板 | `Ctrl+Shift+P` | `Cmd+Shift+P` |
 | 搜索终端输出 | `Ctrl+F` | `Cmd+F` |
 | 用户指南 | `F1` | `F1` |
-
 ## 故障排查与已知限制
 
 - **Windows Shell 提示**：请安装 Nushell 或 PowerShell 7+。Windows PowerShell 5.1 和 `cmd.exe` 会被明确拒绝。

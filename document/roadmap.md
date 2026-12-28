@@ -45,6 +45,7 @@ rollback. Remaining work:
   launcher matrix for fish/zsh/WSL/SSH/npm `.cmd`; MyGo P2–P6 stability remains
   the dependency for the 2.0 TSP upgrade.
 - **Thin host + ACP catalog:** slice F above (ADR-0215 / ADR-0186 amendment).
+- **Basic apps (2026-12-28):** native PDF.js preview (ADR-0223), embedded read-only SQLite Database (ADR-0223), direct SSH profile manager over the Wave backend (ADR-0224), read-only external LKB Knowledge Base view (ADR-0224), Notes Edit/Preview with live Markdown, native font-family/font-size/cursor settings, and the Nushell OSC 133 scroll fix are integrated in main's working tree. Focused Go/TS tests cover them; packaged GUI/WebView, real SSH and live LKB smoke remain manual acceptance. Terminal remote records/LAN trusted-host sharing is Proposed ADR-0225 (owner decisions collected separately; TSP work unchanged).
 
 ### Agent and IDE entry points with access to each other's pages
 
