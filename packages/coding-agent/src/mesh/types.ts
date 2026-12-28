@@ -59,6 +59,12 @@ export interface MeshEnvelope {
 	replyTo?: string;
 	/** Immutable message provenance, preserved through durable mailbox replay. */
 	metadata?: Record<string, unknown>;
+	/**
+	 * Refuse offline mailbox queueing for this envelope: a parked/gone target or a
+	 * failed live socket hand-off fails the send instead of persisting it. Used by
+	 * bounded delegation/control messages that must never become a durable queue.
+	 */
+	noQueue?: boolean;
 }
 
 export type MeshAgentRole = "main" | "sub" | "team-host" | "team-member";

@@ -19,6 +19,12 @@ export interface IrcBridgeHost {
 	planModeEnabled(): boolean;
 	emitSessionEvent(event: AgentSessionEvent): Promise<void>;
 	wakeForIrc(records: AgentMessage[]): void;
+	/**
+	 * Optional pre-delivery interception: return true when the message was handled
+	 * out-of-band and must not enter the session (e.g. a user-authorized
+	 * `control_main` mode command applied through the session's mode controller).
+	 */
+	interceptIrcMessage?(msg: IrcMessage): boolean | Promise<boolean>;
 }
 
 /** Owns incoming IRC queues and the session's non-interrupting aside queue. */
@@ -199,6 +205,7 @@ export class IrcBridge {
 	/** Delivers an IRC message into the recipient session without awaiting any wake turn. */
 	async deliver(msg: IrcMessage): Promise<"injected" | "woken"> {
 		if (this.#host.isDisposed()) throw new Error("Recipient session is disposed.");
+		if (this.#host.interceptIrcMessage && (await this.#host.interceptIrcMessage(msg))) return "injected";
 		const streaming = this.#host.isStreaming();
 		const planModeIdle = !streaming && this.#host.planModeEnabled();
 		const registry = AgentRegistry.global();

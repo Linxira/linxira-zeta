@@ -215,6 +215,7 @@ import {
 	MAIN_AGENT_ID,
 } from "./registry/agent-registry";
 import { resolveSessionWorkspaceId } from "./registry/workspace-identity";
+import { attachMainDelegationTarget } from "./main-delegation/runtime";
 import {
 	buildSecretObfuscator,
 	deobfuscateSessionContext,
@@ -7069,6 +7070,21 @@ async function createAgentSessionScoped(
 			throw new Error(`Agent "${resolvedAgentId}" was replaced during session initialization.`);
 		}
 		hasRegistered = true;
+		// ADR-0226: main sessions answer delegated assignments and user-approved
+		// control commands through their own runtime/mode controller. Subagents and
+		// advisors keep their existing lifecycle and agent:// artifacts.
+		if (agentKind === "main") {
+			const workspaceId = options.parentAgentId
+				? agentRegistry.get(options.parentAgentId)?.workspaceId
+				: resolveSessionWorkspaceId(cwd);
+			const detachMainDelegation = attachMainDelegationTarget(session, {
+				agentId: resolvedAgentId,
+				sessionId: sessionManager.getSessionId(),
+				...(sessionManager.getSessionFile() ? { sessionFile: sessionManager.getSessionFile() } : {}),
+				...(workspaceId ? { workspaceId } : {}),
+			});
+			disposeCallbacks.add(detachMainDelegation);
+		}
 		// MCP notification bridge cleanup — assigned when the bridge is wired below,
 		// invoked from the dispose wrapper AND registered as a postmortem so both
 		// explicit-dispose (SDK embedders that reuse the process across sessions) and

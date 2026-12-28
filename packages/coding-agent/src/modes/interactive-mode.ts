@@ -2860,6 +2860,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				if (event.type === "config_warnings_changed") {
 					this.#syncHeaderExtras();
 				}
+				if (event.type === "state_version_changed") this.#syncModesFromSession();
 				// A terminal provider failure is not a loop yield: resubmitting the
 				// captured prompt would append another user turn (and every @file
 				// attachment) without making progress. Pauses still belong to the
@@ -5156,6 +5157,37 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 	}
 
+	/**
+	 * Reflect a mode change applied outside the TUI's own slash commands (a
+	 * user-approved `control_main` command or the backend RPC path) in the TUI's
+	 * mode flags and status line. The session's mode controller stays authoritative.
+	 */
+	#syncModesFromSession(): void {
+		const vibe = this.session.getVibeModeState()?.enabled === true;
+		if (vibe !== this.vibeModeEnabled && this.#vibeModeEntry === undefined) {
+			this.vibeModeEnabled = vibe;
+			if (vibe) {
+				try {
+					this.#vibeModeOwnerScope = VibeSessionRegistry.global().ownerScope(this.#vibeParentSession());
+				} catch {
+					// Scope resolution errors surface on the next TUI exit/command.
+				}
+			} else {
+				this.#vibeModeOwnerScope = undefined;
+				this.#vibeModePreviousTools = undefined;
+			}
+			this.#updateVibeModeStatus();
+			this.lastAssistantUsage = undefined;
+		}
+		const team = this.session.getTeamModeState()?.enabled === true;
+		if (team !== this.teamModeEnabled) {
+			this.teamModeEnabled = team;
+			if (!team) this.#closeActiveTeamWorkspace();
+			this.#updateTeamModeStatus();
+			this.lastAssistantUsage = undefined;
+		}
+	}
+
 	/** Reconcile mode state from session entries on resume/switch. */
 	async #reconcileModeFromSession(options?: { preserveActiveGoal?: boolean }): Promise<void> {
 		// Report only the restored result, not the cleared state in between.
@@ -6828,6 +6860,30 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async #exitVibeMode(): Promise<void> {
 		if (!this.vibeModeEnabled) {
+			return;
+		}
+		if (this.#vibeModePreviousTools === undefined) {
+			// Vibe mode was entered outside the TUI (e.g. a user-approved
+			// control_main command): the session holds the pre-Vibe tool snapshot
+			// and worker scope, so exit through its controller.
+			let killed = 0;
+			let failure: unknown;
+			try {
+				killed = await this.session.exitVibeMode();
+			} catch (error) {
+				failure = error;
+			}
+			this.vibeModeEnabled = false;
+			this.#vibeModeOwnerScope = undefined;
+			this.lastAssistantUsage = undefined;
+			this.#updateVibeModeStatus();
+			this.session.flushDeferredCompactionSegmentAfterModeExit();
+			this.showStatus(
+				killed > 0
+					? `Vibe mode disabled. Killed ${killed} worker session${killed === 1 ? "" : "s"}.`
+					: "Vibe mode disabled.",
+			);
+			if (failure) throw failure;
 			return;
 		}
 		// Tear down with the queued-message drain suppressed: aborting the active

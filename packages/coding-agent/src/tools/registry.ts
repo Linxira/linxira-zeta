@@ -66,6 +66,8 @@ import { BoardTool } from "./board";
 import { CalendarTool } from "./calendar";
 import { ChannelSendTool } from "./channel-send";
 import { WorkspaceRunTool } from "./workspace-run";
+import { DelegateMainTool } from "./delegate-main";
+import { ControlMainTool } from "./control-main";
 import { type BuiltinToolName, type HiddenToolName, normalizeToolName, normalizeToolNames } from "./builtin-names";
 import { type CheckpointState, CheckpointTool, type CompletedRewindState, RewindTool } from "./checkpoint";
 import { ContextNotesTool, NewContextTool } from "./context-notes";
@@ -720,6 +722,8 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	wait: s => new WaitTool(s),
 	todo: s => new TodoTool(s),
 	mode: s => new ModeTool(s),
+	delegate_main: s => new DelegateMainTool(s),
+	control_main: s => new ControlMainTool(s),
 	time: s => new TimeTool(s.settings),
 	calendar: s => new CalendarTool(s),
 	board: s => new BoardTool(s),
@@ -1031,6 +1035,10 @@ async function buildBuiltinToolPlan(
 		}
 		if (name === "plugin_inspect") return (session.taskDepth ?? 0) === 0;
 		if (name === "mcp_manage") return (session.taskDepth ?? 0) === 0 && session.restrictToolNames !== true;
+		if (name === "delegate_main" || name === "control_main") {
+			// ADR-0226: main coordinator → main peer only. Subagents keep the task tool.
+			return (session.taskDepth ?? 0) === 0;
+		}
 		if (name === "task") return canUseTaskTool(session);
 		return true;
 	};
