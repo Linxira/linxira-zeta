@@ -1,6 +1,6 @@
 {
 	"name": "@linxiraos/pi-utils",
-	"version": "1.5.44",
+	"version": "1.5.45",
 	"description": "Shared utilities for pi packages",
 	"keywords": [
 		"cli",

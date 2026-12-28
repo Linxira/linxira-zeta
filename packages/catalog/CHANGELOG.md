@@ -1,8 +1,6 @@
 ## [Unreleased]
 
-- No user-visible changes.
-
-## [1.5.44] - 2026-12-27
+## [1.5.45] - 2026-12-28
 
 - No user-visible changes.
 
@@ -68,6 +66,10 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.44] - 2026-12-27
+
+- No user-visible changes.
 
 ## [1.5.43] - 2026-12-26
 

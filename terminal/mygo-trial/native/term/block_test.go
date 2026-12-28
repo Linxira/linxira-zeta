@@ -295,6 +295,19 @@ func TestBlockAppliesFontCursorAndLiveFontUpdateWithVT(t *testing.T) {
 	initialCellW, initialCellH := cellW, cellH
 	cellMu.Unlock()
 	if initialCellW <= 0 || initialCellH <= 0 {
+		// Font/cell metrics can arrive after the first frames on a cold Windows
+		// runner (native VT library download/initialisation). Wait briefly before
+		// treating a zero cell as a product failure.
+		deadline := time.Now().Add(3 * time.Second)
+		for (initialCellW <= 0 || initialCellH <= 0) && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+			tt.Frame()
+			cellMu.Lock()
+			initialCellW, initialCellH = cellW, cellH
+			cellMu.Unlock()
+		}
+	}
+	if initialCellW <= 0 || initialCellH <= 0 {
 		t.Fatalf("initial cell size = %dx%d, want positive", initialCellW, initialCellH)
 	}
 	termBefore := block.Terminal()

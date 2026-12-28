@@ -1,12 +1,10 @@
 ## [Unreleased]
 
+## [1.5.45] - 2026-12-28
+
 ### Fixed
 
 - Team subrooms, ordered rounds, and the big-room switch render in the Team UI; agent links open the focused subagent directly, and the stacked bottom HUD/welcome hero keep their layout.
-
-## [1.5.44] - 2026-12-27
-
-- Fullscreen transcript pointer and wheel mapping account for fixed header rows; TSP `rate` units normalize with a single `/s`; SIXEL/iTerm2 images keep their restoration sequence beside the side rail.
 
 ## [19.3.0] - 2026-11-28
 
@@ -157,6 +155,10 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.44] - 2026-12-27
+
+- Fullscreen transcript pointer and wheel mapping account for fixed header rows; TSP `rate` units normalize with a single `/s`; SIXEL/iTerm2 images keep their restoration sequence beside the side rail.
 
 ## [1.5.43] - 2026-12-26
 
