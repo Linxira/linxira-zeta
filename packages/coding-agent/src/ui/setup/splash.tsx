@@ -48,7 +48,7 @@ export function SplashView(props: {
 						key="zeta.welcome.wordmark"
 						role="zeta.welcome.wordmark"
 						wrap="none"
-						spans={[{ s: "strong", t: "omp" }]}
+						spans={[{ s: "strong", t: "zeta" }]}
 					/>
 					<text
 						key="zeta.welcome.version"

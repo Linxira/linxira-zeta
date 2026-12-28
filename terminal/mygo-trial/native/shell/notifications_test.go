@@ -274,6 +274,17 @@ func TestTerminalNotificationSoundMappingAndSilentSuppression(t *testing.T) {
 		t.Fatalf("input cues = %v", got)
 	}
 
+	// Zeta Code's ask and interactive-console notifications carry type
+	// "ask"/"console"; both are input-required events and use the waiting tone.
+	for _, typ := range []string{"ask", "console"} {
+		app.showTerminalNotification(block, term.Notification{
+			Title: "zetacode", Body: "Waiting for input: " + typ, Type: typ,
+		})
+		if got := sounds.take(); len(got) != 1 || got[0] != sound.CueInput {
+			t.Fatalf("%s cues = %v, want [input]", typ, got)
+		}
+	}
+
 	// Explicit Sound: silent suppresses both our tone and the OS sound.
 	app.showTerminalNotification(block, term.Notification{
 		Title: "zetacode", Body: "Muted", Type: "error", Sound: "silent",
@@ -282,7 +293,7 @@ func TestTerminalNotificationSoundMappingAndSilentSuppression(t *testing.T) {
 		t.Fatalf("silent notification played cues %v", got)
 	}
 	notes = notifications.list()
-	if len(notes) != 4 || !notes[3].opts.Silent {
+	if len(notes) != 6 || !notes[5].opts.Silent {
 		t.Fatalf("silent notification = %+v", notes)
 	}
 
@@ -295,8 +306,8 @@ func TestTerminalNotificationSoundMappingAndSilentSuppression(t *testing.T) {
 		t.Fatalf("None pack played cues %v", got)
 	}
 	notes = notifications.list()
-	if len(notes) != 5 || notes[4].opts.Silent {
-		t.Fatalf("None pack notification must allow native sound: %+v", notes[4].opts)
+	if len(notes) != 7 || notes[6].opts.Silent {
+		t.Fatalf("None pack notification must allow native sound: %+v", notes[6].opts)
 	}
 
 	// Desktop notifications off suppresses both notification and sound.
@@ -310,7 +321,7 @@ func TestTerminalNotificationSoundMappingAndSilentSuppression(t *testing.T) {
 	if got := sounds.take(); len(got) != 0 {
 		t.Fatalf("disabled notifications played cues %v", got)
 	}
-	if len(notifications.list()) != 5 {
+	if len(notifications.list()) != 7 {
 		t.Fatalf("disabled notifications showed a notification: %+v", notifications.list())
 	}
 

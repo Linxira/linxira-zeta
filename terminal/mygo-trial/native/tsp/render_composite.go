@@ -787,6 +787,7 @@ func (rc *renderContext) pickerView(n *Node, depth int) {
 			Placeholder(firstString(asString(props["placeholder"]))).
 			Label(firstString(title, asString(props["placeholder"]), "search"))
 		inp.Style(s.Of(s.MinWidth(200), s.Grow(1)))
+		inp = rc.captureSurfaceKeys(inp, false, false)
 		inp.OnChange(func() {
 			rc.emitChange(n, "query", querySig.Peek())
 		})
@@ -1407,6 +1408,7 @@ func (rc *renderContext) prefsView(n *Node) {
 			}
 			search := ui.TextInput(querySig).Placeholder(asString(props["placeholder"])).Label("Search preferences")
 			search = search.Style(s.MinWidth(180))
+			search = rc.captureSurfaceKeys(search, false, false)
 			search.OnChange(func() {
 				rc.emitChange(n, "query", querySig.Peek())
 			})

@@ -85,7 +85,7 @@ func cueByName(name string) (Cue, bool) {
 	switch name {
 	case "completion", "complete", "completed", "done", "success", "finished":
 		return CueCompletion, true
-	case "input", "input-required", "inputrequired", "needs-input", "waiting", "attention", "permission", "question", "prompt", "warning", "warn":
+	case "input", "input-required", "inputrequired", "needs-input", "waiting", "attention", "permission", "question", "prompt", "warning", "warn", "ask", "console":
 		return CueInput, true
 	case "error", "failed", "failure", "critical", "urgent":
 		return CueError, true

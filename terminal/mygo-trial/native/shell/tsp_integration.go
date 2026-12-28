@@ -89,7 +89,8 @@ func (a *App) renderTSPHost(blockID string, host *tsp.Host, sig *ui.Signal[tsp.H
 				}
 			})
 		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch),
+			s.Padding(theme.SpaceSM)).Children(func() {
 			state.renderer.Render()
 		})
 		a.renderImageViewer(host)
@@ -148,6 +149,7 @@ func (a *App) renderTSPSurfaceTab(blockID string, host *tsp.Host, state *termHos
 
 func visibleSurfaces(snapshot tsp.HostSnapshot) []tsp.Surface {
 	out := make([]tsp.Surface, 0, len(snapshot.Surfaces))
+	hasScreen := false
 	for _, surface := range snapshot.Surfaces {
 		if surface.Kept {
 			continue
@@ -155,9 +157,25 @@ func visibleSurfaces(snapshot tsp.HostSnapshot) []tsp.Surface {
 		if snapshot.Detached != nil && snapshot.Detached[surface.ID] != "" {
 			continue
 		}
+		if surface.Mode == tsp.SurfaceScreen {
+			hasScreen = true
+		}
 		out = append(out, surface)
 	}
-	return out
+	if !hasScreen {
+		return out
+	}
+	// A live screen covers the inline conversation; its tab would only offer a
+	// field the guest suppresses while the page exists. Upstream's mount strip
+	// applies the same filter.
+	filtered := out[:0]
+	for _, surface := range out {
+		if surface.Mode == tsp.SurfaceInline {
+			continue
+		}
+		filtered = append(filtered, surface)
+	}
+	return filtered
 }
 
 func (a *App) surfaceTitleFor(surface tsp.Surface) string {
@@ -276,6 +294,17 @@ func (a *App) tspRenderOptions(host *tsp.Host, surface tsp.Surface, snapshot tsp
 		},
 		FocusID:      surface.FocusedID,
 		Conversation: surface.Mode == tsp.SurfaceInline && surface.Role == "zeta.session",
+		SurfaceKey: func(ev ui.KeyEvent) bool {
+			if host == nil || !host.SupportsSurfaceInput() || !surface.Listen {
+				return false
+			}
+			seq, ok := encodeSurfaceKey(ev)
+			if !ok {
+				return false
+			}
+			host.SendKey(surface.ID, seq)
+			return true
+		},
 	}
 }
 
@@ -396,6 +425,7 @@ func (a *App) renderTSPPageBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 				})
 				ui.Column().Style(
 					s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Align(s.Stretch),
+					s.Padding(theme.SpaceSM),
 				).Children(func() {
 					state.renderer.Render()
 				})

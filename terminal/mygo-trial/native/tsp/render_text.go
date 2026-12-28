@@ -1208,10 +1208,13 @@ func (rc *renderContext) iconGlyph(name, label string) {
 	}
 	glyph := iconGlyphFor(name)
 	if glyph == "" {
-		glyph = name
-		if label != "" {
-			glyph = label
+		// Decorative icons without a glyph draw nothing, matching the React
+		// renderer; printing the icon name as text made picker headers read
+		// "history". A non-decorative icon (label supplied) may show its label.
+		if label == "" {
+			return
 		}
+		glyph = label
 	}
 	el := ui.Text(glyph).Style(iconStyle)
 	if label != "" {

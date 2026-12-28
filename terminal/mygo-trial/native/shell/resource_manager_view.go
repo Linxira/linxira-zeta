@@ -173,13 +173,13 @@ type rmColumnSpec struct {
 }
 
 var rmColumns = []rmColumnSpec{
-	{rmSortPID, i18n.ProcessPID, 60, s.End},
-	{rmSortPPID, i18n.ProcessPPID, 60, s.End},
+	{rmSortPID, i18n.ProcessPID, 52, s.End},
 	{rmSortName, i18n.ProcessName, 0, s.Start},
+	{rmSortPPID, i18n.ProcessPPID, 52, s.End},
 	{rmSortCPU, i18n.ProcessCPUPercent, 72, s.End},
 	{rmSortMemory, i18n.ProcessMemoryRSS, 96, s.End},
-	{rmSortThreads, i18n.ProcessThreads, 62, s.End},
-	{rmSortState, i18n.ProcessState, 104, s.Start},
+	{rmSortThreads, i18n.ProcessThreads, 56, s.End},
+	{rmSortState, i18n.ProcessState, 84, s.Start},
 }
 
 const rmRowHeight = 30
@@ -447,7 +447,11 @@ func (a *App) renderRMHeaderCell(rm *rmState, col rmColumnSpec) {
 	if col.width > 0 {
 		style = s.Of(style, s.Width(s.Px(col.width)), s.NoShrink(true))
 	} else {
-		style = s.Of(style, s.Grow(1), s.MinWidth(s.Px(0)))
+		minWidth := float32(0)
+		if col.id == rmSortName {
+			minWidth = 90
+		}
+		style = s.Of(style, s.Grow(1), s.MinWidth(s.Px(minWidth)))
 	}
 	btn := ui.ButtonBase().Role(ui.RoleButton).Label(label).Tooltip(label).
 		OnClick(func() { a.toggleRMSort(rm, col.id) }).Style(style)
@@ -488,9 +492,8 @@ func (a *App) renderRMRow(proc sysmon.ProcessInfo, r ui.ListRow) {
 	state := processStateLabel(proc.State, locale)
 
 	ui.Text(pid).Style(rmCellTextStyle(rmColumns[0]))
-	ui.Text(ppid).Style(rmCellTextStyle(rmColumns[1]))
 	ui.Row().Style(
-		s.Grow(1), s.MinWidth(s.Px(0)), s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Grow(1), s.MinWidth(s.Px(90)), s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Gap(theme.SpaceXS),
 	).Children(func() {
 		ui.Text(proc.Name).Tooltip(proc.Name).Style(
@@ -502,6 +505,7 @@ func (a *App) renderRMRow(proc sysmon.ProcessInfo, r ui.ListRow) {
 			)
 		}
 	})
+	ui.Text(ppid).Style(rmCellTextStyle(rmColumns[2]))
 	ui.Text(cpu).Style(rmCellTextStyle(rmColumns[3]))
 	ui.Text(mem).Style(rmCellTextStyle(rmColumns[4]))
 	ui.Text(threads).Style(rmCellTextStyle(rmColumns[5]))
@@ -528,7 +532,11 @@ func rmCellTextStyle(col rmColumnSpec) s.Attr {
 	if col.width > 0 {
 		return s.Of(base, s.Width(s.Px(col.width)), s.NoShrink(true))
 	}
-	return s.Of(base, s.Grow(1), s.MinWidth(s.Px(0)))
+	minWidth := float32(0)
+	if col.id == rmSortName {
+		minWidth = 90
+	}
+	return s.Of(base, s.Grow(1), s.MinWidth(s.Px(minWidth)))
 }
 
 func processStateLabel(state, locale string) string {

@@ -88,12 +88,16 @@ check calls `VersionManagerCheck` for the Terminal tool in the background,
 shows an in-app banner and a non-silent system notification at most once per
 available version (persisted in `<profile>/state/shell-ui.json`), and never
 installs or opens a release page without the Version Manager confirmation.
-Zeta Code OSC 9/99 completion, input-required and error notifications and the
-terminal bell map to short tones synthesized in Go with MyGo's `audio` package
-(`native/sound`); no external or system audio files are used, the system
-notification is sent silent while Zeta's tone plays, `Sound: "silent"`
-suppresses sound, and an unavailable audio output is logged once without
-crashing the host.
+Zeta Code OSC 9/99 completion, input-required, error, ask and interactive-console
+notifications and the terminal bell map to short tones synthesized in Go with
+MyGo's `audio` package (`native/sound`); no external or system audio files are
+used, the system notification is sent silent while Zeta's tone plays,
+`Sound: "silent"` suppresses sound, and an unavailable audio output is logged
+once without crashing the host. On Linux the banner goes through the desktop
+notification service (`org.freedesktop.Notifications`), so the desktop's Do Not
+Disturb and notification settings still apply; turning Desktop notifications off
+also exports `PI_NOTIFICATIONS=off` to new panes so Zeta Code stops sending
+notifications at the source.
 
 Terminal layouts follow `window:layout`: **Tiled** (default) keeps terminal tabs
 in the top strip and opens the left rail only for workspaces and conversations;

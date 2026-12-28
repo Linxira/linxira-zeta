@@ -992,3 +992,39 @@ func TestModalOverlayCloseAction(t *testing.T) {
 		t.Errorf("missing close action: %+v", *events)
 	}
 }
+
+// The wire reconciler names a child keyed `head` by its wire id, so a card or
+// section head can arrive as a child id rather than text. The renderer must
+// draw that child in the head and omit it from the body instead of printing
+// the id and duplicating the child.
+func TestCardAndSectionHeadChildIDsRenderOnce(t *testing.T) {
+	opts, _ := collectEvents()
+	doc := tdoc(tnode("root", "col", nil,
+		tnode("thinking", "section", map[string]any{"head": "thinking/head", "collapsible": true, "collapsed": false},
+			tnode("thinking/head", "row", nil,
+				tnode("thinking/spinner", "spinner", map[string]any{"style": "starburst"}),
+				tnode("thinking/label", "text", map[string]any{"text": "Thinking…"}),
+			),
+			tnode("thinking/body", "md", map[string]any{"text": "thinking body"}),
+		),
+		tnode("ask", "card", map[string]any{"head": "ask/head"},
+			tnode("ask/head", "row", nil,
+				tnode("ask/tag", "text", map[string]any{"text": "ask head label"}),
+			),
+			tnode("ask/body", "text", map[string]any{"text": "question body"}),
+		),
+	))
+	tt := renderTester(t, doc, opts, 640, 420)
+	defer tt.Close()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, rawID := range []string{"thinking/head", "ask/head"} {
+		if strings.Contains(texts, rawID) {
+			t.Errorf("head child id %q rendered literally: %v", rawID, tt.Texts())
+		}
+	}
+	for _, want := range []string{"Thinking…", "ask head label", "thinking body", "question body"} {
+		if got := strings.Count(texts, want); got != 1 {
+			t.Errorf("text %q rendered %d times, want once: %v", want, got, tt.Texts())
+		}
+	}
+}

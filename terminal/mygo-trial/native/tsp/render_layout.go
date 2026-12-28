@@ -45,6 +45,10 @@ func (rc *renderContext) colView(n *Node, depth int) {
 	if asBoolOr(props["folded"], false) && isComposerRole(role) {
 		kept = foldedComposerChildren(n)
 	}
+	if isComposerRole(role) {
+		rc.composerDepth++
+		defer func() { rc.composerDepth-- }()
+	}
 	el := ui.Column().Style(rc.styleFor(n, base))
 	el = rc.applyNodeMeta(n, el, "", true)
 	el.Children(func() {
@@ -383,9 +387,60 @@ func (d disclosureState) body(build func()) {
 
 // ── card / section ──────────────────────────────────────────────────────────
 
+// resolveHeadChild implements the TSP head contract: a string that names one
+// of the node's own children is that child, drawn in the head instead of the
+// body; any other value is head text. The wire reconciler sends a child keyed
+// `head` as its wire id, so without this the id is printed literally and the
+// child is duplicated in the body.
+func resolveHeadChild(n *Node, head any) (*Node, []*Node) {
+	if n == nil {
+		return nil, nil
+	}
+	id, ok := head.(string)
+	if !ok || id == "" {
+		return nil, n.Children
+	}
+	for _, child := range n.Children {
+		if child == nil || child.ID != id {
+			continue
+		}
+		body := make([]*Node, 0, len(n.Children)-1)
+		for _, candidate := range n.Children {
+			if candidate != child {
+				body = append(body, candidate)
+			}
+		}
+		return child, body
+	}
+	return nil, n.Children
+}
+
+// plainNodeText collects visible text from a head child for accessible labels.
+func plainNodeText(n *Node) string {
+	if n == nil {
+		return ""
+	}
+	if text := plainText(nodeText(n)); text != "" {
+		return text
+	}
+	var b strings.Builder
+	for _, child := range n.Children {
+		if nodeHidden(child) {
+			continue
+		}
+		b.WriteString(plainNodeText(child))
+	}
+	return b.String()
+}
+
 func (rc *renderContext) cardView(n *Node, depth int) {
 	props := n.Props
 	head := textProp(props, "head", "title")
+	headChild, bodyChildren := resolveHeadChild(n, props["head"])
+	headLabel := plainText(head)
+	if headChild != nil {
+		headLabel = plainNodeText(headChild)
+	}
 	status := asString(props["status"])
 	collapsible := asBoolOr(props["collapsible"], false)
 	selected := asBoolOr(props["selected"], false)
@@ -421,7 +476,7 @@ func (rc *renderContext) cardView(n *Node, depth int) {
 	card.Children(func() {
 		if head != nil || collapsible {
 			header := ui.Row().Style(rowCenterStyle, s.Width(s.Fill))
-			header = header.Focusable().Role(ui.RoleButton).Label(plainText(head))
+			header = header.Focusable().Role(ui.RoleButton).Label(headLabel)
 			if collapsible {
 				header = header.Style(
 					s.Hover(s.Background(s.Palette.SurfaceHover)),
@@ -435,7 +490,11 @@ func (rc *renderContext) cardView(n *Node, depth int) {
 				if status != "" && status != "done" && status != "success" {
 					dotElement(toneText(statusTone(status)))
 				}
-				if head != nil {
+				if headChild != nil {
+					ui.Row().Style(s.Grow(1), s.MinWidth(s.Px(0))).Children(func() {
+						rc.node(headChild, depth+1)
+					})
+				} else if head != nil {
 					headStyle := s.Of(strongTextStyle, s.FontSize(fontMD))
 					if strings.HasPrefix(role, "zeta.irc.") {
 						headStyle = s.Of(headStyle, s.TextColor(s.Palette.Accent))
@@ -453,7 +512,7 @@ func (rc *renderContext) cardView(n *Node, depth int) {
 				)
 			}
 			ui.Column().Style(bodyStyle).Children(func() {
-				rc.children(n, depth)
+				rc.renderNodes(bodyChildren, depth)
 			})
 		})
 	})
@@ -462,6 +521,11 @@ func (rc *renderContext) cardView(n *Node, depth int) {
 func (rc *renderContext) sectionView(n *Node, depth int) {
 	props := n.Props
 	head := textProp(props, "head", "title")
+	headChild, bodyChildren := resolveHeadChild(n, props["head"])
+	headLabel := plainText(head)
+	if headChild != nil {
+		headLabel = plainNodeText(headChild)
+	}
 	collapsible := asBoolOr(props["collapsible"], false)
 	open := rc.disclosure(n, "section-open:"+n.ID)
 	took := numOr(props["took"], -1)
@@ -471,8 +535,8 @@ func (rc *renderContext) sectionView(n *Node, depth int) {
 	el.Children(func() {
 		if head != nil || collapsible || took >= 0 {
 			header := ui.Row().Style(rowCenterStyle, s.Width(s.Fill))
-			if head != nil {
-				header = header.Label(plainText(head))
+			if head != nil || headChild != nil {
+				header = header.Label(headLabel)
 			}
 			if collapsible {
 				header = header.Focusable().Role(ui.RoleButton).Style(
@@ -484,7 +548,11 @@ func (rc *renderContext) sectionView(n *Node, depth int) {
 				if collapsible {
 					disclosureElement(open.isOpen)
 				}
-				if head != nil {
+				if headChild != nil {
+					ui.Row().Style(s.Grow(1), s.MinWidth(s.Px(0))).Children(func() {
+						rc.node(headChild, depth+1)
+					})
+				} else if head != nil {
 					rc.richText(head, s.Of(s.FontWeight(s.Semibold), s.FontSize(fontMD), s.TextColor(s.Palette.Text), s.Grow(1)))
 				}
 				if took >= 0 {
@@ -497,7 +565,7 @@ func (rc *renderContext) sectionView(n *Node, depth int) {
 		}
 		open.body(func() {
 			ui.Column().Style(s.Gap(gapValue(props["gap"], spaceXS))).Children(func() {
-				rc.children(n, depth)
+				rc.renderNodes(bodyChildren, depth)
 			})
 		})
 	})

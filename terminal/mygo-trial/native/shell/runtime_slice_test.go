@@ -429,6 +429,22 @@ func TestTSPImageHookClosableSurfaceAndDetach(t *testing.T) {
 	}
 }
 
+func TestVisibleSurfacesHideInlineBehindScreen(t *testing.T) {
+	snapshot := tsp.HostSnapshot{Surfaces: []tsp.Surface{
+		{ID: "inline", Mode: tsp.SurfaceInline, Role: "zeta.session"},
+		{ID: "git", Mode: tsp.SurfaceScreen, Role: "zeta.git"},
+	}}
+	visible := visibleSurfaces(snapshot)
+	if len(visible) != 1 || visible[0].ID != "git" {
+		t.Fatalf("visible surfaces = %#v, want only the covering screen", visible)
+	}
+	snapshot.Surfaces = snapshot.Surfaces[:1]
+	visible = visibleSurfaces(snapshot)
+	if len(visible) != 1 || visible[0].ID != "inline" {
+		t.Fatalf("visible surfaces without a screen = %#v, want the inline surface", visible)
+	}
+}
+
 func TestTSPRenderForwardsSurfaceKeysWhenNegotiated(t *testing.T) {
 	host, sig, sent := newTSPRenderFixture(t)
 	acceptTSP(t, host, "q", map[string]any{
@@ -465,6 +481,59 @@ func TestTSPRenderForwardsSurfaceKeysWhenNegotiated(t *testing.T) {
 	decoded := strings.ReplaceAll(joined, tsp.ConPTYEscape, "\x1b")
 	if !strings.Contains(decoded, `"seq":"\u001b"`) {
 		t.Fatalf("forwarded key sequence = %q, want escape", joined)
+	}
+}
+
+// The native editor consumes Enter as a newline before the surface root sees
+// it. With addressed surface input negotiated, Enter in a composer must reach
+// the guest instead (submit), while Shift+Enter still inserts a newline.
+func TestTSPComposerEnterForwardsToGuestInsteadOfNewline(t *testing.T) {
+	host, sig, sent := newTSPRenderFixture(t)
+	acceptTSP(t, host, "q", map[string]any{
+		"q": "hello", "v": []int{1}, "app": "fixture",
+		"features": []string{tsp.SurfaceInputFeature},
+	})
+	acceptTSP(t, host, "o", map[string]any{"id": "page", "mode": "inline", "title": "Page"})
+	acceptTSP(t, host, "f", map[string]any{
+		"sf": "page", "s": 1,
+		"ops": []any{
+			[]any{"add", "composer", "page", nil, map[string]any{
+				"id": "composer", "k": "col",
+				"p": map[string]any{"role": "zeta.editor"},
+			}},
+			[]any{"add", "ed", "composer", nil, map[string]any{
+				"id": "ed", "k": "editor",
+				"p": map[string]any{"text": "hello", "cursor": 5, "sendable": true, "aria": "Prompt"},
+			}},
+		},
+	})
+	app := NewApp(nil)
+	defer app.Close()
+	tt := ui.NewTester(func() {
+		app.renderTSPHost("block-1", host, sig)
+	}, 700, 500)
+	defer tt.Close()
+	if err := tt.Focus("Prompt"); err != nil {
+		t.Fatalf("focus Prompt: %v", err)
+	}
+	*sent = (*sent)[:0]
+	tt.Key(0, ui.KeyEnter)
+	joined := strings.ReplaceAll(strings.Join(*sent, "\n"), tsp.ConPTYEscape, "\x1b")
+	if !strings.Contains(joined, `"ev":"key"`) || !strings.Contains(joined, `"seq":"\r"`) {
+		t.Fatalf("composer Enter was not forwarded to the guest: %q", joined)
+	}
+	if strings.Contains(joined, `"text":"hello\n"`) {
+		t.Fatalf("composer Enter inserted a newline before forwarding: %q", joined)
+	}
+
+	*sent = (*sent)[:0]
+	tt.Key(ui.Shift, ui.KeyEnter)
+	joined = strings.ReplaceAll(strings.Join(*sent, "\n"), tsp.ConPTYEscape, "\x1b")
+	if strings.Contains(joined, `"ev":"key"`) {
+		t.Fatalf("Shift+Enter should stay a local newline, not a guest key: %q", joined)
+	}
+	if !strings.Contains(joined, `"ev":"edit"`) {
+		t.Fatalf("Shift+Enter did not edit the editor: %q", joined)
 	}
 }
 

@@ -509,3 +509,25 @@ func sysinfo16WaitFor(t *testing.T, what string, cond func() bool) {
 	}
 	t.Fatalf("timed out waiting for %s", what)
 }
+
+func TestResourceManagerKeepsNameColumnVisibleWhenNarrow(t *testing.T) {
+	app := NewApp(nil)
+	t.Cleanup(func() { sysinfo16CleanupApp(app) })
+	app.applyFullConfig(map[string]any{"app:language": "en"}, "", "")
+	procs := []sysmon.ProcessInfo{
+		rm16Proc(1234, 1, "alpha-process", 2.5, true, 12, true, 3, "R"),
+	}
+	sysinfo16InstallPerfSnapshot(app, rm16TestSnap(procs...), true)
+	app.Snapshot.Set(testSnapshot("processviewer", nil))
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+
+	tt := ui.NewTester(app.View, 620, 700)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	for _, want := range []string{"PID", "Name", "PPID", "alpha-process"} {
+		if !tt.HasText(want) {
+			t.Errorf("narrow Resource Manager missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+}

@@ -39,6 +39,54 @@ func inputLabel(props map[string]any, fallback string) string {
 	)
 }
 
+// captureSurfaceKeys forwards the keys the guest's own input contract owns
+// before MyGo's editor/input widget consumes them. Upstream's TspSurface
+// keydown handler does the same: Enter submits from a composer, Escape/Tab
+// and app chords reach the guest, while ordinary typing and caret motion stay
+// in the local widget (which reports them through edit/change events).
+func (rc *renderContext) captureSurfaceKeys(el ui.Element, multiline, composer bool) ui.Element {
+	if rc.opts.SurfaceKey == nil {
+		return el
+	}
+	return el.OnKey(func(k ui.KeyEvent) bool {
+		return rc.forwardSurfaceKey(k, multiline, composer)
+	})
+}
+
+func (rc *renderContext) forwardSurfaceKey(k ui.KeyEvent, multiline, composer bool) bool {
+	if rc.opts.SurfaceKey == nil {
+		return false
+	}
+	plain := k.Mods&(ui.Ctrl|ui.Alt|ui.Super) == 0
+	switch {
+	case k.Key == ui.KeyEscape:
+		return rc.opts.SurfaceKey(k)
+	case k.Key == ui.KeyEnter:
+		if multiline && plain && (!composer || k.Mods&ui.Shift != 0) {
+			return false
+		}
+		return rc.opts.SurfaceKey(k)
+	case k.Key == ui.KeyTab && composer:
+		return rc.opts.SurfaceKey(k)
+	case isSurfaceAppChord(k):
+		return rc.opts.SurfaceKey(k)
+	}
+	return false
+}
+
+// isSurfaceAppChord mirrors upstream's editable-field appChord rule: function
+// keys, Alt chords, and Ctrl+Shift belong to the guest's application keymap
+// rather than local text editing.
+func isSurfaceAppChord(k ui.KeyEvent) bool {
+	if k.Key >= ui.KeyF1 && k.Key <= ui.KeyF12 {
+		return true
+	}
+	if k.Mods&ui.Alt != 0 {
+		return true
+	}
+	return k.Mods&ui.Ctrl != 0 && k.Mods&ui.Shift != 0
+}
+
 // editorHostValuesFromProps reads the controlled editor values from wire
 // props. Cursor and anchor are UTF-16 offsets; an absent anchor leaves
 // HasAnchor false, while a present null clears it.
@@ -247,6 +295,7 @@ func (rc *renderContext) singleInput(n *Node, initial string, label string) ui.E
 	if asBoolOr(props["disabled"], false) {
 		el = el.Disabled(true)
 	}
+	el = rc.captureSurfaceKeys(el, false, false)
 	return el
 }
 
@@ -381,6 +430,7 @@ func (rc *renderContext) editorView(n *Node) {
 	composeSelValid := false
 	mountEditor := func() {
 		view := editor.View(st)
+		view = rc.captureSurfaceKeys(view, true, rc.composerDepth > 0)
 		view = view.ObserveInput(func(ev ui.InputEvent) {
 			if ev.Kind != ui.InputCompose {
 				return

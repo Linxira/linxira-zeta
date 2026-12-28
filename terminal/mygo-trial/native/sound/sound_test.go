@@ -92,6 +92,8 @@ func TestCueForNotificationMapping(t *testing.T) {
 		{"input underscore type", "input_required", "", "", CueInput, true},
 		{"input space type", "Input Required", "", "", CueInput, true},
 		{"waiting type", "waiting", "", "", CueInput, true},
+		{"zeta ask type", "ask", "", "", CueInput, true},
+		{"zeta console type", "console", "", "", CueInput, true},
 		{"critical urgency", "", "critical", "", CueError, true},
 		{"high urgency", "", "HIGH", "", CueError, true},
 		{"default completion", "", "", "", CueCompletion, true},

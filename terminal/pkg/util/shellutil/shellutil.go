@@ -275,6 +275,24 @@ func AgentRenderer() string {
 	return NormalizeAgentRenderer(wconfig.GetWatcher().GetFullConfig().Settings.AgentRenderer)
 }
 
+// NotificationEnvVars keeps Zeta Code's notification environment in step with
+// Terminal's desktop-notification switch. When Terminal disables desktop
+// notifications, panes export PI_NOTIFICATIONS=off so Zeta Code stops emitting
+// OSC 9/99/BEL notifications (and its Linux D-Bus fallback) at the source.
+// Enabled or unset leaves the variable alone, so a user's own
+// PI_NOTIFICATIONS still wins.
+func NotificationEnvVars() map[string]string {
+	return NotificationEnvVarsFor(wconfig.GetWatcher().GetFullConfig().Settings.TermDesktopNotifications)
+}
+
+// NotificationEnvVarsFor is the pure form of NotificationEnvVars.
+func NotificationEnvVarsFor(enabled *bool) map[string]string {
+	if enabled == nil || *enabled {
+		return nil
+	}
+	return map[string]string{"PI_NOTIFICATIONS": "off"}
+}
+
 // TerminalEnvVars returns the environment contract a Zeta Terminal pane
 // exports to its guest. Both launch paths use it: WaveshellLocalEnvVars for
 // the PTY, and the blockcontroller swap token for login shells (including
@@ -329,6 +347,9 @@ func TerminalEnvVars(termType string, renderer string) map[string]string {
 // values describe this waveshell install.
 func WaveshellLocalEnvVars(termType string) map[string]string {
 	rtn := TerminalEnvVars(termType, AgentRenderer())
+	for key, value := range NotificationEnvVars() {
+		rtn[key] = value
+	}
 	if os.Getenv("COLORTERM") == "" {
 		rtn["COLORTERM"] = "truecolor"
 	}

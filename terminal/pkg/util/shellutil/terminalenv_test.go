@@ -23,6 +23,19 @@ func unsetCDPEnv(t *testing.T) {
 	})
 }
 
+func TestNotificationEnvVarsFor(t *testing.T) {
+	enabled, disabled := true, false
+	if got := NotificationEnvVarsFor(nil); len(got) != 0 {
+		t.Errorf("unset desktop notifications = %v, want no override", got)
+	}
+	if got := NotificationEnvVarsFor(&enabled); len(got) != 0 {
+		t.Errorf("enabled desktop notifications = %v, want no override", got)
+	}
+	if got := NotificationEnvVarsFor(&disabled); got["PI_NOTIFICATIONS"] != "off" {
+		t.Errorf("disabled desktop notifications = %v, want PI_NOTIFICATIONS=off", got)
+	}
+}
+
 func TestTerminalEnvVarsRendererContract(t *testing.T) {
 	unsetCDPEnv(t)
 	cases := []struct {

@@ -531,7 +531,11 @@ func CheckConnStatus(blockId string) error {
 // durable shells always see the same agent renderer signals. termType is empty
 // because the PTY owns TERM.
 func makeSwapTokenEnv(renderer string) map[string]string {
-	return shellutil.TerminalEnvVars("", renderer)
+	env := shellutil.TerminalEnvVars("", renderer)
+	for key, value := range shellutil.NotificationEnvVars() {
+		env[key] = value
+	}
+	return env
 }
 
 func makeSwapToken(ctx context.Context, logCtx context.Context, blockId string, blockMeta waveobj.MetaMapType, remoteName string, shellType string) *shellutil.TokenSwapEntry {

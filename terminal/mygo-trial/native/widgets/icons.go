@@ -187,6 +187,40 @@ func NamedIcon(name string) *ui.SVG {
 		return Icons.Reload
 	case "rewind":
 		return Icons.History
+	case "history", "time":
+		return Icons.History
+	case "clock":
+		return Icons.Clock
+	case "model", "extension", "plugins", "thinking", "prewalk":
+		return Icons.Sparkle
+	case "agents":
+		return Icons.Users
+	case "context", "stats", "throughput":
+		return Icons.CPU
+	case "warn", "octagon-alert", "shield-alert":
+		return Icons.Warning
+	case "x-circle":
+		return Icons.Error
+	case "git-branch", "worktree", "pr":
+		return Icons.Fork
+	case "pin", "key-round":
+		return Icons.Lock
+	case "job", "tree", "plan":
+		return Icons.List
+	case "tools", "sliders":
+		return Icons.Settings
+	case "review", "read":
+		return Icons.Eye
+	case "repeat", "swap", "spin":
+		return Icons.Reload
+	case "session":
+		return Icons.Terminal
+	case "power":
+		return Icons.Stop
+	case "message":
+		return Icons.Send
+	case "log-in":
+		return Icons.ArrowRight
 	case "fork", "branch":
 		return Icons.Fork
 	case "cpu":
@@ -215,8 +249,6 @@ func NamedIcon(name string) *ui.SVG {
 		return Icons.Info
 	case "error":
 		return Icons.Error
-	case "clock":
-		return Icons.Clock
 	case "play":
 		return Icons.Play
 	case "pause":

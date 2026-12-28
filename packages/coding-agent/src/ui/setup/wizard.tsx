@@ -267,7 +267,7 @@ function SceneFrame(props: {
 			<row key="head" role="zeta.setup.head" align="center">
 				<row key="brand" role="zeta.setup.brand" align="center">
 					<image key="logo" role="zeta.setup.mark" builtin="zeta" alt="Zeta" w={22} />
-					<text key="name" role="zeta.setup.brand.name" wrap="none" spans={[{ s: "strong", t: "omp" }]} />
+					<text key="name" role="zeta.setup.brand.name" wrap="none" spans={[{ s: "strong", t: "zeta" }]} />
 					<text key="label" role="zeta.setup.brand.label" wrap="none" spans={[{ s: "muted", t: "Setup" }]} />
 				</row>
 				<row key="steps" role="zeta.setup.steps" align="center">
@@ -387,7 +387,7 @@ function Outro(props: { readonly model: SetupWizardModel; readonly host: SetupHo
 					]}
 				/>
 			) : null}
-			<text key="status" role="zeta.setup.outro.status" wrap="none" spans={[{ s: "muted", t: "Starting omp…" }]} />
+			<text key="status" role="zeta.setup.outro.status" wrap="none" spans={[{ s: "muted", t: "Starting Zeta…" }]} />
 			<progress key="progress" role="zeta.setup.outro.progress" value={null} />
 			<spacer key="bottom" grow={1} />
 		</col>

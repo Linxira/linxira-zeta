@@ -57,6 +57,12 @@ type RenderOptions struct {
 	// OnCopy receives copied Markdown/Mermaid source text for the shell's
 	// clipboard. Nil hides copy actions.
 	OnCopy func(string)
+	// SurfaceKey forwards an editor/input key to the guest before the local
+	// widget consumes it. It returns true when the guest took the key. The
+	// shell sets it only while addressed surface input (zeta-input) is
+	// negotiated, so Enter in the composer submits instead of inserting a
+	// newline and Escape/Tab/app chords keep their guest meaning.
+	SurfaceKey func(ui.KeyEvent) bool
 }
 
 // DocumentEqual compares two document snapshots by identity. The host
@@ -297,6 +303,10 @@ type renderContext struct {
 	// clickable row/chip must let the press reach that control instead of
 	// claiming it for text selection.
 	clickDepth int
+	// composerDepth counts composer-role ancestors while rendering, so an
+	// editor inside zeta.editor/zeta.composer knows Enter/Tab belong to the
+	// guest's submit/completion contract.
+	composerDepth int
 }
 
 // defaultCellWidth and defaultCellHeight are the cell metrics the renderer
