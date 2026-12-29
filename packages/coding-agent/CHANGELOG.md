@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.46] - 2026-12-29
+
 ### Added
 
 - Standalone `/pages` now mounts the existing PagesHost with an in-process gateway on an ephemeral loopback listener, without starting serve/daemon/IM; Stats reuses a live serve `statsUrl` or a per-database single-writer lease, and rollup exactness is evaluated for the requested range (ADR-0237).
@@ -12,26 +14,6 @@
 ### Fixed
 
 - TUI and Terminal TSP elapsed timers no longer restart at mount when a `since` timestamp is present, and countdown ages clamp at zero.
-
-## [1.5.45] - 2026-12-28
-
-### Added
-
-- Task-level main-agent delegation (ADR-0226): `delegate_main` sends a bounded assignment to an exact live main peer with a correlated result envelope (inline summary, optional structured fields, artifact reference), sync/async `AsyncJobManager` completion, timeout/cancel, busy/offline rejection, and loop prevention. `control_main` runs only the user-approved allowlisted `mode.enter:vibe`, `mode.enter:team`, and `mode.exit` commands through the target's own mode controller with audit; ordinary `mode` restrictions and traditional `task`/`agent://` artifacts stay unchanged.
-- Workspace-scoped plugin activation (ADR-0227): `zeta.workspacePaths` restricts a user-installed plugin to the listed absolute or `~`-prefixed workspace directories; session overrides cannot bypass the gate and persisted state is unchanged.
-- Team subrooms, ordered simulation rounds, big-room switching, and model casting (ADR-0222).
-- Personal Harness roleplay surface (ADR-0221): `/roleplay [message]` (alias `/rp`) keeps the general conversation prompt and active persona while enabling a small working toolset (`web_search`, `read`, `write`, `edit`, `bash`, `eval`, optional `present`, and already-enabled host channel tools); unrelated built-ins stay off, `tools.disabled` remains absolute, and the previous tool layer restores on `/chat`, `/bind`, or leave. No new ModeId or storage.
-- `channel_send` now sends local files (optional caption/filename) through IM adapters that support files: QQ/OneBot, Telegram, Feishu, Discord, and Slack; WeChat rejects files explicitly. `channel_send` and `workspace_run` are now registered per-session built-ins gated by the channel hooks and `channels.enabled`, with outbound peer authorization unchanged.
-- IM agent profiles now enforce their declared policy at session creation: `tools.preset` (`roleplay` / `read-only-chat` / `companion`) expands when `tools.builtin` is empty (explicit non-empty builtin wins), built-in/extension/custom-tool/MCP/skill/command allowlists are enforced, profile persona is applied without duplicating workspace `PERSONA.md`, and profile approval mode is a session-local overlay; `tools.disabled` stays absolute.
-
-### Changed
-
-- Fresh default workspaces now seed `PERSONA.md` with the standard 林曦冉 (Linxira) Personal Harness persona: an adult "不上学的女大" voice (娇 4 / 傲 3 / 邪恶 2 / 欢愉 1), colloquial speech rules, honest tool/memory boundaries, context-aware group/private behaviour, and no third-party identities or prompt text; existing workspaces are not overwritten.
-
-### Fixed
-
-- `ask_session` skips empty sessions and returns accurate peer receipt outcomes; startup resume-lease refusals are localized in English and Chinese.
-- Active Team workspace panel renders the workspace warning without overflowing its row.
 
 ## [19.3.0] - 2026-11-28
 
@@ -191,6 +173,26 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.45] - 2026-12-28
+
+### Added
+
+- Task-level main-agent delegation (ADR-0226): `delegate_main` sends a bounded assignment to an exact live main peer with a correlated result envelope (inline summary, optional structured fields, artifact reference), sync/async `AsyncJobManager` completion, timeout/cancel, busy/offline rejection, and loop prevention. `control_main` runs only the user-approved allowlisted `mode.enter:vibe`, `mode.enter:team`, and `mode.exit` commands through the target's own mode controller with audit; ordinary `mode` restrictions and traditional `task`/`agent://` artifacts stay unchanged.
+- Workspace-scoped plugin activation (ADR-0227): `zeta.workspacePaths` restricts a user-installed plugin to the listed absolute or `~`-prefixed workspace directories; session overrides cannot bypass the gate and persisted state is unchanged.
+- Team subrooms, ordered simulation rounds, big-room switching, and model casting (ADR-0222).
+- Personal Harness roleplay surface (ADR-0221): `/roleplay [message]` (alias `/rp`) keeps the general conversation prompt and active persona while enabling a small working toolset (`web_search`, `read`, `write`, `edit`, `bash`, `eval`, optional `present`, and already-enabled host channel tools); unrelated built-ins stay off, `tools.disabled` remains absolute, and the previous tool layer restores on `/chat`, `/bind`, or leave. No new ModeId or storage.
+- `channel_send` now sends local files (optional caption/filename) through IM adapters that support files: QQ/OneBot, Telegram, Feishu, Discord, and Slack; WeChat rejects files explicitly. `channel_send` and `workspace_run` are now registered per-session built-ins gated by the channel hooks and `channels.enabled`, with outbound peer authorization unchanged.
+- IM agent profiles now enforce their declared policy at session creation: `tools.preset` (`roleplay` / `read-only-chat` / `companion`) expands when `tools.builtin` is empty (explicit non-empty builtin wins), built-in/extension/custom-tool/MCP/skill/command allowlists are enforced, profile persona is applied without duplicating workspace `PERSONA.md`, and profile approval mode is a session-local overlay; `tools.disabled` stays absolute.
+
+### Changed
+
+- Fresh default workspaces now seed `PERSONA.md` with the standard 林曦冉 (Linxira) Personal Harness persona: an adult "不上学的女大" voice (娇 4 / 傲 3 / 邪恶 2 / 欢愉 1), colloquial speech rules, honest tool/memory boundaries, context-aware group/private behaviour, and no third-party identities or prompt text; existing workspaces are not overwritten.
+
+### Fixed
+
+- `ask_session` skips empty sessions and returns accurate peer receipt outcomes; startup resume-lease refusals are localized in English and Chinese.
+- Active Team workspace panel renders the workspace warning without overflowing its row.
 
 ## [1.5.44] - 2026-12-27
 

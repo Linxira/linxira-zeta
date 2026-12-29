@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.46] - 2026-12-29
+
 ### Added
 
 - IM binding targets now distinguish main agents from explicitly tagged long-term child subagents and reject ordinary subagents.

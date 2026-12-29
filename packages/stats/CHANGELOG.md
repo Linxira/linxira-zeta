@@ -1,12 +1,10 @@
 ## [Unreleased]
 
+## [1.5.46] - 2026-12-29
+
 ### Fixed
 
 - Stats live ingest uses a per-database single-writer lease and evaluates rollup exactness per requested range, so 24h reads raw rows during a historical backlog and standalone/shared owners no longer contend for the database.
-
-## [1.5.45] - 2026-12-28
-
-- No user-visible changes.
 
 ## [19.3.0] - 2026-11-28
 
@@ -52,6 +50,10 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.45] - 2026-12-28
+
+- No user-visible changes.
 
 ## [1.5.44] - 2026-12-27
 

@@ -1,12 +1,10 @@
 ## [Unreleased]
 
+## [1.5.46] - 2026-12-29
+
 ### Added
 
 - TSP props gain absolute `since` timestamps for elapsed timers, `took` on sections, live tool timing/change fields, and expanded waiting-sequence fields (`jobId`, `description`, `artifact`, `expanded`, `project`).
-
-## [1.5.45] - 2026-12-28
-
-- No user-visible changes.
 
 ## [19.3.0] - 2026-11-28
 
@@ -46,6 +44,10 @@
 - Added tray state and interaction properties, including focus, peek, quiet, main status, item references, card status and actions, and event state.
 - Added layout transition properties to nodes for coordinating layout animations.
 - Added support for folding a dock composer into its compact row.
+
+## [1.5.45] - 2026-12-28
+
+- No user-visible changes.
 
 ## [1.5.44] - 2026-12-27
 
