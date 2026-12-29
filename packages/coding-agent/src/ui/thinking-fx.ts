@@ -7,7 +7,7 @@
  * renderer draws the element slider and border scene and older guests or an
  * Off setting leave every prop absent.
  */
-import { signal } from "@linxiraos/pi-tui";
+import { signal } from "@linxiraos/pi-tui/reactive";
 import type { TspThinkingFx } from "@linxiraos/pi-wire";
 
 /** Selectable element tokens in display order; `off` is the standard UI. */

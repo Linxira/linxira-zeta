@@ -13,6 +13,7 @@ const ENV_KEYS = [
 	"ZETA_CODING_AGENT_DIR",
 	"ZETA_SERVE_REGISTRY",
 	"ZETA_SERVE_INSTANCE_DIR",
+	"ZETA_PAGES_DIR",
 	"ZETA_STATS_PORT",
 	"ZETA_PAGE_HOST_PORT",
 	"ZETA_PROFILE",
@@ -37,6 +38,10 @@ beforeAll(() => {
 	process.env.ZETA_CODING_AGENT_DIR = path.join(home, ".zeta", "agent");
 	process.env.ZETA_SERVE_REGISTRY = path.join(tempRoot, "serve.json");
 	process.env.ZETA_SERVE_INSTANCE_DIR = path.join(tempRoot, "serve");
+	const pagesDir = path.join(tempRoot, "pages");
+	fs.mkdirSync(pagesDir, { recursive: true });
+	fs.writeFileSync(path.join(pagesDir, "index.html"), "<!doctype html><title>Team</title>");
+	process.env.ZETA_PAGES_DIR = pagesDir;
 	delete process.env.ZETA_PROFILE;
 	delete process.env.PI_PROFILE;
 	delete process.env.XDG_DATA_HOME;

@@ -5,7 +5,7 @@
  * Submitting waits for the interactive mode, which adopts the started frame.
  */
 import * as os from "node:os";
-import { untrack } from "@linxiraos/pi-tui";
+import { untrack } from "@linxiraos/pi-tui/reactive";
 import type { TerminalCapabilities } from "@linxiraos/pi-tui/driver/contract";
 import type { TerminalDriverOptions } from "@linxiraos/pi-tui/driver/index";
 import { isRecord, normalizePathForComparison } from "@linxiraos/pi-utils";

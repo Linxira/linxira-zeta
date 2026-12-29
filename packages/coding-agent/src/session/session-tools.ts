@@ -821,6 +821,7 @@ export class SessionTools {
 		this.#skillFilter = host.skillFilter;
 		this.#skills = (options.skills ?? []).filter(skill => this.#allowsSkill(skill.name));
 		this.#promptSkills = this.#skills;
+		if (host.agentKind() === "main") setActiveSkills(this.#skills);
 		this.#skillWarnings = options.skillWarnings ?? [];
 		this.#skillsSettings = options.skillsSettings;
 		this.#skillsReloadable = options.skillsReloadable ?? true;
