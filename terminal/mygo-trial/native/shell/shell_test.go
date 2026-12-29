@@ -706,8 +706,8 @@ func TestSettingsDialogShowsHumanLabelsAndSaves(t *testing.T) {
 	if err := tt.Click("Save settings"); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
-	waitForShellTestUI(t, tt, "setconfig", func() bool {
-		return len(fake.callsOf("setconfig")) > 0
+	waitForShellTestUI(t, tt, "setconfig and locale applied", func() bool {
+		return len(fake.callsOf("setconfig")) > 0 && app.currentLocale() == i18n.LocaleChinese
 	})
 	calls := fake.callsOf("setconfig")
 	var updates map[string]any

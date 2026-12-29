@@ -217,7 +217,7 @@ func TestBoardAndCalendarViewsRenderServerData(t *testing.T) {
 
 func TestSystemInfoCalendarShowsUpcomingServerEvents(t *testing.T) {
 	now := time.Now()
-	eventStart := now.Format("2006-01-02") + "T10:00:00Z"
+	eventStart := now.Add(time.Hour).UTC().Format(time.RFC3339)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/server/identity":

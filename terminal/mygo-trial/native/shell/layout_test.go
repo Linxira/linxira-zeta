@@ -139,8 +139,8 @@ func TestWindowLayoutSettingsSaveThroughWavesrv(t *testing.T) {
 	if err := tt.Click("Save settings"); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
-	waitForShellTestUI(t, tt, "setconfig", func() bool {
-		return len(fake.callsOf("setconfig")) > 0
+	waitForShellTestUI(t, tt, "setconfig and layout applied", func() bool {
+		return len(fake.callsOf("setconfig")) > 0 && app.windowLayout() == layoutStudio
 	})
 	var updates map[string]any
 	if err := json.Unmarshal(fake.callsOf("setconfig")[0].Data, &updates); err != nil {
