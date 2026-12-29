@@ -10,6 +10,7 @@
 - Personal Agent 基础（ADR-0232/0233）：新增 `personal-agent.db` 归一化 ingress store（去重/游标/WAL/0600）、source/operation 适配器边界、IM 绑定目标只允许主代理或显式长期子代理；新增 teacher task preset、Team main 工具授权、calendar gateway 路由、thinking effects 与 session exit summary。
 - Tracking v2（ADR-0231）：版本化记录、需求 inbox、`upsert_requirement`、`?entry=`/`?fingerprint=` 精确查找、缺失会话非报错回退与 resume/ID 重建后的 fingerprint/alias 重绑。
 - TSP/TUI 时间修复：elapsed 优先使用绝对 `since`，负数 age 按倒计时并在 0 截止；TSP 新增 `since`/`took`/live tool timing 与 waiting 字段，Terminal React/Go renderer 同步支持。
+- 扮演子代理与主代理控制面分离（ADR-0238）：`/roleplay` 创建独立 chat-surface 子代理并透明转发用户消息，主代理保持 coding 提示词与完整工具；`/roleplay off` 关闭子代理。IM 增加 1–4 级权限组（大众/管理员/服主/系统），`!正文!` 仅服主可直通主代理，所有 `!` 指令默认归主代理并做权限校验。
 - Terminal 后续打磨：tab 生命周期稳定化、Agent catalog 扩展、更新通知与合成提示音、post-release TSP 渲染/交互修复。
 
 ### Zeta 1.5.45

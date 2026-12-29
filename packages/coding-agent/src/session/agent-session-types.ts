@@ -529,6 +529,13 @@ export interface AgentSessionConfig {
 }
 
 /** Options for AgentSession.prompt(). */
+export interface AgentPromptRelay {
+	/** Handle one user prompt instead of the main session's own model loop. */
+	prompt(text: string, options?: PromptOptions): Promise<boolean>;
+	/** Abort an in-flight relayed prompt (e.g. the operator pressed Esc). */
+	abort?(reason?: string): Promise<void>;
+}
+
 export interface PromptOptions {
 	/** Ingress client for this user message (IM bot, relay, RPC host); stamped on the user message. */
 	client?: SessionClient;

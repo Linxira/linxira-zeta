@@ -49,6 +49,11 @@ export interface ChannelInstanceConfig {
 		/** `all` admits every delivered chat; default is the explicit allowlist. */
 		mode?: "allowlist" | "all";
 	};
+	/** Owner/admin IDs for `!` command permission levels (member=1, admin=2, owner=3). */
+	permissions?: {
+		owners?: string[];
+		admins?: string[];
+	};
 	credentials: Record<string, unknown>;
 	options?: {
 		peerTokens?: Record<string, string>;

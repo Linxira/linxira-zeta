@@ -7,6 +7,7 @@
 - `/macro record|stop|status|list|show|delete` records project-local negotiation drafts under `.zeta/macros/`; the main agent composes reusable Python/TypeScript script tools through the existing creation modes instead of raw replay (ADR-0236).
 - Personal-agent ingress store (`personal-agent.db`) records normalized source events with deduplication and cursor tracking; teacher task preset, user-granted Team main tools, calendar gateway routes, thinking effects, and session exit summaries ship alongside.
 - TSP/terminal time fixes: live durations prefer absolute `since`, negative elapsed ages count down, and Terminal TSP rendering/tests cover the new elapsed and waiting props.
+- Roleplay child relay and IM permission levels (ADR-0238): `/roleplay` now keeps the main agent as coding/control owner with full tools and relays ordinary prose to a dedicated chat-surface child; `/roleplay off` closes it. IM `!` commands are host-permission-checked at levels 1–4 (member/admin/owner/system), `!正文!` is owner-only direct relay to the main agent, and unknown `!` commands default to the main agent.
 
 ### Fixed
 

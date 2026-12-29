@@ -461,6 +461,7 @@ import {
 	runningJobWidgets,
 } from "./async-job-views";
 import type {
+	AgentPromptRelay,
 	AgentSessionConfig,
 	AgentSessionDisposeOptions,
 	AsyncJobInspection,
@@ -495,6 +496,7 @@ import type {
 // Zeta: the extension layer imports these from here; the merged import above makes
 // them local declarations, which is not an export.
 export type {
+	AgentPromptRelay,
 	AgentSessionConfig,
 	AgentSessionDisposeOptions,
 	AsyncJobSnapshot,
@@ -1638,6 +1640,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Idle recap and idle compaction, once the owner opts in via {@link enableIdleMaintenance}. */
 	#idleMaintenance: IdleMaintenance | undefined;
 	#eventListeners: AgentSessionEventListener[] = [];
+	/** Optional external prompt relay (e.g. a roleplay child owned by this main session). */
+	#promptRelay: AgentPromptRelay | undefined;
 	/** Mirrors the lifecycle into the separately installed pet; a no-op without it. */
 	readonly #petState = createPetStateWriter();
 	#activeToolExecutionUpdates = new Map<string, Extract<AgentSessionEvent, { type: "tool_execution_update" }>>();
@@ -6712,6 +6716,19 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// Reserve before any external observer sees the first streaming frame.
 			this.sessionManager.reserveMessageEntryId(event.message);
 		}
+		this.#notifyEventListeners(event);
+	}
+
+	/**
+	 * Relay an event from a child session (e.g. the roleplay child) to this
+	 * session's UI listeners without persisting or reserving transcript entries
+	 * in the main session.
+	 */
+	relaySessionEvent(event: AgentSessionEvent): void {
+		this.#notifyEventListeners(event);
+	}
+
+	#notifyEventListeners(event: AgentSessionEvent): void {
 		// Listener array is copy-on-write (see `subscribe`), so iterating the
 		// current array is safe against (un)subscribes made by a listener.
 		for (const l of this.#eventListeners) {
@@ -12262,7 +12279,29 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * aborted once no run started); pass `throwOnDrop: true` to reject with
 	 * {@link PromptDroppedError} instead.
 	 */
+	/**
+	 * Install or clear an external prompt relay. While installed, ordinary user
+	 * prose is handed to the relay instead of this session's model loop; slash
+	 * commands and synthetic/agent-initiated prompts still run on this session.
+	 */
+	setPromptRelay(relay: AgentPromptRelay | undefined): void {
+		this.#promptRelay = relay;
+	}
+
+	/** True when a prompt should be handled by the installed relay. */
+	#shouldRelayPrompt(text: string, options?: PromptOptions): boolean {
+		if (!this.#promptRelay) return false;
+		if (options?.synthetic) return false;
+		// Slash commands stay on the main session so /roleplay off, /bind,
+		// /model, /status, etc. remain control-plane operations.
+		return !text.trimStart().startsWith("/");
+	}
+
 	async prompt(text: string, options?: PromptOptions): Promise<boolean> {
+		const relay = this.#promptRelay;
+		if (relay && this.#shouldRelayPrompt(text, options)) {
+			return relay.prompt(text, options);
+		}
 		return this.#admitSubmission(() => this.#prompt(text, options));
 	}
 
@@ -16423,6 +16462,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		/** The pages host keeps admitted input groups in the native hold surface instead of recording or dropping them. */
 		preserveQueuedInput?: boolean;
 	}): Promise<void> {
+		// A relayed child (e.g. roleplay) owns the live model turn; Esc must stop
+		// that child before the main session's idle abort returns.
+		if (this.#promptRelay?.abort) {
+			await this.#promptRelay.abort(options?.reason).catch(error => {
+				logger.warn("Prompt relay abort failed", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
+		}
 		const userInterrupt = options?.reason === USER_INTERRUPT_LABEL;
 		// A queued compaction owns the yield boundary: abort cancels its request
 		// first so no later turn starts while it is still queued. Input admitted

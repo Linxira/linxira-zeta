@@ -23,6 +23,7 @@ import {
 	ZETA_WEB_PORT,
 } from "@linxiraos/pi-utils";
 import type { ChatImage } from "../channels";
+import { CHANNEL_PERMISSION, channelPermissionDeniedText, parseOwnerRelayBody } from "@linxiraos/pi-channels";
 
 /** Runtime key for a channel: an instance id, never a platform. */
 type ChannelId = string;
@@ -1254,11 +1255,48 @@ export class ZetaServer {
 			...(context.threadId ? { threadId: context.threadId } : {}),
 			...(context.userId ? { userId: context.userId } : {}),
 		};
+		const permissionLevel = context.permissionLevel ?? CHANNEL_PERMISSION.member;
+		const buildMainMetadata = () => {
+			const platform = runtime.channels.get(instanceId)?.platform ?? "unknown";
+			return buildImUserMessageMetadata({
+				platform,
+				instance: instanceId,
+				chatId: peer,
+				...(context.threadId ? { threadId: context.threadId } : {}),
+				...(context.userId ? { senderId: context.userId } : {}),
+				...(context.senderName ? { senderName: context.senderName } : {}),
+				...(context.chatName ? { chatName: context.chatName } : {}),
+				...(context.chatExternal === undefined ? {} : { chatExternal: context.chatExternal }),
+				messageId: messageId ?? `${instanceId}:${peer}:${Date.now()}`,
+				sentAt: context.sentAt ?? Date.now(),
+				...(context.attachments ? { attachments: context.attachments } : {}),
+				route: { workspaceAlias: "main" },
+			});
+		};
+		// `!正文!` is the owner-only direct relay to the main agent; it bypasses
+		// roleplay/workspace/bot routing and is checked before any command parser.
+		const ownerRelayBody = parseOwnerRelayBody(body);
+		if (ownerRelayBody !== undefined) {
+			if (permissionLevel < CHANNEL_PERMISSION.owner) {
+				await runtime.sendText(instanceId, peer, channelPermissionDeniedText(CHANNEL_PERMISSION.owner));
+				return;
+			}
+			await runtime.host.deliver(
+				instanceId,
+				peer,
+				ownerRelayBody,
+				messageId,
+				context.userId ? { senderId: context.userId } : {},
+				buildMainMetadata() as unknown as Record<string, unknown>,
+			);
+			return;
+		}
 		const consumed = await routeWorkspaceCommand(body, peer, {
 			router,
 			channelId: instanceId,
 			instanceId,
 			peer,
+			permissionLevel,
 			...commandScope,
 			...(messageId ? { messageId } : {}),
 			sendText: (text, options) => runtime.sendText(instanceId, peer, text, options),
@@ -1278,6 +1316,23 @@ export class ZetaServer {
 			if (isBindingChangeCommand(body)) {
 				this.#pendingPlanApprovals.clearScope({ instanceId, peer, ...commandScope });
 			}
+			return;
+		}
+		// Every other `!` message is a standalone command addressed to the main
+		// agent; it must not fall into a bound workspace/bot/subagent route.
+		if (normalizeFullWidth(body).trim().startsWith("!")) {
+			if (permissionLevel < CHANNEL_PERMISSION.admin) {
+				await runtime.sendText(instanceId, peer, channelPermissionDeniedText(CHANNEL_PERMISSION.admin));
+				return;
+			}
+			await runtime.host.deliver(
+				instanceId,
+				peer,
+				body,
+				messageId,
+				context.userId ? { senderId: context.userId } : {},
+				buildMainMetadata() as unknown as Record<string, unknown>,
+			);
 			return;
 		}
 		// `@agent use` wins; then the chat's project — its bot session (a PM

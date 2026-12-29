@@ -181,12 +181,16 @@ describe("prompt.progressive", () => {
 		expect(second.systemPrompt).toContain(SKILL_NAME);
 	});
 
-	it("keeps the Personal Harness roleplay whitelist across progressive escalation", async () => {
+	it("relays roleplay prompts to a child while the main agent keeps control", async () => {
 		using tempDir = TempDir.createSync("@pi-progressive-roleplay-");
 		const harness = await openProgressiveSession(tempDir);
 		sessions.push(harness);
 
+		const mainToolsBefore = harness.session.getEnabledToolNames();
 		await enterPersonalHarnessRoleplay(harness.session);
+		// The main session keeps its control-plane toolset unchanged.
+		expect(harness.session.getEnabledToolNames()).toEqual(mainToolsBefore);
+		expect(harness.session.systemPrompt.join("\n")).toContain("You are Zeta's trusted coding assistant");
 		await harness.session.sendUserMessage("first");
 		await harness.session.sendUserMessage("second");
 

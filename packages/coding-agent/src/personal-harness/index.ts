@@ -7,11 +7,14 @@
  */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { setProjectDir } from "@linxiraos/pi-utils";
+import { getAgentDir, setProjectDir } from "@linxiraos/pi-utils";
 import type { Settings } from "../config/settings";
 import { isDefaultWorkspace, workspacePersonaPath } from "../default-workspace";
+import { createAgentSession } from "../sdk";
 import type { AgentSession } from "../session/agent-session";
+import type { PromptOptions } from "../session/agent-session-types";
 import { rescopeSessionToCwd } from "../session/cwd-rescope";
+import { SessionManager } from "../session/session-manager";
 import { resolveTeamLocationSync } from "../team/paths";
 import { isMainOnlyPersona, listPersonas, resolveEnabledPersona, type TeamPersonaRecord } from "../team/personas";
 import { BUILTIN_TOOL_NAMES } from "../tools/builtin-names";
@@ -36,12 +39,22 @@ interface DisabledRestore {
 	readonly previousProvenance: string;
 }
 
+interface RoleplayRelay {
+	readonly session: AgentSession;
+	readonly allowed: readonly string[];
+	readonly unsubscribe: () => void;
+	readonly abort: (reason?: string) => Promise<void>;
+	disposed: boolean;
+	tail: Promise<void>;
+}
+
 interface PersonalHarnessState {
 	surface: PersonalHarnessSurface;
 	disabledRestore?: DisabledRestore;
 	previousActiveTools?: string[];
 	role?: PersonalHarnessRole;
 	boundRepository?: string;
+	roleplay?: RoleplayRelay;
 }
 
 const states = new WeakMap<object, PersonalHarnessState>();
@@ -67,6 +80,11 @@ export function personalHarnessState(session: AgentSession): Readonly<{
 		...(state.role ? { role: state.role } : {}),
 		...(state.boundRepository ? { boundRepository: state.boundRepository } : {}),
 	};
+}
+
+/** The live roleplay child session when `/roleplay` is active; main stays the controller. */
+export function personalHarnessRoleplaySession(session: AgentSession): AgentSession | undefined {
+	return stateFor(session).roleplay?.session;
 }
 
 /** Tools retained by the chat surface: web_search, optional read, and present when enabled. */
@@ -151,30 +169,121 @@ async function restorePersonalHarnessSurfaceTools(session: AgentSession, state: 
 	}
 }
 
-async function enterPersonalHarnessSurface(
-	session: AgentSession,
-	target: "chat" | "roleplay",
-): Promise<PersonalHarnessChatResult> {
+async function disposeRoleplayRelay(session: AgentSession, relay: RoleplayRelay): Promise<void> {
+	if (relay.disposed) return;
+	relay.disposed = true;
+	const state = stateFor(session);
+	if (state.roleplay === relay) {
+		state.roleplay = undefined;
+		if (state.surface === "roleplay") state.surface = "coding";
+		session.setPromptRelay(undefined);
+	}
+	relay.unsubscribe();
+	await relay.session.dispose().catch(() => {});
+}
+
+function roleplayPersonaFor(
+	cwd: string,
+	role: PersonalHarnessRole | undefined,
+): { label: string; text: string } | null {
+	if (!role) return null;
+	// The chat surface already appends the default workspace's PERSONA.md; avoid
+	// duplicating it. Other sources (Team persona/file/other workspace persona)
+	// are passed explicitly as the child's role overlay.
+	if (role.source === "persona" && isDefaultWorkspace(cwd)) return null;
+	return { label: role.label, text: role.text };
+}
+
+async function createRoleplayRelay(session: AgentSession, state: PersonalHarnessState): Promise<RoleplayRelay> {
+	const model = session.model;
+	if (!model) throw new Error("Cannot enter roleplay: no active model.");
+	const cwd = session.sessionManager.getCwd();
+	const settings = session.settings;
+	const enabledBefore = session.getEnabledToolNames();
+	const previousDisabled = cfgToolsDisabled.get(settings);
+	const plan = planPersonalHarnessRoleplayTools(settings, enabledBefore, previousDisabled);
+	const childManager = SessionManager.inMemory(cwd);
+	const { session: child } = await createAgentSession({
+		cwd,
+		agentDir: getAgentDir(),
+		sessionManager: childManager,
+		modelRegistry: session.modelRegistry,
+		model,
+		settings,
+		toolNames: [...plan.allowed],
+		restrictToolNames: true,
+		allowRestrictedEvalPreludes: true,
+		systemPromptSurface: "chat",
+		hasUI: false,
+		executionHost: "hosted",
+		consoleMode: "hidden",
+		bindProcessState: false,
+		disableExtensionDiscovery: true,
+		extensions: [],
+		skills: [],
+		contextFiles: [],
+		promptTemplates: [],
+		slashCommands: [],
+		rules: [],
+		enableMCP: false,
+		enableLsp: false,
+		skipPythonPreflight: true,
+		cacheWarming: "off",
+	});
+	const persona = roleplayPersonaFor(cwd, state.role);
+	if (persona) {
+		await child.setPersonalHarnessPrompt({ surface: "chat", rolePersona: persona });
+	}
+	const relay: RoleplayRelay = {
+		session: child,
+		allowed: [...plan.allowed],
+		unsubscribe: () => {},
+		abort: reason => child.abort({ reason }),
+		disposed: false,
+		tail: Promise.resolve(),
+	};
+	const unsubscribe = child.subscribe(event => {
+		// UI listeners see the child's messages/tools in the same window; the
+		// main transcript/model never absorbs them.
+		session.relaySessionEvent(event);
+	});
+	const liveRelay: RoleplayRelay = { ...relay, unsubscribe };
+	session.setPromptRelay({
+		prompt: (text: string, options?: PromptOptions) => {
+			const run = liveRelay.tail.then(async () => {
+				if (liveRelay.disposed) throw new Error("Roleplay session is no longer active.");
+				return child.prompt(text, { ...options, expandPromptTemplates: false });
+			});
+			liveRelay.tail = run.then(
+				() => undefined,
+				() => undefined,
+			);
+			return run;
+		},
+		abort: reason => liveRelay.abort(reason),
+	});
+	session.addDisposer(() => {
+		void disposeRoleplayRelay(session, liveRelay);
+	});
+	return liveRelay;
+}
+
+async function enterPersonalHarnessSurface(session: AgentSession, target: "chat"): Promise<PersonalHarnessChatResult> {
 	const state = stateFor(session);
 	const settings = session.settings;
 	if (state.surface === target) {
 		return {
 			changed: false,
-			allowed:
-				target === "chat"
-					? personalHarnessChatAllowedTools(settings)
-					: personalHarnessRoleplayAllowedTools(settings, session.getEnabledToolNames()),
+			allowed: personalHarnessChatAllowedTools(settings),
 			disabled: cfgToolsDisabled.get(settings),
 		};
 	}
+	if (state.surface === "roleplay") await disposeRoleplayRelay(session, state.roleplay!);
 	if (state.surface !== "coding") await restorePersonalHarnessSurfaceTools(session, state);
 	const previousDisabled = cfgToolsDisabled.get(settings);
 	const previousProvenance = cfgToolsDisabled.provenance(settings);
 	const enabledBefore = session.getEnabledToolNames();
-	const plan =
-		target === "chat"
-			? planPersonalHarnessChatTools(settings, enabledBefore, previousDisabled)
-			: planPersonalHarnessRoleplayTools(settings, enabledBefore, previousDisabled);
+	const plan = planPersonalHarnessChatTools(settings, enabledBefore, previousDisabled);
 
 	state.previousActiveTools = [...enabledBefore];
 	state.disabledRestore = { previousValue: [...previousDisabled], previousProvenance };
@@ -191,14 +300,37 @@ export async function enterPersonalHarnessChat(session: AgentSession): Promise<P
 	return enterPersonalHarnessSurface(session, "chat");
 }
 
-/** Enter the Personal Harness roleplay surface: general prompt + small working/script toolset. */
+/**
+ * Enter the Personal Harness roleplay surface. The main agent stays the
+ * coding/control owner with its full toolset; a dedicated child session owns
+ * the roleplay prompt, persona and whitelist, and user messages are relayed to
+ * it transparently.
+ */
 export async function enterPersonalHarnessRoleplay(session: AgentSession): Promise<PersonalHarnessChatResult> {
-	return enterPersonalHarnessSurface(session, "roleplay");
+	const state = stateFor(session);
+	const settings = session.settings;
+	if (state.surface === "roleplay" && state.roleplay) {
+		return {
+			changed: false,
+			allowed: [...state.roleplay.allowed],
+			disabled: cfgToolsDisabled.get(settings),
+		};
+	}
+	if (state.surface === "chat") await leavePersonalHarnessChat(session);
+	const relay = await createRoleplayRelay(session, state);
+	state.roleplay = relay;
+	state.surface = "roleplay";
+	return { changed: true, allowed: [...relay.allowed], disabled: cfgToolsDisabled.get(settings) };
 }
 
 /** Leave chat/roleplay, restoring the prior tools.disabled layer and tool selection. */
 export async function leavePersonalHarnessChat(session: AgentSession): Promise<boolean> {
 	const state = stateFor(session);
+	if (state.surface === "roleplay") {
+		if (state.roleplay) await disposeRoleplayRelay(session, state.roleplay);
+		state.surface = "coding";
+		return true;
+	}
 	if (state.surface === "coding") return false;
 	await restorePersonalHarnessSurfaceTools(session, state);
 	await session.setPersonalHarnessPrompt({ surface: "coding" });
@@ -334,21 +466,29 @@ export async function switchPersonalHarnessRole(
 
 	const resolved = await resolvePersonalHarnessRole(cwd, key);
 	if (resolved.kind === "error") return { ok: false, message: resolved.message };
+	const relay = state.surface === "roleplay" ? state.roleplay : undefined;
+	const applyRolePersona = async (persona: { label: string; text: string } | null): Promise<void> => {
+		if (relay) {
+			await relay.session.setPersonalHarnessPrompt({ surface: "chat", rolePersona: persona });
+			return;
+		}
+		await session.setPersonalHarnessPrompt({ rolePersona: persona });
+	};
 	if (resolved.kind === "clear") {
 		state.role = undefined;
-		await session.setPersonalHarnessPrompt({ rolePersona: null });
+		await applyRolePersona(null);
 		return { ok: true, message: "Personal Harness role simulation cleared." };
 	}
 	if (resolved.kind === "persona" && resolved.fromDefaultWorkspace) {
 		// buildSystemPrompt already loads PERSONA.md for the default workspace; avoid duplicating it.
 		state.role = { label: resolved.label, text: resolved.text, source: "persona" };
-		await session.setPersonalHarnessPrompt({ rolePersona: null });
+		await applyRolePersona(null);
 		return { ok: true, message: `Using PERSONA.md as the Personal Harness role (${resolved.label}).` };
 	}
 	const source = resolved.kind === "team" ? "team" : resolved.kind === "file" ? "file" : "persona";
 	const role: PersonalHarnessRole = { label: resolved.label, text: resolved.text, source };
 	state.role = role;
-	await session.setPersonalHarnessPrompt({ rolePersona: { label: role.label, text: role.text } });
+	await applyRolePersona({ label: role.label, text: role.text });
 	return {
 		ok: true,
 		message:

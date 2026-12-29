@@ -83,6 +83,8 @@ export interface ChannelInstanceConfig {
 	enabled: boolean;
 	agentProfile: string;
 	allow: { peers: string[]; users?: string[]; mode?: "allowlist" | "all" };
+	/** Owner/admin IDs for `!` command permission levels (member=1, admin=2, owner=3). */
+	permissions?: { owners?: string[]; admins?: string[] };
 	credentials: Record<string, unknown>;
 	options?: {
 		peerTokens?: Record<string, string>;
@@ -483,6 +485,20 @@ export function validateChannelInstances(value: unknown, profiles: readonly ImAg
 			allowRec.mode === undefined || allowRec.mode === "allowlist" || allowRec.mode === "all"
 				? allowRec.mode
 				: (issues.push({ path: `${p}.allow.mode`, message: 'expected "allowlist" or "all"' }), undefined);
+		const permissionsRec = record(rec.permissions);
+		const owners = permissionsRec
+			? strings(permissionsRec.owners, `${p}.permissions.owners`, issues, { optional: true })
+			: [];
+		const admins = permissionsRec
+			? strings(permissionsRec.admins, `${p}.permissions.admins`, issues, { optional: true })
+			: [];
+		const permissions =
+			owners.length > 0 || admins.length > 0
+				? {
+						...(owners.length > 0 ? { owners } : {}),
+						...(admins.length > 0 ? { admins } : {}),
+					}
+				: undefined;
 		const credentials = record(rec.credentials) ?? {};
 		if (rec.platform === "slack") {
 			// Missing tokens are allowed at config time (the adapter refuses to
@@ -616,6 +632,7 @@ export function validateChannelInstances(value: unknown, profiles: readonly ImAg
 					...(users.length > 0 ? { users } : {}),
 					...(allowMode === undefined ? {} : { mode: allowMode }),
 				},
+				...(permissions ? { permissions } : {}),
 				credentials,
 				...(Object.keys(options).length > 0 ? { options } : {}),
 			});

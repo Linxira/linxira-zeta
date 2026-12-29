@@ -32,7 +32,9 @@ import {
 	bindPersonalHarnessRepository,
 	enterPersonalHarnessChat,
 	enterPersonalHarnessRoleplay,
+	leavePersonalHarnessChat,
 	personalHarnessChatAllowedTools,
+	personalHarnessState,
 	switchPersonalHarnessRole,
 } from "../personal-harness";
 import type { ParsedSlashCommand, SlashCommandRuntime, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
@@ -171,13 +173,33 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		inlineHint: "[message]",
 		allowArgs: true,
 		handle: async (command, runtime) => {
+			const arg = command.args.trim();
+			const sub = arg.toLowerCase();
+			if (sub === "off" || sub === "exit" || sub === "stop") {
+				const changed = await leavePersonalHarnessChat(runtime.session);
+				await runtime.output(
+					changed
+						? "Personal Harness roleplay subagent closed; main agent control surface active."
+						: "No Personal Harness roleplay subagent is active.",
+				);
+				return commandConsumed();
+			}
+			if (sub === "status") {
+				const active = personalHarnessState(runtime.session).surface === "roleplay";
+				await runtime.output(
+					active
+						? "Personal Harness roleplay subagent is active; the main agent remains the controller."
+						: "Personal Harness roleplay subagent is inactive; the main agent is in control.",
+				);
+				return commandConsumed();
+			}
 			const result = await enterPersonalHarnessRoleplay(runtime.session);
 			const tools = result.allowed.join(", ");
-			const prompt = command.args.trim();
+			const prompt = arg;
 			await runtime.output(
 				result.changed
-					? `Personal Harness roleplay surface active (tools: ${tools}).`
-					: `Personal Harness roleplay surface already active (tools: ${tools}). Use /bind <repo> to return to Coding Agent.`,
+					? `Personal Harness roleplay subagent active (tools: ${tools}); main agent remains controller. Use /roleplay off to close it.`
+					: `Personal Harness roleplay subagent already active (tools: ${tools}); main agent remains controller. Use /roleplay off to close it.`,
 			);
 			return prompt ? { prompt } : commandConsumed();
 		},

@@ -38,6 +38,7 @@ import { getMeshNode } from "../mesh/global";
 import { AgentRegistry, MAIN_AGENT_ID } from "../registry/agent-registry";
 import type { WorkspaceRef } from "../registry/agent-directory";
 import { createAgentSession } from "../sdk";
+import type { ChannelPermissionLevel } from "@linxiraos/pi-channels";
 import type { AgentSession } from "../session/agent-session";
 import type { AgentSessionEvent } from "../session/agent-session-events";
 import { SessionManager } from "../session/session-manager";
@@ -126,6 +127,8 @@ export interface ImDeliveryContext {
 	chatType?: "dm" | "group" | "channel" | "thread";
 	threadId?: string;
 	userId?: string;
+	/** Host-computed permission level for the sender (0 untrusted, 1 member, 2 admin, 3 owner, 4 system). */
+	permissionLevel?: ChannelPermissionLevel;
 	/** Platform message id used for provenance and dedupe. */
 	messageId?: string;
 	senderName?: string;

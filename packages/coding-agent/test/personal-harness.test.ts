@@ -15,6 +15,7 @@ import {
 	enterPersonalHarnessChat,
 	enterPersonalHarnessRoleplay,
 	leavePersonalHarnessChat,
+	personalHarnessRoleplaySession,
 	personalHarnessState,
 	planPersonalHarnessChatTools,
 	planPersonalHarnessRoleplayTools,
@@ -214,28 +215,36 @@ describe("Personal Harness surfaces", () => {
 		const roleplay = await enterPersonalHarnessRoleplay(session);
 		expect(roleplay.changed).toBe(true);
 		expect(personalHarnessState(session).surface).toBe("roleplay");
-		const roleplayTools = session.getEnabledToolNames();
+		// Main agent stays the coding/control owner with its full toolset.
+		expect(session.getEnabledToolNames()).toEqual(initialTools);
+		expect(session.getEnabledToolNames()).toContain("task");
+		expect(session.systemPrompt.join("\n")).toContain("You are Zeta's trusted coding assistant");
+		// The dedicated child owns the roleplay prompt, persona and whitelist.
+		const roleplayChild = personalHarnessRoleplaySession(session);
+		expect(roleplayChild).toBeDefined();
+		const roleplayTools = roleplayChild!.getEnabledToolNames();
 		for (const name of ["web_search", "read", "write", "edit", "bash", "eval"]) {
 			expect(roleplayTools).toContain(name);
 		}
 		expect(roleplayTools).not.toContain("task");
 		expect(roleplayTools).not.toContain("todo");
 		expect(roleplayTools).not.toContain("glob");
-		expect(session.systemPrompt.join("\n")).toContain("Personal Harness chat surface");
-		expect(session.systemPrompt.join("\n")).not.toContain("You are Zeta's trusted coding assistant");
-		expect(session.systemPrompt.join("\n").split(/\s+/).filter(Boolean).length).toBeGreaterThanOrEqual(300);
+		const roleplayPrompt = roleplayChild!.systemPrompt.join("\n");
+		expect(roleplayPrompt).toContain("Personal Harness chat surface");
+		expect(roleplayPrompt).not.toContain("You are Zeta's trusted coding assistant");
+		expect(roleplayPrompt.split(/\s+/).filter(Boolean).length).toBeGreaterThanOrEqual(300);
 
-		// A later base-prompt rebuild (settings, context reload, post-compaction
-		// refresh) must keep the roleplay surface and its tool whitelist.
+		// A later base-prompt rebuild must keep main coding and the child chat.
 		await session.refreshBaseSystemPrompt();
-		expect(session.systemPrompt.join("\n")).toContain("Personal Harness chat surface");
-		expect(session.systemPrompt.join("\n")).not.toContain("You are Zeta's trusted coding assistant");
-		expect(session.getEnabledToolNames()).not.toContain("task");
-		expect(session.getEnabledToolNames()).not.toContain("todo");
+		expect(session.systemPrompt.join("\n")).toContain("You are Zeta's trusted coding assistant");
+		expect(roleplayChild!.systemPrompt.join("\n")).toContain("Personal Harness chat surface");
+		expect(roleplayChild!.getEnabledToolNames()).not.toContain("task");
+		expect(roleplayChild!.getEnabledToolNames()).not.toContain("todo");
 
 		const chat = await enterPersonalHarnessChat(session);
 		expect(chat.changed).toBe(true);
 		expect(personalHarnessState(session).surface).toBe("chat");
+		expect(personalHarnessRoleplaySession(session)).toBeUndefined();
 		expect(session.getEnabledToolNames()).not.toContain("bash");
 		expect(session.getEnabledToolNames()).not.toContain("write");
 		expect(session.getEnabledToolNames()).not.toContain("eval");
@@ -245,9 +254,11 @@ describe("Personal Harness surfaces", () => {
 		const again = await enterPersonalHarnessRoleplay(session);
 		expect(again.changed).toBe(true);
 		expect(personalHarnessState(session).surface).toBe("roleplay");
-		expect(session.getEnabledToolNames()).toContain("bash");
+		expect(personalHarnessRoleplaySession(session)).toBeDefined();
+		expect(session.getEnabledToolNames()).toContain("task");
 		await leavePersonalHarnessChat(session);
 		expect(personalHarnessState(session).surface).toBe("coding");
+		expect(personalHarnessRoleplaySession(session)).toBeUndefined();
 		expect(session.systemPrompt.join("\n")).toContain("You are Zeta's trusted coding assistant");
 		expect([...session.getEnabledToolNames()].sort()).toEqual([...initialTools].sort());
 	});

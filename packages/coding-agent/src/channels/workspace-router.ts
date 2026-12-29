@@ -29,7 +29,8 @@
 
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import type { ChannelSendOptions } from "@linxiraos/pi-channels";
+import type { ChannelPermissionLevel, ChannelSendOptions } from "@linxiraos/pi-channels";
+import { CHANNEL_PERMISSION, channelPermissionDeniedText, requiredPermissionForCommand } from "@linxiraos/pi-channels";
 import { isEnoent, logger } from "@linxiraos/pi-utils";
 import type { PlanWorkflow } from "../plan-mode/state";
 import { imRoomModeLabel, type ImRoomMode } from "./im-config";
@@ -46,6 +47,8 @@ export interface WorkspaceRouterDeps {
 	instanceId?: string;
 	/** Peer (chat id) of the current inbound. */
 	peer: string;
+	/** Host-computed permission level for the inbound sender (defaults to owner in direct tests). */
+	permissionLevel?: ChannelPermissionLevel;
 	/** Thread/topic and sender identity; a pending switch is scoped to these. */
 	threadId?: string;
 	userId?: string;
@@ -136,6 +139,14 @@ export async function routeWorkspaceCommand(body: string, _peer: string, deps: W
 	// produce so command grammar never depends on the input method.
 	const trimmed = normalizeFullWidth(body).trim();
 	const lower = trimmed.toLowerCase();
+	const permissionLevel = deps.permissionLevel ?? CHANNEL_PERMISSION.owner;
+	if (trimmed.startsWith("!") || trimmed.startsWith("@") || trimmed.startsWith("*")) {
+		const required = requiredPermissionForCommand(trimmed);
+		if (permissionLevel < required) {
+			await deps.sendText(channelPermissionDeniedText(required));
+			return true;
+		}
+	}
 	const router = deps.router;
 	// A room binding owns the chat's route. Resolve its mode once so every
 	// command that could leave the main conversation is refused before it

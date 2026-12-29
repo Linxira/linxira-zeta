@@ -3,6 +3,7 @@
 ### Added
 
 - IM binding targets now distinguish main agents from explicitly tagged long-term child subagents and reject ordinary subagents.
+- Host-computed IM permission levels (member 1, admin 2, owner 3, system 4) gate `!` commands; `!正文!` is an owner-only direct relay to the main agent.
 
 ## [1.5.45] - 2026-12-28
 

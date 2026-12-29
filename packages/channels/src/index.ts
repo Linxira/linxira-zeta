@@ -30,6 +30,7 @@ import type {
 } from "./channel";
 import { ChannelHost } from "./host";
 import { getChannelAdapter } from "./registry";
+import { channelPermissionLevel, type ChannelPermissionLevel } from "./permissions";
 import { ChannelSeenStore, channelSeenStatePath } from "./seen-store";
 import type { ChannelInstanceConfig, ChannelSession, ChannelsWebConfig } from "./types";
 import type { WeChatQrStatus } from "./wechat";
@@ -48,6 +49,16 @@ export {
 	type ChannelAccountLeaseOwner,
 	type ChannelAccountLeaseSnapshot,
 } from "./account-lease";
+export {
+	CHANNEL_PERMISSION,
+	channelPermissionDeniedText,
+	channelPermissionLevel,
+	channelPermissionName,
+	parseOwnerRelayBody,
+	requiredPermissionForCommand,
+	type ChannelPermissionConfig,
+	type ChannelPermissionLevel,
+} from "./permissions";
 export {
 	CHANNEL_PEER_REFUSED_TEXT,
 	isAllowlistEmpty,
@@ -390,6 +401,8 @@ export interface ChannelInboundContext {
 	attachments?: readonly InboundAttachment[];
 	/** Platform id this message replies to, when it is a reply. */
 	replyToMessageId?: string;
+	/** Host-computed IM permission level (0 untrusted, 1 member, 2 admin, 3 owner, 4 system). */
+	permissionLevel?: ChannelPermissionLevel;
 }
 
 export type ChannelInboundHandler = (
@@ -582,9 +595,14 @@ export async function startChannels(
 		}
 		const body = inboundBody(message);
 		if (body === "") return;
+		const permissionLevel = channelPermissionLevel(
+			instances.find(instance => instance.id === instanceId)?.permissions,
+			message.senderId,
+		);
 		if (onInbound) {
 			onInbound(instanceId, message.peer, body, message.messageId, {
 				...(message.chatType ? { chatType: message.chatType } : {}),
+				permissionLevel,
 				...(message.threadId ? { threadId: message.threadId } : {}),
 				...(message.senderId ? { userId: message.senderId } : {}),
 				...(message.senderName ? { senderName: message.senderName } : {}),
@@ -609,6 +627,7 @@ export async function startChannels(
 			...(message.chatExternal === undefined ? {} : { chatExternal: message.chatExternal }),
 			messageId: message.messageId ?? Snowflake.next(),
 			sentAt: new Date(message.ts ?? Date.now()).toISOString(),
+			permissionLevel,
 			...(message.attachments && message.attachments.length > 0
 				? {
 						attachments: message.attachments.map(attachment => ({
