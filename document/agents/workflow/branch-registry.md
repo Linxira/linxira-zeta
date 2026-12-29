@@ -54,11 +54,6 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/html-skill-slash` | feat | HTML report skill/slash copy；worktree `temp/html-skill-slash`（待整合） | subagent | 2026-12-27 | 合入 main 后删 |
 | `fix/composer-dup-tui` | fix | TUI composer/status cleanup；worktree `temp/fix-composer-dup-tui`（待 review） | parent | 2026-12-27 | 合入或确认放弃后删 |
 | `docs/plugin-shape-disambiguation` | docs | Clarify plugin shapes vs layers, root plugin.json overload, marketplace source/default catalog docs；worktree `temp/plugin-docs-shape` | PluginDocsShape | 2026-12-28 | 合入 main 后删 |
-| `feat/tsp-web-polish` | feat | TSP web renderer polish (real slider, semantic theming/ANSI, picker/list virtualization, upstream parity, motion, TSP settings wiring)；worktree `temp/tsp-web-polish` | TspWebPolish | 2026-12-30 | 合入 main 后删 |
-| `feat/term-settings` | feat | Structured Terminal settings UI, glass/TSP/plugin keys, native settings expansion；worktree `temp/term-settings` | TermSettings | 2026-12-30 | 合入 main 后删 |
-| `feat/term-theme-native` | feat | Terminal palette/themes, shell color env/Nu fix, native MyGo theme/glass/ANSI/motion；worktree `temp/term-theme-native` | ThemeNativeGlass | 2026-12-30 | 合入 main 后删 |
-| `docs/shell-report` | docs | Shell comparison HTML report research (no product code)；worktree `temp/shell-report` | ShellReport | 2026-12-30 | 报告交付后删 |
-| `feat/overnight-polish` | feat | Integration of overnight TSP/Terminal polish branches + compatibility fixes；worktree `temp/integration` | parent | 2026-12-30 | 合入 main 后删 |
 
 
 
@@ -67,6 +62,11 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 
 | 分支 | SHA | 退役日期 | 原因 |
 |---|---|---|---|
+| `feat/tsp-web-polish` | `34083116bd4` | 2026-12-30 | TSP web renderer polish 经 cherry-pick 并入 main（集成 99ef5edc061；远端 6df6f919eef）；worktree `temp/tsp-web-polish` 已删 |
+| `feat/term-settings` | `f8e11ea6a04` | 2026-12-30 | Terminal 结构化设置 UI/键/schema 经 cherry-pick 并入 main（集成 99ef5edc061）；worktree `temp/term-settings` 已删 |
+| `feat/term-theme-native` | `fceb1e945f0` | 2026-12-30 | 主题/玻璃/终端配色/Nu 修复经 cherry-pick 并入 main（集成 99ef5edc061）；worktree `temp/term-theme-native` 已删 |
+| `docs/shell-report` | `9a369b3568d` | 2026-12-30 | 无产品提交；HTML 报告已交付 `local://shell-report.html`；worktree `temp/shell-report` 已删 |
+| `feat/overnight-polish` | `99ef5edc061` | 2026-12-30 | 夜间 TSP/Terminal 集成分支合入 main；worktree `temp/integration` 已删 |
 | `fix/start-guest` | `9087ebd962f6c41f1ea9f5df076829dddc77ac45` | 2026-12-28 | 并入 main（ef8d3511578）；worktree `temp/start-guest` 已删 |
 | `fix/git-diff-scroll` | `2806ac56966891b56a48adae6cfeda5d0f1a2a13` | 2026-12-28 | 并入 main（e3cff011f08）；worktree `temp/git-diff` 已删 |
 | `fix/tsp-start-native` | `4d0660daed76f0ef671d4a866b92cc0ea547854e` | 2026-12-28 | 并入 main（38cefbe0618）；worktree `temp/tsp-start` 已删 |
