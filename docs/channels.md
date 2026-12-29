@@ -130,6 +130,31 @@ not metadata-only:
   matching host hook and `channels.enabled` is not `false`. Outbound file
   support follows the channel adapter capability (`supportsFiles`/`sendFile`).
 
+## IM command permission levels
+
+Every message beginning with `!` is a standalone IM command. The host computes
+the sender's permission level from `channels.instances[].permissions`
+(`owners` = 服主级, `admins` = 管理员级) and the adapter-reported sender id;
+adapters never grant permission themselves.
+
+| Level | Name | Typical commands |
+| --- | --- | --- |
+| 1 | 大众级 (member) | `!help`, `!hello`, `!status`, `!lang`, `!roleplay status` |
+| 2 | 管理员级 (admin) | `!roleplay` / `!roleplay off`, `!model`, `!session`, `!work`, `!plan`, `!draft`, workspace/agent read/switch commands |
+| 3 | 服主级 (owner) | `!正文!` direct relay to the main agent, `!agent use`, workspace open/create/close/rename/bind/unbind |
+| 4 | 系统级 (system) | Host-only; never accepted from external IM input |
+
+`!正文!` (outer exclamation marks, non-empty inner body) is checked before the
+normal command parser, strips the outer marks, and delivers the body directly
+to the main agent, bypassing any bound workspace, bot session, or roleplay
+child. Unknown `!` commands require at least admin and are delivered to the
+main agent rather than falling through to a bound route. Unauthorized commands
+receive a permission-denied reply and never start a turn.
+
+The roleplay child (ADR-0238) is separate from the main agent: `/roleplay`
+keeps the main agent as the coding/control owner with its full toolset and
+relays ordinary prose to a chat-surface child; `/roleplay off` closes it.
+
 ## Local configuration and credentials
 
 Each account is a separate `channels.instances` entry with its own note,
