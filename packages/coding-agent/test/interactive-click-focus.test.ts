@@ -122,18 +122,18 @@ describe("inline click-to-focus geometry", () => {
 		expect(prompt).not.toHaveBeenCalled();
 	});
 
-	it("opens Agent Hub for the agent whose live task row is clicked in the transcript", async () => {
+	it("focuses the agent whose live task row is clicked in the transcript", async () => {
 		cfgTuiMouse.set(mode.settings, true);
 		await mode.init({ suppressWelcomeIntro: true, screen: "inline" });
 		void mode.getUserInput();
 		await term.settle();
-		const focus = vi.spyOn(mode, "showAgentHub").mockImplementation(() => {});
+		const focus = vi.spyOn(mode, "focusAgentSession").mockResolvedValue();
 		await showLiveTask("ClickWorker");
 
 		const row = term.screen().findIndex(line => line.includes("ClickWorker"));
 		term.mouse({ x: 5, y: row });
 		await term.waitFor(() => focus.mock.calls.length > 0);
-		expect(focus.mock.calls).toEqual([[{ activityAgentId: "ClickWorker" }]]);
+		expect(focus.mock.calls).toEqual([["ClickWorker"]]);
 
 		// The status line names no agent.
 		focus.mockClear();

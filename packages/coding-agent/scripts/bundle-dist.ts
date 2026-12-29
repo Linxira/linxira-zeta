@@ -304,7 +304,7 @@ export async function bundleDist(outDir: string = defaultOutDir): Promise<void> 
 				// Two entrypoints share the 26 MB CLI graph; without splitting
 				// the npm tarball would carry it twice.
 				splitting: true,
-				naming: { chunk: "chunks/[name]-[hash].[ext]" },
+				naming: { chunk: "chunks/[dir]/[name]-[hash].[ext]" },
 				plugins: [createJsonParsePlugin(), await createLegacyPiVirtualModulePlugin(), inlineNativeNoticesPlugin],
 				external: [...ALWAYS_EXTERNAL, ...RUNTIME_EXTERNAL],
 				define: {
