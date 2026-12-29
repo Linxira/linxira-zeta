@@ -99,7 +99,7 @@ fn remove_token_in(dir: &Path, name: &str) {
 /// Best-effort removal of portal tokens this build no longer uses or reads:
 /// the orphaned `RemoteDesktop` restore token in the current state directory
 /// and both portal tokens left in the legacy OMP state directory. The legacy
-/// files are removed without being read, per the brand rule that old `omp`
+/// files are removed without being read, per the brand rule that legacy OMP
 /// state is never consumed.
 fn remove_legacy_tokens_in(state_dir: &Path, legacy_dir: &Path) {
 	remove_token_in(state_dir, ORPHANED_REMOTE_DESKTOP_TOKEN);
