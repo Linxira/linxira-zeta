@@ -12,6 +12,13 @@ const pagesDir = fileURLToPath(new URL("..", import.meta.url));
 const read = (relative: string): string => fs.readFileSync(path.join(pagesDir, relative), "utf8");
 const readOutside = (relative: string): string => fs.readFileSync(path.resolve(pagesDir, relative), "utf8");
 
+function firstRootBlock(source: string): string {
+	const start = source.indexOf(":root {");
+	if (start < 0) return source;
+	const next = source.indexOf("\n:root", start + 1);
+	return next < 0 ? source : source.slice(0, next);
+}
+
 function cssTokens(source: string): Map<string, string> {
 	const map = new Map<string, string>();
 	for (const match of source.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/(--[a-zA-Z0-9-]+)\s*:\s*([^;]+);/g)) {
@@ -175,7 +182,8 @@ describe("shared design tokens", () => {
 
 	test("TSP host CSS mirrors the shared numeric scale without changing its terminal palette", () => {
 		const tailwind = cssTokens(readOutside("../tailwindsetup.css"));
-		const theme = cssTokens(readOutside("../app/theme.scss"));
+		const theme = cssTokens(firstRootBlock(readOutside("../app/theme.scss")));
+		const tokens = cssTokens(read("styles/tokens.css"));
 		for (const source of [tailwind, theme]) {
 			expect(source.get("--r-4")).toBe("6px");
 			expect(source.get("--r-6")).toBe("9px");
@@ -197,9 +205,19 @@ describe("shared design tokens", () => {
 		expect(theme.get("--title-font-size")).toBe("var(--fs-18)");
 		expect(theme.get("--markdown-font-size")).toBe("var(--fs-14)");
 		expect(theme.get("--markdown-fixed-font-size")).toBe("var(--fs-12)");
-		// Terminal palette stays surface-specific (TSP cyan chrome / ANSI colors).
-		expect(theme.get("--accent-color")).toBe("#2ac9c1");
-		expect(tailwind.get("--ansi-green")).toBe("#76c266");
+		// Terminal palette stays surface-specific (TSP accent roles / ANSI colors).
+		expect(theme.get("--accent-color")).toBe("var(--accent-mark)");
+		expect(theme.get("--accent-mark")).toBe("#5a8cff");
+		expect(theme.get("--accent-fill")).toBe("#2a5fe0");
+		expect(tailwind.get("--ansi-green")).toBe("#3ecf8e");
+		expect(theme.get("--success-color")).toBe("#3ecf8e");
+		expect(theme.get("--shadow-menu")).not.toBe("none");
+		expect(theme.get("--rim")).toBeDefined();
+		expect(tokens.get("--accent-ink")).toBeDefined();
+		expect(tokens.get("--accent-fill")).toBeDefined();
+		expect(tokens.get("--accent-ring")).toBeDefined();
+		expect(tokens.get("--shadow-menu")).not.toBe("none");
+		expect(tokens.get("--rim")).toBeDefined();
 	});
 
 	test("MyGo native theme constants mirror the shared spacing, radius and type scale", () => {
@@ -226,7 +244,7 @@ describe("shared design tokens", () => {
 		// MyGo uses the Tern/Geist-style chrome palette in app_theme.go.
 		const appTheme = readOutside("../../mygo-trial/native/theme/app_theme.go");
 		expect(appTheme).toContain('t.Background = s.Hex("#fbfbfa")');
-		expect(appTheme).toContain('t.Background = s.Hex("#121216")');
+		expect(appTheme).toContain('t.Background = s.Hex("#0f0f12")');
 		expect(appTheme).toContain('t.Accent = s.Hex("#2f63f0")');
 		expect(appTheme).toContain('t.Accent = s.Hex("#2a5fe0")');
 	});

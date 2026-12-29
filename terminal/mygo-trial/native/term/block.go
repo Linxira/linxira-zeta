@@ -41,6 +41,12 @@ type BlockOptions struct {
 	NoExitMessage bool
 	// FollowsTheme lets the terminal use the light/dark window theme.
 	FollowsTheme bool
+	// Theme overrides MyGo's default terminal colors with a resolved terminal
+	// theme (termthemes.json). Nil keeps MyGo's light/dark defaults.
+	Theme *terminal.Theme
+	// Transparent leaves the terminal's background undrawn so the block
+	// container's theme background (with pane transparency) shows through.
+	Transparent bool
 	// ShellIntegration is for local shell OSC 133 only; with Conn it must be false.
 	ShellIntegration bool
 	// CopyOnSelect copies pointer selections to the clipboard as they end.
@@ -146,6 +152,8 @@ func NewBlock(opts BlockOptions) (*Block, error) {
 	topts := terminal.Options{
 		Conn:             opts.Conn,
 		Font:             opts.Font,
+		Theme:            opts.Theme,
+		Transparent:      opts.Transparent,
 		Cursor:           opts.Cursor,
 		NoBlink:          !opts.CursorBlink,
 		Scrollback:       opts.Scrollback,
@@ -205,6 +213,23 @@ func (b *Block) SetFont(font Font) bool {
 	b.opts.Font = font
 	b.mu.Unlock()
 	b.term.SetFont(cloneFont(font))
+	return true
+}
+
+// SetTheme changes the terminal colors in place, keeping the view, connection,
+// PTY session and scrollback. It reports whether the theme changed.
+func (b *Block) SetTheme(theme *terminal.Theme) bool {
+	if b == nil {
+		return false
+	}
+	b.mu.Lock()
+	if b.term == nil || b.opts.Theme == theme {
+		b.mu.Unlock()
+		return false
+	}
+	b.opts.Theme = theme
+	b.mu.Unlock()
+	b.term.SetTheme(theme, nil)
 	return true
 }
 

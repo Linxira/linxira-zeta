@@ -32,8 +32,8 @@ const MacOSTabBarSpacer = memo(() => {
                 {
                     height: "calc(8px * var(--zoomfactor-inv))",
                     WebkitAppRegion: "drag",
-                    backdropFilter: "blur(20px)",
-                    background: "rgba(0, 0, 0, 0.35)",
+                    backdropFilter: "var(--glass-workspace-filter)",
+                    background: "var(--glass-workspace-bg)",
                 } as React.CSSProperties
             }
         />

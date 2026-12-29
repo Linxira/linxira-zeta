@@ -21,6 +21,12 @@ if ($PSStyle.FileInfo.Directory -eq "`e[44;1m") {
     $PSStyle.FileInfo.Directory = "`e[34;1m"
 }
 
+# Preserve ANSI colors when PowerShell would otherwise strip them on a
+# redirected stream; an explicit PlainText/Host choice or NO_COLOR wins.
+if ($PSStyle -and $PSStyle.OutputRendering -eq "Host" -and -not $env:NO_COLOR) {
+    $PSStyle.OutputRendering = "Ansi"
+}
+
 $Global:_WAVETERM_SI_FIRSTPROMPT = $true
 
 # shell integration

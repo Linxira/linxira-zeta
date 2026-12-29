@@ -162,7 +162,7 @@ func (rc *renderContext) renderRegionRoot(n *Node, depth int, main, dock, side, 
 		rc.shared.startScreen = start
 		rc.prepareLayer(layer)
 	}
-	style := regionRootStyle()
+	style := s.Of(regionRootStyle(), s.Background(surfaceBackground(rc.opts)))
 	var border *thinkfx.Border
 	if rc.shared != nil && rc.shared.fxEnabled.Peek() {
 		border = rc.shared.borderForRoot(true)
@@ -524,15 +524,21 @@ func (rc *renderContext) layerChild(n *Node, depth int) {
 		s.Direction(s.Vertical), s.Align(align), s.Justify(s.Center),
 		s.Padding(spaceMD),
 	)
-	if modal {
+	if modal && !rc.opts.GlassMode.Enabled() {
 		style = s.Of(style, s.Background(scrimColor))
 	}
 	container := ui.Column().Style(style)
-	if !modal {
+	if modal {
+		container = rc.applyModalScrim(container)
+	} else {
 		container = container.PassThrough(true)
 	}
 	container.Children(func() {
-		rc.layerPanel(n, depth, width)
+		component := theme.GlassPopover
+		if modal {
+			component = theme.GlassModal
+		}
+		rc.layerPanelWithGlass(n, depth, width, component)
 	})
 }
 
@@ -619,6 +625,7 @@ func (rc *renderContext) popoverLayerChild(n *Node, depth int, anchor ui.Element
 			s.Radius(radiusLG), s.Shadow(theme.OverlayShadow),
 			s.MaxHeight(s.Percent(80)), width,
 		))
+		panel = rc.applyGlass(panel, theme.GlassPopover, false)
 		if head := textProp(n.Props, "head", "title"); head != nil && plainText(head) != "" {
 			ui.Row().Style(rowCenterStyle, s.Width(s.Fill)).Children(func() {
 				rc.richText(head, s.Of(strongTextStyle, s.Grow(1)))
@@ -631,13 +638,18 @@ func (rc *renderContext) popoverLayerChild(n *Node, depth int, anchor ui.Element
 // layerPanel draws one floating layer child in the surface's raised overlay
 // surface.
 func (rc *renderContext) layerPanel(n *Node, depth int, width s.Attr) {
-	ui.Column().Style(s.Of(
+	rc.layerPanelWithGlass(n, depth, width, theme.GlassPopover)
+}
+
+func (rc *renderContext) layerPanelWithGlass(n *Node, depth int, width s.Attr, component theme.GlassComponent) {
+	panel := ui.Column().Style(s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch),
 		s.Background(theme.OverlayBg),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Radius(radiusLG), s.Shadow(theme.OverlayShadow),
 		s.MaxHeight(s.Percent(90)), width,
-	)).Children(func() {
+	))
+	rc.applyGlass(panel, component, false).Children(func() {
 		rc.node(n, depth)
 	})
 }

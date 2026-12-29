@@ -502,13 +502,11 @@ func (a *App) WaitReady(ctx context.Context) error {
 // Start begins the wavesrv connection/event loop. Call once from the native
 // view on the main thread.
 func (a *App) Start() {
-	if !a.themeApplied {
-		a.themeApplied = true
-		if c := ui.Current(); c != nil {
-			c.SetThemes(theme.LightTheme(), theme.DarkTheme())
+	if c := currentUI(); c != nil {
+		if !a.themeApplied {
+			a.themeApplied = true
+			a.applyWindowTheme()
 		}
-	}
-	if c := ui.Current(); c != nil {
 		a.mu.Lock()
 		a.ctx = c
 		a.mu.Unlock()
@@ -1198,6 +1196,7 @@ func (a *App) applyFullConfig(settings map[string]any, version, buildTime string
 		copied[key] = val
 	}
 	a.configMu.Lock()
+	previousThemePreference := theme.ParseThemePreference(a.configSettings[theme.ThemeSettingKey])
 	a.configSettings = copied
 	a.configApplied = true
 	if v := strings.TrimSpace(version); v != "" {
@@ -1215,6 +1214,10 @@ func (a *App) applyFullConfig(settings map[string]any, version, buildTime string
 	a.applyWindowLayout(configStringValue(copied, layoutSettingKey))
 	a.onUpdateNotificationsConfigApplied()
 	a.syncSettingsStatesFromConfig(copied)
+	if theme.ParseThemePreference(copied[theme.ThemeSettingKey]) != previousThemePreference {
+		a.applyWindowTheme()
+		a.applyTermConfig()
+	}
 }
 
 func (a *App) configString(key string) string {
@@ -1343,7 +1346,13 @@ func (a *App) applySavedSettings(updates map[string]any, st *settingsState) {
 			a.applyWindowLayout(text)
 		}
 	}
+	if _, ok := updates[theme.ThemeSettingKey]; ok {
+		a.applyWindowTheme()
+	}
 	a.syncSavedTermSettings(updates)
+	if _, ok := updates[theme.ThemeSettingKey]; ok {
+		a.applyTermConfig()
+	}
 	if _, ok := updates[settingKeyUpdateNotifications]; ok {
 		a.onUpdateNotificationsConfigApplied()
 	}

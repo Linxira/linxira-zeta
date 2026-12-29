@@ -55,7 +55,7 @@ func (a *App) renderTSPHost(blockID string, host *tsp.Host, sig *ui.Signal[tsp.H
 	})
 	root := ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
-		s.Align(s.Stretch), s.Background(s.Palette.Background), s.Overflow(s.Clip),
+		s.Align(s.Stretch), s.Overflow(s.Clip),
 	).OnKey(func(ev ui.KeyEvent) bool {
 		if host == nil || !host.SupportsSurfaceInput() {
 			return false
@@ -270,10 +270,13 @@ func (a *App) tspRenderOptions(host *tsp.Host, surface tsp.Surface, snapshot tsp
 		baseDir = a.WorkingDir()
 	}
 	return tsp.RenderOptions{
-		Cell:    snapshot.Cell,
-		BaseDir: baseDir,
-		Locale:  a.Locale(),
-		OnCopy:  a.copyText,
+		Cell:       snapshot.Cell,
+		BaseDir:    baseDir,
+		Locale:     a.Locale(),
+		AnsiColors: host.AnsiColors(),
+		Background: host.TerminalBackground(),
+		GlassMode:  a.glassMode(),
+		OnCopy:     a.copyText,
 		Emit: func(ev tsp.Event) {
 			if host != nil {
 				host.SendSurfaceEvent(surface.ID, ev)

@@ -16,12 +16,12 @@ import (
 func LightTheme() *ui.Theme {
 	t := *ui.LightTheme()
 	t.Background = s.Hex("#fbfbfa")
-	t.Surface = s.Hex("#f2f2ef")
-	t.SurfaceHover = s.Hex("#e8e8e4")
-	t.SurfacePressed = s.Hex("#ddddda")
-	t.Border = s.RGBA(24, 26, 44, 0.10)
+	t.Surface = s.Hex("#f6f6f5")
+	t.SurfaceHover = s.Hex("#f0f0ef")
+	t.SurfacePressed = s.Hex("#e8e8e4")
+	t.Border = s.RGBA(24, 26, 44, 0.09)
 	t.Text = s.Hex("#1b1c20")
-	t.TextMuted = s.Hex("#5c5e66")
+	t.TextMuted = s.Hex("#6a6c74")
 	t.Accent = s.Hex("#2f63f0")
 	t.AccentHover = s.Hex("#2957d3")
 	t.AccentPressed = s.Hex("#224bc2")
@@ -41,16 +41,16 @@ func LightTheme() *ui.Theme {
 
 func DarkTheme() *ui.Theme {
 	t := *ui.DarkTheme()
-	// A lifted charcoal ladder instead of pure-black panes: page 121216,
-	// cards/controls 1a1a1f, hover 222228, pressed 2a2a31. This keeps Tern's
-	// hierarchy readable without turning every card and field into a black hole.
-	t.Background = s.Hex("#121216")
-	t.Surface = s.Hex("#1a1a1f")
-	t.SurfaceHover = s.Hex("#222228")
-	t.SurfacePressed = s.Hex("#2a2a31")
-	t.Border = s.RGBA(255, 255, 255, 0.10)
+	// Tern's dark neutral ladder: page 0f0f12, cards/controls 17171a, hover
+	// 1d1d20, pressed 26262a. Six distinct steps keep hierarchy readable
+	// without turning every card and field into a black hole.
+	t.Background = s.Hex("#0f0f12")
+	t.Surface = s.Hex("#17171a")
+	t.SurfaceHover = s.Hex("#1d1d20")
+	t.SurfacePressed = s.Hex("#26262a")
+	t.Border = s.RGBA(255, 255, 255, 0.07)
 	t.Text = s.Hex("#ededed")
-	t.TextMuted = s.Hex("#a1a1a1")
+	t.TextMuted = s.Hex("#8a8a92")
 	t.Accent = s.Hex("#2a5fe0")
 	t.AccentHover = s.Hex("#3f6fe5")
 	t.AccentPressed = s.Hex("#557fe9")
@@ -62,8 +62,8 @@ func DarkTheme() *ui.Theme {
 	t.Selection = s.RGBA(90, 140, 255, 0.24)
 	t.Focus = s.RGBA(90, 140, 255, 0.55)
 	t.Scrollbar = s.RGBA(255, 255, 255, 0.18)
-	t.BorderStrong = s.RGBA(255, 255, 255, 0.15)
+	t.BorderStrong = s.RGBA(255, 255, 255, 0.12)
 	t.Inverse = s.Hex("#ededed")
-	t.InverseText = s.Hex("#121216")
+	t.InverseText = s.Hex("#0f0f12")
 	return &t
 }

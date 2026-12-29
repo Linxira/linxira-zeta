@@ -29,6 +29,7 @@ const (
 	settingKindString settingValueKind = iota
 	settingKindBool
 	settingKindNumber
+	settingKindList
 )
 
 type fullConfigReply struct {
@@ -63,6 +64,11 @@ type settingSpec struct {
 	// MyGo defaults for untrusted configuration values.
 	Min float64
 	Max float64
+	// DisabledByKey/DisabledByValue keep a dependent control disabled until
+	// another setting holds the required display value (for example the
+	// plugins:updatecheck/disabled/grants fields require plugins:enabled).
+	DisabledByKey   string
+	DisabledByValue string
 }
 
 var settingsKnownSpecs = []settingSpec{
@@ -244,6 +250,320 @@ var settingsKnownSpecs = []settingSpec{
 			{Value: "tsp", Label: i18n.SettingsAgentRendererTsp},
 		},
 	},
+	{
+		Key: "app:tabbar", Section: "general",
+		Label: i18n.SettingsTabBar, Description: i18n.SettingsTabBarDesc,
+		Kind: settingKindString, Default: "top",
+		Options: []settingOptionSpec{
+			{Value: "top", Label: i18n.SettingsTabBarTop},
+			{Value: "left", Label: i18n.SettingsTabBarLeft},
+		},
+	},
+	{
+		Key: "app:focusfollowscursor", Section: "general",
+		Label: i18n.SettingsFocusFollowsCursor, Description: i18n.SettingsFocusFollowsDesc,
+		Kind: settingKindString, Default: "off",
+		Options: []settingOptionSpec{
+			{Value: "off", Label: i18n.SettingsFocusOff},
+			{Value: "on", Label: i18n.SettingsFocusOn},
+			{Value: "term", Label: i18n.SettingsFocusTerm},
+		},
+	},
+	{
+		Key: "app:confirmquit", Section: "general",
+		Label: i18n.SettingsConfirmQuit, Description: i18n.SettingsConfirmQuitDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: "app:hideaibutton", Section: "general",
+		Label: i18n.SettingsHideAiButton, Description: i18n.SettingsHideAiButtonDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: "preview:showhiddenfiles", Section: "general",
+		Label: i18n.SettingsPreviewShowHidden, Description: i18n.SettingsPreviewShowHiddenDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: "preview:defaultsort", Section: "general",
+		Label: i18n.SettingsPreviewSort, Description: i18n.SettingsPreviewSortDesc,
+		Kind: settingKindString, Default: "name",
+		Options: []settingOptionSpec{
+			{Value: "name", Label: i18n.SettingsSortName},
+			{Value: "modtime", Label: i18n.SettingsSortModTime},
+		},
+	},
+	{
+		Key: "web:openlinksinternally", Section: "browser",
+		Label: i18n.SettingsWebOpenInternal, Description: i18n.SettingsWebOpenInternalDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "window:theme", Section: "appearance",
+		Label: i18n.SettingsWindowTheme, Description: i18n.SettingsWindowThemeDesc,
+		Kind: settingKindString, Default: "system",
+		Options: []settingOptionSpec{
+			{Value: "system", Label: i18n.SettingsThemeSystem},
+			{Value: "light", Label: i18n.SettingsThemeLight},
+			{Value: "dark", Label: i18n.SettingsThemeDark},
+		},
+	},
+	{
+		Key: "window:glass", Section: "appearance",
+		Label: i18n.SettingsGlass, Description: i18n.SettingsGlassDesc,
+		Kind: settingKindString, Default: "off",
+		Options: []settingOptionSpec{
+			{Value: "off", Label: i18n.SettingsGlassOff},
+			{Value: "subtle", Label: i18n.SettingsGlassSubtle},
+			{Value: "regular", Label: i18n.SettingsGlassRegular},
+		},
+	},
+	{
+		Key: "window:transparent", Section: "appearance",
+		Label: i18n.SettingsWindowTransparent, Description: i18n.SettingsWindowTransparentDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "window:blur", Section: "appearance",
+		Label: i18n.SettingsWindowBlur, Description: i18n.SettingsWindowBlurDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "window:opacity", Section: "appearance",
+		Label: i18n.SettingsWindowOpacity, Description: i18n.SettingsWindowOpacityDesc,
+		Kind: settingKindNumber, Default: "0.8", IsNumber: true, Min: 0, Max: 1,
+	},
+	{
+		Key: "window:bgcolor", Section: "appearance",
+		Label: i18n.SettingsWindowBgColor, Description: i18n.SettingsWindowBgColorDesc,
+		Kind: settingKindString, Default: "",
+	},
+	{
+		Key: "term:theme", Section: "appearance",
+		Label: i18n.SettingsTermTheme, Description: i18n.SettingsTermThemeDesc,
+		Kind: settingKindString, Default: "default-dark",
+	},
+	{
+		Key: "term:transparency", Section: "appearance",
+		Label: i18n.SettingsTermTransparency, Description: i18n.SettingsTermTransparencyDesc,
+		Kind: settingKindNumber, Default: "0.5", IsNumber: true, Min: 0, Max: 1,
+	},
+	{
+		Key: "term:localshellopts", Section: "terminal",
+		Label: i18n.SettingsShellOpts, Description: i18n.SettingsShellOptsDesc,
+		Kind: settingKindList, Default: "",
+	},
+	{
+		Key: "term:gitbashpath", Section: "terminal",
+		Label: i18n.SettingsGitBashPath, Description: i18n.SettingsGitBashPathDesc,
+		Kind: settingKindString, Default: "",
+	},
+	{
+		Key: "term:osc52", Section: "terminal",
+		Label: i18n.SettingsTermOsc52, Description: i18n.SettingsTermOsc52Desc,
+		Kind: settingKindString, Default: "always",
+		Options: []settingOptionSpec{
+			{Value: "focus", Label: i18n.SettingsOsc52Focus},
+			{Value: "always", Label: i18n.SettingsOsc52Always},
+		},
+	},
+	{
+		Key: "term:disablewebgl", Section: "terminal",
+		Label: i18n.SettingsTermDisableWebGl, Description: i18n.SettingsTermDisableWebGlDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: "term:showsplitbuttons", Section: "terminal",
+		Label: i18n.SettingsTermSplitButtons, Description: i18n.SettingsTermSplitButtonsDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "app:globalhotkey", Section: "keyboard",
+		Label: i18n.SettingsGlobalHotkey, Description: i18n.SettingsGlobalHotkeyDesc,
+		Kind: settingKindString, Default: "",
+	},
+	{
+		Key: "app:disablectrlshiftarrows", Section: "keyboard",
+		Label: i18n.SettingsDisableCtrlShiftArrows, Description: i18n.SettingsDisableCtrlShiftArrowsDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "app:disablectrlshiftdisplay", Section: "keyboard",
+		Label: i18n.SettingsDisableCtrlShiftDisplay, Description: i18n.SettingsDisableCtrlShiftDisplayDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "term:macoptionismeta", Section: "keyboard",
+		Label: i18n.SettingsMacOptionIsMeta, Description: i18n.SettingsMacOptionIsMetaDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "term:allowbracketedpaste", Section: "keyboard",
+		Label: i18n.SettingsAllowBracketedPaste, Description: i18n.SettingsAllowBracketedPasteDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: "plugins:enabled", Section: "extensions",
+		Label: i18n.SettingsPluginsEnabled, Description: i18n.SettingsPluginsEnabledDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: "plugins:updatecheck", Section: "extensions",
+		Label: i18n.SettingsPluginsUpdateCheck, Description: i18n.SettingsPluginsUpdateCheckDesc,
+		Kind: settingKindBool, Default: "true",
+		DisabledByKey: "plugins:enabled", DisabledByValue: "true",
+	},
+	{
+		Key: "plugins:disabled", Section: "extensions",
+		Label: i18n.SettingsPluginsDisabled, Description: i18n.SettingsPluginsDisabledDesc,
+		Kind: settingKindList, Default: "",
+		DisabledByKey: "plugins:enabled", DisabledByValue: "true",
+	},
+	{
+		Key: "plugins:grants", Section: "extensions",
+		Label: i18n.SettingsPluginsGrants, Description: i18n.SettingsPluginsGrantsDesc,
+		Kind: settingKindList, Default: "",
+		DisabledByKey: "plugins:enabled", DisabledByValue: "true",
+	},
+	{
+		Key: "tsp:native", Section: "tsp",
+		Label: i18n.SettingsTspNative, Description: i18n.SettingsTspNativeDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: "tsp:foldwork", Section: "tsp",
+		Label: i18n.SettingsTspFoldWork, Description: i18n.SettingsTspFoldWorkDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: "tsp:foldfinished", Section: "tsp",
+		Label: i18n.SettingsTspFoldFinished, Description: i18n.SettingsTspFoldFinishedDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "tsp:foldthinking", Section: "tsp",
+		Label: i18n.SettingsTspFoldThinking, Description: i18n.SettingsTspFoldThinkingDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "tsp:wrap", Section: "tsp",
+		Label: i18n.SettingsTspWrap, Description: i18n.SettingsTspWrapDesc,
+		Kind: settingKindString, Default: "word",
+		Options: []settingOptionSpec{
+			{Value: "word", Label: i18n.SettingsWrapWord},
+			{Value: "char", Label: i18n.SettingsWrapChar},
+			{Value: "none", Label: i18n.SettingsWrapNone},
+		},
+	},
+	{
+		Key: "tsp:chatstyle", Section: "tsp",
+		Label: i18n.SettingsTspChatStyle, Description: i18n.SettingsTspChatStyleDesc,
+		Kind: settingKindString, Default: "reader",
+		Options: []settingOptionSpec{
+			{Value: "reader", Label: i18n.SettingsChatReader},
+			{Value: "spine", Label: i18n.SettingsChatSpine},
+			{Value: "console", Label: i18n.SettingsChatConsole},
+		},
+	},
+	{
+		Key: "tsp:diffstyle", Section: "tsp",
+		Label: i18n.SettingsTspDiffStyle, Description: i18n.SettingsTspDiffStyleDesc,
+		Kind: settingKindString, Default: "inline",
+		Options: []settingOptionSpec{
+			{Value: "inline", Label: i18n.SettingsDiffInline},
+			{Value: "split", Label: i18n.SettingsDiffSplit},
+		},
+	},
+	{
+		Key: "tsp:thoughtlines", Section: "tsp",
+		Label: i18n.SettingsTspThoughtLines, Description: i18n.SettingsTspThoughtLinesDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: "tsp:contextbar", Section: "tsp",
+		Label: i18n.SettingsTspContextBar, Description: i18n.SettingsTspContextBarDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: "window:disablehardwareacceleration", Section: "advanced",
+		Label: i18n.SettingsHardwareAcceleration, Description: i18n.SettingsHardwareAccelerationDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "window:maxtabcachesize", Section: "advanced",
+		Label: i18n.SettingsMaxTabCacheSize, Description: i18n.SettingsMaxTabCacheSizeDesc,
+		Kind: settingKindNumber, Default: "10", IsNumber: true, Min: 0, Max: 100,
+	},
+	{
+		Key: "window:tilegapsize", Section: "advanced",
+		Label: i18n.SettingsTileGapSize, Description: i18n.SettingsTileGapSizeDesc,
+		Kind: settingKindNumber, Default: "3", IsNumber: true, Min: 0, Max: 32,
+	},
+	{
+		Key: "window:magnifiedblockopacity", Section: "advanced",
+		Label: i18n.SettingsMagnifiedOpacity, Description: i18n.SettingsMagnifiedOpacityDesc,
+		Kind: settingKindNumber, Default: "0.6", IsNumber: true, Min: 0, Max: 1,
+	},
+	{
+		Key: "window:magnifiedblocksize", Section: "advanced",
+		Label: i18n.SettingsMagnifiedSize, Description: i18n.SettingsMagnifiedSizeDesc,
+		Kind: settingKindNumber, Default: "0.95", IsNumber: true, Min: 0.5, Max: 1,
+	},
+	{
+		Key: "window:magnifiedblockblurprimarypx", Section: "advanced",
+		Label: i18n.SettingsMagnifiedBlurPrimary, Description: i18n.SettingsMagnifiedBlurPrimaryDesc,
+		Kind: settingKindNumber, Default: "10", IsNumber: true, Min: 0, Max: 100,
+	},
+	{
+		Key: "window:magnifiedblockblursecondarypx", Section: "advanced",
+		Label: i18n.SettingsMagnifiedBlurSecondary, Description: i18n.SettingsMagnifiedBlurSecondaryDesc,
+		Kind: settingKindNumber, Default: "2", IsNumber: true, Min: 0, Max: 100,
+	},
+	{
+		Key: "window:fullscreenonlaunch", Section: "advanced",
+		Label: i18n.SettingsFullscreenOnLaunch, Description: i18n.SettingsFullscreenOnLaunchDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "window:showmenubar", Section: "advanced",
+		Label: i18n.SettingsShowMenuBar, Description: i18n.SettingsShowMenuBarDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "window:nativetitlebar", Section: "advanced",
+		Label: i18n.SettingsNativeTitleBar, Description: i18n.SettingsNativeTitleBarDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: "window:confirmclose", Section: "advanced",
+		Label: i18n.SettingsConfirmWindowClose, Description: i18n.SettingsConfirmWindowCloseDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: "window:savelastwindow", Section: "advanced",
+		Label: i18n.SettingsSaveLastWindow, Description: i18n.SettingsSaveLastWindowDesc,
+		Kind: settingKindBool, Default: "true",
+	},
+	{
+		Key: "debug:webglstatus", Section: "advanced",
+		Label: i18n.SettingsDebugWebGl, Description: i18n.SettingsDebugWebGlDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "autoupdate:enabled", Section: "advanced",
+		Label: i18n.SettingsAutoUpdate, Description: i18n.SettingsAutoUpdateDesc,
+		Kind: settingKindBool, Default: "false",
+	},
+	{
+		Key: "autoupdate:channel", Section: "advanced",
+		Label: i18n.SettingsAutoUpdateChannel, Description: i18n.SettingsAutoUpdateChannelDesc,
+		Kind: settingKindString, Default: "latest",
+	},
+	{
+		Key: "telemetry:enabled", Section: "advanced",
+		Label: i18n.SettingsTelemetry, Description: i18n.SettingsTelemetryDesc,
+		Kind: settingKindBool, Default: "false",
+	},
 }
 
 var settingsSpecByKey = func() map[string]settingSpec {
@@ -254,6 +574,19 @@ var settingsSpecByKey = func() map[string]settingSpec {
 	return out
 }()
 
+// settingDisabled reports whether a dependent control is gated off by
+// another setting's current display value.
+func settingDisabled(st *settingsState, spec settingSpec) bool {
+	if st == nil || spec.DisabledByKey == "" {
+		return false
+	}
+	parent, ok := settingsSpecByKey[spec.DisabledByKey]
+	if !ok {
+		return false
+	}
+	return st.currentValue(parent) != spec.DisabledByValue
+}
+
 type settingsNavItem struct {
 	ID      string
 	Label   i18n.Key
@@ -263,9 +596,14 @@ type settingsNavItem struct {
 var (
 	settingsTerminalNav = []settingsNavItem{
 		{ID: "terminal-general", Label: i18n.SettingsNavTerminalGeneral, Section: "general"},
+		{ID: "terminal-appearance", Label: i18n.SettingsNavAppearance, Section: "appearance"},
 		{ID: "terminal-terminal", Label: i18n.SettingsNavTerminalTerminal, Section: "terminal"},
 		{ID: "terminal-notifications", Label: i18n.SettingsNavNotifications, Section: "notifications"},
+		{ID: "terminal-keyboard", Label: i18n.SettingsNavKeyboard, Section: "keyboard"},
+		{ID: "terminal-extensions", Label: i18n.SettingsNavExtensions, Section: "extensions"},
+		{ID: "terminal-tsp", Label: i18n.SettingsNavTsp, Section: "tsp"},
 		{ID: "terminal-browser", Label: i18n.SettingsNavTerminalBrowser, Section: "browser"},
+		{ID: "terminal-advanced", Label: i18n.SettingsNavAdvanced, Section: "advanced"},
 	}
 	settingsZetaNav = []settingsNavItem{
 		{ID: "zeta-agent", Label: i18n.SettingsNavZetaAgent, Section: "agent"},
@@ -468,7 +806,47 @@ func boolSettingString(raw any, fallback bool) bool {
 	return fallback
 }
 
+func settingListString(raw any) (string, bool) {
+	switch val := raw.(type) {
+	case []string:
+		return strings.Join(val, ", "), true
+	case []any:
+		parts := make([]string, 0, len(val))
+		for _, item := range val {
+			text, ok := scalarSettingString(item)
+			if !ok {
+				return "", false
+			}
+			if strings.TrimSpace(text) != "" {
+				parts = append(parts, text)
+			}
+		}
+		return strings.Join(parts, ", "), true
+	default:
+		return scalarSettingString(raw)
+	}
+}
+
+func splitSettingList(text string) []string {
+	parts := strings.Split(text, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
 func (st *settingsState) displayValue(spec settingSpec, raw any, exists bool) string {
+	if spec.Kind == settingKindList {
+		if exists {
+			if text, ok := settingListString(raw); ok {
+				return text
+			}
+		}
+		return spec.Default
+	}
 	if spec.Kind == settingKindBool {
 		stored := boolSettingString(raw, strings.EqualFold(spec.Default, "true"))
 		if !exists {
@@ -610,6 +988,8 @@ func (a *App) saveSettings(st *settingsState) {
 				return
 			}
 			updates[spec.Key] = parsed
+		case settingKindList:
+			updates[spec.Key] = splitSettingList(current)
 		default:
 			updates[spec.Key] = current
 		}
@@ -961,7 +1341,7 @@ func (a *App) renderSettingsNav(st *settingsState) {
 func (a *App) renderSettingsNavItem(st *settingsState, item settingsNavItem) {
 	active := st.section.Get() == item.ID
 	rowStyle := s.Of(
-		s.Width(s.Fill), s.Height(theme.ControlLG), s.Padding(0, theme.SpaceMD),
+		s.Width(s.Fill), s.Height(theme.ControlMD), s.Padding(0, theme.SpaceMD),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
 		s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer),
 		s.FontSize(theme.FontSM), s.TextColor(s.Palette.TextMuted),
@@ -969,7 +1349,7 @@ func (a *App) renderSettingsNavItem(st *settingsState, item settingsNavItem) {
 	)
 	if active {
 		rowStyle = s.Of(
-			s.Width(s.Fill), s.Height(theme.ControlLG), s.Padding(0, theme.SpaceMD),
+			s.Width(s.Fill), s.Height(theme.ControlMD), s.Padding(0, theme.SpaceMD),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
 			s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer),
 			s.FontSize(theme.FontSM), s.FontWeight(s.Semibold),
@@ -1045,8 +1425,19 @@ func (a *App) renderSettingsSection(st *settingsState, item settingsNavItem) {
 	if strings.HasPrefix(item.ID, "terminal-") {
 		groupLabel = a.t(i18n.SettingsNavTerminal)
 		subtitle = a.t(i18n.SettingsTerminalSectionDesc)
-		if item.Section == "notifications" {
+		switch item.Section {
+		case "notifications":
 			subtitle = a.t(i18n.SettingsNotificationsSectionDesc)
+		case "appearance":
+			subtitle = a.t(i18n.SettingsAppearanceSectionDesc)
+		case "keyboard":
+			subtitle = a.t(i18n.SettingsKeyboardSectionDesc)
+		case "extensions":
+			subtitle = a.t(i18n.SettingsExtensionsSectionDesc)
+		case "tsp":
+			subtitle = a.t(i18n.SettingsTspSectionDesc)
+		case "advanced":
+			subtitle = a.t(i18n.SettingsAdvancedSectionDesc)
 		}
 	} else if item.Section == "versions" || item.Section == "agents" {
 		groupLabel = a.t(i18n.SettingsNavManage)
@@ -1087,6 +1478,8 @@ func (a *App) renderSettingsSection(st *settingsState, item settingsNavItem) {
 			a.renderBrowserEngineCard()
 		case "notifications":
 			a.renderNotificationSettingsIntro(st)
+		case "extensions":
+			a.renderExtensionsHostNote()
 		}
 		for _, spec := range settingsKnownSpecs {
 			if spec.Section != item.Section {
@@ -1105,7 +1498,7 @@ func (a *App) renderSettingsSearchResults(st *settingsState, query string) {
 	).Children(func() {
 		matched := 0
 		for _, spec := range settingsKnownSpecs {
-			haystack := strings.ToLower(a.t(spec.Label) + " " + a.t(spec.Description))
+			haystack := strings.ToLower(spec.Key + " " + a.t(spec.Label) + " " + a.t(spec.Description))
 			if !strings.Contains(haystack, query) {
 				continue
 			}
@@ -1142,15 +1535,29 @@ func (a *App) renderSettingsField(st *settingsState, spec settingSpec) {
 				if spec.Description != "" {
 					ui.Text(a.t(spec.Description)).Style(s.FontSize(theme.FontXS), muted, s.Wrap(true))
 				}
+				ui.Dynamic(func() {
+					if !settingDisabled(st, spec) {
+						return
+					}
+					parent, ok := settingsSpecByKey[spec.DisabledByKey]
+					if !ok {
+						return
+					}
+					ui.Text(a.tf(i18n.SettingsFieldRequires, a.t(parent.Label))).Style(
+						s.FontSize(theme.FontXS), s.TextColor(s.Palette.Warning), s.Wrap(true),
+					)
+				})
 			})
 			ui.Column().Style(s.MinWidth(s.Px(220)), s.Align(s.End)).Children(func() {
 				switch spec.Kind {
 				case settingKindBool:
 					sig := st.bools[spec.Key]
-					ui.Checkbox(sig, "").Label(label).OnChange(func() {
+					ui.Checkbox(sig, "").Label(label).Disabled(func() bool {
+						return settingDisabled(st, spec)
+					}).OnChange(func() {
 						st.updateDirty()
 					})
-				case settingKindNumber, settingKindString:
+				case settingKindNumber, settingKindString, settingKindList:
 					if len(spec.Options) > 0 {
 						options := make([]string, 0, len(spec.Options))
 						labels := make([]string, 0, len(spec.Options))
@@ -1160,7 +1567,9 @@ func (a *App) renderSettingsField(st *settingsState, spec settingSpec) {
 						}
 						sig := st.values[spec.Key]
 						idx := ui.NewSignal(optionIndex(options, sig.Peek()))
-						ui.Segmented(idx, labels...).Label(label).OnChange(func() {
+						ui.Segmented(idx, labels...).Label(label).Disabled(func() bool {
+							return settingDisabled(st, spec)
+						}).OnChange(func() {
 							i := idx.Peek()
 							if i >= 0 && i < len(options) {
 								sig.Set(options[i])
@@ -1194,6 +1603,7 @@ func (a *App) renderSettingsField(st *settingsState, spec settingSpec) {
 						}
 						input.Label(label).
 							Style(s.Width(s.Px(240)), s.FontSize(theme.FontSM)).
+							Disabled(func() bool { return settingDisabled(st, spec) }).
 							OnChange(func() { st.updateDirty() })
 					}
 				}
@@ -1327,6 +1737,19 @@ func (a *App) renderBrowserEngineCard() {
 		})
 		ui.Text(engine).Style(s.FontSize(theme.FontSM))
 		ui.Text(a.t(i18n.SettingsBrowserEngineDesc)).Style(s.FontSize(theme.FontXS), muted, s.Wrap(true))
+	})
+}
+
+func (a *App) renderExtensionsHostNote() {
+	ui.Column().Style(
+		s.Width(s.Fill), s.Padding(theme.SpaceMD, theme.SpaceLG),
+		s.Radius(theme.RadiusLG), s.Background(theme.CardBg),
+		s.BorderWidth(theme.Hairline), s.BorderColor(theme.BorderSubtle),
+		s.Gap(theme.SpaceXS),
+	).Children(func() {
+		ui.Text(a.t(i18n.SettingsExtensionsHostNote)).Style(
+			s.FontSize(theme.FontXS), muted, s.Wrap(true),
+		)
 	})
 }
 

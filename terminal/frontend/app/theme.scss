@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 :root {
+    color-scheme: dark;
     /* Shared numeric scale — document/agents/surface/design-tokens.md.
        Terminal palette below remains surface-specific. */
     --r-4: 6px;
@@ -30,13 +31,13 @@
     --fs-18: 18px;
     --fs-22: 22px;
 
-    --main-text-color: #f7f7f7;
+    --main-text-color: #ededed;
     --title-font-size: var(--fs-18);
     --window-opacity: 1;
-    --secondary-text-color: rgb(195, 200, 194);
-    --grey-text-color: #666;
-    --main-bg-color: #0e1417;
-    --border-color: rgba(255, 255, 255, 0.16);
+    --secondary-text-color: #a1a1a1;
+    --grey-text-color: #8a8a92;
+    --main-bg-color: #0f0f12;
+    --border-color: rgba(255, 255, 255, 0.07);
     --base-font: normal var(--fs-14) / normal "Inter", sans-serif;
     // Monospace stack for terminal chrome, code blocks, and TSP text. Zeta
     // bundles no font files: each family is a system-font lookup with the next
@@ -49,38 +50,57 @@
         "Source Han Mono SC", "Source Han Mono TC", "Source Han Mono J", "Source Han Mono K", "Cascadia Mono",
         "Cascadia Code", "JetBrains Mono", "Hack", ui-monospace, "SFMono-Regular", Menlo, Consolas, "DejaVu Sans Mono",
         "Liberation Mono", monospace;
-    --accent-color: #2ac9c1;
-    --panel-bg-color: rgba(31, 33, 31, 0.5);
-    --highlight-bg-color: rgba(255, 255, 255, 0.2);
+    // Semantic accent roles shared with zeta-pages and MyGo native (Tern Geist):
+    // mark for rings/icons, ink for text on tinted fills, fill under white text.
+    --accent-mark: #5a8cff;
+    --accent-ink: #9dbcff;
+    --accent-fill: #2a5fe0;
+    --accent-fill-hover: #3f6fe5;
+    --accent-fill-press: #557fe9;
+    --accent-tint: rgba(90, 140, 255, 0.12);
+    --accent-tint-strong: rgba(90, 140, 255, 0.2);
+    --accent-border: rgba(90, 140, 255, 0.32);
+    --accent-ring: rgba(90, 140, 255, 0.55);
+    --accent-color: var(--accent-mark);
+    --panel-bg-color: rgba(23, 23, 26, 0.72);
+    --highlight-bg-color: rgba(255, 255, 255, 0.1);
     --markdown-font-family:
         -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji",
         "Segoe UI Emoji";
     --markdown-font-size: var(--fs-14);
     --markdown-fixed-font-size: var(--fs-12);
-    --error-color: #f36f5d;
-    --warning-color: rgb(224, 185, 86);
-    --success-color: #2ac9c1;
-    --hover-bg-color: rgba(255, 255, 255, 0.1);
-    --block-bg-color: rgba(0, 0, 0, 0.5);
-    --block-bg-solid-color: rgb(0, 0, 0);
+    --error-color: #ff7b7f;
+    --warning-color: #f5a524;
+    --success-color: #3ecf8e;
+    --hover-bg-color: rgba(255, 255, 255, 0.06);
+    --block-bg-color: rgba(15, 15, 18, 0.72);
+    --block-bg-solid-color: #0f0f12;
     --block-border-radius: var(--r-6);
+    // Elevation: layered contact shadow plus a lit top rim, never flat "none".
+    --rim: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.025) 140px, rgba(255, 255, 255, 0.03));
+    --card-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 1px 2px rgba(0, 0, 0, 0.5);
+    --lift-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.5), 0 6px 16px -4px rgba(0, 0, 0, 0.55);
+    --shadow-menu: 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.35), 0 3px 8px rgba(0, 0, 0, 0.3),
+        0 8px 21px -7px rgba(0, 0, 0, 0.55);
+    --shadow-modal: 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 1px 3px rgba(0, 0, 0, 0.4), 0 4px 10px rgba(0, 0, 0, 0.35),
+        0 10px 24px -8px rgba(0, 0, 0, 0.6);
 
-    --keybinding-color: #e0e0e0;
-    --keybinding-bg-color: #333;
-    --keybinding-border-color: #444;
+    --keybinding-color: #ededed;
+    --keybinding-bg-color: #1d1d20;
+    --keybinding-border-color: #2e2e33;
 
     /* scrollbar colors */
     --scrollbar-background-color: transparent;
-    --scrollbar-thumb-color: rgba(255, 255, 255, 0.15);
-    --scrollbar-thumb-hover-color: rgba(255, 255, 255, 0.5);
-    --scrollbar-thumb-active-color: rgba(255, 255, 255, 0.6);
+    --scrollbar-thumb-color: rgba(255, 255, 255, 0.16);
+    --scrollbar-thumb-hover-color: rgba(255, 255, 255, 0.3);
+    --scrollbar-thumb-active-color: rgba(255, 255, 255, 0.4);
 
     --header-font: 700 var(--fs-11) / normal "Inter", sans-serif;
     --header-icon-size: 14px;
     --header-icon-width: 16px;
     --header-height: 30px;
 
-    --tab-green: #2ac9c1;
+    --tab-green: #3ecf8e;
 
     /* z-index values */
     --zindex-header-hover: 100;
@@ -116,22 +136,23 @@
     // xterm-decoration-top: 2
 
     // modal colors
-    --modal-bg-color: #232323;
-    --modal-header-bottom-border-color: rgba(241, 246, 243, 0.15);
+    --modal-bg-color: #232326;
+    --modal-header-bottom-border-color: rgba(255, 255, 255, 0.09);
     --modal-border-color: rgba(255, 255, 255, 0.12); /* toggle colors */
     --modal-border-radius: var(--r-4);
     --toggle-bg-color: var(--border-color);
-    --modal-shadow-color: rgba(0, 0, 0, 0.8);
-    --modal-box-shadow: box-shadow: 0px 8px 24px 0px var(--modal-shadow-color);
+    --modal-shadow-color: rgba(0, 0, 0, 0.6);
+    --modal-box-shadow: 0 0 0 0.5px var(--modal-shadow-color), 0 1px 3px rgba(0, 0, 0, 0.4), 0 4px 10px rgba(0, 0, 0, 0.35),
+        0 10px 24px -8px rgba(0, 0, 0, 0.6);
 
     --toggle-thumb-color: var(--main-text-color);
     --toggle-checked-bg-color: var(--accent-color);
 
     // link color
-    --link-color: #2ac9c1;
+    --link-color: var(--accent-color);
 
     // form colors
-    --form-element-border-color: rgba(241, 246, 243, 0.15);
+    --form-element-border-color: rgba(255, 255, 255, 0.12);
     --form-element-bg-color: var(--main-bg-color);
     --form-element-text-color: var(--main-text-color);
     --form-element-primary-text-color: var(--main-text-color);
@@ -139,60 +160,260 @@
     --form-element-secondary-color: rgba(255, 255, 255, 0.2);
     --form-element-error-color: var(--error-color);
 
-    --conn-icon-color: #53b4ea;
-    --conn-icon-color-1: #53b4ea;
-    --conn-icon-color-2: #aa67ff;
-    --conn-icon-color-3: #fda7fd;
-    --conn-icon-color-4: #ef476f;
-    --conn-icon-color-5: #497bf8;
-    --conn-icon-color-6: #ffa24e;
-    --conn-icon-color-7: #dbde52;
-    --conn-icon-color-8: #2ac9c1;
-    --conn-status-overlay-bg-color: rgba(230, 186, 30, 0.2);
+    --conn-icon-color: #5a8cff;
+    --conn-icon-color-1: #5a8cff;
+    --conn-icon-color-2: #b98cff;
+    --conn-icon-color-3: #f472b6;
+    --conn-icon-color-4: #ff6166;
+    --conn-icon-color-5: #4a9eff;
+    --conn-icon-color-6: #f5a524;
+    --conn-icon-color-7: #d9d04f;
+    --conn-icon-color-8: var(--accent-mark);
+    --conn-status-overlay-bg-color: rgba(245, 165, 36, 0.2);
 
-    --sysinfo-cpu-color: #2ac9c1;
-    --sysinfo-mem-color: #53b4ea;
+    --sysinfo-cpu-color: var(--accent-mark);
+    --sysinfo-mem-color: #35c7e6;
 
     --bulb-color: rgb(255, 221, 51);
 
     // term colors (16 + 6) form the base terminal theme
     // for consistency these colors should be used by plugins/applications
-    --term-black: #000000;
-    --term-red: #cc0000;
-    --term-green: #4e9a06;
-    --term-yellow: #c4a000;
-    --term-blue: #3465a4;
-    --term-magenta: #bc3fbc;
-    --term-cyan: #06989a;
-    --term-white: #d0d0d0;
-    --term-bright-black: #555753;
-    --term-bright-red: #ef2929;
-    --term-bright-green: #58c142;
-    --term-bright-yellow: #fce94f;
-    --term-bright-blue: #32afff;
-    --term-bright-magenta: #ad7fa8;
-    --term-bright-cyan: #34e2e2;
-    --term-bright-white: #e7e7e7;
+    // Tern dark ANSI palette, matching default-dark in termthemes.json.
+    --term-black: #50525a;
+    --term-red: #ff6166;
+    --term-green: #3ecf8e;
+    --term-yellow: #f5b13d;
+    --term-blue: #5b8dff;
+    --term-magenta: #b98cff;
+    --term-cyan: #35c7e6;
+    --term-white: #c9cad0;
+    --term-bright-black: #7a7c85;
+    --term-bright-red: #ff8a8e;
+    --term-bright-green: #6fe3b0;
+    --term-bright-yellow: #ffd27a;
+    --term-bright-blue: #8fb6ff;
+    --term-bright-magenta: #d2b3ff;
+    --term-bright-cyan: #7fdcf0;
+    --term-bright-white: #f7f7f8;
 
-    --term-gray: #8b918a; // not an official terminal color
-    --term-cmdtext: #ffffff;
-    --term-foreground: #d3d7cf;
-    --term-background: #000000;
-    --term-selection-background: #ffffff60;
-    --term-cursor-accent: #000000;
+    --term-gray: #8a8a92; // not an official terminal color
+    --term-cmdtext: #ededed;
+    --term-foreground: #ededed;
+    --term-background: #0f0f12;
+    --term-selection-background: rgba(90, 140, 255, 0.28);
+    --term-cursor-accent: #0f0f12;
 
     // button colors
-    --button-text-color: #000000;
-    --button-green-bg: var(--accent-color);
-    --button-green-border-color: #54d9d1;
+    --button-text-color: #ffffff;
+    --button-green-bg: var(--accent-fill);
+    --button-green-border-color: var(--accent-fill-hover);
     --button-grey-bg: rgba(255, 255, 255, 0.04);
     --button-grey-hover-bg: rgba(255, 255, 255, 0.09);
     --button-grey-border-color: rgba(255, 255, 255, 0.1);
     --button-grey-outlined-color: rgba(255, 255, 255, 0.6);
-    --button-red-bg: #cc0000;
-    --button-red-hover-bg: #f93939;
-    --button-red-border-color: #fc3131;
-    --button-red-outlined-color: #ff3c3c;
-    --button-yellow-bg: #c4a000;
-    --button-yellow-hover-bg: #fce94f;
+    --button-red-bg: #bf3038;
+    --button-red-hover-bg: #d43a43;
+    --button-red-border-color: #e04a52;
+    --button-red-outlined-color: #ff7b7f;
+    --button-yellow-bg: #9a5a00;
+    --button-yellow-hover-bg: #b86d00;
+}
+
+/* ============================================================
+   Window glass (window:glass: off | subtle | regular)
+   ------------------------------------------------------------
+   Default OFF: every surface is solid with no backdrop-filter.
+   AppSettingsUpdater writes html[data-glass]. Only floating chrome
+   (tab bar, workspace spacer, menus, popovers, modals, pickers,
+   find bar, small pills) and transient blur overlays (magnified/
+   ephemeral blocks, conn overlays, code actions, directory header,
+   tile drag/resize) consume these tokens; terminal grid, TSP
+   content, the active composer and ambient fields never do.
+   ============================================================ */
+@mixin glass-solid {
+    --glass-tabbar-bg: var(--main-bg-color);
+    --glass-tabbar-filter: none;
+    --glass-workspace-bg: var(--main-bg-color);
+    --glass-workspace-filter: none;
+    --glass-block-backdrop-bg: var(--block-bg-solid-color);
+    --glass-block-backdrop-filter: none;
+    --glass-block-drag-filter: none;
+    --glass-overlay-bg: color-mix(in srgb, var(--main-bg-color) 86%, var(--warning-color));
+    --glass-overlay-filter: none;
+    --glass-chip-bg: var(--modal-bg-color);
+    --glass-chip-filter: none;
+    --glass-menu-bg: var(--modal-bg-color);
+    --glass-menu-filter: none;
+    --glass-popover-bg: var(--modal-bg-color);
+    --glass-popover-filter: none;
+    --glass-modal-bg: var(--modal-bg-color);
+    --glass-modal-filter: none;
+    --glass-find-bg: var(--modal-bg-color);
+    --glass-find-filter: none;
+    --glass-pill-bg: rgb(from var(--main-text-color) r g b / 0.1);
+    --glass-pill-filter: none;
+    --glass-scrim-bg: rgba(21, 23, 21, 0.7);
+    --glass-scrim-filter: none;
+    --glass-dirhead-bg: var(--main-bg-color);
+    --glass-dirhead-filter: none;
+}
+
+:root {
+    @include glass-solid;
+}
+
+.glass-chip {
+    background: var(--glass-chip-bg);
+    backdrop-filter: var(--glass-chip-filter);
+}
+
+/* subtle: light frost, lower opacity cost */
+:root[data-glass="subtle"] {
+    --glass-tabbar-bg: rgb(from var(--main-bg-color) r g b / 0.78);
+    --glass-tabbar-filter: blur(14px) saturate(130%);
+    --glass-workspace-bg: rgb(from var(--main-bg-color) r g b / 0.78);
+    --glass-workspace-filter: blur(14px) saturate(130%);
+    --glass-block-backdrop-bg: rgb(from var(--block-bg-solid-color) r g b / 0.72);
+    --glass-block-backdrop-filter: blur(8px) saturate(120%);
+    --glass-block-drag-filter: blur(6px);
+    --glass-overlay-bg: color-mix(in srgb, rgb(from var(--main-bg-color) r g b / 0.78) 82%, var(--conn-status-overlay-bg-color));
+    --glass-overlay-filter: blur(10px) saturate(130%);
+    --glass-chip-bg: rgb(from var(--modal-bg-color) r g b / 0.78);
+    --glass-chip-filter: blur(6px);
+    --glass-menu-bg: rgb(from var(--modal-bg-color) r g b / 0.82);
+    --glass-menu-filter: blur(16px) saturate(140%);
+    --glass-popover-bg: rgb(from var(--modal-bg-color) r g b / 0.82);
+    --glass-popover-filter: blur(16px) saturate(140%);
+    --glass-modal-bg: rgb(from var(--modal-bg-color) r g b / 0.82);
+    --glass-modal-filter: blur(18px) saturate(140%);
+    --glass-find-bg: rgb(from var(--modal-bg-color) r g b / 0.82);
+    --glass-find-filter: blur(16px) saturate(140%);
+    --glass-pill-bg: rgb(from var(--main-text-color) r g b / 0.14);
+    --glass-pill-filter: blur(8px) saturate(130%);
+    --glass-scrim-bg: rgba(0, 0, 0, 0.5);
+    --glass-scrim-filter: blur(3px);
+    --glass-dirhead-bg: rgb(from var(--main-bg-color) r g b / 0.78);
+    --glass-dirhead-filter: blur(8px);
+}
+
+/* regular: fuller frost for floating menus, pickers, modals and bars */
+:root[data-glass="regular"] {
+    --glass-tabbar-bg: rgb(from var(--main-bg-color) r g b / 0.62);
+    --glass-tabbar-filter: blur(20px) saturate(150%);
+    --glass-workspace-bg: rgb(from var(--main-bg-color) r g b / 0.62);
+    --glass-workspace-filter: blur(20px) saturate(150%);
+    --glass-block-backdrop-bg: rgb(from var(--block-bg-solid-color) r g b / 0.58);
+    --glass-block-backdrop-filter: blur(12px) saturate(130%);
+    --glass-block-drag-filter: blur(8px);
+    --glass-overlay-bg: color-mix(in srgb, rgb(from var(--main-bg-color) r g b / 0.62) 82%, var(--conn-status-overlay-bg-color));
+    --glass-overlay-filter: blur(14px) saturate(140%);
+    --glass-chip-bg: rgb(from var(--modal-bg-color) r g b / 0.68);
+    --glass-chip-filter: blur(8px);
+    --glass-menu-bg: rgb(from var(--modal-bg-color) r g b / 0.68);
+    --glass-menu-filter: blur(24px) saturate(160%);
+    --glass-popover-bg: rgb(from var(--modal-bg-color) r g b / 0.68);
+    --glass-popover-filter: blur(24px) saturate(160%);
+    --glass-modal-bg: rgb(from var(--modal-bg-color) r g b / 0.68);
+    --glass-modal-filter: blur(28px) saturate(160%);
+    --glass-find-bg: rgb(from var(--modal-bg-color) r g b / 0.68);
+    --glass-find-filter: blur(24px) saturate(160%);
+    --glass-pill-bg: rgb(from var(--main-text-color) r g b / 0.16);
+    --glass-pill-filter: blur(10px) saturate(140%);
+    --glass-scrim-bg: rgba(0, 0, 0, 0.55);
+    --glass-scrim-filter: blur(6px);
+    --glass-dirhead-bg: rgb(from var(--main-bg-color) r g b / 0.62);
+    --glass-dirhead-filter: blur(10px);
+}
+
+/* Accessibility and performance fallbacks: glass turns solid, never blurred. */
+@media (prefers-reduced-transparency: reduce) {
+    :root[data-glass] {
+        @include glass-solid;
+    }
+}
+@media (prefers-contrast: more) {
+    :root[data-glass] {
+        @include glass-solid;
+        --border-color: rgba(255, 255, 255, 0.28);
+        --modal-border-color: rgba(255, 255, 255, 0.35);
+    }
+}
+@media (forced-colors: active) {
+    :root[data-glass] {
+        @include glass-solid;
+        --border-color: CanvasText;
+        --modal-border-color: CanvasText;
+    }
+}
+:root[data-perf-tier~="L1"],
+:root[data-perf-tier~="L2"],
+:root[data-perf-tier~="L3"] {
+    @include glass-solid;
+}
+
+/* ============================================================
+   Window theme (window:theme: system | light | dark)
+   Default system; AppSettingsUpdater writes html[data-theme] and
+   body[data-colorscheme], so terminal defaults and color-scheme
+   follow the same preference.
+   ============================================================ */
+:root[data-theme="light"] {
+    color-scheme: light;
+    --main-text-color: #1b1c20;
+    --secondary-text-color: #55575f;
+    --grey-text-color: #6a6c74;
+    --main-bg-color: #fbfbfa;
+    --border-color: rgba(24, 26, 44, 0.09);
+    --panel-bg-color: rgba(246, 246, 245, 0.78);
+    --highlight-bg-color: rgba(24, 26, 44, 0.08);
+    --hover-bg-color: rgba(24, 26, 44, 0.045);
+    --block-bg-color: rgba(251, 251, 250, 0.72);
+    --block-bg-solid-color: #fbfbfa;
+    --accent-mark: #3d6fff;
+    --accent-ink: #2448c4;
+    --accent-fill: #2f63f0;
+    --accent-fill-hover: #2957d3;
+    --accent-fill-press: #224bc2;
+    --accent-tint: rgba(61, 111, 255, 0.1);
+    --accent-tint-strong: rgba(61, 111, 255, 0.16);
+    --accent-border: rgba(61, 111, 255, 0.3);
+    --accent-ring: rgba(61, 111, 255, 0.55);
+    --accent-color: var(--accent-mark);
+    --error-color: #c4262e;
+    --warning-color: #9a5a00;
+    --success-color: #15784b;
+    --modal-bg-color: #f5f5f4;
+    --modal-header-bottom-border-color: rgba(24, 26, 44, 0.09);
+    --modal-border-color: rgba(24, 26, 44, 0.14);
+    --conn-status-overlay-bg-color: rgba(217, 138, 11, 0.14);
+    --shadow-menu: 0 0 0 0.5px rgba(24, 26, 44, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06), 0 3px 8px rgba(0, 0, 0, 0.06),
+        0 8px 21px -7px rgba(0, 0, 0, 0.12);
+    --shadow-modal: 0 0 0 0.5px rgba(24, 26, 44, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06), 0 4px 10px rgba(0, 0, 0, 0.07),
+        0 10px 24px -8px rgba(0, 0, 0, 0.16);
+    --card-shadow: 0 0 0 1px var(--border-color), 0 1px 2px rgba(0, 0, 0, 0.06);
+    --lift-shadow: 0 0 0 0.5px rgba(24, 26, 44, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06), 0 6px 16px -4px rgba(0, 0, 0, 0.1);
+    --keybinding-color: #1b1c20;
+    --keybinding-bg-color: #f0f0ef;
+    --keybinding-border-color: #d8d8d4;
+    --scrollbar-thumb-color: rgba(24, 26, 44, 0.18);
+    --scrollbar-thumb-hover-color: rgba(24, 26, 44, 0.32);
+    --scrollbar-thumb-active-color: rgba(24, 26, 44, 0.42);
+    --color-background: #fbfbfa;
+    --color-foreground: #1b1c20;
+    --color-white: #1b1c20;
+    --color-primary: #1b1c20;
+    --color-muted-foreground: #55575f;
+    --color-secondary: #55575f;
+    --color-muted: #6a6c74;
+    --color-accent: #3d6fff;
+    --color-accenthover: #2957d3;
+    --color-accent-ink: #2448c4;
+    --color-accent-fill: #2f63f0;
+    --color-panel: rgba(246, 246, 245, 0.78);
+    --color-hover: rgba(24, 26, 44, 0.045);
+    --color-border: rgba(24, 26, 44, 0.09);
+    --color-modalbg: #f5f5f4;
+    --color-error: #c4262e;
+    --color-warning: #9a5a00;
+    --color-success: #15784b;
 }

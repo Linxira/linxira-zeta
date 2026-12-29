@@ -53,13 +53,13 @@ Surface-specific palettes (below) are additive only.
 
 | Token | Role | Light | Dark |
 |---|---|---|---|
-| `--bg` | Page/app canvas | `#fbfbfc` | `#121519` |
-| `--bg-inset` | Inset canvas / input well | `#ffffff` | `#0e1013` |
-| `--surface` | Default panel/card | `#ffffff` | `#1a1b1f` |
-| `--surface-2` | Secondary raised surface | `#f2f2f5` | `#222329` |
-| `--surface-3` | Pressed/strongest surface step | `#e8e8ec` | `#2b2c33` |
-| `--surface-hover` | Hover wash | `rgba(20, 20, 30, 0.045)` | `rgba(235, 235, 245, 0.05)` |
-| `--surface-active` | Pressed/selected wash | `rgba(20, 20, 30, 0.08)` | `rgba(235, 235, 245, 0.09)` |
+| `--bg` | Page/app canvas | `#fbfbfa` | `#0f0f12` |
+| `--bg-inset` | Inset canvas / input well | `#ededeb` | `#070709` |
+| `--surface` | Default panel/card | `#f6f6f5` | `#17171a` |
+| `--surface-2` | Secondary raised surface | `#f0f0ef` | `#1d1d20` |
+| `--surface-3` | Pressed/strongest surface step | `#e8e8e4` | `#26262a` |
+| `--surface-hover` | Hover wash | `rgba(24, 26, 44, 0.045)` | `rgba(255, 255, 255, 0.06)` |
+| `--surface-active` | Pressed/selected wash | `rgba(24, 26, 44, 0.08)` | `rgba(255, 255, 255, 0.1)` |
 | `--overlay` | Translucent layer above content | `rgba(15, 18, 25, 0.45)` | `rgba(0, 0, 0, 0.6)` |
 
 `--overlay` is a scrim in zeta-pages. Stats uses the same name for a frosted
@@ -70,29 +70,40 @@ compositing capability differs. All other surface tokens use the table values.
 
 | Token | Role | Light | Dark |
 |---|---|---|---|
-| `--text` | Primary text | `#1d2129` | `#e7e8eb` |
-| `--text-2` | Secondary text | `#4e5560` | `#a7abb4` |
-| `--text-3` | Tertiary text (alias `--muted`) | `#5c636e` | `#8b909a` |
+| `--text` | Primary text | `#1b1c20` | `#ededed` |
+| `--text-2` | Secondary text | `#55575f` | `#a1a1a1` |
+| `--text-3` | Tertiary text (alias `--muted`) | `#6a6c74` | `#8a8a92` |
 | `--text-faint` | Faintest readable text | `#6d7480` | `#7c828c` |
 | `--text-on-accent` | Text/icon on accent fills | `#ffffff` | `#121316` |
-| `--border` | Default hairline | `rgba(15, 18, 25, 0.09)` | `rgba(255, 255, 255, 0.07)` |
-| `--border-strong` | Strong hairline / divider | `rgba(15, 18, 25, 0.16)` | `rgba(255, 255, 255, 0.12)` |
-| `--accent` | Brand/interactive accent | `#2563eb` | `#60a5fa` |
-| `--accent-hover` | Accent hover | `#1d4ed8` | `#93c5fd` |
-| `--accent-soft` | Tinted accent fill | `rgba(37, 99, 235, 0.1)` | `rgba(96, 165, 250, 0.14)` |
-| `--accent-softer` | Subtler accent fill | `rgba(37, 99, 235, 0.06)` | `rgba(96, 165, 250, 0.08)` |
-| `--accent-border` | Accent outline | `rgba(37, 99, 235, 0.35)` | `rgba(96, 165, 250, 0.4)` |
+| `--border` | Default hairline | `rgba(24, 26, 44, 0.09)` | `rgba(255, 255, 255, 0.07)` |
+| `--border-strong` | Strong hairline / divider | `rgba(24, 26, 44, 0.14)` | `rgba(255, 255, 255, 0.12)` |
+| `--accent` | Brand/interactive accent (mark/readable text) | `#2f63f0` | `#5a8cff` |
+| `--accent-hover` | Accent hover (fill) | `#2957d3` | `#3f6fe5` |
+| `--accent-ink` | Readable accent text on tinted fills | `#2448c4` | `#9dbcff` |
+| `--accent-mark` | Bright accent mark for rings/icons | `#3d6fff` | `#5a8cff` |
+| `--accent-fill` | Accent fill under white text | `#2f63f0` | `#2a5fe0` |
+| `--accent-fill-hover` | Accent fill hover | `#2957d3` | `#3f6fe5` |
+| `--accent-fill-press` | Accent fill pressed | `#224bc2` | `#557fe9` |
+| `--accent-soft` | Tinted accent fill | `rgba(61, 111, 255, 0.1)` | `rgba(90, 140, 255, 0.12)` |
+| `--accent-softer` | Subtler accent fill | `rgba(61, 111, 255, 0.06)` | `rgba(90, 140, 255, 0.08)` |
+| `--accent-border` | Accent outline | `rgba(61, 111, 255, 0.3)` | `rgba(90, 140, 255, 0.32)` |
+| `--accent-ring` | Focus ring | `rgba(61, 111, 255, 0.55)` | `rgba(90, 140, 255, 0.55)` |
 
-`--muted` must resolve to `--text-3`. Focus rings use `--accent`
+`--muted` must resolve to `--text-3`. Focus rings use `--accent-ring`
 (`--focus: var(--accent)` where a surface exposes a legacy `--focus`).
+
+Detached surfaces use real layered shadows and a lit top rim, not `none`:
+`--shadow-menu`, `--shadow-modal`, `--pop-shadow-busy`, `--modal-shadow-busy`,
+`--card-shadow`, `--lift-shadow`, `--rim`. The zeta-pages 光效 setting may add
+more light on top; the base tokens are already non-flat.
 
 ### Status
 
 | Role | Token (+ soft) | Light | Dark |
 |---|---|---|---|
-| Success | `--green` / `--green-soft` | `#137a52` / `rgba(19, 122, 82, 0.12)` | `#46b983` / `rgba(70, 185, 131, 0.15)` |
-| Warning | `--amber` / `--amber-soft` | `#8f5a05` / `rgba(143, 90, 5, 0.12)` | `#e0a23c` / `rgba(224, 162, 60, 0.15)` |
-| Danger | `--red` / `--red-soft` | `#c0272c` / `rgba(192, 39, 44, 0.1)` | `#f06568` / `rgba(240, 101, 104, 0.14)` |
+| Success | `--green` / `--green-soft` | `#15784b` / `rgba(47, 174, 116, 0.12)` | `#3ecf8e` / `rgba(62, 207, 142, 0.12)` |
+| Warning | `--amber` / `--amber-soft` | `#9a5a00` / `rgba(217, 138, 11, 0.12)` | `#f5a524` / `rgba(245, 165, 36, 0.12)` |
+| Danger | `--red` / `--red-soft` | `#c4262e` / `rgba(229, 72, 77, 0.1)` | `#ff7b7f` / `rgba(255, 97, 102, 0.12)` |
 | Info | `--blue` / `--blue-soft` | `#1f6ba3` / `rgba(31, 107, 163, 0.12)` | `#5da9e0` / `rgba(93, 169, 224, 0.15)` |
 
 Legacy aliases must forward to these tokens, not duplicate values:

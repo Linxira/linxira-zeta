@@ -695,9 +695,24 @@ func wireMods() []string {
 
 // ── ANSI SGR parser ─────────────────────────────────────────────────────────
 
+type ansiColorKind uint8
+
+const (
+	ansiDefault ansiColorKind = iota
+	ansiIndexed
+	ansiRGB
+)
+
+type ansiColor struct {
+	kind  ansiColorKind
+	index int
+	r     uint8
+	g     uint8
+	b     uint8
+}
+
 type ansiState struct {
-	fg, bg                                        int // -1 unset; 0-15 indexed; 100+ raw RGB marker not used
-	hasFG, hasBG                                  bool
+	fg, bg                                        ansiColor
 	bold, dim, italic, underline, strike, inverse bool
 }
 
@@ -708,7 +723,7 @@ type ansiSegment struct {
 
 func parseANSI(source string) []ansiSegment {
 	var segments []ansiSegment
-	state := ansiState{fg: -1, bg: -1}
+	var state ansiState
 	var buf strings.Builder
 	flush := func() {
 		if buf.Len() == 0 {
@@ -743,6 +758,7 @@ func parseANSI(source string) []ansiSegment {
 				if params == "" {
 					params = "0"
 				}
+				codes := make([]int, 0, 8)
 				for _, raw := range strings.Split(params, ";") {
 					if raw == "" {
 						raw = "0"
@@ -751,8 +767,9 @@ func parseANSI(source string) []ansiSegment {
 					if err != nil {
 						continue
 					}
-					applySGR(&state, code)
+					codes = append(codes, code)
 				}
+				applySGR(&state, codes)
 			}
 			if end < len(source) {
 				i = end + 1
@@ -783,67 +800,140 @@ func parseANSI(source string) []ansiSegment {
 	return segments
 }
 
-func applySGR(st *ansiState, code int) {
-	switch {
-	case code == 0:
-		*st = ansiState{fg: -1, bg: -1}
-	case code == 1:
-		st.bold = true
-	case code == 2:
-		st.dim = true
-	case code == 3:
-		st.italic = true
-	case code == 4:
-		st.underline = true
-	case code == 7:
-		st.inverse = true
-	case code == 9:
-		st.strike = true
-	case code == 22:
-		st.bold, st.dim = false, false
-	case code == 23:
-		st.italic = false
-	case code == 24:
-		st.underline = false
-	case code == 27:
-		st.inverse = false
-	case code == 29:
-		st.strike = false
-	case code >= 30 && code <= 37:
-		st.fg, st.hasFG = code-30, true
-	case code >= 90 && code <= 97:
-		st.fg, st.hasFG = code-90+8, true
-	case code >= 40 && code <= 47:
-		st.bg, st.hasBG = code-40, true
-	case code >= 100 && code <= 107:
-		st.bg, st.hasBG = code-100+8, true
-	case code == 39:
-		st.fg, st.hasFG = -1, false
-	case code == 49:
-		st.bg, st.hasBG = -1, false
+func clampByte(v int) uint8 {
+	if v < 0 {
+		return 0
+	}
+	if v > 255 {
+		return 255
+	}
+	return uint8(v)
+}
+
+// applySGR consumes one SGR parameter list, including the extended
+// foreground/background forms 38;5;n, 48;5;n, 38;2;r;g;b and 48;2;r;g;b,
+// and the default resets 39/49.
+func applySGR(st *ansiState, codes []int) {
+	for i := 0; i < len(codes); i++ {
+		code := codes[i]
+		switch {
+		case code == 0:
+			*st = ansiState{}
+		case code == 1:
+			st.bold = true
+		case code == 2:
+			st.dim = true
+		case code == 3:
+			st.italic = true
+		case code == 4:
+			st.underline = true
+		case code == 7:
+			st.inverse = true
+		case code == 9:
+			st.strike = true
+		case code == 22:
+			st.bold, st.dim = false, false
+		case code == 23:
+			st.italic = false
+		case code == 24:
+			st.underline = false
+		case code == 27:
+			st.inverse = false
+		case code == 29:
+			st.strike = false
+		case code == 38 || code == 48:
+			target := &st.fg
+			if code == 48 {
+				target = &st.bg
+			}
+			if i+1 >= len(codes) {
+				continue
+			}
+			switch codes[i+1] {
+			case 5:
+				if i+2 < len(codes) && codes[i+2] >= 0 && codes[i+2] < 256 {
+					*target = ansiColor{kind: ansiIndexed, index: codes[i+2]}
+				}
+				i += 2
+			case 2:
+				if i+4 < len(codes) {
+					*target = ansiColor{
+						kind: ansiRGB,
+						r:    clampByte(codes[i+2]),
+						g:    clampByte(codes[i+3]),
+						b:    clampByte(codes[i+4]),
+					}
+				}
+				i += 4
+			default:
+				// Unknown extended color mode (CMY/CMYK): skip its mode only.
+				i++
+			}
+		case code >= 30 && code <= 37:
+			st.fg = ansiColor{kind: ansiIndexed, index: code - 30}
+		case code >= 90 && code <= 97:
+			st.fg = ansiColor{kind: ansiIndexed, index: code - 90 + 8}
+		case code >= 40 && code <= 47:
+			st.bg = ansiColor{kind: ansiIndexed, index: code - 40}
+		case code >= 100 && code <= 107:
+			st.bg = ansiColor{kind: ansiIndexed, index: code - 100 + 8}
+		case code == 39:
+			st.fg = ansiColor{}
+		case code == 49:
+			st.bg = ansiColor{}
+		}
 	}
 }
 
-func ansiSpans(text string) []ui.Span {
+var ansiCubeLevels = [6]uint8{0, 95, 135, 175, 215, 255}
+
+func xterm256Color(index int) (s.Color, bool) {
+	switch {
+	case index < 0 || index >= 256:
+		return s.Color{}, false
+	case index < 16:
+		return s.Color{}, false // handled by the active palette
+	case index < 232:
+		n := index - 16
+		return s.RGB(ansiCubeLevels[n/36], ansiCubeLevels[n/6%6], ansiCubeLevels[n%6]), true
+	default:
+		v := uint8(8 + 10*(index-232))
+		return s.RGB(v, v, v), true
+	}
+}
+
+func resolveAnsiColor(c ansiColor, palette [16]s.Color) (s.Color, bool) {
+	switch c.kind {
+	case ansiIndexed:
+		if c.index >= 0 && c.index < len(palette) {
+			return palette[c.index], true
+		}
+		return xterm256Color(c.index)
+	case ansiRGB:
+		return s.RGB(c.r, c.g, c.b), true
+	default:
+		return s.Color{}, false
+	}
+}
+
+func ansiSpans(text string, palette [16]s.Color) []ui.Span {
 	segs := parseANSI(text)
 	out := make([]ui.Span, 0, len(segs))
 	for _, seg := range segs {
 		attrs := make([]s.Attr, 0, 6)
 		st := seg.State
-		fg, fgSet := st.fg, st.hasFG
-		bg, bgSet := st.bg, st.hasBG
+		fg, bg := st.fg, st.bg
 		if st.inverse {
 			fg, bg = bg, fg
-			fgSet, bgSet = bgSet, fgSet
-			if !fgSet {
-				fg, fgSet = 7, true
+			if fg.kind == ansiDefault {
+				fg = ansiColor{kind: ansiIndexed, index: 7}
 			}
 		}
-		if fgSet && fg >= 0 && fg < len(ansiColors) {
-			attrs = append(attrs, s.TextColor(ansiColors[fg]))
+		if color, ok := resolveAnsiColor(fg, palette); ok {
+			attrs = append(attrs, s.TextColor(color))
 		}
-		if bgSet && bg >= 0 && bg < len(ansiColors) {
-			attrs = append(attrs, s.Background(ansiColors[bg]))
+		if color, ok := resolveAnsiColor(bg, palette); ok {
+			attrs = append(attrs, s.Background(color))
 		}
 		if st.bold {
 			attrs = append(attrs, s.FontWeight(s.Bold))

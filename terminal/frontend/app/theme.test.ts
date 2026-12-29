@@ -13,17 +13,32 @@ function cssValue(source: string, name: string): string | undefined {
 }
 
 describe("Zeta chrome palette", () => {
-    it("uses Zeta cyan for chrome success/palette slots", () => {
-        expect(cssValue(themeScss, "success-color")).toBe("#2ac9c1");
-        expect(cssValue(themeScss, "conn-icon-color-8")).toBe("#2ac9c1");
-        expect(cssValue(themeScss, "sysinfo-cpu-color")).toBe("#2ac9c1");
-        expect(cssValue(tailwindCss, "color-success")).toBe("#2ac9c1");
+    it("uses the unified accent roles for chrome success/palette slots", () => {
+        expect(cssValue(themeScss, "success-color")).toBe("#3ecf8e");
+        expect(cssValue(themeScss, "conn-icon-color-8")).toBe("var(--accent-mark)");
+        expect(cssValue(themeScss, "sysinfo-cpu-color")).toBe("var(--accent-mark)");
+        expect(cssValue(tailwindCss, "color-success")).toBe("#3ecf8e");
+        expect(cssValue(themeScss, "accent-mark")).toBe("#5a8cff");
+        expect(cssValue(themeScss, "accent-ink")).toBe("#9dbcff");
+        expect(cssValue(themeScss, "accent-fill")).toBe("#2a5fe0");
+        expect(cssValue(tailwindCss, "color-accent")).toBe("#5a8cff");
+        expect(cssValue(themeScss, "accent-color")).toBe("var(--accent-mark)");
     });
 
-    it("keeps ANSI terminal greens semantic", () => {
-        expect(cssValue(themeScss, "term-green")).toBe("#4e9a06");
-        expect(cssValue(themeScss, "term-bright-green")).toBe("#58c142");
-        expect(cssValue(tailwindCss, "ansi-green")).toBe("#76c266");
+    it("declares color-scheme and real elevation tokens", () => {
+        expect(themeScss).toContain("color-scheme: dark;");
+        expect(cssValue(themeScss, "shadow-menu")).not.toBe("none");
+        expect(cssValue(themeScss, "shadow-modal")).not.toBe("none");
+        expect(cssValue(themeScss, "rim")).toBeDefined();
+        expect(cssValue(themeScss, "card-shadow")).not.toBe("none");
+        expect(themeScss).not.toContain("box-shadow: box-shadow:");
+    });
+
+    it("keeps ANSI terminal colors on the Tern dark palette", () => {
+        expect(cssValue(themeScss, "term-green")).toBe("#3ecf8e");
+        expect(cssValue(themeScss, "term-bright-green")).toBe("#6fe3b0");
+        expect(cssValue(tailwindCss, "ansi-green")).toBe("#3ecf8e");
+        expect(cssValue(tailwindCss, "ansi-red")).toBe("#ff6166");
     });
 
     it("no longer carries the upstream chrome success green", () => {

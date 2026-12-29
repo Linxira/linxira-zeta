@@ -54,6 +54,11 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/html-skill-slash` | feat | HTML report skill/slash copy；worktree `temp/html-skill-slash`（待整合） | subagent | 2026-12-27 | 合入 main 后删 |
 | `fix/composer-dup-tui` | fix | TUI composer/status cleanup；worktree `temp/fix-composer-dup-tui`（待 review） | parent | 2026-12-27 | 合入或确认放弃后删 |
 | `docs/plugin-shape-disambiguation` | docs | Clarify plugin shapes vs layers, root plugin.json overload, marketplace source/default catalog docs；worktree `temp/plugin-docs-shape` | PluginDocsShape | 2026-12-28 | 合入 main 后删 |
+| `feat/tsp-web-polish` | feat | TSP web renderer polish (real slider, semantic theming/ANSI, picker/list virtualization, upstream parity, motion, TSP settings wiring)；worktree `temp/tsp-web-polish` | TspWebPolish | 2026-12-30 | 合入 main 后删 |
+| `feat/term-settings` | feat | Structured Terminal settings UI, glass/TSP/plugin keys, native settings expansion；worktree `temp/term-settings` | TermSettings | 2026-12-30 | 合入 main 后删 |
+| `feat/term-theme-native` | feat | Terminal palette/themes, shell color env/Nu fix, native MyGo theme/glass/ANSI/motion；worktree `temp/term-theme-native` | ThemeNativeGlass | 2026-12-30 | 合入 main 后删 |
+| `docs/shell-report` | docs | Shell comparison HTML report research (no product code)；worktree `temp/shell-report` | ShellReport | 2026-12-30 | 报告交付后删 |
+| `feat/overnight-polish` | feat | Integration of overnight TSP/Terminal polish branches + compatibility fixes；worktree `temp/integration` | parent | 2026-12-30 | 合入 main 后删 |
 
 
 

@@ -127,15 +127,15 @@ func TestApplicationPaletteFollowsTernGeistTokens(t *testing.T) {
 		want s.Color
 	}{
 		{"light background (Tern bg-3)", light.Background, s.Hex("#fbfbfa")},
-		{"light surface", light.Surface, s.Hex("#f2f2ef")},
+		{"light surface (Tern bg-4)", light.Surface, s.Hex("#f6f6f5")},
 		{"light accent fill (Tern accent-fill)", light.Accent, s.Hex("#2f63f0")},
 		{"light text (Tern t1)", light.Text, s.Hex("#1b1c20")},
-		{"light muted", light.TextMuted, s.Hex("#5c5e66")},
-		{"dark background", dark.Background, s.Hex("#121216")},
-		{"dark surface", dark.Surface, s.Hex("#1a1a1f")},
+		{"light muted (Tern t3)", light.TextMuted, s.Hex("#6a6c74")},
+		{"dark background (Tern bg-3)", dark.Background, s.Hex("#0f0f12")},
+		{"dark surface (Tern bg-4)", dark.Surface, s.Hex("#17171a")},
 		{"dark accent fill (Tern accent-fill)", dark.Accent, s.Hex("#2a5fe0")},
 		{"dark text (Tern t1)", dark.Text, s.Hex("#ededed")},
-		{"dark muted", dark.TextMuted, s.Hex("#a1a1a1")},
+		{"dark muted (Tern t3)", dark.TextMuted, s.Hex("#8a8a92")},
 	}
 	for _, tc := range checks {
 		if tc.got != tc.want {
@@ -144,6 +144,12 @@ func TestApplicationPaletteFollowsTernGeistTokens(t *testing.T) {
 	}
 	if !AccentMark.IsSet() || !AccentInk.IsSet() || !AccentFill.IsSet() || !DangerFill.IsSet() {
 		t.Error("adaptive accent role tokens must be set")
+	}
+	if !AccentBorder.IsSet() || !AccentRing.IsSet() {
+		t.Error("adaptive accent border/ring tokens must be set")
+	}
+	if SidebarBg == PanelBg || PanelBg == CardBg || CardBg == OverlayBg {
+		t.Error("chrome surface ladder must keep distinct steps")
 	}
 	if ToneBorder(ToneAccent) != AccentMark {
 		t.Errorf("accent border = %v, want AccentMark", ToneBorder(ToneAccent))

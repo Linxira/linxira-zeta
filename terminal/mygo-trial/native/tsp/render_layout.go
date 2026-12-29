@@ -1737,6 +1737,7 @@ func (rc *renderContext) menuView(n *Node) {
 			s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 			s.Shadow(theme.OverlayShadow),
 		).Role(ui.RoleMenu)
+		panel = rc.applyGlass(panel, theme.GlassMenu, false)
 		active := asString(props["active"])
 		rc.renderMenuRows(n, rows, active, 0)
 	}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4})
@@ -1758,6 +1759,8 @@ func (rc *renderContext) renderMenuRows(owner *Node, rows []menuRow, active stri
 			s.Padding(spaceXS, spaceSM), s.Radius(radiusSM), s.Width(s.Fill), s.NoWrap(true), s.FontSize(fontMD),
 			s.Background(s.Palette.Background), s.BorderWidth(0), s.TextColor(s.Palette.Text),
 			s.Hover(s.Background(s.Palette.SurfaceHover)),
+			s.Pressed(s.Scale(theme.PressScaleSmall)),
+			controlMotion,
 		)
 		if row.id != "" && row.id == active {
 			btnStyle = s.Of(btnStyle, s.Background(s.Palette.SurfacePressed))

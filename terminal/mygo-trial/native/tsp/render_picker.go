@@ -163,24 +163,25 @@ func (rc *renderContext) composerPickerPopup(n *Node, depth int, below bool) {
 			preview:   preview,
 			widthHint: 0,
 		})
-		sheet = sheet.Style(s.Of(
+		sheet = rc.applyGlass(sheet.Style(s.Of(
 			s.Width(s.Percent(66.67)), s.MinWidth(s.Px(520)), s.MaxWidth(s.Percent(100)),
 			s.Height(s.Px(height)), s.MaxHeight(s.Px(pickerPopupMaxH)),
 			s.NoShrink(true),
-		))
+		)), theme.GlassPicker, false)
 		_ = sheet
 		if preview == "aside" && len(n.Children) > 0 {
 			asideH := height
 			if asideH < 260 {
 				asideH = 260
 			}
-			ui.Column().Style(
+			aside := ui.Column().Style(
 				s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM),
 				s.Width(s.Px(pickerAsideWidth)), s.MaxWidth(s.Px(420)),
 				s.Height(s.Px(asideH)), s.Padding(14, 16), s.Radius(radiusLG),
 				s.Background(theme.OverlayBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 				s.Shadow(theme.OverlayShadow), s.Overflow(s.Clip), s.NoShrink(true),
-			).Children(func() {
+			)
+			rc.applyGlass(aside, theme.GlassPopover, false).Children(func() {
 				ui.ScrollView().Style(
 					s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM),
 					s.Grow(1), s.MinHeight(s.Px(0)), s.Overflow(s.Scroll),
@@ -200,6 +201,7 @@ func (rc *renderContext) composerAutocompletePopup(n *Node, depth int) {
 		s.Background(theme.OverlayBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Shadow(theme.OverlayShadow), s.Overflow(s.Clip),
 	)
+	panel = rc.applyGlass(panel, theme.GlassPopover, false)
 	panel = rc.applyNodeMeta(n, panel, firstString(asString(n.Props["aria"]), asString(n.Props["role"]), "completion"), false)
 	panel.Children(func() {
 		ui.Row().Style(rowCenterStyle, s.Width(s.Fill)).Children(func() {
@@ -248,11 +250,12 @@ func (rc *renderContext) pickerModalView(n *Node, depth int) {
 		s.Direction(s.Vertical), s.Align(s.Center), s.Justify(s.Start),
 		s.Padding(padTop, 24, 24, 24),
 	)
-	if modal {
+	if modal && !rc.opts.GlassMode.Enabled() {
 		backdropStyle = s.Of(backdropStyle, s.Background(scrimColor))
 	}
 	backdrop := ui.Column().Style(backdropStyle)
 	if modal {
+		backdrop = rc.applyModalScrim(backdrop)
 		backdrop = backdrop.OnClick(func() {
 			if act := pickerEscapeAction(props); act != "" {
 				rc.emitAction(n, act)
@@ -665,6 +668,9 @@ func (rc *renderContext) pickerSheetView(n *Node, depth int, opts pickerSheetOpt
 		sheetStyle = s.Of(sheetStyle, s.Height(s.Fill))
 	}
 	el := ui.Column().Style(rc.styleFor(n, sheetStyle))
+	if !opts.screen {
+		el = rc.applyGlass(el, theme.GlassPicker, false)
+	}
 	el = rc.applyNodeMeta(n, el, firstString(st.title, st.placeholder, st.noun, "picker"), false)
 	el.Children(func() {
 		// Header/search.
@@ -1132,7 +1138,8 @@ func (rc *renderContext) pickerCompactRow(n *Node, item *pickerItemData, columns
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8),
 		s.Height(s.Px(st.rowHeight())), s.Width(s.Fill), s.Padding(0, 8), s.Radius(8),
 		s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)),
-		s.NoShrink(true), controlMotion,
+		s.Pressed(s.Scale(theme.PressScaleSmall)),
+		s.NoShrink(true), theme.PickerMotion,
 	)
 	if flags.selected {
 		rowStyle = s.Of(rowStyle, s.Background(theme.RowActiveBg), s.BorderWidth(1), s.BorderColor(theme.AccentMark))
@@ -1595,11 +1602,12 @@ func (rc *renderContext) overlayLayerView(n *Node, depth int) {
 		s.Direction(s.Vertical), s.Align(s.Center), s.Justify(s.Center),
 		s.Padding(spaceLG),
 	)
-	if modal {
+	if modal && !rc.opts.GlassMode.Enabled() {
 		outer = s.Of(outer, s.Background(scrimColor))
 	}
 	backdrop := ui.Column().Style(outer)
 	if modal {
+		backdrop = rc.applyModalScrim(backdrop)
 		backdrop = backdrop.OnClick(func() {
 			if act := pickerEscapeAction(n.Props); act != "" {
 				rc.emitAction(n, act)
@@ -1615,6 +1623,7 @@ func (rc *renderContext) overlayLayerView(n *Node, depth int) {
 			s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(radiusLG),
 			s.Shadow(theme.OverlayShadow), s.MaxHeight(s.Percent(88)), width,
 		)).OnClick(func() {})
+		panel = rc.applyGlass(panel, theme.GlassModal, false)
 		panel.Children(func() {
 			head := textProp(n.Props, "head", "title")
 			closeAct := asString(n.Props["closeAction"])

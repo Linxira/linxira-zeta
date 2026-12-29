@@ -106,7 +106,7 @@ function toUiEvent(
 	event: Exclude<Extract<TspEvent, { id: string; sf: string }>, { ev: "paste" }>,
 	key: string,
 	item: (item: string) => string,
-): UiEvent {
+): UiEvent | undefined {
 	switch (event.ev) {
 		case "toggle": {
 			const name = "open" in event ? event.item : event.key;
@@ -132,9 +132,16 @@ function toUiEvent(
 			};
 		case "change":
 			if ("text" in event) return { type: "docChange", key, text: event.text };
-			return "item" in event
-				? { type: "change", key, item: event.item, value: event.value }
-				: { type: "change", key, value: event.value };
+			if ("item" in event) return { type: "change", key, item: event.item, value: event.value };
+			if (typeof event.value === "object" && event.value !== null && "mime" in event.value) {
+				return { type: "change", key, value: event.value };
+			}
+			return { type: "change", key, value: event.value };
+		case "input":
+			return { type: "change", key, value: event.value };
+		case "range":
+		case "scroll":
+			return undefined;
 		case "comment":
 			return "comment" in event
 				? { type: "commentNote", key, comment: event.comment, note: event.note }
@@ -555,6 +562,8 @@ export class NativeBackend {
 			case "features":
 			case "visible":
 			case "checkout":
+			case "range":
+			case "scroll":
 				return;
 		}
 		if (event.sf !== this.id || this.#options.active?.() === false) return;
@@ -642,6 +651,7 @@ export class NativeBackend {
 		}
 		const reconciler = this.#reconciler!;
 		const ui = toUiEvent(event, keypathOf(path), item => reconciler.itemKey(event.id, item));
+		if (!ui) return;
 		// Every node event is the user's doing (a click, a toggle, an edit of a controlled field): it
 		// shows once a frame echoes it. Held behind stalled credits, the clicked control stays on
 		// screen and each further click names a node already let go of.

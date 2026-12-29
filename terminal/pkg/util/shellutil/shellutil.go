@@ -308,13 +308,16 @@ func NotificationEnvVarsFor(enabled *bool) map[string]string {
 //     TSP_ENABLE=0 inherited from an enclosing TUI pane.
 //
 // TERM_PROGRAM=zetaterm identifies the pane but never enables TSP by itself.
-// termType, when non-empty, is exported as TERM; swap tokens pass "" so the
-// PTY keeps ownership of TERM.
+// COLORTERM=truecolor is part of the terminal capability contract for every
+// launch path (local PTY, SSH/WSL and durable swap tokens) so programs do not
+// fall back to 16-color output. termType, when non-empty, is exported as TERM;
+// callers that do not own TERM (the pure SSH helper) pass "".
 func TerminalEnvVars(termType string, renderer string) map[string]string {
 	rtn := map[string]string{
 		"TERM_PROGRAM":         "zetaterm",
 		"TERM_PROGRAM_VERSION": wavebase.WaveVersion,
 		"ZETA_TERMINAL":        "1",
+		"COLORTERM":            "truecolor",
 	}
 	if endpoint, ok := os.LookupEnv("ZETA_TERMINAL_CDP_URL"); ok {
 		if endpoint = strings.TrimSpace(endpoint); endpoint != "" {
@@ -349,9 +352,6 @@ func WaveshellLocalEnvVars(termType string) map[string]string {
 	rtn := TerminalEnvVars(termType, AgentRenderer())
 	for key, value := range NotificationEnvVars() {
 		rtn[key] = value
-	}
-	if os.Getenv("COLORTERM") == "" {
-		rtn["COLORTERM"] = "truecolor"
 	}
 	rtn["WAVETERM"], _ = os.Executable()
 	rtn["WAVETERM_VERSION"] = wavebase.WaveVersion

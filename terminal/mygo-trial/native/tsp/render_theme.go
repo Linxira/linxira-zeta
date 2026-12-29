@@ -3,8 +3,7 @@
 package tsp
 
 import (
-	"time"
-
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -57,6 +56,29 @@ var (
 
 	ansiColors = theme.AnsiColors
 )
+
+// applyGlass attaches the component's glass material when window:glass is on.
+func (rc *renderContext) applyGlass(el ui.Element, component theme.GlassComponent, interactive bool) ui.Element {
+	return theme.ApplyGlass(el, rc.opts.GlassMode, component, interactive)
+}
+
+// applyModalScrim blurs and dims what lies under a modal when glass is on;
+// otherwise callers keep the plain scrim background style.
+func (rc *renderContext) applyModalScrim(el ui.Element) ui.Element {
+	if !rc.opts.GlassMode.Enabled() {
+		return el
+	}
+	return el.Material(glass.ScrollEdge{Hard: true, Background: scrimColor})
+}
+
+// ansiPalette returns the active terminal theme's 16 colors, falling back to
+// the light/dark adaptive default when the shell has not supplied one.
+func (rc *renderContext) ansiPalette() [16]s.Color {
+	if rc.opts.AnsiColors[0].IsSet() || rc.opts.AnsiColors[7].IsSet() {
+		return rc.opts.AnsiColors
+	}
+	return theme.AnsiColors
+}
 
 // toneText returns the semantic foreground color of a tone.
 func toneText(tone Tone) s.Color {
@@ -120,24 +142,24 @@ var (
 	)
 	rowCenterStyle   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM))
 	rowWrapStyle     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM), s.Wrap(true))
-	controlMotion    = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut}, Colors: true})
+	controlMotion    = theme.ControlMotion
 	buttonQuietStyle = s.Of(
 		s.Background(s.Palette.Background), s.BorderWidth(0),
 		s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed), s.Scale(theme.PressScale)),
 		controlMotion,
 	)
 	buttonDangerStyle = s.Of(
 		s.Background(s.Palette.Danger), s.BorderWidth(0), s.TextColor(s.Palette.AccentText),
 		s.Hover(s.Background(s.Palette.Danger)),
-		s.Pressed(s.Background(s.Palette.Danger)),
+		s.Pressed(s.Background(s.Palette.Danger), s.Scale(theme.PressScale)),
 		controlMotion,
 	)
 	buttonPrimaryStyle = s.Of(
 		s.Background(s.Palette.Accent), s.BorderWidth(0), s.TextColor(s.Palette.AccentText),
 		s.Hover(s.Background(s.Palette.AccentHover)),
-		s.Pressed(s.Background(s.Palette.AccentPressed)),
+		s.Pressed(s.Background(s.Palette.AccentPressed), s.Scale(theme.PressScale)),
 		controlMotion,
 	)
 	buttonSmallStyle = s.Of(s.Padding(3, 8), s.FontSize(fontSM), s.Radius(radiusSM))

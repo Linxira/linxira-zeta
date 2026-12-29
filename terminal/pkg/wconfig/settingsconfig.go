@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -39,30 +40,65 @@ const AnySchema = `
 `
 
 type SettingsType struct {
-	AppClear                      bool   `json:"app:*,omitempty"`
-	AppGlobalHotkey               string `json:"app:globalhotkey,omitempty"`
-	AppDismissArchitectureWarning bool   `json:"app:dismissarchitecturewarning,omitempty"`
-	AppDefaultNewBlock            string `json:"app:defaultnewblock,omitempty"`
-	AppShowOverlayBlockNums       *bool  `json:"app:showoverlayblocknums,omitempty"`
-	AppCtrlVPaste                 *bool  `json:"app:ctrlvpaste,omitempty"`
-	AppConfirmQuit                *bool  `json:"app:confirmquit,omitempty"`
-	AppHideAiButton               bool   `json:"app:hideaibutton,omitempty"`
-	AppDisableCtrlShiftArrows     bool   `json:"app:disablectrlshiftarrows,omitempty"`
-	AppDisableCtrlShiftDisplay    bool   `json:"app:disablectrlshiftdisplay,omitempty"`
-	AppFocusFollowsCursor         string `json:"app:focusfollowscursor,omitempty" jsonschema:"enum=off,enum=on,enum=term"`
-	AppTabBar                     string `json:"app:tabbar,omitempty" jsonschema:"enum=top,enum=left"`
-	AppLanguage                   string `json:"app:language,omitempty" jsonschema:"enum=en,enum=zh-CN"`
-	AppAddMenuHoverDelay          *int64  `json:"app:addmenuhoverdelay,omitempty"`
-	AppTabResourceHoverDelay      *int64  `json:"app:tabresourcehoverdelay,omitempty"`
-	AppTabResourceProcessLimit    *int64  `json:"app:tabresourceprocesslimit,omitempty"`
+	AppClear                      bool     `json:"app:*,omitempty"`
+	AppGlobalHotkey               string   `json:"app:globalhotkey,omitempty"`
+	AppDismissArchitectureWarning bool     `json:"app:dismissarchitecturewarning,omitempty"`
+	AppDefaultNewBlock            string   `json:"app:defaultnewblock,omitempty"`
+	AppShowOverlayBlockNums       *bool    `json:"app:showoverlayblocknums,omitempty"`
+	AppCtrlVPaste                 *bool    `json:"app:ctrlvpaste,omitempty"`
+	AppConfirmQuit                *bool    `json:"app:confirmquit,omitempty"`
+	AppHideAiButton               *bool    `json:"app:hideaibutton,omitempty"`
+	AppDisableCtrlShiftArrows     bool     `json:"app:disablectrlshiftarrows,omitempty"`
+	AppDisableCtrlShiftDisplay    bool     `json:"app:disablectrlshiftdisplay,omitempty"`
+	AppFocusFollowsCursor         string   `json:"app:focusfollowscursor,omitempty" jsonschema:"enum=off,enum=on,enum=term"`
+	AppTabBar                     string   `json:"app:tabbar,omitempty" jsonschema:"enum=top,enum=left"`
+	AppLanguage                   string   `json:"app:language,omitempty" jsonschema:"enum=en,enum=zh-CN"`
+	AppAddMenuHoverDelay          *int64   `json:"app:addmenuhoverdelay,omitempty" jsonschema:"minimum=0,maximum=5000"`
+	AppTabResourceHoverDelay      *int64   `json:"app:tabresourcehoverdelay,omitempty"`
+	AppTabResourceProcessLimit    *int64   `json:"app:tabresourceprocesslimit,omitempty"`
 	AppTabResourceCPUAlert        *float64 `json:"app:tabresourcecpualert,omitempty"`
-	AppTabResourceMemAlertMB      *int64  `json:"app:tabresourcememalertmb,omitempty"`
-	AgentRenderer                 string `json:"agent:renderer,omitempty" jsonschema:"enum=tsp,enum=tui"`
+	AppTabResourceMemAlertMB      *int64   `json:"app:tabresourcememalertmb,omitempty"`
+	AgentRenderer                 string   `json:"agent:renderer,omitempty" jsonschema:"enum=tsp,enum=tui"`
 
 	FeatureWaveAppBuilder bool `json:"feature:waveappbuilder,omitempty"`
 
+	// TSP surface preferences. tsp:native selects the native MyGo TSP
+	// renderer; the remaining keys tune code folding, text wrapping, chat
+	// style, diff layout, reasoning visibility and the context usage bar.
+	// Consumer contract: the frontend TSP host/renderer and native shell TSP
+	// surfaces read these keys from fullConfig.settings; the structured
+	// settings UI is the reader/writer today.
+	TspClear        bool   `json:"tsp:*,omitempty"`
+	TspNative       *bool  `json:"tsp:native,omitempty" jsonschema_description:"Use the native MyGo TSP renderer for agent surfaces"`
+	TspFoldWork     *bool  `json:"tsp:foldwork,omitempty" jsonschema_description:"Fold agent work (tool calls and thoughts) into one summary row"`
+	TspFoldFinished *bool  `json:"tsp:foldfinished,omitempty" jsonschema_description:"Show finished work runs as a head and tool icons"`
+	TspFoldThinking *bool  `json:"tsp:foldthinking,omitempty" jsonschema_description:"Fold each thought into a summary row"`
+	TspWrap         string `json:"tsp:wrap,omitempty" jsonschema:"enum=word,enum=char,enum=none" jsonschema_description:"Text wrapping policy in TSP surfaces"`
+	TspChatStyle    string `json:"tsp:chatstyle,omitempty" jsonschema:"enum=reader,enum=spine,enum=console" jsonschema_description:"Chat transcript style in TSP surfaces"`
+	TspDiffStyle    string `json:"tsp:diffstyle,omitempty" jsonschema:"enum=inline,enum=split" jsonschema_description:"Diff layout on TSP surfaces"`
+	TspThoughtLines *bool  `json:"tsp:thoughtlines,omitempty" jsonschema_description:"Show reasoning and thought lines in TSP surfaces"`
+	TspContextBar   *bool  `json:"tsp:contextbar,omitempty" jsonschema_description:"Show the context usage bar in TSP surfaces"`
+
+	// Plugin/extension preferences. Terminal does not embed a plugin loader:
+	// the plugin host/loader lives in packages/coding-agent
+	// (server/pages-host + extensibility/plugins) and reads its own
+	// zeta-plugins.lock.json / .zeta/plugin-overrides.json state, while the
+	// zeta-pages PluginsPage manages persisted user/project installs through
+	// that host. These keys are the Terminal-side policy contract for a host
+	// bridge; the Extensions settings UI reads/writes them and gates the
+	// dependent fields on plugins:enabled:
+	//   plugins:enabled     master switch for loading extensions/plugins
+	//   plugins:updatecheck check for plugin updates on startup
+	//   plugins:disabled    plugin IDs that stay disabled
+	//   plugins:grants      explicit "plugin:permission" grants
+	PluginsClear       bool     `json:"plugins:*,omitempty"`
+	PluginsEnabled     *bool    `json:"plugins:enabled,omitempty" jsonschema_description:"Enable local extensions and plugins"`
+	PluginsUpdateCheck *bool    `json:"plugins:updatecheck,omitempty" jsonschema_description:"Check for plugin updates on startup"`
+	PluginsDisabled    []string `json:"plugins:disabled,omitempty" jsonschema_description:"Plugin IDs that stay disabled"`
+	PluginsGrants      []string `json:"plugins:grants,omitempty" jsonschema_description:"Explicit plugin:permission grants"`
+
 	TermClear                  bool     `json:"term:*,omitempty"`
-	TermFontSize               float64  `json:"term:fontsize,omitempty"`
+	TermFontSize               float64  `json:"term:fontsize,omitempty" jsonschema:"minimum=4,maximum=64"`
 	TermFontFamily             string   `json:"term:fontfamily,omitempty"`
 	TermTheme                  string   `json:"term:theme,omitempty"`
 	TermDisableWebGl           *bool    `json:"term:disablewebgl,omitempty"`
@@ -70,9 +106,9 @@ type SettingsType struct {
 	TermLocalShellPath         string   `json:"term:localshellpath,omitempty"`
 	TermLocalShellOpts         []string `json:"term:localshellopts,omitempty"`
 	TermGitBashPath            string   `json:"term:gitbashpath,omitempty"`
-	TermScrollback             *int64   `json:"term:scrollback,omitempty"`
+	TermScrollback             *int64   `json:"term:scrollback,omitempty" jsonschema:"minimum=0,maximum=50000"`
 	TermCopyOnSelect           *bool    `json:"term:copyonselect,omitempty"`
-	TermTransparency           *float64 `json:"term:transparency,omitempty"`
+	TermTransparency           *float64 `json:"term:transparency,omitempty" jsonschema:"minimum=0,maximum=1"`
 	TermAllowBracketedPaste    *bool    `json:"term:allowbracketedpaste,omitempty"`
 	TermShiftEnterNewline      *bool    `json:"term:shiftenternewline,omitempty"`
 	TermMacOptionIsMeta        *bool    `json:"term:macoptionismeta,omitempty"`
@@ -88,10 +124,10 @@ type SettingsType struct {
 	TermShowSplitButtons       bool     `json:"term:showsplitbuttons,omitempty"`
 	TermTrimTrailingWhitespace *bool    `json:"term:trimtrailingwhitespace,omitempty"`
 
-	EditorMinimapEnabled      bool    `json:"editor:minimapenabled,omitempty"`
+	EditorMinimapEnabled      *bool   `json:"editor:minimapenabled,omitempty"`
 	EditorStickyScrollEnabled bool    `json:"editor:stickyscrollenabled,omitempty"`
 	EditorWordWrap            bool    `json:"editor:wordwrap,omitempty"`
-	EditorFontSize            float64 `json:"editor:fontsize,omitempty"`
+	EditorFontSize            float64 `json:"editor:fontsize,omitempty" jsonschema:"minimum=6,maximum=64"`
 	EditorInlineDiff          bool    `json:"editor:inlinediff,omitempty"`
 
 	WebClear               bool   `json:"web:*,omitempty"`
@@ -105,8 +141,8 @@ type SettingsType struct {
 	AutoUpdateInstallOnQuit bool    `json:"autoupdate:installonquit,omitempty"`
 	AutoUpdateChannel       string  `json:"autoupdate:channel,omitempty"`
 
-	MarkdownFontSize      float64 `json:"markdown:fontsize,omitempty"`
-	MarkdownFixedFontSize float64 `json:"markdown:fixedfontsize,omitempty"`
+	MarkdownFontSize      float64 `json:"markdown:fontsize,omitempty" jsonschema:"minimum=6,maximum=64"`
+	MarkdownFixedFontSize float64 `json:"markdown:fixedfontsize,omitempty" jsonschema:"minimum=6,maximum=64"`
 
 	PreviewShowHiddenFiles *bool  `json:"preview:showhiddenfiles,omitempty"`
 	PreviewDefaultSort     string `json:"preview:defaultsort,omitempty" jsonschema:"enum=name,enum=modtime"`
@@ -118,25 +154,29 @@ type SettingsType struct {
 	WidgetClear    bool  `json:"widget:*,omitempty"`
 	WidgetShowHelp *bool `json:"widget:showhelp,omitempty"`
 
-	WindowClear                         bool     `json:"window:*,omitempty"`
-	WindowFullscreenOnLaunch            bool     `json:"window:fullscreenonlaunch,omitempty"`
+	WindowClear              bool `json:"window:*,omitempty"`
+	WindowFullscreenOnLaunch bool `json:"window:fullscreenonlaunch,omitempty"`
+	// WindowTheme and WindowGlass are consumed by the app shell/theme
+	// (web app shell + native theme); the settings UI reads/writes them.
+	WindowTheme                         string   `json:"window:theme,omitempty" jsonschema:"enum=system,enum=light,enum=dark" jsonschema_description:"Application color theme; system follows the OS"`
+	WindowGlass                         string   `json:"window:glass,omitempty" jsonschema:"enum=off,enum=subtle,enum=regular" jsonschema_description:"Window glass effect strength"`
 	WindowTransparent                   bool     `json:"window:transparent,omitempty"`
 	WindowBlur                          bool     `json:"window:blur,omitempty"`
-	WindowOpacity                       *float64 `json:"window:opacity,omitempty"`
+	WindowOpacity                       *float64 `json:"window:opacity,omitempty" jsonschema:"minimum=0,maximum=1"`
 	WindowBgColor                       string   `json:"window:bgcolor,omitempty"`
 	WindowLayout                        string   `json:"window:layout,omitempty" jsonschema:"enum=tiled,enum=sidebar,enum=studio,enum=floating,enum=dock"`
 	WindowReducedMotion                 bool     `json:"window:reducedmotion,omitempty"`
-	WindowTileGapSize                   *int64   `json:"window:tilegapsize,omitempty"`
+	WindowTileGapSize                   *int64   `json:"window:tilegapsize,omitempty" jsonschema:"minimum=0,maximum=32"`
 	WindowShowMenuBar                   bool     `json:"window:showmenubar,omitempty"`
-	WindowNativeTitleBar                bool     `json:"window:nativetitlebar,omitempty"`
+	WindowNativeTitleBar                *bool    `json:"window:nativetitlebar,omitempty"`
 	WindowDisableHardwareAcceleration   bool     `json:"window:disablehardwareacceleration,omitempty"`
-	WindowMaxTabCacheSize               int      `json:"window:maxtabcachesize,omitempty"`
-	WindowMagnifiedBlockOpacity         *float64 `json:"window:magnifiedblockopacity,omitempty"`
-	WindowMagnifiedBlockSize            *float64 `json:"window:magnifiedblocksize,omitempty"`
-	WindowMagnifiedBlockBlurPrimaryPx   *int64   `json:"window:magnifiedblockblurprimarypx,omitempty"`
-	WindowMagnifiedBlockBlurSecondaryPx *int64   `json:"window:magnifiedblockblursecondarypx,omitempty"`
-	WindowConfirmClose                  bool     `json:"window:confirmclose,omitempty"`
-	WindowSaveLastWindow                bool     `json:"window:savelastwindow,omitempty"`
+	WindowMaxTabCacheSize               *int     `json:"window:maxtabcachesize,omitempty" jsonschema:"minimum=0,maximum=100"`
+	WindowMagnifiedBlockOpacity         *float64 `json:"window:magnifiedblockopacity,omitempty" jsonschema:"minimum=0,maximum=1"`
+	WindowMagnifiedBlockSize            *float64 `json:"window:magnifiedblocksize,omitempty" jsonschema:"minimum=0.5,maximum=1"`
+	WindowMagnifiedBlockBlurPrimaryPx   *int64   `json:"window:magnifiedblockblurprimarypx,omitempty" jsonschema:"minimum=0,maximum=100"`
+	WindowMagnifiedBlockBlurSecondaryPx *int64   `json:"window:magnifiedblockblursecondarypx,omitempty" jsonschema:"minimum=0,maximum=100"`
+	WindowConfirmClose                  *bool    `json:"window:confirmclose,omitempty"`
+	WindowSaveLastWindow                *bool    `json:"window:savelastwindow,omitempty"`
 	WindowDimensions                    string   `json:"window:dimensions,omitempty"`
 	WindowZoom                          *float64 `json:"window:zoom,omitempty"`
 
@@ -727,6 +767,197 @@ func convertJsonNumber(num json.Number, ctype reflect.Type) (interface{}, error)
 	return nil, fmt.Errorf("cannot convert number to %s", ctype)
 }
 
+// settingConstraints mirrors the jsonschema struct tags on SettingsType so
+// SetConfigCommand validates/clamps with the same bounds the generated
+// schema/settings.json advertises.
+type settingConstraints struct {
+	enum    []string
+	minimum *float64
+	maximum *float64
+}
+
+func getSettingConstraints(configKey string) settingConstraints {
+	ctype := reflect.TypeOf(SettingsType{})
+	for i := 0; i < ctype.NumField(); i++ {
+		field := ctype.Field(i)
+		if utilfn.GetJsonTag(field) != configKey {
+			continue
+		}
+		var constraints settingConstraints
+		for _, part := range strings.Split(field.Tag.Get("jsonschema"), ",") {
+			name, raw, ok := strings.Cut(part, "=")
+			if !ok {
+				continue
+			}
+			switch name {
+			case "enum":
+				constraints.enum = append(constraints.enum, raw)
+			case "minimum":
+				if f, err := strconv.ParseFloat(raw, 64); err == nil {
+					constraints.minimum = &f
+				}
+			case "maximum":
+				if f, err := strconv.ParseFloat(raw, 64); err == nil {
+					constraints.maximum = &f
+				}
+			}
+		}
+		return constraints
+	}
+	return settingConstraints{}
+}
+
+// convertSettingValue turns JSON-decoded values (including json.Number,
+// []any and *T pointers) into the Go type declared on SettingsType.
+func convertSettingValue(val any, ctype reflect.Type) (any, error) {
+	if val == nil {
+		return nil, nil
+	}
+	if _, ok := val.(json.Number); ok {
+		converted, err := convertJsonNumber(val.(json.Number), ctype)
+		if err != nil {
+			return nil, err
+		}
+		return convertSettingValue(converted, ctype)
+	}
+	if ctype.Kind() == reflect.Pointer {
+		base, err := convertSettingValue(val, ctype.Elem())
+		if err != nil {
+			return nil, err
+		}
+		if base == nil {
+			return nil, nil
+		}
+		ptr := reflect.New(ctype.Elem())
+		ptr.Elem().Set(reflect.ValueOf(base))
+		return ptr.Interface(), nil
+	}
+	rtype := reflect.TypeOf(val)
+	if rtype == ctype {
+		return val, nil
+	}
+	if ctype.Kind() == reflect.Slice && ctype.Elem().Kind() == reflect.String {
+		switch items := val.(type) {
+		case []string:
+			return items, nil
+		case []any:
+			out := make([]string, 0, len(items))
+			for _, item := range items {
+				str, ok := item.(string)
+				if !ok {
+					return nil, fmt.Errorf("expected string array element, got %T", item)
+				}
+				out = append(out, str)
+			}
+			return out, nil
+		}
+	}
+	return nil, fmt.Errorf("invalid value type %T", val)
+}
+
+// normalizeSettingValue enforces enum values and clamps numeric bounds from
+// the same jsonschema tags that generate schema/settings.json.
+func normalizeSettingValue(configKey string, val any, ctype reflect.Type) (any, error) {
+	if val != nil && ctype.Kind() == reflect.Slice && (configKey == ConfigKey_PluginsDisabled || configKey == ConfigKey_PluginsGrants) {
+		items, _ := val.([]string)
+		seen := make(map[string]bool, len(items))
+		out := make([]string, 0, len(items))
+		for _, item := range items {
+			item = strings.TrimSpace(item)
+			if item == "" || seen[item] {
+				continue
+			}
+			seen[item] = true
+			out = append(out, item)
+		}
+		return out, nil
+	}
+	constraints := getSettingConstraints(configKey)
+	if val == nil || (len(constraints.enum) == 0 && constraints.minimum == nil && constraints.maximum == nil) {
+		return val, nil
+	}
+	isPtr := ctype.Kind() == reflect.Pointer
+	baseType := ctype
+	if isPtr {
+		baseType = ctype.Elem()
+	}
+	rv := reflect.ValueOf(val)
+	if rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return val, nil
+		}
+		rv = rv.Elem()
+	}
+	switch baseType.Kind() {
+	case reflect.String:
+		if len(constraints.enum) == 0 {
+			return val, nil
+		}
+		str := rv.String()
+		for _, allowed := range constraints.enum {
+			if str == allowed {
+				return val, nil
+			}
+		}
+		return nil, fmt.Errorf("must be one of %s", strings.Join(constraints.enum, ", "))
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if constraints.minimum == nil && constraints.maximum == nil {
+			return val, nil
+		}
+		original := float64(rv.Int())
+		clamped := original
+		if constraints.minimum != nil && clamped < *constraints.minimum {
+			clamped = *constraints.minimum
+		}
+		if constraints.maximum != nil && clamped > *constraints.maximum {
+			clamped = *constraints.maximum
+		}
+		if clamped == original {
+			return val, nil
+		}
+		if baseType.Kind() == reflect.Int64 {
+			out := int64(clamped)
+			if isPtr {
+				return &out, nil
+			}
+			return out, nil
+		}
+		out := int(clamped)
+		if isPtr {
+			return &out, nil
+		}
+		return out, nil
+	case reflect.Float32, reflect.Float64:
+		if constraints.minimum == nil && constraints.maximum == nil {
+			return val, nil
+		}
+		original := rv.Float()
+		clamped := original
+		if constraints.minimum != nil && clamped < *constraints.minimum {
+			clamped = *constraints.minimum
+		}
+		if constraints.maximum != nil && clamped > *constraints.maximum {
+			clamped = *constraints.maximum
+		}
+		if clamped == original {
+			return val, nil
+		}
+		if baseType.Kind() == reflect.Float64 {
+			out := clamped
+			if isPtr {
+				return &out, nil
+			}
+			return out, nil
+		}
+		out := float32(clamped)
+		if isPtr {
+			return &out, nil
+		}
+		return out, nil
+	}
+	return val, nil
+}
+
 func SetBaseConfigValue(toMerge waveobj.MetaMapType) error {
 	m, cerrs := ReadWaveHomeConfigFile(SettingsFile)
 	if len(cerrs) > 0 {
@@ -742,25 +973,17 @@ func SetBaseConfigValue(toMerge waveobj.MetaMapType) error {
 		}
 		if val == nil {
 			delete(m, configKey)
-		} else {
-			rtype := reflect.TypeOf(val)
-			if rtype == reflect.TypeOf(dummyNumber) {
-				convertedVal, err := convertJsonNumber(val.(json.Number), ctype)
-				if err != nil {
-					return fmt.Errorf("cannot convert %s: %v", configKey, err)
-				}
-				val = convertedVal
-				rtype = reflect.TypeOf(val)
-			}
-			if rtype != ctype {
-				if ctype == reflect.PointerTo(rtype) {
-					m[configKey] = &val
-				} else {
-					return fmt.Errorf("invalid value type for %s: %T", configKey, val)
-				}
-			}
-			m[configKey] = val
+			continue
 		}
+		converted, err := convertSettingValue(val, ctype)
+		if err != nil {
+			return fmt.Errorf("invalid value type for %s: %v", configKey, err)
+		}
+		converted, err = normalizeSettingValue(configKey, converted, ctype)
+		if err != nil {
+			return fmt.Errorf("invalid value for %s: %v", configKey, err)
+		}
+		m[configKey] = converted
 	}
 	return WriteWaveHomeConfigFile(SettingsFile, m)
 }

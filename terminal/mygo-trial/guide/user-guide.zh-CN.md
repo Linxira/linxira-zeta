@@ -76,12 +76,13 @@
 通过右侧 Widget 栏底部的设置按钮（`Ctrl+,` / `Cmd+,`）或托盘菜单打开设置。原生设置对话框按 **Terminal** 和 **Zeta Code** 分组，使用人类可读的标签和说明，不显示原始设置键：
 
 - **General**：开机启动、关闭到托盘、界面语言和窗口布局（`window:layout`：平铺、侧栏或工作室；浮动与停靠栏为预留模式）。
-- **Appearance / Editor / Terminal**：原生主题、编辑器和终端行为（终端字体、字体大小（默认 12，范围 4–64）、光标形状/闪烁、回滚行数、内联图片）；字体修改会实时应用到已打开的终端，不重启 shell。
+- **Appearance / Editor / Terminal**：外观（`window:theme`：跟随系统、浅色、深色）、毛玻璃（`window:glass`：默认关闭、轻量、常规）、原生主题、编辑器和终端行为（终端字体、字体大小（默认 12，范围 4–64）、光标形状/闪烁、回滚行数、内联图片）；字体修改会实时应用到已打开的终端，不重启 shell。
+- **Keyboard**：快捷键与输入行为；**Extensions**：终端扩展策略（`plugins:enabled`、更新检查、禁用 ID 与权限授权）；**TSP**：原生表面开关（`tsp:native`）、换行、对话样式、diff 样式、工具/思考折叠、思考行与上下文栏。
 - **Agent**：智能体渲染器（`tui` 或 `tsp`）、ACP 智能体目录（显式安装/卸载受管 npm 组件）、Zeta Code/Zeta IDE/Zeta Terminal 快捷版本管理，以及相关 Zeta Code 选项。
 - **模型**：编辑 `ZETA_CODING_AGENT_DIR` 或 `~/.zeta/agent` 下的 agent 文件：`models.yml` 按文本、`.env` 一行一个键；已存值只显示掩码，点 **替换** 才写入。未改动的行保持原字节；**保存文件** 按文件原子写入；`zetacode` 与 `serve` 读取同一组文件。
 - **Settings**：高级用户在 Settings（`waveconfig`）块中直接编辑 `settings.json`；常用已知键会在普通分组中以带标签的控件呈现。
 
-`app:language` 接受 `en` 或 `zh-CN`，会应用到原生界面和托盘，并与已配置的智能体会话共享。`agent:renderer` 选择新智能体窗格使用 `tui` 还是 `tsp`。内置帮助指南和欢迎引导也可以在英文和简体中文之间切换。原生 MyGo 界面目前统一使用不透明主题表面；窗口亚克力/半透明暂时关闭。
+`app:language` 接受 `en` 或 `zh-CN`，会应用到原生界面和托盘，并与已配置的智能体会话共享。`agent:renderer` 选择新智能体窗格使用 `tui` 还是 `tsp`。内置帮助指南和欢迎引导也可以在英文和简体中文之间切换。毛玻璃默认关闭；开启后只用于浮动界面（标签胶囊、菜单、浮层、选择器、模态框、查找栏），绝不用于终端内容、TSP 卡片或活动输入框；在减少透明度、高对比度、强制颜色或低性能档位下自动回退为实色表面。
 ## 键盘快捷键
 
 | 操作 | Windows/Linux | macOS |

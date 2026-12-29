@@ -76,12 +76,12 @@
         height: 100%;
 
         &.dragging {
-            filter: blur(8px);
+            filter: var(--glass-block-drag-filter);
         }
 
         &.resizing {
             border: 1px solid var(--accent-color);
-            backdrop-filter: blur(8px);
+            backdrop-filter: var(--glass-block-backdrop-filter);
         }
 
         .tile-leaf {
@@ -106,8 +106,6 @@
         }
     }
 
-    --block-blur: 2px;
-
     .magnified-node-backdrop,
     .ephemeral-node-backdrop {
         position: absolute;
@@ -115,7 +113,8 @@
         left: 0;
         width: 100%;
         height: 100%;
-        backdrop-filter: blur(var(--block-blur));
+        background: var(--glass-block-backdrop-bg);
+        backdrop-filter: var(--glass-block-backdrop-filter);
     }
 
     .magnified-node-backdrop {

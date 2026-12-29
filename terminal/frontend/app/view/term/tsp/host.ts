@@ -46,9 +46,26 @@ import {
 	isStylesheetName,
 	utf8ByteLength,
 } from "./style-scope";
+import { mergeTspSettings, readTspSettings, sameTspSettings, type TspSettings } from "./settings";
 import { isRecord } from "./type-guards";
 
 export const SURFACE_INPUT_FEATURE = "zeta-input";
+
+/** Features the host advertises by default when `tsp:native` is on. */
+export const TSP_DEFAULT_FEATURES: readonly string[] = Object.freeze([
+	"blobs",
+	"settle",
+	"adopt",
+	"dock",
+	"aside",
+	"reduce-motion",
+	"scroll",
+	"flow",
+	"font",
+	"styles",
+	"annotate",
+	SURFACE_INPUT_FEATURE,
+]);
 
 /** One node in a surface document. Props stay opaque to the host. */
 export interface TspHostNode {
@@ -100,6 +117,13 @@ export interface TspHostSnapshot {
 	readonly reduceMotion: boolean;
 	readonly visible: boolean;
 	readonly features: readonly string[];
+	/** Live `tsp:*` preferences (renderer consumes these as data attrs/classes). */
+	readonly settings: TspSettings;
+}
+
+/** Whether the pane should show a TSP surface (live or kept read-only scrollback). */
+export function hasReadableTspSurface(snapshot: TspHostSnapshot): boolean {
+	return snapshot.active || snapshot.surfaces.some(surface => surface.kept && !snapshot.detached?.has(surface.id));
 }
 
 /** A terminal event sent to the guest. `ev` tells the guest which shape to expect. */
@@ -125,6 +149,8 @@ export interface TspHostOptions {
 	readonly reduceMotion?: boolean;
 	readonly visible?: boolean;
 	readonly features?: readonly string[];
+	/** Initial `tsp:*` settings; defaults mirror defaultconfig/settings.json. */
+	readonly settings?: Partial<TspSettings> | Readonly<Record<string, unknown>>;
 	/** How long after hello to wait for an open/frame before declaring fallback. */
 	readonly activationTimeoutMs?: number;
 	/** Local Windows PTYs use OSC 877 with Win32 records for the escape bytes. */
@@ -485,6 +511,8 @@ export class TspHost {
 	#reduceMotion: boolean;
 	#visible: boolean;
 	#features: readonly string[];
+	#settings: TspSettings;
+	#native: boolean;
 	#cols: number;
 	#cell: CellSize | null = null;
 	#activationTimeoutMs: number;
@@ -517,6 +545,13 @@ export class TspHost {
 		this.#reduceMotion = options.reduceMotion ?? false;
 		this.#visible = options.visible ?? true;
 		this.#features = normalizeFeatures(options.features);
+		const initialSettings = options.settings;
+		this.#settings = initialSettings
+			? Object.keys(initialSettings).some(key => key.includes(":"))
+				? readTspSettings(initialSettings)
+				: mergeTspSettings(initialSettings as Partial<TspSettings>)
+			: mergeTspSettings(undefined);
+		this.#native = this.#settings.native !== false;
 		const requestedTimeout = options.activationTimeoutMs;
 		this.#activationTimeoutMs =
 			requestedTimeout !== undefined && Number.isFinite(requestedTimeout)
@@ -528,7 +563,7 @@ export class TspHost {
 
 	/** Consume raw pty bytes; returns the bytes that are not TSP and belong to xterm. */
 	accept(data: string | Uint8Array): Uint8Array {
-		if (this.#disposed) {
+		if (this.#disposed || !this.#native) {
 			return typeof data === "string" ? encoder.encode(data) : data;
 		}
 		this.#acceptDepth++;
@@ -622,6 +657,46 @@ export class TspHost {
 		this.#visible = visible;
 		this.#emit();
 		this.#sendJson("e", { ev: "visible", visible });
+	}
+
+	/** Apply the window's `tsp:*` preferences live. */
+	setSettings(settings: TspSettings | Readonly<Record<string, unknown>>): void {
+		if (this.#disposed) return;
+		const record = settings as Readonly<Record<string, unknown>>;
+		const next = Object.keys(record).some(key => key.includes(":"))
+			? readTspSettings(record)
+			: mergeTspSettings({ ...this.#settings, ...(record as Partial<TspSettings>) });
+		if (sameTspSettings(next, this.#settings)) return;
+		const wasNative = this.#native;
+		this.#settings = next;
+		this.#native = next.native !== false;
+		if (wasNative !== this.#native) this.#applyNativeChange();
+		this.#emit();
+		if (!this.#native) return;
+	}
+
+	/** Enable or disable TSP surfaces (`tsp:native`); false is plain-terminal fallback. */
+	setNative(enabled: boolean): void {
+		if (enabled === this.#native) return;
+		this.setSettings({ ...this.#settings, native: enabled });
+	}
+
+	#applyNativeChange(): void {
+		this.#clearActivationTimer();
+		this.#parser.reset();
+		this.#chunks.clear();
+		this.#pendingReplies = [];
+		if (!this.#native) {
+			this.#surfaces.clear();
+			this.#detached.clear();
+			this.#blobs.clear();
+			this.#blobBytes = 0;
+			this.#activeSurfaceId = null;
+			this.#fallback = false;
+			this.#helloSeen = false;
+			this.#guestSurfaceInput = false;
+			this.#engaged = false;
+		}
 	}
 
 	/** Replace the feature list the terminal advertises. */
@@ -745,6 +820,7 @@ export class TspHost {
 	}
 
 	#onMessage(message: RawTspMessage): void {
+		if (!this.#native) return;
 		switch (message.verb) {
 			case "q":
 				this.#onQuery(message.body);
@@ -1209,19 +1285,20 @@ export class TspHost {
 	#buildSnapshot(): TspHostSnapshot {
 		const surfaces = [...this.#surfaces.values()];
 		return {
-			active: this.#activeSurfaceId !== null && surfaces.length > 0,
+			active: this.#native && this.#activeSurfaceId !== null && surfaces.length > 0,
 			helloSeen: this.#helloSeen,
 			fallback: this.#fallback,
 			disposed: this.#disposed,
 			revision: this.#revision,
-			activeSurfaceId: this.#activeSurfaceId,
+			activeSurfaceId: this.#native ? this.#activeSurfaceId : null,
 			detached: new Map(this.#detached),
 			surfaces,
 			cols: this.#cols,
 			dark: this.#dark,
 			reduceMotion: this.#reduceMotion,
 			visible: this.#visible,
-			features: this.#features,
+			features: this.#native ? this.#features : [],
+			settings: this.#settings,
 		};
 	}
 

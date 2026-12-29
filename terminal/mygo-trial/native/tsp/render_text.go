@@ -706,7 +706,7 @@ func (rc *renderContext) diffView(n *Node) {
 func (rc *renderContext) ansiView(n *Node) {
 	props := n.Props
 	text := asString(props["text"])
-	spans := ansiSpans(text)
+	spans := ansiSpans(text, rc.ansiPalette())
 	box := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS), s.Padding(spaceSM),
 		s.Radius(radiusMD), s.Background(codeBg), s.BorderWidth(1), s.BorderColor(codeBorder),
@@ -735,7 +735,7 @@ func (rc *renderContext) rowsView(n *Node) {
 	if len(lines) == 0 {
 		lines = strings.Split(asString(props["text"]), "\n")
 	}
-	spans := ansiSpans(strings.Join(lines, "\n"))
+	spans := ansiSpans(strings.Join(lines, "\n"), rc.ansiPalette())
 	box := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Padding(spaceSM),
 		s.Radius(radiusMD), s.Background(codeBg), s.BorderWidth(1), s.BorderColor(codeBorder),

@@ -169,6 +169,14 @@ var (
 	)
 )
 
+// glassMode reads window:glass (off by default) from the cached full config.
+func (a *App) glassMode() theme.GlassMode {
+	if a == nil {
+		return theme.GlassOff
+	}
+	return theme.ParseGlassMode(a.configString(theme.GlassSettingKey))
+}
+
 // View is the root MyGo view for the native Terminal window.
 func (a *App) View() {
 	a.ensureShellState()
@@ -185,6 +193,7 @@ func (a *App) View() {
 	for _, tab := range a.Tabs.Peek() {
 		a.tabAnims.Tab(tab.ID, widgets.TabBig)
 	}
+	widgets.SetGlassModeProvider(a.glassMode)
 	ui.Column().Style(rootStyle).Children(func() {
 		a.registerShortcuts()
 		a.registerThemeWatch()
@@ -197,6 +206,9 @@ func (a *App) View() {
 		a.registerPreviewPruneWatch()
 		ui.Dynamic(func() {
 			_ = a.locale.Get()
+			if a.settingsRev != nil {
+				_ = a.settingsRev.Get()
+			}
 			a.renderShellContent()
 		})
 	})
@@ -295,7 +307,16 @@ func (a *App) renderShellContent() {
 }
 
 func (a *App) renderTopChrome() {
-	ui.Row().Style(chromeBarSolidStyle).DragWindow().Role(ui.RoleToolbar).Label(a.t(i18n.AppName)).Children(func() {
+	mode := a.glassMode()
+	style := chromeBarSolidStyle
+	if mode.Enabled() {
+		style = chromeBarBaseStyle
+	}
+	row := ui.Row().Style(style)
+	if mode.Enabled() {
+		row = row.Material(theme.MaterialFor(mode, theme.GlassTopbar, false))
+	}
+	row.DragWindow().Role(ui.RoleToolbar).Label(a.t(i18n.AppName)).Children(func() {
 		a.renderLeftRailToggle()
 		a.renderWorkspaceSwitcher()
 		ui.Box().Style(chromeDividerStyle)
@@ -500,7 +521,13 @@ func (a *App) renderTabs() {
 		if snap != nil {
 			activeTab = snap.TabID
 		}
-		row := ui.Row().Style(tabRowStyle).Role(ui.RoleTabList).Label(a.t(i18n.ChromeTabs))
+		mode := a.glassMode()
+		row := ui.Row().Style(tabRowStyle)
+		group := theme.AdjacentPillGroup(mode, theme.GlassTabPill)
+		if group != nil {
+			row = group.Style(tabRowStyle)
+		}
+		row = row.Role(ui.RoleTabList).Label(a.t(i18n.ChromeTabs))
 		tabEls := make([]ui.Element, 0, len(tabs))
 		activeIndex := -1
 		row.Children(func() {
@@ -537,16 +564,18 @@ func (a *App) renderTabs() {
 					anim = a.tabAnims.Tab(tab.ID, widgets.TabBig)
 				}
 				tabEl = widgets.TabFrom(widgets.TabSpec{
-					Active:     tab.ID == activeTab,
-					Label:      ellipsizeTabLabel(label),
-					Icon:       widgets.Icons.Terminal,
-					Variant:    widgets.TabBig,
-					Animation:  anim,
-					CloseLabel: a.t(i18n.CommonClose),
-					OnClose:    func() { a.closeTab(tab.ID) },
-					OnClick:    func() { a.setActiveTab(tab.ID) },
-					OnRename:   func() { a.beginRenameTab(tab.ID) },
-					DragValue:  tabDragID(tab.ID),
+					Active:       tab.ID == activeTab,
+					Label:        ellipsizeTabLabel(label),
+					Icon:         widgets.Icons.Terminal,
+					Variant:      widgets.TabBig,
+					Glass:        mode,
+					InGlassGroup: group != nil,
+					Animation:    anim,
+					CloseLabel:   a.t(i18n.CommonClose),
+					OnClose:      func() { a.closeTab(tab.ID) },
+					OnClick:      func() { a.setActiveTab(tab.ID) },
+					OnRename:     func() { a.beginRenameTab(tab.ID) },
+					DragValue:    tabDragID(tab.ID),
 					OnDragMissed: func(at ui.Point) {
 						a.dragMissedBigTab(tab.ID, at)
 					},
@@ -577,6 +606,9 @@ func (a *App) renderTabs() {
 					}
 					a.resourcePanelHover(resourceState, in)
 				})
+				if group != nil {
+					tabEl = group.Pane(tabEl)
+				}
 				ui.Popover(tabEl, resourceState.open, func(panel ui.Element) {
 					a.renderResourcePanel(panel, resourceState)
 				}, ui.Placement{Side: ui.SideBottom, Offset: 6})
@@ -1028,6 +1060,7 @@ func (a *App) renderPane(snap *wavesrv.Snapshot, pane *wavesrv.Block) {
 						Active:     active == childID,
 						Label:      title,
 						Variant:    widgets.TabSmall,
+						Glass:      a.glassMode(),
 						Animation:  anim,
 						CloseLabel: a.t(i18n.CommonClose),
 						OnClick:    func() { a.setPaneActive(pane.OID, childID) },

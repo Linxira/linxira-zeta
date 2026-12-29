@@ -390,12 +390,18 @@ export interface TspRowProps {
 	target?: TspFleetTarget;
 }
 export interface TspCardProps {
-	/** Header content, inline. */
+	/** Header content (spans/string) or a child's id. */
 	head?: TspText;
+	/** Head icon; wins over the one `role` implies. */
+	icon?: string;
+	/** Muted text after the head content. */
+	meta?: TspText;
+	/** A child's id drawn at the head's right end instead of in the body. */
+	end?: string;
 	status?: TspCardStatus;
 	collapsible?: boolean;
 	collapsed?: boolean;
-	/** Body clamp while collapsed. */
+	/** Body clamp while collapsed (`"auto"` = 10 lines). */
 	preview?: TspPreview;
 	selected?: boolean;
 	inset?: boolean;
@@ -414,7 +420,12 @@ export interface TspSectionProps {
 	took?: number;
 }
 export interface TspRuleProps {
+	variant?: "line" | "note" | "pin";
 	label?: TspText;
+	icon?: string;
+	time?: string;
+	/** A child's id drawn at the end of the rule. */
+	end?: string;
 }
 export interface TspSpacerProps {
 	size?: TspSpace;
@@ -688,7 +699,7 @@ export interface TspIconProps {
 	name: string;
 }
 export interface TspSpinnerProps {
-	style?: "dots" | "braille" | "starburst" | "orbit";
+	style?: "dots" | "braille" | "starburst" | "orbit" | "mark";
 	label?: TspText;
 }
 export interface TspShimmerProps {
@@ -1097,6 +1108,12 @@ export interface TspPickerProps {
 	itemsDel?: readonly string[];
 	/** What to show, in order, after the program's filtering: item ids and group headers. Absent = `items` order. */
 	order?: readonly (string | TspPickerGroup)[];
+	/**
+	 * `order` is entries `at … at + #order - 1` (0-based) of a list `size` long (at most 1,048,576),
+	 * item ids only. Missing rows draw as skeleton placeholders and the view sends `range` as rows
+	 * come into sight. `tiles` ignores it.
+	 */
+	window?: { at: number; size: number };
 	/** Hit ranges per item id for the current query (kept apart so `items` never changes while typing). */
 	hits?: Readonly<Record<string, readonly (readonly [number, number])[]>>;
 	selected?: string | null;
@@ -1348,6 +1365,8 @@ export interface TspMeterMark {
 	tone?: TspTone;
 	title?: string;
 	icon?: string;
+	/** Action sent when the mark is clicked. */
+	act?: TspAction;
 }
 
 /** A value drawn as a bar, ring, block grid or wave (§8.2): context %, usage windows, agent context, a call's voice. */
@@ -1356,6 +1375,8 @@ export interface TspMeterProps {
 	value: number | null;
 	/** `wave`: bars that swing with the value, animated by the host (a live voice or audio level); terminals and older hosts draw a bar. */
 	style?: "bar" | "ring" | "blocks" | "wave";
+	/** `wave` only: static normalized 0–1 waveform peaks drawn instead of a swinging level. */
+	peaks?: readonly number[];
 	/** `blocks` only: exactly this many cells in one row, `round(value × steps)` of them filled (e.g. the effort chip's fallback meter). */
 	steps?: number;
 	/** Stacked parts instead of one fill (context breakdown); values sum to ≤ 1. */
@@ -1369,6 +1390,32 @@ export interface TspMeterProps {
 	total?: TspText;
 	size?: "sm" | "md" | "lg";
 }
+/** A value, or a range, dragged along a track (`slider`). */
+export interface TspSliderProps {
+	/** A single value, or `[lo, hi]` for a range. Clamped to `min`..`max` and stepped from `min`. */
+	value?: number | readonly [number, number];
+	/** Low end (default 0). */
+	min?: number;
+	/** High end (default 100; below `min` reads as `min`). */
+	max?: number;
+	/** Step distance (> 0). Defaults to a hundredth of the span's order of magnitude. */
+	step?: number;
+	/** Name shown at the left (over the track in `accent`). */
+	label?: string;
+	/** Unit written after a `number` value; `%`, `°`, `×`, `x`, `‰`, `′`, `″` attach, others follow a space. */
+	unit?: string;
+	/** How the value reads (default `number`). */
+	format?: "number" | "percent" | "duration";
+	/** Tick marks under the track: boolean, count, or explicit values. */
+	ticks?: boolean | number | readonly number[];
+	/** `default` is the compact settings row; `accent` is the emphasized look. */
+	variant?: "default" | "accent";
+	/** Dimmed and inert; a string is the reason, shown as the track's tooltip. */
+	disabled?: boolean | string;
+	/** Also emit `input` with each new value while dragging. */
+	input?: boolean;
+}
+
 /** A horizontal reference line across a bars/spark chart (a target, a baseline). */
 export interface TspChartMark {
 	/** Position in the series' value units. */
@@ -1516,6 +1563,93 @@ export interface TspShellProps {
 	focus?: readonly string[];
 }
 
+/** An on/off setting (`switch`). */
+export interface TspSwitchProps {
+	on?: boolean;
+	variant?: "default" | "compact" | "segment";
+	label?: string;
+	hint?: string;
+	labels?: readonly [string, string];
+	disabled?: boolean | string;
+}
+
+/** A labelled form row around one or more controls (`field`). */
+export interface TspFieldProps {
+	label?: TspText;
+	hint?: TspText;
+	error?: TspText | boolean;
+	warning?: TspText | boolean;
+	required?: boolean;
+	labelWidth?: number | string;
+	variant?: "stacked" | "row" | "grid";
+}
+
+/** An empty state placeholder (`empty`). */
+export interface TspEmptyProps {
+	variant?: "center" | "inline" | "drop";
+	icon?: string;
+	title?: TspText;
+	text?: TspText;
+	frame?: boolean;
+	over?: boolean;
+}
+
+/** A loading placeholder shape (`skeleton`). */
+export interface TspSkeletonProps {
+	shape?: "text" | "avatar" | "rows" | "card" | "block";
+	variant?: "shimmer" | "pulse" | "wire";
+	lines?: number;
+	rows?: number;
+	tiles?: number;
+}
+
+/** A scrolling box with stick-to-end and fade variants (`scroll`). */
+export interface TspScrollProps {
+	variant?: "bar" | "fade";
+	stick?: "end";
+	pinned?: boolean;
+	gap?: TspSpace;
+	/** What the counts name: `"line"` → "lines", or `["entry", "entries"]`. */
+	noun?: string | readonly [string, string];
+	/** Send `scroll` once the view rests after scrolling. */
+	report?: boolean;
+}
+
+/** Resizable panes (`split`). */
+export interface TspSplitProps {
+	variant?: "hairline" | "gutter" | "tiles";
+	dir?: "row" | "col";
+	sizes?: readonly number[];
+	min?: readonly (number | string | null)[] | number | string;
+	h?: number | string;
+	active?: number;
+}
+
+/** One option of a `select`. */
+export interface TspSelectOption {
+	value: string;
+	label?: TspText;
+	detail?: TspText;
+	disabled?: boolean | string;
+}
+
+/** A value picked from a menu (`select`). */
+export interface TspSelectProps {
+	value?: string;
+	options?: readonly (string | TspSelectOption)[];
+	variant?: "field" | "quiet";
+	label?: string;
+	placeholder?: string;
+	size?: "sm" | "md";
+	disabled?: boolean | string;
+	open?: boolean;
+	active?: string;
+	search?: boolean;
+	query?: string;
+	cursor?: number;
+	total?: number;
+}
+
 /** Kind-specific props, indexed by kind. */
 export interface TspPropsByKind {
 	col: TspColProps;
@@ -1536,10 +1670,10 @@ export interface TspPropsByKind {
 	kv: TspKvProps;
 	stats: TspKvProps;
 	el: TspTextProps;
-	select: TspPickerProps;
-	switch: TspButtonProps;
-	slider: TspMeterProps;
-	field: TspInputProps;
+	select: TspSelectProps;
+	switch: TspSwitchProps;
+	slider: TspSliderProps;
+	field: TspFieldProps;
 	otp: TspInputProps;
 	avatar: TspBadgeProps;
 	avatars: TspBadgeProps;
@@ -1547,12 +1681,12 @@ export interface TspPropsByKind {
 	pager: TspButtonsProps;
 	nav: TspButtonsProps;
 	menubar: TspButtonsProps;
-	empty: TspCommonProps;
-	skeleton: TspShimmerProps;
+	empty: TspEmptyProps;
+	skeleton: TspSkeletonProps;
 	calendar: TspTextProps;
 	date: TspTextProps;
-	split: TspColProps;
-	scroll: TspColProps;
+	split: TspSplitProps;
+	scroll: TspScrollProps;
 	carousel: TspColProps;
 	message: TspCommonProps;
 	attachment: TspAttachmentProps;
@@ -1746,6 +1880,24 @@ export type TspEvent =
 			id: string;
 			item: string;
 			value: boolean | number | string | readonly string[] | null;
+	  }
+	/** A slider, switch, select or split changed its value. */
+	| { ev: "change"; sf: string; id: string; value: boolean | number | string | readonly number[] }
+	/** A slider moved while dragging (`input: true`): the value as drawn, stepped and clamped. */
+	| { ev: "input"; sf: string; id: string; value: number | readonly number[] }
+	/** A windowed picker mounted rows of its whole list that need their catalog slice. */
+	| { ev: "range"; sf: string; id: string; from: number; to: number }
+	/** A `scroll` box rested after moving (`report: true`), in CSS pixels. */
+	| {
+			ev: "scroll";
+			sf: string;
+			id: string;
+			value: {
+				top: number;
+				left: number;
+				view: { w: number; h: number };
+				content: { w: number; h: number };
+			};
 	  }
 	/**
 	 * The user finished annotating `image` node `id` (one whose `actions.click` is `"annotate"`; sent only

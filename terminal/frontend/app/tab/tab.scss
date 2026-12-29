@@ -40,7 +40,8 @@
         .tab-inner {
             border-color: transparent;
             border-radius: 6px;
-            background: rgb(from var(--main-text-color) r g b / 0.1);
+            background: var(--glass-pill-bg);
+            backdrop-filter: var(--glass-pill-filter);
         }
 
         .name {

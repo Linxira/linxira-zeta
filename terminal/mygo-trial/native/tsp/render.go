@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/thinkfx"
 )
 
@@ -69,6 +70,18 @@ type RenderOptions struct {
 	// their target without continuous animation frames. The shell forwards
 	// the terminal's reduced-motion preference (desktop or setting).
 	ReduceMotion bool
+	// AnsiColors is the active terminal theme's 16-color palette for ANSI
+	// output (SGR 30-37/90-97, 38;5;n, 38;2;r;g;b, and backgrounds). Zero
+	// falls back to theme.AnsiColors (light/dark adaptive).
+	AnsiColors [16]s.Color
+	// Background paints the TSP surface once, with the terminal theme's
+	// pane transparency already applied. Zero falls back to the palette
+	// background.
+	Background s.Color
+	// GlassMode is window:glass (off by default). Floating pickers, modals,
+	// popovers, menus and scrims may use glass; cards, terminal content and
+	// the open composer stay solid.
+	GlassMode theme.GlassMode
 }
 
 // DocumentEqual compares two document snapshots by identity. The host
@@ -110,9 +123,16 @@ func Render(doc *Document, opts RenderOptions) {
 // RenderRoot returns a styled column element holding the rendered document.
 // Use it when the shell wants one self-contained element to place in a pane.
 func RenderRoot(doc *Document, opts RenderOptions) ui.Element {
-	return ui.Column().Style(surfaceStyle()).Children(func() {
+	return ui.Column().Style(surfaceStyle(surfaceBackground(opts))).Children(func() {
 		Render(doc, opts)
 	})
+}
+
+func surfaceBackground(opts RenderOptions) s.Color {
+	if opts.Background.IsSet() {
+		return opts.Background
+	}
+	return s.Palette.Background
 }
 
 // RenderLive renders a document held in a signal and remakes the subtree
@@ -266,7 +286,7 @@ func (r *Renderer) SetOptions(opts RenderOptions) { r.opts = opts }
 // parent Children/view runs, as MyGo requires; the returned element follows
 // r.Document() through ui.DynamicOn.
 func (r *Renderer) Mount() ui.Element {
-	return ui.Column().Style(surfaceStyle()).Children(func() {
+	return ui.Column().Style(surfaceStyle(surfaceBackground(r.opts))).Children(func() {
 		r.render()
 	})
 }
@@ -303,7 +323,7 @@ func (r *Renderer) render() {
 func (r *Renderer) renderRegionShell() {
 	ui.DynamicOn(r.shared.fxEnabled.Get, func(enabled bool) {
 		border := r.shared.borderForRoot(enabled)
-		style := regionRootStyle()
+		style := s.Of(regionRootStyle(), s.Background(surfaceBackground(r.opts)))
 		if border != nil {
 			style = s.Of(style, s.Padding(thinkfx.BorderPadTop, thinkfx.BorderPadSide, thinkfx.BorderPadBottom, thinkfx.BorderPadSide))
 		}
@@ -436,11 +456,11 @@ func documentHasCompletion(doc *Document) bool {
 	return false
 }
 
-func surfaceStyle() s.Attr {
+func surfaceStyle(background s.Color) s.Attr {
 	return s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch),
 		s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(s.Px(0)),
-		s.Gap(spaceSM), s.Padding(spaceSM), s.Background(s.Palette.Background),
+		s.Gap(spaceSM), s.Padding(spaceSM), s.Background(background),
 	)
 }
 

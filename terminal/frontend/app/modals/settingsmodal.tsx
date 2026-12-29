@@ -38,7 +38,7 @@ const SettingsModal = ({ initialFile }: SettingsModalProps) => {
 
     return (
         <FlexiModal
-            className="w-[920px] max-w-[94vw] h-[640px] max-h-[88vh] !p-0 overflow-hidden"
+            className="w-[1120px] max-w-[96vw] h-[700px] max-h-[90vh] !p-0 overflow-hidden"
             onClickBackdrop={closeModal}
         >
             <div className="flex flex-col w-full h-full min-h-0">

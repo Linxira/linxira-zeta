@@ -14,8 +14,8 @@
         flex-direction: column;
 
         &:not([data-scroll-height="0"]) .dir-table-head::after {
-            background: oklch(from var(--block-bg-color) calc(l + 0.5) c h);
-            backdrop-filter: blur(2px);
+            background: var(--glass-dirhead-bg);
+            backdrop-filter: var(--glass-dirhead-filter);
             content: "";
             z-index: -1;
             position: absolute;

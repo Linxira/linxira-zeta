@@ -30,6 +30,23 @@ const (
 
 	ConfigKey_FeatureWaveAppBuilder          = "feature:waveappbuilder"
 
+	ConfigKey_TspClear                       = "tsp:*"
+	ConfigKey_TspNative                      = "tsp:native"
+	ConfigKey_TspFoldWork                    = "tsp:foldwork"
+	ConfigKey_TspFoldFinished                = "tsp:foldfinished"
+	ConfigKey_TspFoldThinking                = "tsp:foldthinking"
+	ConfigKey_TspWrap                        = "tsp:wrap"
+	ConfigKey_TspChatStyle                   = "tsp:chatstyle"
+	ConfigKey_TspDiffStyle                   = "tsp:diffstyle"
+	ConfigKey_TspThoughtLines                = "tsp:thoughtlines"
+	ConfigKey_TspContextBar                  = "tsp:contextbar"
+
+	ConfigKey_PluginsClear                   = "plugins:*"
+	ConfigKey_PluginsEnabled                 = "plugins:enabled"
+	ConfigKey_PluginsUpdateCheck             = "plugins:updatecheck"
+	ConfigKey_PluginsDisabled                = "plugins:disabled"
+	ConfigKey_PluginsGrants                  = "plugins:grants"
+
 	ConfigKey_TermClear                      = "term:*"
 	ConfigKey_TermFontSize                   = "term:fontsize"
 	ConfigKey_TermFontFamily                 = "term:fontfamily"
@@ -89,6 +106,8 @@ const (
 
 	ConfigKey_WindowClear                    = "window:*"
 	ConfigKey_WindowFullscreenOnLaunch       = "window:fullscreenonlaunch"
+	ConfigKey_WindowTheme                    = "window:theme"
+	ConfigKey_WindowGlass                    = "window:glass"
 	ConfigKey_WindowTransparent              = "window:transparent"
 	ConfigKey_WindowBlur                     = "window:blur"
 	ConfigKey_WindowOpacity                  = "window:opacity"

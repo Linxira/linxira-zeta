@@ -37,6 +37,12 @@ export type UiEvent =
 			readonly item: string;
 			readonly value: boolean | number | string | readonly string[] | null;
 	  }
+	/** A slider, switch, select or split changed its value (TSP value-only change). */
+	| {
+			readonly type: "change";
+			readonly key: string;
+			readonly value: boolean | number | string | readonly string[] | readonly number[] | null;
+	  }
 	/** An `image` node's annotated picture (Tern's annotator, on Done). */
 	| { readonly type: "change"; readonly key: string; readonly value: TspPicture }
 	/** An edit over the selection of an `editor`/`input` (see {@link TextEdit}). */

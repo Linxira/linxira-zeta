@@ -94,16 +94,16 @@ var (
 	// Chrome layers. The opaque ladder is Tern's bg-1..bg-6: sunken fields,
 	// page/sidebar/toolbar, pane, card, raised card and overlay. Hairlines are
 	// Tern's l1/l2/l3 ink washes, never a solid gray border.
-	SidebarBg    = s.LightDark(s.Hex("#efefec"), s.Hex("#0f0f13"))                    // bg-2
-	ToolbarBg    = s.LightDark(s.Hex("#efefec"), s.Hex("#0f0f13"))                    // bg-2
-	PanelBg      = s.LightDark(s.Hex("#fbfbfa"), s.Hex("#121216"))                    // bg-3
-	CardBg       = s.LightDark(s.Hex("#f6f6f5"), s.Hex("#1a1a1f"))                    // bg-4
-	OverlayBg    = s.LightDark(s.Hex("#f5f5f4"), s.Hex("#24242b"))                    // bg-6
-	InsetBg      = s.LightDark(s.Hex("#ededeb"), s.Hex("#131317"))                    // bg-1
+	SidebarBg    = s.LightDark(s.Hex("#efefec"), s.Hex("#09090b"))                    // bg-2
+	ToolbarBg    = s.LightDark(s.Hex("#efefec"), s.Hex("#09090b"))                    // bg-2
+	PanelBg      = s.LightDark(s.Hex("#fbfbfa"), s.Hex("#0f0f12"))                    // bg-3
+	CardBg       = s.LightDark(s.Hex("#f6f6f5"), s.Hex("#17171a"))                    // bg-4
+	OverlayBg    = s.LightDark(s.Hex("#f5f5f4"), s.Hex("#232326"))                    // bg-6
+	InsetBg      = s.LightDark(s.Hex("#ededeb"), s.Hex("#070709"))                    // bg-1
 	RowActiveBg  = s.LightDark(s.RGBA(24, 26, 44, 0.10), s.RGBA(255, 255, 255, 0.10)) // fill-3
-	TabActiveBg  = s.LightDark(s.Hex("#fbfbfa"), s.Hex("#1a1a1f"))                    // bg-3
+	TabActiveBg  = s.LightDark(s.Hex("#fbfbfa"), s.Hex("#17171a"))                    // bg-3/bg-4
 	BorderSubtle = s.LightDark(s.RGBA(24, 26, 44, 0.06), s.RGBA(255, 255, 255, 0.07)) // l1
-	ShadowColor  = s.LightDark(s.RGBA(0, 0, 0, 0.12), s.RGBA(0, 0, 0, 0.55))
+	ShadowColor  = s.LightDark(s.RGBA(0, 0, 0, 0.12), s.RGBA(0, 0, 0, 0.60))
 
 	// Accent roles mirror Tern's split between a bright mark for rings and
 	// borders, a readable ink for text/icons and a contrast-safe fill for
@@ -115,6 +115,8 @@ var (
 	AccentFillPressed = s.LightDark(s.Hex("#224bc2"), s.Hex("#557fe9"))
 	AccentTint        = s.LightDark(s.RGBA(61, 111, 255, 0.10), s.RGBA(90, 140, 255, 0.12))
 	AccentTintStrong  = s.LightDark(s.RGBA(61, 111, 255, 0.16), s.RGBA(90, 140, 255, 0.20))
+	AccentBorder      = s.LightDark(s.RGBA(61, 111, 255, 0.30), s.RGBA(90, 140, 255, 0.32))
+	AccentRing        = s.LightDark(s.RGBA(61, 111, 255, 0.55), s.RGBA(90, 140, 255, 0.55))
 	DangerFill        = s.LightDark(s.Hex("#bf3038"), s.Hex("#b52c35"))
 
 	SmallTabActiveBg   = AccentTintStrong
@@ -144,25 +146,26 @@ var (
 	CardShadow    = s.BoxShadow{Y: 1, Blur: 2, Color: ShadowColor}
 	OverlayShadow = s.BoxShadow{Y: 10, Blur: 24, Color: ShadowColor}
 
-	// AnsiColors mirrors the classic VS Code integrated terminal defaults:
-	// Dark+ for the dark appearance and Light+ for the light appearance.
+	// AnsiColors follows the Tern terminal palette: Light+ for the light
+	// appearance and Dark+ for the dark appearance, matching default-light and
+	// default-dark in termthemes.json so TSP and native terminal agree.
 	AnsiColors = [16]s.Color{
-		s.LightDark(s.Hex("#000000"), s.Hex("#000000")), // black
-		s.LightDark(s.Hex("#cd3131"), s.Hex("#cd3131")), // red
-		s.LightDark(s.Hex("#00bc00"), s.Hex("#0dbc79")), // green
-		s.LightDark(s.Hex("#949800"), s.Hex("#e5e510")), // yellow
-		s.LightDark(s.Hex("#0451a5"), s.Hex("#2472c8")), // blue
-		s.LightDark(s.Hex("#bc05bc"), s.Hex("#bc3fbc")), // magenta
-		s.LightDark(s.Hex("#0598bc"), s.Hex("#11a8cd")), // cyan
-		s.LightDark(s.Hex("#555555"), s.Hex("#e5e5e5")), // white
-		s.LightDark(s.Hex("#666666"), s.Hex("#666666")), // bright black
-		s.LightDark(s.Hex("#cd3131"), s.Hex("#f14c4c")), // bright red
-		s.LightDark(s.Hex("#14ce14"), s.Hex("#23d18b")), // bright green
-		s.LightDark(s.Hex("#b5ba00"), s.Hex("#f5f543")), // bright yellow
-		s.LightDark(s.Hex("#0451a5"), s.Hex("#3b8eea")), // bright blue
-		s.LightDark(s.Hex("#bc05bc"), s.Hex("#d670d6")), // bright magenta
-		s.LightDark(s.Hex("#0598bc"), s.Hex("#29b8db")), // bright cyan
-		s.LightDark(s.Hex("#a5a5a5"), s.Hex("#ffffff")), // bright white
+		s.LightDark(s.Hex("#1f2126"), s.Hex("#50525a")), // black
+		s.LightDark(s.Hex("#cf3a3f"), s.Hex("#ff6166")), // red
+		s.LightDark(s.Hex("#1d8a5a"), s.Hex("#3ecf8e")), // green
+		s.LightDark(s.Hex("#a86a00"), s.Hex("#f5b13d")), // yellow
+		s.LightDark(s.Hex("#2f5fe0"), s.Hex("#5b8dff")), // blue
+		s.LightDark(s.Hex("#8a4fd8"), s.Hex("#b98cff")), // magenta
+		s.LightDark(s.Hex("#0f7f93"), s.Hex("#35c7e6")), // cyan
+		s.LightDark(s.Hex("#6f727b"), s.Hex("#c9cad0")), // white
+		s.LightDark(s.Hex("#80838c"), s.Hex("#7a7c85")), // bright black
+		s.LightDark(s.Hex("#e5484d"), s.Hex("#ff8a8e")), // bright red
+		s.LightDark(s.Hex("#2fae74"), s.Hex("#6fe3b0")), // bright green
+		s.LightDark(s.Hex("#c98a0b"), s.Hex("#ffd27a")), // bright yellow
+		s.LightDark(s.Hex("#3d6fff"), s.Hex("#8fb6ff")), // bright blue
+		s.LightDark(s.Hex("#a86af4"), s.Hex("#d2b3ff")), // bright magenta
+		s.LightDark(s.Hex("#16a3c4"), s.Hex("#7fdcf0")), // bright cyan
+		s.LightDark(s.Hex("#9ea1a8"), s.Hex("#f7f7f8")), // bright white
 	}
 )
 

@@ -54,6 +54,7 @@ import { useImageSource } from "./image-source";
 import { TSP_EL_VOID_TAGS, elControl, sanitizeElAttrs, sanitizeElClass, sanitizeElTag } from "./el";
 import { encodeSurfaceKey, pasteClipboard, routablePaste, surfacePasteSelection } from "./surface-input";
 import { scopeStylesheets } from "./style-scope";
+import { TSP_SETTINGS_DEFAULTS, type TspSettings } from "./settings";
 import type {
 	TspBlobData,
 	TspCite,
@@ -99,6 +100,7 @@ interface RenderContext {
 	readonly viewport?: number;
 	readonly conversation: boolean;
 	readonly groupTools: boolean;
+	readonly settings: TspSettings;
 }
 
 /**
@@ -361,6 +363,7 @@ const SCROLLER_SELECTOR = [
 	".tsp-md-table-wrap",
 	".tsp-table-wrap",
 	".tsp-list",
+	".tsp-scroll",
 	".tsp-overlay-body",
 ].join(", ");
 
@@ -479,6 +482,307 @@ export function revealElement(element: Element, where: TspRevealAt): void {
 	else if (box.bottom > view.bottom) container.scrollTop += box.bottom - view.bottom;
 }
 
+/** Fixed height (px) of one row in a virtualized list. */
+export const LIST_ROW_HEIGHT = 25;
+/** Rows a list or picker renders in full before virtualizing. */
+export const VIRTUAL_ROW_THRESHOLD = 60;
+/** Extra rows rendered above and below a virtual window. */
+export const VIRTUAL_OVERSCAN = 6;
+
+/** A slice of a virtualized list plus the spacer heights around it. */
+export interface VirtualRange {
+	readonly start: number;
+	readonly end: number;
+	readonly topPad: number;
+	readonly bottomPad: number;
+	readonly total: number;
+}
+
+/**
+ * The rows of `heights` visible at `scrollTop` (plus overscan), and the
+ * spacer heights that keep the scrollbar honest. Fixed heights make the
+ * mapping O(n) without layout reads, so the server render and the first
+ * client render agree.
+ */
+export function virtualRowRange(
+	heights: readonly number[],
+	scrollTop: number,
+	viewportHeight: number,
+	overscan = VIRTUAL_OVERSCAN,
+): VirtualRange {
+	const count = heights.length;
+	if (count === 0) return { start: 0, end: 0, topPad: 0, bottomPad: 0, total: 0 };
+	let total = 0;
+	for (const height of heights) total += height;
+	const top = Math.max(0, Math.min(total, scrollTop));
+	let acc = 0;
+	let first = count - 1;
+	for (let index = 0; index < count; index++) {
+		const height = heights[index]!;
+		if (acc + height > top) {
+			first = index;
+			break;
+		}
+		acc += height;
+	}
+	const start = Math.max(0, first - Math.max(0, Math.floor(overscan)));
+	let end = first;
+	let used = 0;
+	const limit = Math.max(0, viewportHeight);
+	while (end < count && used < limit) {
+		used += heights[end]!;
+		end++;
+	}
+	if (end <= first) end = first + 1;
+	end = Math.min(count, end + Math.max(0, Math.floor(overscan)));
+	let topPad = 0;
+	for (let index = 0; index < start; index++) topPad += heights[index]!;
+	let bottomPad = total - topPad;
+	for (let index = start; index < end; index++) bottomPad -= heights[index]!;
+	return { start, end, topPad, bottomPad: Math.max(0, bottomPad), total };
+}
+
+/** The initial window when a selected row must be visible before any scroll event. */
+export function initialVirtualRange(
+	heights: readonly number[],
+	anchorIndex: number,
+	viewportHeight: number,
+	overscan = VIRTUAL_OVERSCAN,
+): VirtualRange {
+	if (anchorIndex < 0 || anchorIndex >= heights.length) {
+		return virtualRowRange(heights, 0, viewportHeight, overscan);
+	}
+	let anchorTop = 0;
+	for (let index = 0; index < anchorIndex; index++) anchorTop += heights[index]!;
+	const height = heights[anchorIndex]!;
+	const target = Math.max(0, anchorTop - Math.max(0, (viewportHeight - height) / 2));
+	return virtualRowRange(heights, target, viewportHeight, overscan);
+}
+
+function useVirtualRange(
+	ref: { readonly current: HTMLElement | null },
+	heights: readonly number[],
+	options: {
+		readonly threshold?: number;
+		readonly anchorIndex?: number;
+		readonly fallbackViewport?: number;
+		readonly forced?: boolean;
+	} = {},
+): VirtualRange & { readonly virtualized: boolean } {
+	const threshold = options.threshold ?? VIRTUAL_ROW_THRESHOLD;
+	const anchorIndex = options.anchorIndex ?? -1;
+	const fallbackViewport = options.fallbackViewport ?? 560;
+	const virtualized = options.forced === true || heights.length > threshold;
+	const [scrollTop, setScrollTop] = useState(0);
+	const [viewportHeight, setViewportHeight] = useState(0);
+	const measured = viewportHeight > 0;
+	const viewport = measured ? viewportHeight : fallbackViewport;
+	const range = !virtualized
+		? {
+				start: 0,
+				end: heights.length,
+				topPad: 0,
+				bottomPad: 0,
+				total: heights.reduce((sum, height) => sum + height, 0),
+			}
+		: measured || anchorIndex < 0
+			? virtualRowRange(heights, scrollTop, viewport)
+			: initialVirtualRange(heights, anchorIndex, viewport);
+	useLayoutEffect(() => {
+		if (!virtualized) return;
+		const element = ref.current;
+		if (!element) return;
+		const measure = () => setViewportHeight(element.clientHeight || fallbackViewport);
+		measure();
+		const onScroll = () => setScrollTop(element.scrollTop);
+		element.addEventListener("scroll", onScroll, { passive: true });
+		const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+		observer?.observe(element);
+		return () => {
+			element.removeEventListener("scroll", onScroll);
+			observer?.disconnect();
+		};
+	}, [virtualized, ref, fallbackViewport]);
+	const previousAnchor = useRef(anchorIndex);
+	useLayoutEffect(() => {
+		if (!virtualized || anchorIndex < 0 || anchorIndex >= heights.length) return;
+		const element = ref.current;
+		if (!element) return;
+		let anchorTop = 0;
+		for (let index = 0; index < anchorIndex; index++) anchorTop += heights[index]!;
+		const rowHeight = heights[anchorIndex]!;
+		const view = element.clientHeight || fallbackViewport;
+		const top = element.scrollTop;
+		const outside = anchorTop < top || anchorTop + rowHeight > top + view;
+		if (outside || previousAnchor.current !== anchorIndex) {
+			const target = Math.max(0, anchorTop - Math.max(0, (view - rowHeight) / 2));
+			element.scrollTop = target;
+			setScrollTop(element.scrollTop);
+		}
+		previousAnchor.current = anchorIndex;
+	}, [virtualized, anchorIndex, heights, ref, fallbackViewport]);
+	return { ...range, virtualized };
+}
+
+/** Largest catalog a picker `window` may span. */
+export const PICKER_WINDOW_MAX = 1_048_576;
+
+/** A picker `window` prop: the slice of a long catalog `order` carries. */
+export interface PickerWindowSpec {
+	readonly at: number;
+	readonly size: number;
+}
+
+/** Parse the wire `window` prop (`{ at, size }`), clamped to the protocol bound. */
+export function pickerWindowSpec(props: Props): PickerWindowSpec | undefined {
+	const raw = props.window;
+	if (!raw || typeof raw !== "object") return undefined;
+	const record = raw as Readonly<Record<string, unknown>>;
+	const at = asNumber(record.at);
+	const size = asNumber(record.size);
+	if (at === undefined || size === undefined) return undefined;
+	const boundedSize = Math.max(0, Math.min(PICKER_WINDOW_MAX, Math.floor(size)));
+	if (boundedSize <= 0) return undefined;
+	return { at: Math.min(boundedSize, Math.max(0, Math.floor(at))), size: boundedSize };
+}
+
+/** Uniform-height virtual window (a picker `window` catalog or any fixed-row list). */
+export function virtualUniformRange(
+	count: number,
+	rowHeight: number,
+	scrollTop: number,
+	viewportHeight: number,
+	overscan = VIRTUAL_OVERSCAN,
+): VirtualRange {
+	const rows = Math.max(0, Math.floor(count));
+	if (rows === 0 || rowHeight <= 0) return { start: 0, end: 0, topPad: 0, bottomPad: 0, total: 0 };
+	const total = rows * rowHeight;
+	const top = Math.max(0, Math.min(total, scrollTop));
+	const first = Math.min(rows - 1, Math.floor(top / rowHeight));
+	const visible = Math.max(1, Math.ceil(Math.max(0, viewportHeight) / rowHeight));
+	const start = Math.max(0, first - Math.max(0, Math.floor(overscan)));
+	const end = Math.min(rows, first + visible + Math.max(0, Math.floor(overscan)));
+	return {
+		start,
+		end,
+		topPad: start * rowHeight,
+		bottomPad: (rows - end) * rowHeight,
+		total,
+	};
+}
+
+/** The initial uniform window around a selected row, before any scroll event. */
+export function initialUniformRange(
+	count: number,
+	rowHeight: number,
+	anchorIndex: number,
+	viewportHeight: number,
+	overscan = VIRTUAL_OVERSCAN,
+): VirtualRange {
+	if (anchorIndex < 0 || anchorIndex >= count) {
+		return virtualUniformRange(count, rowHeight, 0, viewportHeight, overscan);
+	}
+	const visible = Math.max(1, Math.ceil(Math.max(0, viewportHeight) / Math.max(1, rowHeight)));
+	const target = Math.max(0, anchorIndex - Math.floor(visible / 2));
+	return virtualUniformRange(count, rowHeight, target * rowHeight, viewportHeight, overscan);
+}
+
+/** One picker `range` request to send, plus the last-request marker for suppression. */
+export interface PickerRangeRequest {
+	readonly from: number;
+	readonly to: number;
+	readonly key: string;
+}
+
+/**
+ * Decide whether the mounted span `[start, end)` needs a `range` request.
+ * Repeats of the most recent request are suppressed while any row in its span
+ * is still missing; moving to another span and back asks again.
+ */
+export function nextPickerRangeRequest(
+	loaded: ReadonlySet<number>,
+	start: number,
+	end: number,
+	lastRequest: string | null,
+): { readonly request?: PickerRangeRequest; readonly lastRequest: string | null } {
+	if (end <= start) return { lastRequest: null };
+	const key = `${start}:${end}`;
+	let missing = false;
+	for (let slot = start; slot < end; slot++) {
+		if (!loaded.has(slot)) {
+			missing = true;
+			break;
+		}
+	}
+	if (!missing) return { lastRequest: lastRequest === key ? null : lastRequest };
+	if (lastRequest === key) return { lastRequest };
+	return { request: { from: start, to: end, key }, lastRequest: key };
+}
+
+function useUniformVirtualRange(
+	ref: { readonly current: HTMLElement | null },
+	count: number,
+	rowHeight: number,
+	options: {
+		readonly threshold?: number;
+		readonly anchorIndex?: number;
+		readonly fallbackViewport?: number;
+		readonly forced?: boolean;
+	} = {},
+): VirtualRange & { readonly virtualized: boolean } {
+	const threshold = options.threshold ?? VIRTUAL_ROW_THRESHOLD;
+	const anchorIndex = options.anchorIndex ?? -1;
+	const fallbackViewport = options.fallbackViewport ?? 560;
+	const virtualized = count > 0 && (options.forced === true || count > threshold);
+	const [scrollTop, setScrollTop] = useState(0);
+	const [viewportHeight, setViewportHeight] = useState(0);
+	const measured = viewportHeight > 0;
+	const viewport = measured ? viewportHeight : fallbackViewport;
+	const range = !virtualized
+		? {
+				start: 0,
+				end: count,
+				topPad: 0,
+				bottomPad: 0,
+				total: count * rowHeight,
+			}
+		: measured || anchorIndex < 0
+			? virtualUniformRange(count, rowHeight, scrollTop, viewport)
+			: initialUniformRange(count, rowHeight, anchorIndex, viewport);
+	useLayoutEffect(() => {
+		if (!virtualized) return;
+		const element = ref.current;
+		if (!element) return;
+		const measure = () => setViewportHeight(element.clientHeight || fallbackViewport);
+		measure();
+		const onScroll = () => setScrollTop(element.scrollTop);
+		element.addEventListener("scroll", onScroll, { passive: true });
+		const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+		observer?.observe(element);
+		return () => {
+			element.removeEventListener("scroll", onScroll);
+			observer?.disconnect();
+		};
+	}, [virtualized, ref, fallbackViewport, rowHeight, count]);
+	const previousAnchor = useRef(anchorIndex);
+	useLayoutEffect(() => {
+		if (!virtualized || anchorIndex < 0 || anchorIndex >= count) return;
+		const element = ref.current;
+		if (!element) return;
+		const anchorTop = anchorIndex * rowHeight;
+		const view = element.clientHeight || fallbackViewport;
+		const top = element.scrollTop;
+		const outside = anchorTop < top || anchorTop + rowHeight > top + view;
+		if (outside || previousAnchor.current !== anchorIndex) {
+			const target = Math.max(0, anchorTop - Math.max(0, (view - rowHeight) / 2));
+			element.scrollTop = target;
+			setScrollTop(element.scrollTop);
+		}
+		previousAnchor.current = anchorIndex;
+	}, [virtualized, anchorIndex, count, rowHeight, ref, fallbackViewport]);
+	return { ...range, virtualized };
+}
+
 function nodeElement(root: HTMLElement, id: string): HTMLElement | null {
 	const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(id) : null;
 	if (escaped) {
@@ -514,6 +818,7 @@ interface DomAttrs {
 	className: string;
 	style: CSSProperties;
 	"data-tsp-id": string;
+	"data-tsp-region"?: string;
 	"data-tone"?: string;
 	"data-mark"?: string;
 	"data-actions-click"?: string;
@@ -554,6 +859,7 @@ function domAttrs(node: TspNode, ctx: RenderContext, options: DomOptions = {}): 
 		style: commonStyle(props, options.cells),
 		"data-tsp-id": node.id,
 	};
+	if (SURFACE_REGIONS[node.id]) attrs["data-tsp-region"] = node.id;
 	if (ctx.covered.has(node.id)) attrs.inert = true;
 	const tone = toneOf(props.tone);
 	if (tone) attrs["data-tone"] = tone;
@@ -962,6 +1268,8 @@ function TranscriptContent({ nodes, ctx, depth }: { nodes: readonly TspNode[]; c
 function ToolWorkGroup({ nodes, ctx, depth }: { nodes: readonly TspNode[]; ctx: RenderContext; depth: number }) {
 	const [open, setOpen] = useState(false);
 	const live = lastMatching(nodes, node => node.props.status === "running") ?? lastMatching(nodes, node => node.props.status === "pending");
+	const forceFolded = !live && ctx.settings.foldFinished;
+	const shownOpen = open && !forceFolded;
 	const current = (live ?? nodes[nodes.length - 1]).props;
 	const target = plainText(current.activityTarget ?? current.target);
 	let added = 0;
@@ -977,16 +1285,27 @@ function ToolWorkGroup({ nodes, ctx, depth }: { nodes: readonly TspNode[]; ctx: 
 		removed += changes.removed;
 	}
 	return (
-		<section className="tsp-tool-work" inert={nodes.every(node => ctx.covered.has(node.id))}>
-			<button type="button" className="tsp-tool-work-head" aria-expanded={open} onClick={() => setOpen(value => !value)}>
-				<span className="tsp-disclosure" aria-hidden="true" data-open={open} />
+		<section
+			className="tsp-tool-work"
+			data-folded={forceFolded ? "true" : undefined}
+			inert={nodes.every(node => ctx.covered.has(node.id))}
+		>
+			<button
+				type="button"
+				className="tsp-tool-work-head"
+				aria-expanded={shownOpen}
+				onClick={() => {
+					if (!forceFolded) setOpen(value => !value);
+				}}
+			>
+				<span className="tsp-disclosure" aria-hidden="true" data-open={shownOpen} />
 				<span className="tsp-tool-state" aria-hidden="true" data-status={asString(live?.props.status, "done")} />
 				<span className="tsp-tool-work-label">{ctx.tt(live ? "tsp.toolGroup.active" : "tsp.toolGroup.done", { count })}</span>
 				<span className="tsp-tool-title">{plainText(current.title) || asString(current.name)}</span>
 				{target ? <span className="tsp-tool-work-target tsp-mono" title={target}>{target}</span> : null}
 				{measured ? <ChangeCounts added={added} removed={removed} tt={ctx.tt} /> : null}
 			</button>
-			{open ? <div className="tsp-tool-work-body">{nodes.map(node => <NodeView key={node.id} node={node} ctx={ctx} depth={depth} />)}</div> : null}
+			{shownOpen ? <div className="tsp-tool-work-body">{nodes.map(node => <NodeView key={node.id} node={node} ctx={ctx} depth={depth} />)}</div> : null}
 		</section>
 	);
 }
@@ -1059,6 +1378,7 @@ function RowView({ node, ctx, depth }: NodeProps) {
 					props.tone === "error" && "tsp-button-danger",
 				)}
 				disabled={!act}
+				data-motion="press"
 			>
 				{renderChildren(node, ctx, depth)}
 			</button>
@@ -1087,8 +1407,11 @@ function TextNodeView({ node, ctx }: NodeProps) {
 	const dom = domAttrs(node, ctx);
 	const text = asText(props.spans) ?? asText(props.text);
 	const fallbackHref = props.href;
-	const wrap =
-		props.wrap === "word" || props.wrap === "char" || props.wrap === "none" ? `tsp-wrap-${props.wrap}` : undefined;
+	const explicitWrap =
+		props.wrap === "word" || props.wrap === "char" || props.wrap === "none" ? props.wrap : undefined;
+	const effectiveWrap =
+		explicitWrap ?? (ctx.settings.wrap === "char" || ctx.settings.wrap === "none" ? ctx.settings.wrap : undefined);
+	const wrap = effectiveWrap ? `tsp-wrap-${effectiveWrap}` : undefined;
 	const truncate =
 		props.truncate === "end" || props.truncate === "start" || props.truncate === "middle"
 			? `tsp-truncate-${props.truncate}`
@@ -1192,19 +1515,71 @@ function MdNodeView({ node, ctx }: NodeProps) {
 	);
 }
 
-function RuleView({ node, ctx }: NodeProps) {
+function RuleView({ node, ctx, depth }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx);
 	const label = asText(props.label);
-	return (
-		<div {...dom} className={clsx(dom.className, "tsp-rule")} role="separator">
-			<span className="tsp-rule-line" />
-			{label !== undefined ? (
+	const iconName = asString(props.icon);
+	const time = asString(props.time);
+	const endId = asString(props.end);
+	const endChild = endId ? node.children.find(child => child.id === endId) : undefined;
+	const variant = props.variant === "note" ? "note" : props.variant === "pin" ? "pin" : "line";
+	const icon = iconName && ICON_GLYPHS[iconName] ? <IconGlyph name={iconName} /> : null;
+	const hasContent = label !== undefined || icon !== null || time.length > 0 || endChild !== undefined;
+	const role = endChild ? "group" : "separator";
+	const endNode = endChild ? (
+		<span className="tsp-rule-end">
+			<NodeView node={endChild} ctx={ctx} depth={depth + 1} />
+		</span>
+	) : null;
+	if (variant === "note") {
+		return (
+			<div
+				{...dom}
+				className={clsx(dom.className, "tsp-rule", "tsp-rule-note", endChild && "tsp-rule-framed")}
+				role={role}
+			>
+				{icon}
 				<span className="tsp-rule-label">
 					<RichText text={label} />
 				</span>
+				{time ? <span className="tsp-rule-time">{time}</span> : null}
+				{endNode}
+			</div>
+		);
+	}
+	if (variant === "pin") {
+		return (
+			<div {...dom} className={clsx(dom.className, "tsp-rule", "tsp-rule-pin")} role={role}>
+				{label !== undefined || icon !== null || time ? (
+					<span className="tsp-rule-pill">
+						{icon}
+						{label !== undefined ? (
+							<span className="tsp-rule-label">
+								<RichText text={label} />
+							</span>
+						) : null}
+						{time ? <span className="tsp-rule-time">{time}</span> : null}
+					</span>
+				) : null}
+				{endNode}
+			</div>
+		);
+	}
+	return (
+		<div
+			{...dom}
+			className={clsx(dom.className, "tsp-rule", "tsp-rule-line", !hasContent && "tsp-rule-bare")}
+			role={role}
+		>
+			{hasContent ? (
+				<span className="tsp-rule-label">
+					{icon}
+					<RichText text={label} />
+					{time ? <span className="tsp-rule-time"> · {time}</span> : null}
+				</span>
 			) : null}
-			<span className="tsp-rule-line" />
+			{endNode}
 		</div>
 	);
 }
@@ -1341,8 +1716,15 @@ function CodeView({ node, ctx }: NodeProps) {
 	}
 
 	const head = asString(props.path) || asString(props.lang);
+	const explicitWrap = typeof props.wrap === "boolean" ? props.wrap : undefined;
+	const codeWrap = explicitWrap ?? ctx.settings.wrap !== "none";
+	const charWrap = explicitWrap === undefined && ctx.settings.wrap === "char";
 	return (
-		<div {...dom} className={clsx(dom.className, "tsp-code")} data-wrap={props.wrap === true}>
+		<div
+			{...dom}
+			className={clsx(dom.className, "tsp-code", charWrap && "tsp-code-char")}
+			data-wrap={codeWrap}
+		>
 			{head ? <div className="tsp-code-head">{head}</div> : null}
 			<pre className="tsp-code-pre">{rows}</pre>
 			{clipped ? (
@@ -1371,11 +1753,51 @@ function diffRowKind(line: string): DiffRowKind {
 	return "context";
 }
 
+interface DiffRow {
+	kind: DiffRowKind;
+	text: string;
+}
+
+type SplitDiffRow =
+	| { kind: "meta"; text: string }
+	| { kind: "split"; left?: DiffRow; right?: DiffRow };
+
+/** Pair consecutive removed/added lines into two-column rows; context spans both columns. */
+export function splitDiffRows(rows: readonly DiffRow[]): SplitDiffRow[] {
+	const out: SplitDiffRow[] = [];
+	let dels: DiffRow[] = [];
+	let adds: DiffRow[] = [];
+	const flush = () => {
+		const count = Math.max(dels.length, adds.length);
+		for (let index = 0; index < count; index++) {
+			out.push({ kind: "split", left: dels[index], right: adds[index] });
+		}
+		dels = [];
+		adds = [];
+	};
+	for (const row of rows) {
+		if (row.kind === "del") {
+			if (adds.length > 0) flush();
+			dels.push(row);
+			continue;
+		}
+		if (row.kind === "add") {
+			adds.push(row);
+			continue;
+		}
+		flush();
+		if (row.kind === "meta") out.push({ kind: "meta", text: row.text });
+		else out.push({ kind: "split", left: row, right: row });
+	}
+	flush();
+	return out;
+}
+
 function DiffView({ node, ctx }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx);
 	const hunks = asArray<DiffHunk>(props.hunks);
-	const rows: { kind: DiffRowKind; text: string }[] = [];
+	const rows: DiffRow[] = [];
 	if (hunks.length > 0) {
 		for (const hunk of hunks) {
 			rows.push({ kind: "meta", text: `@@ -${hunk.oldStart} +${hunk.newStart} @@` });
@@ -1384,16 +1806,50 @@ function DiffView({ node, ctx }: NodeProps) {
 	} else {
 		for (const line of asString(props.text).split("\n")) rows.push({ kind: diffRowKind(line), text: line });
 	}
+	const mode = props.mode;
+	const split =
+		mode === "split" ||
+		((mode === undefined || mode === "auto") && ctx.settings.diffStyle === "split");
+	const splitRows = split ? splitDiffRows(rows) : [];
 	return (
-		<div {...dom} className={clsx(dom.className, "tsp-diff")}>
+		<div {...dom} className={clsx(dom.className, "tsp-diff", split && "tsp-diff-split")}>
 			{asString(props.path) ? <div className="tsp-code-head">{asString(props.path)}</div> : null}
-			<pre className="tsp-diff-pre">
-				{rows.map((row, index) => (
-					<div key={index} className="tsp-diff-line" data-kind={row.kind}>
-						{row.text || " "}
-					</div>
-				))}
-			</pre>
+			{split ? (
+				<div className="tsp-diff-split-pre" role="table">
+					{splitRows.map((row, index) =>
+						row.kind === "meta" ? (
+							<div key={index} className="tsp-diff-line tsp-diff-meta-row" data-kind="meta" role="row">
+								{row.text || " "}
+							</div>
+						) : (
+							<div key={index} className="tsp-diff-split-row" role="row">
+								<div
+									className="tsp-diff-line tsp-diff-split-cell"
+									data-kind={row.left?.kind ?? "empty"}
+									role="cell"
+								>
+									{row.left?.text || " "}
+								</div>
+								<div
+									className="tsp-diff-line tsp-diff-split-cell"
+									data-kind={row.right?.kind ?? "empty"}
+									role="cell"
+								>
+									{row.right?.text || " "}
+								</div>
+							</div>
+						),
+					)}
+				</div>
+			) : (
+				<pre className="tsp-diff-pre">
+					{rows.map((row, index) => (
+						<div key={index} className="tsp-diff-line" data-kind={row.kind}>
+							{row.text || " "}
+						</div>
+					))}
+				</pre>
+			)}
 		</div>
 	);
 }
@@ -1401,61 +1857,170 @@ function DiffView({ node, ctx }: NodeProps) {
 interface AnsiSegment {
 	text: string;
 	className: string;
+	/** Inline CSS custom properties for 256-color/truecolor foregrounds and backgrounds. */
+	style?: CSSProperties;
 }
 
-const ANSI_FG: Readonly<Record<number, string>> = {
-	30: "black",
-	31: "red",
-	32: "green",
-	33: "yellow",
-	34: "blue",
-	35: "magenta",
-	36: "cyan",
-	37: "white",
-	90: "bright-black",
-	91: "bright-red",
-	92: "bright-green",
-	93: "bright-yellow",
-	94: "bright-blue",
-	95: "bright-magenta",
-	96: "bright-cyan",
-	97: "bright-white",
-};
-const ANSI_BG: Readonly<Record<number, string>> = {
-	40: "black",
-	41: "red",
-	42: "green",
-	43: "yellow",
-	44: "blue",
-	45: "magenta",
-	46: "cyan",
-	47: "white",
-	100: "bright-black",
-	101: "bright-red",
-	102: "bright-green",
-	103: "bright-yellow",
-	104: "bright-blue",
-	105: "bright-magenta",
-	106: "bright-cyan",
-	107: "bright-white",
-};
+const ANSI_NAMED: readonly string[] = [
+	"black",
+	"red",
+	"green",
+	"yellow",
+	"blue",
+	"magenta",
+	"cyan",
+	"white",
+];
+const ANSI_BRIGHT: readonly string[] = [
+	"bright-black",
+	"bright-red",
+	"bright-green",
+	"bright-yellow",
+	"bright-blue",
+	"bright-magenta",
+	"bright-cyan",
+	"bright-white",
+];
+
+type AnsiColor =
+	| { readonly kind: "named"; readonly name: string; readonly index: number }
+	| { readonly kind: "rgb"; readonly r: number; readonly g: number; readonly b: number };
 
 interface AnsiState {
-	fg?: string;
-	bg?: string;
+	fg?: AnsiColor;
+	bg?: AnsiColor;
 	bold: boolean;
 	dim: boolean;
 	italic: boolean;
 	underline: boolean;
-	strike: boolean;
+	doubleUnderline: boolean;
+	blink: boolean;
+	rapidBlink: boolean;
 	inverse: boolean;
+	conceal: boolean;
+	strike: boolean;
+	overline: boolean;
 }
 
 function freshAnsiState(): AnsiState {
-	return { bold: false, dim: false, italic: false, underline: false, strike: false, inverse: false };
+	return {
+		bold: false,
+		dim: false,
+		italic: false,
+		underline: false,
+		doubleUnderline: false,
+		blink: false,
+		rapidBlink: false,
+		inverse: false,
+		conceal: false,
+		strike: false,
+		overline: false,
+	};
 }
 
-function applySgr(state: AnsiState, code: number) {
+function namedAnsiColor(index: number): AnsiColor {
+	const name = index < 8 ? ANSI_NAMED[index]! : ANSI_BRIGHT[index - 8]!;
+	return { kind: "named", name, index };
+}
+
+function rgbAnsiColor(r: number, g: number, b: number): AnsiColor {
+	const clamp = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
+	return { kind: "rgb", r: clamp(r), g: clamp(g), b: clamp(b) };
+}
+
+/** The standard xterm 256-color palette entry as an RGB triple (indices 16–255). */
+export function ansi256Rgb(index: number): { r: number; g: number; b: number } | undefined {
+	if (!Number.isInteger(index) || index < 16 || index > 255) return undefined;
+	if (index < 232) {
+		const n = index - 16;
+		const steps = [0, 95, 135, 175, 215, 255];
+		return { r: steps[Math.floor(n / 36)]!, g: steps[Math.floor((n % 36) / 6)]!, b: steps[n % 6]! };
+	}
+	const gray = 8 + (index - 232) * 10;
+	return { r: gray, g: gray, b: gray };
+}
+
+function ansiIndexColor(index: number): AnsiColor | undefined {
+	if (!Number.isFinite(index)) return undefined;
+	const n = Math.max(0, Math.min(255, Math.trunc(index)));
+	if (n < 16) return namedAnsiColor(n);
+	const rgb = ansi256Rgb(n);
+	return rgb ? rgbAnsiColor(rgb.r, rgb.g, rgb.b) : undefined;
+}
+
+function ansiColorFromCode(code: number): AnsiColor | undefined {
+	if (code >= 30 && code <= 37) return namedAnsiColor(code - 30);
+	if (code >= 40 && code <= 47) return namedAnsiColor(code - 40);
+	if (code >= 90 && code <= 97) return namedAnsiColor(code - 90 + 8);
+	if (code >= 100 && code <= 107) return namedAnsiColor(code - 100 + 8);
+	return undefined;
+}
+
+/** Parse the `38`/`48` (and ignored `58`) extended color argument list. */
+function extendedColor(params: readonly string[], at: number): { color?: AnsiColor; next: number } {
+	const mode = params[at + 1];
+	if (mode === "5") {
+		const value = Number(params[at + 2]);
+		return { color: ansiIndexColor(value), next: at + 3 };
+	}
+	if (mode === "2") {
+		const r = Number(params[at + 2]);
+		const g = Number(params[at + 3]);
+		const b = Number(params[at + 4]);
+		if ([r, g, b].every(Number.isFinite)) return { color: rgbAnsiColor(r!, g!, b!), next: at + 5 };
+		return { next: Math.min(params.length, at + 5) };
+	}
+	return { next: Math.min(params.length, at + 2) };
+}
+
+function applySgr(state: AnsiState, params: readonly string[]) {
+	for (let index = 0; index < params.length; index++) {
+		const raw = params[index]!;
+		if (raw.includes(":")) {
+			const parts = raw.split(":");
+			const code = Number(parts[0]);
+			if (!Number.isFinite(code)) continue;
+			if (code === 38 || code === 48) {
+				const mode = Number(parts[1]);
+				let color: AnsiColor | undefined;
+				if (mode === 5) {
+					color = ansiIndexColor(Number(parts[2]));
+				} else if (mode === 2) {
+					// `38:2::r:g:b` carries an optional color-space id; `38:2:r:g:b` does not.
+					const nums = parts.slice(2).filter(part => part !== "");
+					const tail = nums.slice(-3).map(Number);
+					if (tail.length === 3 && tail.every(Number.isFinite)) color = rgbAnsiColor(tail[0]!, tail[1]!, tail[2]!);
+				}
+				if (color) {
+					if (code === 38) state.fg = color;
+					else state.bg = color;
+				}
+				continue;
+			}
+			applySgrCode(state, code);
+			continue;
+		}
+		const code = raw === "" ? 0 : Number(raw);
+		if (!Number.isFinite(code)) continue;
+		if (code === 38 || code === 48) {
+			const parsed = extendedColor(params, index);
+			if (parsed.color) {
+				if (code === 38) state.fg = parsed.color;
+				else state.bg = parsed.color;
+			}
+			index = parsed.next - 1;
+			continue;
+		}
+		if (code === 58) {
+			// Underline color is not rendered, but its arguments must be consumed.
+			index = extendedColor(params, index).next - 1;
+			continue;
+		}
+		applySgrCode(state, code);
+	}
+}
+
+function applySgrCode(state: AnsiState, code: number) {
 	switch (code) {
 		case 0:
 			Object.assign(state, freshAnsiState(), { fg: undefined, bg: undefined });
@@ -1472,11 +2037,23 @@ function applySgr(state: AnsiState, code: number) {
 		case 4:
 			state.underline = true;
 			return;
+		case 5:
+			state.blink = true;
+			return;
+		case 6:
+			state.rapidBlink = true;
+			return;
 		case 7:
 			state.inverse = true;
 			return;
+		case 8:
+			state.conceal = true;
+			return;
 		case 9:
 			state.strike = true;
+			return;
+		case 21:
+			state.doubleUnderline = true;
 			return;
 		case 22:
 			state.bold = false;
@@ -1487,32 +2064,78 @@ function applySgr(state: AnsiState, code: number) {
 			return;
 		case 24:
 			state.underline = false;
+			state.doubleUnderline = false;
+			return;
+		case 25:
+			state.blink = false;
+			state.rapidBlink = false;
 			return;
 		case 27:
 			state.inverse = false;
 			return;
+		case 28:
+			state.conceal = false;
+			return;
 		case 29:
 			state.strike = false;
 			return;
-		default:
-			if (ANSI_FG[code]) state.fg = ANSI_FG[code];
-			else if (ANSI_BG[code]) state.bg = ANSI_BG[code];
+		case 39:
+			state.fg = undefined;
+			return;
+		case 49:
+			state.bg = undefined;
+			return;
+		case 53:
+			state.overline = true;
+			return;
+		case 55:
+			state.overline = false;
+			return;
+		default: {
+			const color = ansiColorFromCode(code);
+			if (!color) return;
+			if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97)) state.fg = color;
+			else state.bg = color;
+		}
 	}
 }
 
-function ansiClass(state: AnsiState): string {
+function ansiColorClass(prefix: "fg" | "bg", color: AnsiColor): { className: string; varName?: string; value?: string } {
+	if (color.kind === "named") return { className: `tsp-ansi-${prefix}-${color.name}` };
+	return {
+		className: `tsp-ansi-${prefix}-rgb`,
+		varName: `--tsp-ansi-${prefix}`,
+		value: `rgb(${color.r} ${color.g} ${color.b})`,
+	};
+}
+
+function ansiClass(state: AnsiState): { className: string; style?: CSSProperties } {
 	const classes: string[] = ["tsp-ansi-seg"];
 	if (state.bold) classes.push("tsp-ansi-bold");
 	if (state.dim) classes.push("tsp-ansi-dim");
 	if (state.italic) classes.push("tsp-ansi-italic");
 	if (state.underline) classes.push("tsp-ansi-underline");
+	if (state.doubleUnderline) classes.push("tsp-ansi-double-underline");
+	if (state.blink) classes.push("tsp-ansi-blink");
+	if (state.rapidBlink) classes.push("tsp-ansi-rapid-blink");
 	if (state.strike) classes.push("tsp-ansi-strike");
 	if (state.inverse) classes.push("tsp-ansi-inverse");
+	if (state.conceal) classes.push("tsp-ansi-conceal");
+	if (state.overline) classes.push("tsp-ansi-overline");
 	const fg = state.inverse ? state.bg : state.fg;
 	const bg = state.inverse ? state.fg : state.bg;
-	if (fg) classes.push(`tsp-ansi-fg-${fg}`);
-	if (bg) classes.push(`tsp-ansi-bg-${bg}`);
-	return classes.join(" ");
+	let style: CSSProperties | undefined;
+	if (fg) {
+		const rendered = ansiColorClass("fg", fg);
+		classes.push(rendered.className);
+		if (rendered.varName) style = { ...style, [rendered.varName]: rendered.value };
+	}
+	if (bg) {
+		const rendered = ansiColorClass("bg", bg);
+		classes.push(rendered.className);
+		if (rendered.varName) style = { ...style, [rendered.varName]: rendered.value };
+	}
+	return { className: classes.join(" "), style };
 }
 
 /** Split raw terminal output into styled segments, dropping non-SGR escapes. */
@@ -1522,7 +2145,8 @@ export function ansiSegments(source: string): AnsiSegment[] {
 	let buffer = "";
 	const flush = () => {
 		if (!buffer) return;
-		segments.push({ text: buffer, className: ansiClass(state) });
+		const rendered = ansiClass(state);
+		segments.push({ text: buffer, className: rendered.className, ...(rendered.style ? { style: rendered.style } : {}) });
 		buffer = "";
 	};
 
@@ -1538,10 +2162,7 @@ export function ansiSegments(source: string): AnsiSegment[] {
 			while (end < source.length && !/[@-~]/.test(source[end]!)) end++;
 			if (source[end] === "m") {
 				flush();
-				for (const raw of source.slice(index + 2, end).split(";")) {
-					const code = raw === "" ? 0 : Number(raw);
-					if (Number.isFinite(code)) applySgr(state, code);
-				}
+				applySgr(state, source.slice(index + 2, end).split(";"));
 			}
 			index = end;
 			continue;
@@ -1578,7 +2199,7 @@ function AnsiView({ node, ctx }: NodeProps) {
 		<div {...dom} className={clsx(dom.className, "tsp-ansi")}>
 			<pre ref={ref} className="tsp-ansi-pre">
 				{segments.map((segment, index) => (
-					<span key={index} className={segment.className}>
+					<span key={index} className={segment.className} style={segment.style}>
 						{segment.text}
 					</span>
 				))}
@@ -1700,6 +2321,7 @@ function ListItemRow({
 			tabIndex={disabled ? -1 : 0}
 			data-selected={selected}
 			data-tsp-id={node.id}
+			data-motion="press"
 			onClick={select}
 			onDoubleClick={activate}
 			onKeyDown={event => {
@@ -1723,12 +2345,25 @@ function ListView({ node, ctx }: NodeProps) {
 	const selected = asString(props.selected);
 	const empty = asText(props.empty);
 	const listRef = useRef<HTMLUListElement | null>(null);
+	const selectedIndex = selected ? node.children.findIndex(child => child.id === selected) : -1;
+	const rowHeights = useMemo(() => node.children.map(() => LIST_ROW_HEIGHT), [node.children.length]);
+	const virtual = useVirtualRange(listRef, rowHeights, {
+		anchorIndex: selectedIndex,
+		forced: props.virtual === true,
+		fallbackViewport: 420,
+	});
 	useLayoutEffect(() => {
 		const list = listRef.current;
 		if (ctx.focusEnabled && ctx.focusedId === node.id && list && !list.contains(document.activeElement)) {
 			list.focus({ preventScroll: true });
 		}
 	}, [ctx.focusEnabled, ctx.focusedId, node.id]);
+	useLayoutEffect(() => {
+		if (!selected || !listRef.current) return;
+		const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(selected) : selected;
+		const item = listRef.current.querySelector<HTMLElement>(`[data-tsp-id="${escaped}"]`);
+		if (item) revealElement(item, "nearest");
+	}, [selected, virtual.start, virtual.end]);
 	const max = props.max;
 	const maxStyle: CSSProperties = {};
 	if (typeof max === "number") maxStyle.maxHeight = `calc(${Math.max(0, max)} * var(--tsp-line-height, 1.5em))`;
@@ -1736,14 +2371,16 @@ function ListView({ node, ctx }: NodeProps) {
 		const lines = asNumber(asRecord(max).lines);
 		if (lines !== undefined) maxStyle.maxHeight = `calc(${Math.max(0, lines)} * var(--tsp-line-height, 1.5em))`;
 	}
+	const visibleChildren = virtual.virtualized ? node.children.slice(virtual.start, virtual.end) : node.children;
 	return (
 		<ul
 			{...dom}
 			ref={listRef}
 			tabIndex={-1}
 			role="listbox"
+			data-virtualized={virtual.virtualized || undefined}
 			style={{ ...dom.style, ...maxStyle }}
-			className={clsx(dom.className, "tsp-list")}
+			className={clsx(dom.className, "tsp-list", virtual.virtualized && "tsp-list-virtual")}
 			onKeyDown={event => {
 				if (ctx.focusedId === node.id && ctx.onKeySequence) return;
 				if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -1757,16 +2394,34 @@ function ListView({ node, ctx }: NodeProps) {
 					{empty !== undefined ? <RichText text={empty} /> : ctx.tt("tsp.empty")}
 				</li>
 			) : (
-				node.children.map(child => (
-					<ListItemRow
-						key={child.id}
-						node={child}
-						ctx={ctx}
-						selected={selected === child.id}
-						onSelect={() => ctx.emit({ ev: "select", id: node.id, item: child.id })}
-						onActivate={() => ctx.emit({ ev: "activate", id: node.id, item: child.id })}
-					/>
-				))
+				<>
+					{virtual.virtualized && virtual.topPad > 0 ? (
+						<li
+							className="tsp-list-spacer"
+							role="presentation"
+							aria-hidden="true"
+							style={{ height: `${virtual.topPad}px` }}
+						/>
+					) : null}
+					{visibleChildren.map(child => (
+						<ListItemRow
+							key={child.id}
+							node={child}
+							ctx={ctx}
+							selected={selected === child.id}
+							onSelect={() => ctx.emit({ ev: "select", id: node.id, item: child.id })}
+							onActivate={() => ctx.emit({ ev: "activate", id: node.id, item: child.id })}
+						/>
+					))}
+					{virtual.virtualized && virtual.bottomPad > 0 ? (
+						<li
+							className="tsp-list-spacer"
+							role="presentation"
+							aria-hidden="true"
+							style={{ height: `${virtual.bottomPad}px` }}
+						/>
+					) : null}
+				</>
 			)}
 		</ul>
 	);
@@ -1818,6 +2473,7 @@ function TabsView({ node, ctx }: NodeProps) {
 					className="tsp-tab"
 					aria-selected={active === item.id}
 					data-active={active === item.id}
+					data-motion="press"
 					onClick={() => choose(item)}
 					onKeyDown={event => {
 						if (event.key === "ArrowRight" || event.key === "ArrowDown") {
@@ -1846,28 +2502,152 @@ function TabsView({ node, ctx }: NodeProps) {
 // Containers
 // ═══════════════════════════════════════════════════════════════════════════
 
-function useDisclosure(node: TspNode) {
-	const collapsedProp = asBoolean(node.props.collapsed);
-	const [localOpen, setLocalOpen] = useState(collapsedProp !== true);
-	const open = collapsedProp === undefined ? localOpen : !collapsedProp;
+function useDisclosure(node: TspNode, enabled = true) {
+	const collapsedProp = enabled ? asBoolean(node.props.collapsed) : undefined;
+	const [state, setState] = useState<{ prop: boolean | undefined; open: boolean }>(() => ({
+		prop: collapsedProp,
+		open: collapsedProp !== true,
+	}));
+	useEffect(() => {
+		if (collapsedProp === undefined) return;
+		setState(current =>
+			current.prop === collapsedProp ? current : { prop: collapsedProp, open: collapsedProp !== true },
+		);
+	}, [collapsedProp]);
+	const open = collapsedProp !== undefined && state.prop !== collapsedProp ? collapsedProp !== true : state.open;
 	const toggle = (ctx: RenderContext) => {
+		if (!enabled) return;
 		const next = !open;
-		if (collapsedProp === undefined) setLocalOpen(next);
-		ctx.emit({ ev: "toggle", id: node.id, collapsed: !next });
+		setState({ prop: collapsedProp, open: next });
+		const key = asString(node.props.key);
+		ctx.emit({ ev: "toggle", id: node.id, collapsed: !next, ...(key ? { key } : {}) });
 	};
 	return { open, toggle };
+}
+
+const CARD_STATUS_CHIP: Readonly<Record<string, { label: string; glyph?: string; dot?: boolean }>> = {
+	pending: { label: "Pending", glyph: "◷" },
+	running: { label: "Running", dot: true },
+	done: { label: "Done", glyph: "✓" },
+	error: { label: "Failed", glyph: "✕" },
+	cancelled: { label: "Canceled", glyph: "■" },
+};
+
+const LENS_ICONS: Readonly<Record<string, string>> = {
+	git: "branch",
+	files: "folder",
+	file: "file",
+	search: "search",
+	bash: "terminal",
+	shell: "terminal",
+	diff: "file",
+	terminal: "terminal",
+};
+
+function cardRoleIcon(role: string): string | undefined {
+	if (!role) return undefined;
+	const parts = role.split(".");
+	if (role.startsWith("lens.")) {
+		const family = parts[1] ?? "";
+		const mapped = LENS_ICONS[family] ?? (family in ICON_GLYPHS ? family : "terminal");
+		return mapped in ICON_GLYPHS ? mapped : undefined;
+	}
+	if (role.startsWith("omp.tool.")) {
+		const tool = parts[2] ?? "";
+		return tool in ICON_GLYPHS ? tool : "terminal";
+	}
+	const second = parts[1];
+	return second && second in ICON_GLYPHS ? second : undefined;
+}
+
+function estimateNodeLines(node: TspNode): number {
+	if (node.props.hidden === true) return 0;
+	if (node.kind === "rows") {
+		const lines = asArray<string>(node.props.lines).join("\n");
+		return Math.max(1, lines.split("\n").length);
+	}
+	if (node.kind === "text" || node.kind === "ansi" || node.kind === "code" || node.kind === "diff") {
+		const text = asString(node.props.text);
+		if (text.length > 0) return Math.max(1, text.split("\n").length);
+	}
+	let total = 0;
+	for (const child of node.children) total += estimateNodeLines(child);
+	return total;
 }
 
 function CardView({ node, ctx, depth }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { noClick: true });
-	const head = asText(props.head);
 	const collapsible = props.collapsible === true;
-	const { open, toggle } = useDisclosure(node);
-	const preview = asRecord(props.preview);
-	const previewLines = asNumber(preview.lines);
-	const status = props.status;
+	const { open, toggle } = useDisclosure(node, collapsible);
+	const headId = typeof props.head === "string" ? props.head : undefined;
+	const headChild = headId ? node.children.find(child => child.id === headId) : undefined;
+	const headText = headChild ? undefined : asText(props.head);
+	const endId = asString(props.end);
+	const endChild = endId ? node.children.find(child => child.id === endId) : undefined;
+	const bodyChildren = node.children.filter(child => child !== headChild && child !== endChild);
+	const iconProp = asString(props.icon);
+	const iconName = iconProp ? (iconProp in ICON_GLYPHS ? iconProp : undefined) : cardRoleIcon(asString(props.role));
+	const meta = asText(props.meta);
+	const statusKey = typeof props.status === "string" && props.status in CARD_STATUS_CHIP ? props.status : undefined;
+	const statusChip = statusKey ? CARD_STATUS_CHIP[statusKey]! : undefined;
+	const previewRaw = props.preview;
+	const previewLinesRaw = previewRaw === "auto" ? 10 : asNumber(asRecord(previewRaw).lines);
+	const previewLines =
+		previewLinesRaw !== undefined && Number.isFinite(previewLinesRaw) && Math.floor(previewLinesRaw) >= 1
+			? Math.floor(previewLinesRaw)
+			: undefined;
+	const clamped = collapsible && !open && previewLines !== undefined;
+	const bodyRef = useRef<HTMLDivElement | null>(null);
+	const [measuredHidden, setMeasuredHidden] = useState<number | undefined>(undefined);
+	const estimatedLines = useMemo(() => bodyChildren.reduce((sum, child) => sum + estimateNodeLines(child), 0), [bodyChildren]);
+	useLayoutEffect(() => {
+		if (!clamped) {
+			setMeasuredHidden(undefined);
+			return;
+		}
+		const body = bodyRef.current;
+		if (!body) return;
+		const measure = () => {
+			const lineHeight = lineHeightOf(body);
+			const clampHeight = (previewLines ?? 0) * lineHeight;
+			const overflow = body.scrollHeight - clampHeight;
+			setMeasuredHidden(overflow > lineHeight * 0.25 ? Math.max(1, Math.ceil(overflow / lineHeight - 0.25)) : 0);
+		};
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(measure);
+		observer.observe(body);
+		return () => observer.disconnect();
+	}, [clamped, previewLines, bodyChildren]);
+	const moreLines =
+		measuredHidden ?? (clamped && estimatedLines > (previewLines ?? 0) ? estimatedLines - (previewLines ?? 0) : 0);
 	const selected = props.selected === true;
+	const hasHead =
+		headChild !== undefined ||
+		headText !== undefined ||
+		iconName !== undefined ||
+		meta !== undefined ||
+		endChild !== undefined ||
+		statusChip !== undefined ||
+		collapsible;
+	const headClick = (event: MouseEvent<HTMLElement>): void => {
+		if (!collapsible) return;
+		const target = event.target instanceof Element ? event.target : null;
+		if (target?.closest("button, a, input, select, textarea, [role='button'], .tsp-card-end")) return;
+		event.stopPropagation();
+		toggle(ctx);
+	};
+	const headKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+		if (!collapsible || event.target !== event.currentTarget) return;
+		if (event.key === "Enter" || event.key === " ") {
+			event.preventDefault();
+			toggle(ctx);
+		}
+	};
+	const bodyStyle = clamped
+		? ({ "--tsp-clamp": `calc(${previewLines} * var(--tsp-line-height, 1.5em))` } as CSSProperties)
+		: undefined;
 	return (
 		<section
 			{...dom}
@@ -1878,72 +2658,96 @@ function CardView({ node, ctx, depth }: NodeProps) {
 				props.inset === true && "tsp-card-inset",
 				ctx.foreground?.id === node.id && "tsp-dialog-panel",
 				selected && "tsp-card-selected",
+				collapsible && "tsp-card-collapsible",
+				!hasHead && "tsp-card-nohead",
+				iconName === undefined && "tsp-card-noic",
+				clamped && "tsp-card-clamped",
+				collapsible && !open && previewLines === undefined && "tsp-card-nopreview",
 			)}
-			data-status={typeof status === "string" ? status : undefined}
+			data-status={statusKey}
 			data-selected={selected || undefined}
+			data-collapsed={collapsible && !open ? "true" : undefined}
 			onClick={commonClickHandler(node, ctx)}
 		>
 			<DialogClose node={node} ctx={ctx} />
-			{head !== undefined || collapsible ? (
+			{hasHead ? (
 				<header
-					className="tsp-card-head"
+					className={clsx("tsp-card-head", meta !== undefined && "tsp-card-head-meta")}
 					role={collapsible ? "button" : undefined}
 					tabIndex={collapsible ? 0 : undefined}
+					data-motion={collapsible ? "press" : undefined}
 					aria-expanded={collapsible ? open : undefined}
-					onClick={
-						collapsible
-							? event => {
-									event.stopPropagation();
-									toggle(ctx);
-								}
-							: undefined
-					}
-					onKeyDown={
-						collapsible
-							? event => {
-									if (event.key === "Enter" || event.key === " ") {
-										event.preventDefault();
-										toggle(ctx);
-									}
-								}
-							: undefined
-					}
+					onClick={collapsible ? headClick : undefined}
+					onKeyDown={collapsible ? headKeyDown : undefined}
 				>
-					{collapsible ? <span className="tsp-disclosure" aria-hidden="true" data-open={open} /> : null}
-					{status ? <span className="tsp-status-dot" data-status={String(status)} /> : null}
-					<span className="tsp-card-title">
-						<RichText text={head} />
-					</span>
+					{iconName !== undefined ? (
+						<span className="tsp-card-ic" aria-hidden="true">
+							<IconGlyph name={iconName} />
+						</span>
+					) : null}
+					{headChild !== undefined ? (
+						<div className="tsp-card-title">
+							<NodeView node={headChild} ctx={ctx} depth={depth + 1} />
+						</div>
+					) : headText !== undefined ? (
+						<div className="tsp-card-title">
+							<RichText text={headText} />
+						</div>
+					) : null}
+					{meta !== undefined ? (
+						<span className="tsp-card-meta">
+							<RichText text={meta} />
+						</span>
+					) : null}
+					{endChild !== undefined ? (
+						<div className="tsp-card-end">
+							<NodeView node={endChild} ctx={ctx} depth={depth + 1} />
+						</div>
+					) : null}
+					{statusChip !== undefined ? (
+						<span className="tsp-chip tsp-card-chip" data-status={statusKey}>
+							{statusChip.dot ? (
+								<span className="tsp-status-dot" data-status={statusKey} aria-hidden="true" />
+							) : (
+								<span className="tsp-chip-glyph" aria-hidden="true">
+									{statusChip.glyph}
+								</span>
+							)}
+							{statusChip.label}
+						</span>
+					) : null}
+					{collapsible ? <span className="tsp-disclosure tsp-chev" aria-hidden="true" data-open={open} /> : null}
 				</header>
 			) : null}
 			{open ? (
-				<div
-					className="tsp-card-body"
-					style={
-						!open && previewLines !== undefined
-							? {
-									WebkitLineClamp: previewLines,
-									overflow: "hidden",
-									display: "-webkit-box",
-									WebkitBoxOrient: "vertical",
-								}
-							: undefined
-					}
-				>
-					{renderChildren(node, ctx, depth)}
+				<div className="tsp-card-body" ref={bodyRef}>
+					{bodyChildren.map(child => (
+						<NodeView key={child.id} node={child} ctx={ctx} depth={depth + 1} />
+					))}
 				</div>
-			) : previewLines !== undefined ? (
-				<div
-					className="tsp-card-body tsp-card-preview"
-					style={{
-						WebkitLineClamp: previewLines,
-						overflow: "hidden",
-						display: "-webkit-box",
-						WebkitBoxOrient: "vertical",
+			) : clamped ? (
+				<div ref={bodyRef} className="tsp-card-body tsp-card-preview tsp-card-body-clamped" style={bodyStyle}>
+					{bodyChildren.map(child => (
+						<NodeView key={child.id} node={child} ctx={ctx} depth={depth + 1} />
+					))}
+				</div>
+			) : null}
+			{clamped && moreLines > 0 ? (
+				<button
+					type="button"
+					className="tsp-more"
+					data-motion="press"
+					title={`Show all  ${moreLines} more ${moreLines === 1 ? "line" : "lines"}`}
+					onClick={event => {
+						event.stopPropagation();
+						toggle(ctx);
 					}}
 				>
-					{renderChildren(node, ctx, depth)}
-				</div>
+					{moreLines} more {moreLines === 1 ? "line" : "lines"}
+					<span className="tsp-more-chev" aria-hidden="true">
+						⌄
+					</span>
+				</button>
 			) : null}
 		</section>
 	);
@@ -1952,45 +2756,62 @@ function CardView({ node, ctx, depth }: NodeProps) {
 function SectionView({ node, ctx, depth }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { noClick: true });
-	const head = asText(props.head);
 	const collapsible = props.collapsible === true;
-	const { open, toggle } = useDisclosure(node);
+	const { open, toggle } = useDisclosure(node, collapsible);
+	const headId = typeof props.head === "string" ? props.head : undefined;
+	const headChild = headId ? node.children.find(child => child.id === headId) : undefined;
+	const headText = headChild ? undefined : asText(props.head);
+	const bodyChildren = node.children.filter(child => child !== headChild);
 	const took = asNumber(props.took);
+	const headClick = (event: MouseEvent<HTMLElement>): void => {
+		if (!collapsible) return;
+		event.stopPropagation();
+		toggle(ctx);
+	};
+	const headKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+		if (!collapsible || event.target !== event.currentTarget) return;
+		if (event.key === "Enter" || event.key === " ") {
+			event.preventDefault();
+			toggle(ctx);
+		}
+	};
 	return (
-		<section {...dom} className={clsx(dom.className, "tsp-section")} onClick={commonClickHandler(node, ctx)}>
-			{head !== undefined || collapsible ? (
-				<header
-					className="tsp-section-head"
-					role={collapsible ? "button" : undefined}
-					tabIndex={collapsible ? 0 : undefined}
-					aria-expanded={collapsible ? open : undefined}
-					onClick={
-						collapsible
-							? event => {
-									event.stopPropagation();
-									toggle(ctx);
-								}
-							: undefined
-					}
-					onKeyDown={
-						collapsible
-							? event => {
-									if (event.key === "Enter" || event.key === " ") {
-										event.preventDefault();
-										toggle(ctx);
-									}
-								}
-							: undefined
-					}
-				>
-					{collapsible ? <span className="tsp-disclosure" aria-hidden="true" data-open={open} /> : null}
-					<span className="tsp-section-title">
-						<RichText text={head} />
-					</span>
-					{took !== undefined ? <span className="tsp-took">{formatDuration(took)}</span> : null}
-				</header>
+		<section
+			{...dom}
+			className={clsx(
+				dom.className,
+				"tsp-section",
+				collapsible && "tsp-section-collapsible",
+				collapsible && !open && "tsp-section-collapsed",
+			)}
+			onClick={commonClickHandler(node, ctx)}
+		>
+			<header
+				className="tsp-section-head"
+				role={collapsible ? "button" : undefined}
+				tabIndex={collapsible ? 0 : undefined}
+				data-motion={collapsible ? "press" : undefined}
+				aria-expanded={collapsible ? open : undefined}
+				onClick={collapsible ? headClick : undefined}
+				onKeyDown={collapsible ? headKeyDown : undefined}
+			>
+				<span className="tsp-disclosure tsp-chev" aria-hidden="true" data-open={open} />
+				<span className="tsp-section-title">
+					{headChild !== undefined ? (
+						<NodeView node={headChild} ctx={ctx} depth={depth + 1} />
+					) : (
+						<RichText text={headText} />
+					)}
+				</span>
+				{took !== undefined ? <span className="tsp-took">{formatDuration(took)}</span> : null}
+			</header>
+			{open ? (
+				<div className="tsp-section-body">
+					{bodyChildren.map(child => (
+						<NodeView key={child.id} node={child} ctx={ctx} depth={depth + 1} />
+					))}
+				</div>
 			) : null}
-			{open ? <div className="tsp-section-body">{renderChildren(node, ctx, depth)}</div> : null}
 		</section>
 	);
 }
@@ -2091,6 +2912,19 @@ const ICON_GLYPHS: Readonly<Record<string, string>> = {
 	folder: "▤",
 	file: "▤",
 	terminal: ">_",
+	bash: ">_",
+	shell: ">_",
+	read: "▤",
+	edit: "✎",
+	web: "↗",
+	todo: "☰",
+	task: "☰",
+	user: "☺",
+	server: "▤",
+	history: "◷",
+	inbox: "▣",
+	plug: "⚡",
+	ci: "▣",
 	link: "↗",
 	lock: "⚿",
 };
@@ -2117,23 +2951,63 @@ function IconView({ node }: NodeProps) {
 	return <IconGlyph name={name} label={label} decorative={false} />;
 }
 
+const SPINNER_BRAILLE = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
+const SPINNER_STARBURST = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"] as const;
+
 function SpinnerView({ node, ctx }: NodeProps) {
 	const props = node.props;
 	const style =
-		props.style === "dots" || props.style === "braille" || props.style === "starburst" || props.style === "orbit"
+		props.style === "dots" ||
+		props.style === "braille" ||
+		props.style === "starburst" ||
+		props.style === "orbit" ||
+		props.style === "mark"
 			? props.style
 			: "braille";
 	const label = asText(props.label);
+	const labelText = plainText(label);
+	let indicator: ReactNode;
+	if (style === "dots") {
+		indicator = (
+			<span className="tsp-dots" aria-hidden="true">
+				<i />
+				<i />
+				<i />
+			</span>
+		);
+	} else if (style === "orbit") {
+		indicator = (
+			<span className="tsp-orbit" aria-hidden="true">
+				<i />
+			</span>
+		);
+	} else if (style === "mark") {
+		indicator = (
+			<span className="tsp-spindle" aria-hidden="true">
+				<i />
+				<i />
+				<i />
+			</span>
+		);
+	} else {
+		const frames = style === "starburst" ? SPINNER_STARBURST : SPINNER_BRAILLE;
+		indicator = (
+			<span className={clsx("tsp-spin-window", `tsp-spinner-${style}`)} aria-hidden="true">
+				<span className="tsp-spin-strip">
+					{frames.map((frame, index) => (
+						<span key={index}>{frame}</span>
+					))}
+				</span>
+			</span>
+		);
+	}
 	return (
 		<span
 			className="tsp-spinner"
-			role="status"
-			aria-live="polite"
-			aria-label={plainText(label) || ctx.tt("common.loading")}
+			role="img"
+			aria-label={labelText || ctx.tt("common.loading")}
 		>
-			<span className={clsx("tsp-spinner-glyph", `tsp-spinner-${style}`)} aria-hidden="true">
-				{style === "dots" ? "● ● ●" : style === "orbit" ? "◌" : style === "starburst" ? "✳" : "⠋"}
-			</span>
+			{indicator}
 			{label !== undefined ? (
 				<span className="tsp-spinner-label">
 					<RichText text={label} />
@@ -3492,6 +4366,7 @@ function ButtonView({ node, ctx }: NodeProps) {
 			)}
 			disabled={disabled || busy}
 			title={disabledReason ?? dom.title}
+			data-motion="press"
 			aria-pressed={typeof props.on === "boolean" ? props.on : undefined}
 			aria-busy={busy || undefined}
 			data-busy={busy || undefined}
@@ -3588,6 +4463,7 @@ function MenuRowView({
 			role={role}
 			className={clsx("tsp-menu-item", row.danger && "tsp-menu-danger")}
 			disabled={disabled}
+			data-motion="press"
 			title={typeof row.disabled === "string" ? row.disabled : undefined}
 			aria-checked={row.radio !== undefined ? row.checked === true : row.checked}
 			aria-haspopup={hasSubmenu ? "menu" : undefined}
@@ -3672,6 +4548,7 @@ function MenuView({ node, ctx }: NodeProps) {
 				)}
 				aria-haspopup="menu"
 				aria-expanded={open}
+				data-motion="press"
 				aria-label={
 					asString(props.aria) ||
 					asString(props.title) ||
@@ -3837,6 +4714,21 @@ interface PickerGroup {
 	count?: number;
 }
 
+type PickerEntry =
+	| { readonly key: string; readonly item: PickerItem }
+	| { readonly key: string; readonly group: PickerGroup }
+	| { readonly key: string; readonly pending: true; readonly slot: number };
+
+/** Fixed row heights (px) per picker layout; rows with details keep the same slot. */
+export const PICKER_ROW_HEIGHT = {
+	rows: 28,
+	timeline: 30,
+	tree: 28,
+	cards: 54,
+	tiles: 30,
+	group: 24,
+} as const;
+
 function avatarHue(seed: string): number {
 	let hash = 0;
 	for (let index = 0; index < seed.length; index++) hash = (hash * 31 + seed.charCodeAt(index)) % 360;
@@ -3972,6 +4864,7 @@ function PickerItemRow({
 			data-tone={toneOf(item.tone)}
 			data-disabled={disabled || undefined}
 			data-item-id={item.id}
+			data-motion="press"
 			title={item.title ?? (typeof item.disabled === "string" ? item.disabled : undefined)}
 			data-role={item.role}
 			{...handlers}
@@ -4061,6 +4954,7 @@ function PickerVariantRow({
 		"data-current": current || undefined,
 		"data-depth": layout === "tree" ? depth : undefined,
 		"data-tone": toneOf(item.tone),
+		"data-motion": "press",
 		disabled: disabled,
 		title: item.title ?? (typeof item.disabled === "string" ? item.disabled : undefined),
 		...handlers,
@@ -4151,6 +5045,7 @@ function PickerActionButton({ action, node, ctx }: { action: PickerAction; node:
 			)}
 			disabled={disabled}
 			aria-pressed={action.on}
+			data-motion="press"
 			title={typeof action.disabled === "string" ? action.disabled : undefined}
 			onClick={() => ctx.emit({ ev: "action", id: node.id, act: action.id })}
 		>
@@ -4334,22 +5229,145 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 	const hitsMap = props.hits as
 		| Readonly<Record<string, readonly (readonly [number, number])[]>>
 		| undefined;
-	const entries: ({ key: string; item: PickerItem } | { key: string; group: PickerGroup })[] = [];
-	if (order) {
-		for (const entry of order) {
-			if (typeof entry === "string") {
-				const item = items.get(entry);
-				if (item) entries.push({ key: entry, item: { ...item, hits: item.hits ?? hitsMap?.[entry] } });
-			} else if (entry && typeof entry === "object" && typeof entry.group === "string") {
-				entries.push({ key: `g-${entry.group}`, group: entry });
+	const windowSpec = useMemo(
+		() =>
+			layout === "rows" || layout === "timeline" || layout === "tree"
+				? pickerWindowSpec(props)
+				: undefined,
+		[layout, props.window],
+	);
+	const entries = useMemo(() => {
+		const next: PickerEntry[] = [];
+		if (order) {
+			for (const entry of order) {
+				if (typeof entry === "string") {
+					const item = items.get(entry);
+					if (item) next.push({ key: entry, item: { ...item, hits: item.hits ?? hitsMap?.[entry] } });
+				} else if (entry && typeof entry === "object" && typeof entry.group === "string") {
+					next.push({ key: `g-${entry.group}`, group: entry });
+				}
+			}
+		} else {
+			for (const [id, item] of items) next.push({ key: id, item: { ...item, hits: item.hits ?? hitsMap?.[id] } });
+		}
+		return next;
+	}, [order, items, hitsMap]);
+	const windowSlots = useMemo(() => {
+		const map = new Map<number, { key: string; item: PickerItem }>();
+		if (!windowSpec || !order) return map;
+		for (let index = 0; index < order.length; index++) {
+			const entry = order[index];
+			if (typeof entry !== "string") continue;
+			const slot = windowSpec.at + index;
+			if (slot < 0 || slot >= windowSpec.size) continue;
+			const item = items.get(entry);
+			if (item) map.set(slot, { key: entry, item: { ...item, hits: item.hits ?? hitsMap?.[entry] } });
+		}
+		return map;
+	}, [windowSpec, order, items, hitsMap]);
+	const itemCount = windowSpec ? windowSpec.size : entries.reduce((count, entry) => count + ("item" in entry ? 1 : 0), 0);
+	const listRef = useRef<HTMLDivElement | null>(null);
+	const virtualizable = layout === "rows" || layout === "timeline" || layout === "tree";
+	const rowHeight =
+		layout === "timeline"
+			? PICKER_ROW_HEIGHT.timeline
+			: layout === "tree"
+				? PICKER_ROW_HEIGHT.tree
+				: PICKER_ROW_HEIGHT.rows;
+	const heights = useMemo(
+		() =>
+			!windowSpec && virtualizable
+				? entries.map(entry => ("group" in entry ? PICKER_ROW_HEIGHT.group : rowHeight))
+				: [],
+		[entries, virtualizable, rowHeight, windowSpec],
+	);
+	const selectedIndex = useMemo(
+		() => entries.findIndex(entry => "item" in entry && entry.item.id === selected),
+		[entries, selected],
+	);
+	const windowSelectedSlot = useMemo(() => {
+		if (!windowSpec || !order || !selected || !items.has(selected)) return -1;
+		const orderIndex = order.findIndex(entry => entry === selected);
+		if (orderIndex < 0) return -1;
+		const slot = windowSpec.at + orderIndex;
+		return slot >= 0 && slot < windowSpec.size ? slot : -1;
+	}, [windowSpec, order, selected, items]);
+	const variableVirtual = useVirtualRange(listRef, heights, {
+		anchorIndex: windowSpec ? -1 : selectedIndex,
+		threshold: VIRTUAL_ROW_THRESHOLD,
+		fallbackViewport: 560,
+		forced: !windowSpec && virtualizable && entries.length > VIRTUAL_ROW_THRESHOLD,
+	});
+	const uniformVirtual = useUniformVirtualRange(listRef, windowSpec ? windowSpec.size : 0, rowHeight, {
+		anchorIndex: windowSelectedSlot,
+		threshold: VIRTUAL_ROW_THRESHOLD,
+		fallbackViewport: 560,
+		forced: windowSpec !== undefined && windowSpec.size > VIRTUAL_ROW_THRESHOLD,
+	});
+	const virtual = windowSpec ? uniformVirtual : variableVirtual;
+	const rangeAskedRef = useRef<string | null>(null);
+	useLayoutEffect(() => {
+		if (!windowSpec) return;
+		const loaded = new Set<number>(windowSlots.keys());
+		const outcome = nextPickerRangeRequest(loaded, virtual.start, virtual.end, rangeAskedRef.current);
+		rangeAskedRef.current = outcome.lastRequest;
+		if (outcome.request && ctx.emit !== NOOP_EMIT) {
+			ctx.emit({ ev: "range", id: node.id, from: outcome.request.from, to: outcome.request.to });
+		}
+	}, [windowSpec, windowSlots, virtual.start, virtual.end, node.id, ctx]);
+	useLayoutEffect(() => {
+		if (!selected || !listRef.current) return;
+		const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(selected) : selected;
+		const item = listRef.current.querySelector<HTMLElement>(`[data-item-id="${escaped}"]`);
+		if (item) revealElement(item, "nearest");
+	}, [selected, virtual.start, virtual.end]);
+	const visibleEntries: readonly PickerEntry[] = windowSpec
+		? Array.from({ length: Math.max(0, virtual.end - virtual.start) }, (_, offset) => {
+				const slot = virtual.start + offset;
+				const loaded = windowSlots.get(slot);
+				return loaded
+					? { key: loaded.key, item: loaded.item }
+					: { key: `pending-${slot}`, pending: true as const, slot };
+			})
+		: virtual.virtualized
+			? entries.slice(virtual.start, virtual.end)
+			: entries;
+	let stickyGroup: PickerGroup | undefined;
+	if (!windowSpec && virtual.virtualized && virtual.start > 0) {
+		const firstVisible = entries[virtual.start];
+		if (firstVisible && !("group" in firstVisible) && !("pending" in firstVisible)) {
+			for (let index = virtual.start; index >= 0; index--) {
+				const candidate = entries[index];
+				if (candidate && "group" in candidate) {
+					stickyGroup = candidate.group;
+					break;
+				}
 			}
 		}
-	} else {
-		for (const [id, item] of items) entries.push({ key: id, item: { ...item, hits: item.hits ?? hitsMap?.[id] } });
 	}
-	const itemCount = entries.reduce((count, entry) => count + ("item" in entry ? 1 : 0), 0);
-	const orderedRows = entries.map(entry =>
-		"group" in entry ? (
+	const placeholderNode = (entry: { readonly key: string; readonly slot: number }, variant: boolean) => (
+		<div
+			key={entry.key}
+			className={clsx(
+				"tsp-picker-placeholder",
+				variant ? "tsp-picker-placeholder-variant" : "tsp-picker-item",
+				layout === "timeline" && "tsp-picker-placeholder-timeline",
+				layout === "tree" && "tsp-picker-placeholder-tree",
+			)}
+			role="presentation"
+			aria-hidden="true"
+			data-slot={entry.slot}
+		>
+			<span
+				className="tsp-picker-placeholder-bar"
+				style={{ width: `${45 + ((entry.slot * 17) % 35)}%` }}
+			/>
+		</div>
+	);
+	const rowNode = (entry: PickerEntry) =>
+		"pending" in entry ? (
+			placeholderNode(entry, false)
+		) : "group" in entry ? (
 			<div key={entry.key} className="tsp-picker-group" role="presentation">
 				<span title={projectList ? plainText(entry.group.label) : undefined}>
 					<RichText text={entry.group.label} />
@@ -4368,10 +5386,11 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 				selected={selected === entry.item.id}
 				current={current.has(entry.item.id)}
 			/>
-		),
-	);
-	const variantRows = entries.map(entry =>
-		"group" in entry ? (
+		);
+	const variantNode = (entry: PickerEntry) =>
+		"pending" in entry ? (
+			placeholderNode(entry, true)
+		) : "group" in entry ? (
 			<div key={entry.key} className="tsp-picker-group" role="presentation">
 				<span>
 					<RichText text={entry.group.label} />
@@ -4392,12 +5411,36 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 				layout={layout === "rows" ? "cards" : layout}
 				onHover={setHovered}
 			/>
-		),
-	);
+		);
+	const orderedRows = visibleEntries.map(rowNode);
+	const variantRows = visibleEntries.map(variantNode);
+	const stickyHeader =
+		stickyGroup !== undefined ? (
+			<div className="tsp-picker-group tsp-picker-sticky-group" role="presentation">
+				<span title={projectList ? plainText(stickyGroup.label) : undefined}>
+					<RichText text={stickyGroup.label} />
+				</span>
+				{stickyGroup.count !== undefined ? (
+					<span className="tsp-picker-group-count">{stickyGroup.count}</span>
+				) : null}
+			</div>
+		) : null;
+	const virtualSpacer = (height: number) =>
+		height > 0 ? (
+			<div className="tsp-picker-spacer" style={{ height: `${height}px` }} aria-hidden="true" />
+		) : null;
+	const listFurniture = virtual.virtualized ? (
+		<>
+			{virtualSpacer(virtual.topPad)}
+			{stickyHeader}
+		</>
+	) : null;
+	const listTail = virtual.virtualized ? virtualSpacer(virtual.bottomPad) : null;
 	const detailItem = items.get(hovered ?? selected ?? "");
 	const tileDetail = layout === "tiles" && detailItem?.detail !== undefined;
 	const showEmpty = state === "ready" && itemCount === 0;
-	const total = asNumber(props.total) ?? items.size;
+	const shown = windowSpec ? windowSpec.size : shownCount(order, items);
+	const total = asNumber(props.total) ?? (windowSpec ? windowSpec.size : items.size);
 	const head = (
 		<div className="tsp-picker-head">
 			{asString(props.icon) ? <IconGlyph name={asString(props.icon)} /> : null}
@@ -4415,7 +5458,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 			{showSearch && search === "head" ? <input {...searchInput} className="tsp-picker-search" /> : null}
 			{typeof props.query === "string" && !projectList ? (
 				<span className="tsp-picker-count">
-					{shownCount(order, items)} / {total}
+					{shown} / {total}
 				</span>
 			) : null}
 			<DragGrip drag={drag} label={ctx.tt("tsp.movePanel")} hint={ctx.tt("tsp.movePanelHint")} />
@@ -4445,6 +5488,8 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 			data-focus={asString(props.focus) || undefined}
 			data-scope-style={asString(props.scopeStyle, "column")}
 			data-dragging={drag.dragging || undefined}
+			data-windowed={windowSpec ? "true" : undefined}
+			data-motion="sheet"
 			style={drag.style ? { ...dom.style, ...drag.style } : dom.style}
 			role="dialog"
 			aria-modal={ctx.modal && ctx.foreground?.id === node.id ? true : undefined}
@@ -4473,6 +5518,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 								aria-selected={scopeId === scope.id}
 								className="tsp-picker-scope"
 								data-active={scopeId === scope.id || undefined}
+								data-motion="press"
 								disabled={scope.disabled === true || typeof scope.disabled === "string"}
 								title={typeof scope.disabled === "string" ? scope.disabled : undefined}
 								onClick={() => ctx.emit({ ev: "action", id: node.id, act: "scope", value: scope.id })}
@@ -4498,6 +5544,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 								role="tab"
 								aria-selected={scopeId === scope.id}
 								className="tsp-picker-rail-item"
+								data-motion="press"
 								disabled={scope.disabled === true || typeof scope.disabled === "string"}
 								title={typeof scope.disabled === "string" ? scope.disabled : plainText(scope.label) || scope.id}
 								onClick={() => ctx.emit({ ev: "action", id: node.id, act: "scope", value: scope.id })}
@@ -4522,6 +5569,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 									className="tsp-picker-search-scope"
 									aria-pressed={scopeId === scope.id}
 									data-active={scopeId === scope.id || undefined}
+									data-motion="press"
 									disabled={scope.disabled === true || typeof scope.disabled === "string"}
 									title={
 										typeof scope.disabled === "string"
@@ -4550,6 +5598,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 									className="tsp-tab"
 									aria-selected={tabId === tab.id}
 									data-active={tabId === tab.id || undefined}
+									data-motion="press"
 									onClick={() => ctx.emit({ ev: "action", id: node.id, act: "tab", value: tab.id })}
 								>
 									<RichText text={tab.label} />
@@ -4583,10 +5632,14 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 						</div>
 					) : (
 						<div
+							ref={listRef}
 							className={clsx(
 								"tsp-picker-list",
 								layout !== "rows" && `tsp-picker-list-${layout}`,
+								virtual.virtualized && "tsp-picker-list-virtual",
 							)}
+							data-virtualized={virtual.virtualized || undefined}
+							data-motion="scroll"
 							role={layout === "tree" ? "tree" : "listbox"}
 							tabIndex={0}
 							onKeyDown={event => pickerListKeyDown(event, node, ctx, selected)}
@@ -4603,13 +5656,25 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 									) : null}
 								</>
 							) : layout === "rows" ? (
-								orderedRows
+								<>
+									{listFurniture}
+									{orderedRows}
+									{listTail}
+								</>
 							) : layout === "cards" ? (
 								<div className="tsp-picker-cards">{variantRows}</div>
 							) : layout === "timeline" ? (
-								<div className="tsp-picker-timeline">{variantRows}</div>
+								<div className="tsp-picker-timeline">
+									{listFurniture}
+									{variantRows}
+									{listTail}
+								</div>
 							) : layout === "tree" ? (
-								<div className="tsp-picker-tree">{variantRows}</div>
+								<div className="tsp-picker-tree">
+									{listFurniture}
+									{variantRows}
+									{listTail}
+								</div>
 							) : (
 								variantRows
 							)}
@@ -4662,6 +5727,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 							className="tsp-chip tsp-chip-button"
 							aria-pressed={item.on}
 							data-on={item.on || strip.selected === item.id || undefined}
+							data-motion="press"
 							onClick={() => ctx.emit({ ev: "action", id: node.id, act: "strip", value: item.id })}
 						>
 							{item.dot ? <span className="tsp-dot" data-tone={toneOf(item.dot)} /> : null}
@@ -4687,6 +5753,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 								className="tsp-picker-level-step"
 								aria-pressed={level.value === step.id}
 								data-active={level.value === step.id || undefined}
+								data-motion="press"
 								disabled={level.disabled === true || typeof level.disabled === "string"}
 								onClick={() => ctx.emit({ ev: "action", id: node.id, act: "level", value: step.id })}
 							>
@@ -4979,6 +6046,7 @@ function PrefControlView({
 										<button
 											type="button"
 											className="tsp-icon-button"
+								data-motion="press"
 											aria-label="↑"
 											disabled={disabled || values.indexOf(option.value) === 0}
 											onClick={() => reorder(option.value, -1)}
@@ -4988,6 +6056,7 @@ function PrefControlView({
 										<button
 											type="button"
 											className="tsp-icon-button"
+								data-motion="press"
 											aria-label="↓"
 											disabled={disabled || values.indexOf(option.value) === values.length - 1}
 											onClick={() => reorder(option.value, 1)}
@@ -5265,6 +6334,7 @@ function ToolView({ node, ctx, depth }: NodeProps) {
 								key={action.id}
 								type="button"
 								className="tsp-icon-button"
+								data-motion="press"
 								title={typeof action.disabled === "string" ? action.disabled : (action.label ?? action.id)}
 								aria-label={action.label ?? action.id}
 								disabled={action.disabled === true || typeof action.disabled === "string"}
@@ -5470,6 +6540,7 @@ function AgentView({ node, ctx, depth }: NodeProps) {
 					<button
 						type="button"
 						className="tsp-icon-button"
+						data-motion="press"
 						aria-expanded={open}
 						aria-label={asString(props.name)}
 						onClick={() => toggle(ctx)}
@@ -6186,6 +7257,7 @@ interface MeterMark {
 	tone?: string;
 	title?: string;
 	icon?: string;
+	act?: string;
 }
 interface MeterPart {
 	value: number;
@@ -6199,7 +7271,8 @@ function MeterView({ node, ctx }: NodeProps) {
 	const dom = domAttrs(node, ctx, { label: plainText(props.label) || ctx.tt("tsp.role.meter") });
 	const raw = props.value;
 	const value = typeof raw === "number" && Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : null;
-	const style = props.style === "ring" || props.style === "blocks" ? props.style : "bar";
+	const style =
+		props.style === "ring" || props.style === "blocks" || props.style === "wave" ? props.style : "bar";
 	const parts = asArray<MeterPart>(props.parts).filter(part => part && Number.isFinite(part.value));
 	const marks = asArray<MeterMark>(props.marks).filter(mark => mark && Number.isFinite(mark.at));
 	const thresholds = asRecord(props.thresholds);
@@ -6220,7 +7293,39 @@ function MeterView({ node, ctx }: NodeProps) {
 	const percent = value === null ? undefined : Math.round(value * 100);
 
 	let graphic: ReactNode;
-	if (style === "blocks") {
+	if (style === "wave") {
+		const barCount = size === "sm" ? 12 : size === "lg" ? 32 : 20;
+		const rawPeaks = asArray<unknown>(props.peaks)
+			.filter((peak): peak is number => typeof peak === "number" && Number.isFinite(peak))
+			.map(peak => Math.max(0, Math.min(1, peak)));
+		const level = value ?? 0;
+		const bars = Array.from({ length: barCount }, (_, index) => {
+			if (rawPeaks.length > 0) {
+				const position = (index / Math.max(1, barCount - 1)) * (rawPeaks.length - 1);
+				const low = Math.floor(position);
+				const high = Math.min(rawPeaks.length - 1, low + 1);
+				const blend = position - low;
+				const peak = (rawPeaks[low] ?? 0) * (1 - blend) + (rawPeaks[high] ?? 0) * blend;
+				return Math.max(0.08, peak);
+			}
+			const swing = 0.55 + 0.45 * Math.sin(index * 0.9 + 0.6);
+			return Math.max(0.06, level * swing);
+		});
+		const still = rawPeaks.length === 0 && level <= 0.001;
+		graphic = (
+			<span className="tsp-meter-wave" data-empty={still || undefined} aria-hidden="true">
+				{bars.map((height, index) => (
+					<i
+						key={index}
+						style={{
+							height: still ? undefined : `${Math.max(4, Math.round(height * 100))}%`,
+							animationDelay: `${(index % 7) * -0.18}s`,
+						}}
+					/>
+				))}
+			</span>
+		);
+	} else if (style === "blocks") {
 		const filled = value === null ? 0 : Math.round(value * steps);
 		graphic = (
 			<div className="tsp-meter-blocks" style={{ gridTemplateColumns: `repeat(${steps}, 1fr)` }} aria-hidden="true">
@@ -6263,17 +7368,40 @@ function MeterView({ node, ctx }: NodeProps) {
 				) : (
 					<span className="tsp-meter-fill" data-tone={tone} style={{ width: `${(value ?? 0) * 100}%` }} />
 				)}
-				{marks.map((mark, index) => (
-					<span
-						key={index}
-						className="tsp-meter-mark"
-						data-tone={toneOf(mark.tone)}
-						style={{ left: `${Math.max(0, Math.min(1, mark.at)) * 100}%` }}
-						title={mark.title}
-					>
-						{mark.icon ? <IconGlyph name={mark.icon} /> : null}
-					</span>
-				))}
+				{marks.map((mark, index) => {
+					const markStyle = { left: `${Math.max(0, Math.min(1, mark.at)) * 100}%` };
+					const markContent = mark.icon ? <IconGlyph name={mark.icon} /> : null;
+					if (mark.act) {
+						return (
+							<button
+								key={index}
+								type="button"
+								className="tsp-meter-mark tsp-meter-mark-action"
+								data-tone={toneOf(mark.tone)}
+								style={markStyle}
+								title={mark.title}
+								data-motion="press"
+								onClick={event => {
+									event.stopPropagation();
+									ctx.emit({ ev: "action", id: node.id, act: mark.act! });
+								}}
+							>
+								{markContent}
+							</button>
+						);
+					}
+					return (
+						<span
+							key={index}
+							className="tsp-meter-mark"
+							data-tone={toneOf(mark.tone)}
+							style={markStyle}
+							title={mark.title}
+						>
+							{markContent}
+						</span>
+					);
+				})}
 			</div>
 		);
 	}
@@ -6337,6 +7465,466 @@ function EffortView({ node, ctx }: NodeProps) {
 				/>
 			))}
 		</span>
+	);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Slider
+// ═══════════════════════════════════════════════════════════════════════════
+
+export type SliderFormat = "number" | "percent" | "duration";
+
+export interface SliderSpec {
+	readonly min: number;
+	readonly max: number;
+	readonly step: number;
+	readonly decimals: number;
+	readonly format: SliderFormat;
+	readonly unit: string;
+	readonly range: boolean;
+	readonly accent: boolean;
+	readonly disabled: boolean;
+	readonly reason?: string;
+	readonly input: boolean;
+	readonly ticks: readonly number[];
+}
+
+/** A hundredth of the span's order of magnitude (0.01 over 0–1, 1 over 0–100, 10 over 0–2000). */
+export function sliderDefaultStep(span: number): number {
+	if (!Number.isFinite(span) || span <= 0) return 1;
+	const exponent = Math.floor(Math.log10(span)) - 2;
+	return exponent >= 0 ? 10 ** exponent : 1 / 10 ** -exponent;
+}
+
+/** The decimals a number is written with. */
+export function sliderDecimals(value: number): number {
+	const text = String(Math.abs(value));
+	const dot = text.indexOf(".");
+	return dot < 0 ? 0 : text.length - dot - 1;
+}
+
+function roundSliderTo(value: number, decimals: number): number {
+	const scale = 10 ** decimals;
+	const rounded = Math.round(value * scale) / scale;
+	return rounded === 0 ? 0 : rounded;
+}
+
+function sliderTickFractions(
+	min: number,
+	max: number,
+	step: number,
+	prop: unknown,
+	accent: boolean,
+	stepped: boolean,
+): number[] {
+	const span = max - min;
+	if (span <= 0) return [];
+	const everyStep = (cap: number): number[] => {
+		const count = Math.floor(span / step + 1e-9);
+		if (count < 1 || count > cap) return [];
+		const out = Array.from({ length: count + 1 }, (_, index) => (index * step) / span);
+		if ((out[out.length - 1] ?? 1) < 1 - 1e-9) out.push(1);
+		return out;
+	};
+	if (prop === undefined || prop === null) return accent && stepped ? everyStep(40) : [];
+	if (prop === true) return everyStep(100);
+	if (prop === false) return [];
+	if (typeof prop === "number") {
+		const count = Math.floor(prop);
+		if (!(count >= 1 && count <= 100)) return [];
+		return Array.from({ length: count + 1 }, (_, index) => index / count);
+	}
+	if (Array.isArray(prop)) {
+		return prop
+			.filter((value): value is number => typeof value === "number" && Number.isFinite(value))
+			.filter(value => value >= min && value <= max)
+			.slice(0, 100)
+			.map(value => (value - min) / span);
+	}
+	return [];
+}
+
+export function sliderSpec(props: Props): SliderSpec {
+	const min = asNumber(props.min) ?? 0;
+	const max = Math.max(min, asNumber(props.max) ?? 100);
+	const given = asNumber(props.step);
+	const step = given !== undefined && given > 0 ? given : sliderDefaultStep(max - min);
+	const decimals = Math.min(6, Math.max(sliderDecimals(step), sliderDecimals(min)));
+	const format: SliderFormat =
+		props.format === "percent" ? "percent" : props.format === "duration" ? "duration" : "number";
+	const unit = asString(props.unit).trim();
+	const range = Array.isArray(props.value) && props.value.length >= 2;
+	const accent = props.variant === "accent";
+	const reason = typeof props.disabled === "string" ? props.disabled : undefined;
+	return {
+		min,
+		max,
+		step,
+		decimals,
+		format,
+		unit,
+		range,
+		accent,
+		disabled: props.disabled === true || reason !== undefined,
+		reason,
+		input: props.input === true,
+		ticks: sliderTickFractions(min, max, step, props.ticks, accent, given !== undefined),
+	};
+}
+
+export function sliderSnap(spec: SliderSpec, value: number): number {
+	const clamped = Math.max(spec.min, Math.min(spec.max, value));
+	const steps = Math.round((clamped - spec.min) / spec.step);
+	const stepped = Math.min(spec.min + steps * spec.step, spec.max);
+	return roundSliderTo(stepped, spec.decimals);
+}
+
+/** The normalized [lo, hi] pair a slider shows; a single value repeats itself. */
+export function sliderValues(spec: SliderSpec, props: Props): [number, number] {
+	const numeric = (value: unknown): number | undefined =>
+		typeof value === "number" && Number.isFinite(value) ? value : undefined;
+	if (spec.range) {
+		const pair = Array.isArray(props.value) ? props.value : [];
+		const a = sliderSnap(spec, numeric(pair[0]) ?? spec.min);
+		const b = sliderSnap(spec, numeric(pair[1]) ?? spec.max);
+		return [Math.min(a, b), Math.max(a, b)];
+	}
+	const value = sliderSnap(spec, numeric(props.value) ?? spec.min);
+	return [value, value];
+}
+
+function sliderDuration(ms: number): string {
+	const trim = (value: number): string => {
+		const text = value.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+		return text === "-0" ? "0" : text;
+	};
+	const abs = Math.abs(ms);
+	if (abs === 0) return "0";
+	if (abs < 1000) return `${trim(ms)} ms`;
+	if (abs < 60_000) return `${trim(ms / 1000)} s`;
+	const mins = Math.floor(abs / 60_000) * Math.sign(ms);
+	const secs = Math.round((abs - Math.floor(abs / 60_000) * 60_000) / 1000);
+	if (secs === 0) return `${mins} min`;
+	return `${mins} min ${secs} s`;
+}
+
+const ATTACHED_UNITS: Readonly<Record<string, true>> = {
+	"%": true,
+	"‰": true,
+	"°": true,
+	"×": true,
+	x: true,
+	"′": true,
+	"″": true,
+	"'": true,
+	'"': true,
+};
+
+export function formatSliderValue(spec: SliderSpec, value: number): string {
+	if (spec.format === "percent") {
+		const precision = Math.max(0, spec.decimals - 2);
+		return `${(value * 100).toFixed(precision)}%`;
+	}
+	if (spec.format === "duration") return sliderDuration(value);
+	let number = value.toFixed(spec.decimals);
+	if (number.startsWith("-") && number.slice(1).replace(/[0.]/g, "").length === 0) number = number.slice(1);
+	if (!spec.unit) return number;
+	return ATTACHED_UNITS[spec.unit] ? `${number}${spec.unit}` : `${number} ${spec.unit}`;
+}
+
+export function sliderText(spec: SliderSpec, vals: readonly [number, number]): string {
+	const lo = formatSliderValue(spec, vals[0]);
+	if (!spec.range) return lo;
+	return `${lo} – ${formatSliderValue(spec, vals[1])}`;
+}
+
+/** Whole numbers arrive as integers; fractional ones stay numbers. */
+function sliderNumber(value: number): number {
+	return Number.isInteger(value) ? value : Math.round(value * 1e6) / 1e6;
+}
+
+export function sliderEventValue(spec: SliderSpec, vals: readonly [number, number]): number | readonly [number, number] {
+	return spec.range ? [sliderNumber(vals[0]), sliderNumber(vals[1])] : sliderNumber(vals[0]);
+}
+
+function sliderFraction(spec: SliderSpec, value: number): number {
+	const span = spec.max - spec.min;
+	if (span <= 0) return 0;
+	return Math.max(0, Math.min(1, (value - spec.min) / span));
+}
+
+/** Move one thumb of a range without crossing the other; single sliders move both. */
+export function sliderMoveThumb(
+	spec: SliderSpec,
+	vals: readonly [number, number],
+	thumb: 0 | 1,
+	value: number,
+): [number, number] {
+	if (!spec.range) return [value, value];
+	if (thumb === 0) return [Math.min(value, vals[1]), vals[1]];
+	return [vals[0], Math.max(value, vals[0])];
+}
+
+/** Which thumb a press at `value` takes on a range: the nearer one, or the one that can move toward it. */
+export function sliderNearestThumb(spec: SliderSpec, vals: readonly [number, number], value: number): 0 | 1 {
+	const d0 = Math.abs(value - vals[0]);
+	const d1 = Math.abs(value - vals[1]);
+	if (d0 < d1) return 0;
+	return d1 < d0 || value > vals[1] || vals[1] < spec.max ? 1 : 0;
+}
+
+/** Apply one keyboard step (Arrow/Page/Home/End) to a slider's value. */
+export function sliderKeyValue(
+	spec: SliderSpec,
+	vals: readonly [number, number],
+	thumb: 0 | 1,
+	key: string,
+): [number, number] | undefined {
+	const active = spec.range ? vals[thumb] : vals[0];
+	let next: number;
+	switch (key) {
+		case "ArrowRight":
+		case "ArrowUp":
+			next = sliderSnap(spec, active + spec.step);
+			break;
+		case "ArrowLeft":
+		case "ArrowDown":
+			next = sliderSnap(spec, active - spec.step);
+			break;
+		case "PageUp":
+			next = sliderSnap(spec, active + spec.step * 10);
+			break;
+		case "PageDown":
+			next = sliderSnap(spec, active - spec.step * 10);
+			break;
+		case "Home":
+			next = sliderSnap(spec, spec.min);
+			break;
+		case "End":
+			next = sliderSnap(spec, spec.max);
+			break;
+		default:
+			return undefined;
+	}
+	return sliderMoveThumb(spec, vals, thumb, next);
+}
+
+function SliderView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const spec = sliderSpec(props);
+	const dom = domAttrs(node, ctx, { noClick: true, label: plainText(props.label) || "Slider" });
+	const propVals = sliderValues(spec, props);
+	const propKey = `${propVals[0]}|${propVals[1]}`;
+	const [local, setLocal] = useState<{ key: string; vals: [number, number] } | null>(null);
+	useEffect(() => {
+		if (local && local.key !== propKey) setLocal(null);
+	}, [local, propKey]);
+	const vals = local && local.key === propKey ? local.vals : propVals;
+	const valsRef = useRef(vals);
+	valsRef.current = vals;
+	const trackRef = useRef<HTMLDivElement | null>(null);
+	const railRef = useRef<HTMLDivElement | null>(null);
+	const dragRef = useRef<{ thumb: 0 | 1; from: [number, number]; pointerId: number } | null>(null);
+	const [held, setHeld] = useState<0 | 1 | null>(null);
+	const [dragging, setDragging] = useState(false);
+	const label = asText(props.label);
+
+	const commit = (next: [number, number], previous: readonly [number, number], event: "input" | "change"): void => {
+		if (next[0] === previous[0] && next[1] === previous[1]) return;
+		valsRef.current = next;
+		setLocal({ key: propKey, vals: next });
+		const value = sliderEventValue(spec, next);
+		if (event === "input") ctx.emit({ ev: "input", id: node.id, value });
+		else ctx.emit({ ev: "change", id: node.id, value });
+	};
+
+	const valueAt = (clientX: number): number | undefined => {
+		const rail = railRef.current;
+		if (!rail) return undefined;
+		const rect = rail.getBoundingClientRect();
+		const fraction = rect.width > 0 ? Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)) : 0;
+		return sliderSnap(spec, spec.min + fraction * (spec.max - spec.min));
+	};
+
+	const pointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+		if (spec.disabled || ctx.emit === NOOP_EMIT || event.button !== 0) return;
+		const value = valueAt(event.clientX);
+		if (value === undefined) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const current = valsRef.current;
+		const thumb: 0 | 1 = spec.range ? sliderNearestThumb(spec, current, value) : 0;
+		const next = sliderMoveThumb(spec, current, thumb, value);
+		dragRef.current = { thumb, from: current, pointerId: event.pointerId };
+		setHeld(thumb);
+		setDragging(true);
+		event.currentTarget.setPointerCapture?.(event.pointerId);
+		if (next[0] !== current[0] || next[1] !== current[1]) {
+			valsRef.current = next;
+			setLocal({ key: propKey, vals: next });
+			if (spec.input) commit(next, current, "input");
+		}
+	};
+
+	const pointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+		const drag = dragRef.current;
+		if (!drag) return;
+		const value = valueAt(event.clientX);
+		if (value === undefined) return;
+		event.preventDefault();
+		const current = valsRef.current;
+		if (spec.range && current[0] === current[1] && value !== current[0]) {
+			drag.thumb = value > current[1] ? 1 : 0;
+			setHeld(drag.thumb);
+		}
+		const next = sliderMoveThumb(spec, current, drag.thumb, value);
+		if (next[0] === current[0] && next[1] === current[1]) return;
+		valsRef.current = next;
+		setLocal({ key: propKey, vals: next });
+		if (spec.input) commit(next, current, "input");
+	};
+
+	const finishDrag = (event: ReactPointerEvent<HTMLDivElement>, release: boolean): void => {
+		const drag = dragRef.current;
+		if (!drag) return;
+		dragRef.current = null;
+		if (release) {
+			try {
+				event.currentTarget.releasePointerCapture?.(drag.pointerId);
+			} catch {
+				/* the pointer may already be released */
+			}
+		}
+		setHeld(null);
+		setDragging(false);
+		const current = valsRef.current;
+		if (current[0] !== drag.from[0] || current[1] !== drag.from[1]) {
+			ctx.emit({ ev: "change", id: node.id, value: sliderEventValue(spec, current) });
+		}
+	};
+
+	const keyDown = (thumb: 0 | 1) => (event: KeyboardEvent<HTMLSpanElement>) => {
+		if (spec.disabled || ctx.emit === NOOP_EMIT) return;
+		const current = valsRef.current;
+		const next = sliderKeyValue(spec, current, thumb, event.key);
+		if (!next) return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (next[0] === current[0] && next[1] === current[1]) return;
+		valsRef.current = next;
+		setLocal({ key: propKey, vals: next });
+		if (spec.input) commit(next, current, "input");
+		ctx.emit({ ev: "change", id: node.id, value: sliderEventValue(spec, next) });
+	};
+
+	const lo = sliderFraction(spec, vals[0]);
+	const hi = sliderFraction(spec, vals[1]);
+	const widest = Math.max(
+		7,
+		...[spec.min, spec.max, sliderSnap(spec, (spec.min + spec.max) / 2)].map(value =>
+			spec.range ? formatSliderValue(spec, value).length * 2 + 3 : formatSliderValue(spec, value).length,
+		),
+	);
+	const thumb = (which: 0 | 1, fraction: number, value: number) => {
+		const isRange = spec.range;
+		const thumbLabel = asString(props.label)
+			? `${asString(props.label)}${isRange ? (which === 0 ? " minimum" : " maximum") : ""}`
+			: undefined;
+		return (
+			<span
+				className={clsx("tsp-slider-thumb", which === 0 ? "lo" : "hi")}
+				role="slider"
+				tabIndex={spec.disabled ? -1 : 0}
+				aria-label={thumbLabel}
+				aria-orientation="horizontal"
+				aria-valuemin={spec.min}
+				aria-valuemax={spec.max}
+				aria-valuenow={sliderNumber(value)}
+				aria-valuetext={formatSliderValue(spec, value)}
+				aria-disabled={spec.disabled || undefined}
+				data-held={held === which || undefined}
+				style={{ left: `${fraction * 100}%` }}
+				onKeyDown={keyDown(which)}
+				onPointerDown={event => event.stopPropagation()}
+			>
+				<span className="tsp-slider-bubble" aria-hidden="true">
+					{formatSliderValue(spec, value)}
+				</span>
+			</span>
+		);
+	};
+
+	return (
+		<div
+			{...dom}
+			className={clsx(
+				dom.className,
+				"tsp-slider",
+				spec.accent && "tsp-slider-accent",
+				spec.range && "tsp-slider-range",
+				spec.ticks.length > 0 && "tsp-slider-ticked",
+				dragging && "tsp-slider-drag",
+				spec.disabled && "tsp-slider-disabled",
+			)}
+			data-variant={spec.accent ? "accent" : "default"}
+			data-motion="slider"
+			role={undefined}
+			aria-label={undefined}
+			aria-disabled={spec.disabled || undefined}
+			title={spec.reason ?? dom.title}
+		>
+			{label !== undefined ? (
+				<span className="tsp-slider-label">
+					<RichText text={label} />
+				</span>
+			) : null}
+			<div
+				ref={trackRef}
+				className="tsp-slider-track"
+				onPointerDown={pointerDown}
+				onPointerMove={pointerMove}
+				onPointerUp={event => finishDrag(event, true)}
+				onPointerCancel={event => finishDrag(event, true)}
+				onLostPointerCapture={event => finishDrag(event, false)}
+				onClick={event => event.stopPropagation()}
+			>
+				<div ref={railRef} className="tsp-slider-rail">
+					<div
+						className="tsp-slider-fill"
+						style={{
+							left: `${(spec.range ? lo : 0) * 100}%`,
+							width: `${(spec.range ? hi - lo : lo) * 100}%`,
+						}}
+					/>
+					{spec.ticks.length > 0 ? (
+						<div className="tsp-slider-ticks" aria-hidden="true">
+							{spec.ticks.map((fraction, index) => (
+								<i
+									key={index}
+									className="tsp-slider-tick"
+									style={{ left: `${Math.max(0, Math.min(1, fraction)) * 100}%` }}
+								/>
+							))}
+						</div>
+					) : null}
+					{thumb(0, lo, vals[0])}
+					{spec.range ? thumb(1, hi, vals[1]) : null}
+				</div>
+				{spec.accent ? (
+					<div className="tsp-slider-ends" aria-hidden="true">
+						<span className="lo">{formatSliderValue(spec, spec.min)}</span>
+						<span className="hi">{formatSliderValue(spec, spec.max)}</span>
+					</div>
+				) : null}
+			</div>
+			<span
+				className={clsx("tsp-slider-value", vals[0] === spec.min && vals[1] === spec.min && "min")}
+				style={{ minWidth: `${widest}ch` }}
+				aria-hidden="true"
+			>
+				{sliderText(spec, vals)}
+			</span>
+		</div>
 	);
 }
 
@@ -6735,12 +8323,62 @@ function ElapsedView({ node, ctx }: NodeProps) {
 	);
 }
 
+const SHIMMER_COLORS: Readonly<Record<string, string>> = {
+	muted: "var(--tsp-fg-3)",
+	dim: "var(--tsp-fg-3)",
+	text: "var(--tsp-fg)",
+	accent: "var(--tsp-accent)",
+	info: "var(--tsp-info)",
+	success: "var(--tsp-success)",
+	warning: "var(--tsp-warning)",
+	error: "var(--tsp-error)",
+	pending: "var(--tsp-warning)",
+	user: "var(--tsp-user)",
+	link: "var(--tsp-link)",
+	toolDiffAdded: "var(--tsp-success)",
+	toolDiffRemoved: "var(--tsp-error)",
+};
+
+function shimmerPaletteStyle(palette: unknown): CSSProperties | undefined {
+	const record = asRecord(palette);
+	const style: Record<string, string> = {};
+	for (const [key, variable] of [
+		["low", "--sh-lo"],
+		["mid", "--sh-mid"],
+		["high", "--sh-hi"],
+	] as const) {
+		const raw = asString(record[key]).trim();
+		const token = raw.split(/\s+/)[0];
+		const color = token ? SHIMMER_COLORS[token] : undefined;
+		if (color) style[variable] = color;
+	}
+	return Object.keys(style).length > 0 ? (style as CSSProperties) : undefined;
+}
+
 function ShimmerView({ node, ctx }: NodeProps) {
 	const props = node.props;
-	const text = asText(props.spans) ?? asText(props.text);
+	const spans = asText(props.spans);
+	const text = spans ?? asText(props.text);
+	const plain = typeof text === "string" ? text : (text ?? []).map(span => span.t).join("");
+	const mode = props.mode === "kitt" ? "kitt" : "classic";
 	return (
-		<span {...domAttrs(node, ctx)} className="tsp-shimmer">
-			<RichText text={text} />
+		<span
+			{...domAttrs(node, ctx)}
+			className={clsx("tsp-shimmer", mode === "kitt" && "kitt")}
+			style={shimmerPaletteStyle(props.palette)}
+			aria-label={plain}
+		>
+			<span className="tsp-fx-shimmer">
+				{typeof text === "string" ? (
+					text
+				) : (
+					(text ?? []).map((span, index) => (
+						<span key={index} className={spanClasses(span)}>
+							{span.t}
+						</span>
+					))
+				)}
+			</span>
 		</span>
 	);
 }
@@ -7617,12 +9255,950 @@ function ShellView({ node, ctx }: NodeProps) {
 	);
 }
 
+function SwitchView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { noClick: true, label: asString(props.label) || undefined });
+	const variant =
+		props.variant === "compact" ? "compact" : props.variant === "segment" ? "segment" : "default";
+	const reason = typeof props.disabled === "string" ? props.disabled : undefined;
+	const disabled = props.disabled === true || reason !== undefined;
+	const propOn = props.on === true;
+	const [local, setLocal] = useState<{ prop: boolean; on: boolean } | null>(null);
+	const on = local && local.prop === propOn ? local.on : propOn;
+	const label = asText(props.label);
+	const hint = asText(props.hint);
+	const labels = Array.isArray(props.labels) ? props.labels.map(String) : ["Off", "On"];
+	const toggle = (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>): void => {
+		if (disabled || ctx.emit === NOOP_EMIT) return;
+		event.stopPropagation();
+		const next = !on;
+		setLocal({ prop: propOn, on: next });
+		ctx.emit({ ev: "change", id: node.id, value: next });
+	};
+	const track = (
+		<span className="tsp-switch-track" aria-hidden="true">
+			<span className="tsp-switch-knob" />
+		</span>
+	);
+	const text =
+		label !== undefined || hint !== undefined ? (
+			<span className="tsp-switch-text">
+				{label !== undefined ? (
+					<span className="tsp-switch-label">
+						<RichText text={label} />
+					</span>
+				) : null}
+				{hint !== undefined ? (
+					<span className="tsp-switch-hint">
+						<RichText text={hint} />
+					</span>
+				) : null}
+			</span>
+		) : null;
+	const segment = (
+		<span className="tsp-switch-seg" aria-hidden="true">
+			<span className="tsp-switch-thumb" />
+			<span className="tsp-switch-opt off">{labels[0] ?? "Off"}</span>
+			<span className="tsp-switch-opt on">{labels[1] ?? "On"}</span>
+		</span>
+	);
+	return (
+		<div
+			{...dom}
+			role="switch"
+			aria-checked={on}
+			aria-disabled={disabled || undefined}
+			aria-label={asString(props.label) || dom["aria-label"]}
+			tabIndex={disabled ? -1 : 0}
+			data-variant={variant}
+			data-motion="press"
+			title={reason ?? dom.title}
+			className={clsx(
+				dom.className,
+				"tsp-switch",
+				variant === "default" && text !== null && "tsp-switch-row",
+				variant === "compact" && "tsp-switch-compact",
+				on && "on",
+				disabled && "disabled",
+			)}
+			onClick={toggle}
+			onKeyDown={event => {
+				if (event.key === "Enter" || event.key === " ") {
+					event.preventDefault();
+					toggle(event);
+				}
+			}}
+		>
+			{variant === "segment" ? (
+				<>
+					{text}
+					{segment}
+				</>
+			) : (
+				<>
+					{variant === "compact" ? track : null}
+					{text}
+					{variant === "default" ? track : null}
+				</>
+			)}
+		</div>
+	);
+}
+
+function FormFieldView({ node, ctx, depth }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { noClick: true, label: asString(props.label) || undefined });
+	const variant = props.variant === "row" || props.variant === "grid" ? props.variant : "stacked";
+	const label = asText(props.label);
+	const error = props.error === true ? true : asText(props.error);
+	const warning = props.warning === true ? true : asText(props.warning);
+	const errorText = typeof error === "string" ? error : Array.isArray(error) && error.length > 0 ? error : undefined;
+	const warningText = typeof warning === "string" ? warning : Array.isArray(warning) && warning.length > 0 ? warning : undefined;
+	const hasError = error === true || errorText !== undefined;
+	const hasWarning = !hasError && (warning === true || warningText !== undefined);
+	const hint = asText(props.hint);
+	const note: TspText | true | undefined = hasError ? (errorText ?? true) : hasWarning ? (warningText ?? true) : hint;
+	const noteTone = hasError ? "error" : hasWarning ? "warning" : undefined;
+	const labelWidth =
+		typeof props.labelWidth === "number"
+			? `${Math.max(0, Math.min(1, props.labelWidth)) * 100}%`
+			: typeof props.labelWidth === "string"
+				? props.labelWidth
+				: undefined;
+	const style: CSSProperties = {
+		...dom.style,
+		...(variant === "grid" && labelWidth
+			? ({ "--tsp-field-label-w": labelWidth } as CSSProperties)
+			: {}),
+	};
+	return (
+		<div
+			{...dom}
+			style={style}
+			role="group"
+			aria-label={asString(props.label) || undefined}
+			className={clsx(
+				dom.className,
+				"tsp-form-field",
+				`tsp-form-field-${variant}`,
+				hasError && "tsp-form-field-bad",
+				hasWarning && "tsp-form-field-warn",
+				props.required === true && "tsp-form-field-req",
+				label === undefined && "tsp-form-field-nolbl",
+				note === undefined && "tsp-form-field-nonote",
+			)}
+		>
+			{label !== undefined ? (
+				<div className="tsp-form-field-lbl">
+					<span className="tsp-form-field-t">
+						<RichText text={label} />
+					</span>
+					{props.required === true ? (
+						<span className="tsp-form-field-req-mark" title="Required">
+							*
+						</span>
+					) : null}
+				</div>
+			) : variant === "grid" ? (
+				<div className="tsp-form-field-lbl" aria-hidden="true" />
+			) : null}
+			<div className="tsp-form-field-ctl">{renderChildren(node, ctx, depth)}</div>
+			{note !== undefined ? (
+				<div className={clsx("tsp-form-field-note", noteTone && `tsp-form-field-note-${noteTone}`)} role={noteTone ? "alert" : undefined}>
+					{note !== true ? <RichText text={note as TspText} /> : null}
+				</div>
+			) : null}
+		</div>
+	);
+}
+
+function skeletonWidths(seed: string, count: number): number[] {
+	let hash = 2166136261;
+	for (let index = 0; index < seed.length; index++) hash = Math.imul(hash ^ seed.charCodeAt(index), 16777619);
+	return Array.from({ length: count }, (_, index) => {
+		hash = Math.imul(hash ^ (index + 1), 16777619);
+		return 58 + (Math.abs(hash) % 40);
+	});
+}
+
+function SkeletonView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx);
+	const shape =
+		props.shape === "avatar" || props.shape === "rows" || props.shape === "card" || props.shape === "block"
+			? props.shape
+			: "text";
+	const variant = props.variant === "pulse" || props.variant === "wire" ? props.variant : "shimmer";
+	const lineCount = Math.max(1, Math.min(24, Math.floor(asNumber(props.lines) ?? 3)));
+	const rowCount = Math.max(1, Math.min(24, Math.floor(asNumber(props.rows) ?? 4)));
+	const tileCount = Math.max(1, Math.min(12, Math.floor(asNumber(props.tiles) ?? 3)));
+	const widths = skeletonWidths(node.id, Math.max(lineCount, rowCount, tileCount));
+	let content: ReactNode;
+	if (shape === "avatar") {
+		content = (
+			<>
+				<span className="tsp-skeleton-disc" />
+				<span className="tsp-skeleton-copy">
+					<span className="tsp-skeleton-line" style={{ width: `${widths[0]}%` }} />
+					<span className="tsp-skeleton-line" style={{ width: `${Math.max(30, widths[0]! - 24)}%` }} />
+				</span>
+			</>
+		);
+	} else if (shape === "rows") {
+		content = (
+			<>
+				{Array.from({ length: rowCount }, (_, index) => (
+					<span key={index} className="tsp-skeleton-row">
+						<span className="tsp-skeleton-dot" />
+						<span className="tsp-skeleton-line" style={{ width: `${widths[index] ?? 70}%` }} />
+						<span className="tsp-skeleton-value" />
+					</span>
+				))}
+			</>
+		);
+	} else if (shape === "card") {
+		content = (
+			<>
+				{Array.from({ length: tileCount }, (_, index) => (
+					<span key={index} className="tsp-skeleton-tile">
+						<span className="tsp-skeleton-line tsp-skeleton-tile-label" style={{ width: "42%" }} />
+						<span className="tsp-skeleton-line tsp-skeleton-tile-value" style={{ width: `${widths[index] ?? 64}%` }} />
+						<span className="tsp-skeleton-line" style={{ width: "56%" }} />
+					</span>
+				))}
+			</>
+		);
+	} else if (shape === "block") {
+		content = <span className="tsp-skeleton-block" />;
+	} else {
+		content = (
+			<>
+				{Array.from({ length: lineCount }, (_, index) => (
+					<span
+						key={index}
+						className="tsp-skeleton-line"
+						style={{ width: `${index === lineCount - 1 && lineCount > 1 ? Math.min(50, widths[index] ?? 45) : widths[index] ?? 80}%` }}
+					/>
+				))}
+			</>
+		);
+	}
+	return (
+		<div
+			{...dom}
+			className={clsx(dom.className, "tsp-skeleton", `tsp-skeleton-${shape}`, `tsp-skeleton-${variant}`)}
+			data-shape={shape}
+			data-variant={variant}
+			aria-hidden="true"
+		>
+			{content}
+		</div>
+	);
+}
+
+function scrollNoun(noun: unknown, count: number): string {
+	if (Array.isArray(noun) && noun.length >= 2) return String(count === 1 ? noun[0] : noun[1]);
+	if (typeof noun === "string" && noun.length > 0) return count === 1 ? noun : `${noun}s`;
+	return count === 1 ? "item" : "items";
+}
+
+function ScrollView({ node, ctx, depth }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx);
+	const variant = props.variant === "fade" ? "fade" : "bar";
+	const stick = props.stick === "end";
+	const report = props.report === true;
+	const propPinned = asBoolean(props.pinned);
+	const [pinned, setPinned] = useState(propPinned ?? true);
+	const lastPropPinned = useRef(propPinned);
+	const [atEnd, setAtEnd] = useState(true);
+	const [edgeTop, setEdgeTop] = useState(false);
+	const [edgeBottom, setEdgeBottom] = useState(false);
+	const [remaining, setRemaining] = useState(0);
+	const [newCount, setNewCount] = useState(0);
+	const lastChildren = useRef(node.children.length);
+	const reportTimer = useRef<number | undefined>(undefined);
+	const ref = useRef<HTMLDivElement | null>(null);
+	const measure = (): void => {
+		const element = ref.current;
+		if (!element) return;
+		const max = Math.max(0, element.scrollHeight - element.clientHeight);
+		const end = max <= 2 || element.scrollTop >= max - 4;
+		setAtEnd(end);
+		setEdgeTop(element.scrollTop > 1);
+		setEdgeBottom(max - element.scrollTop > 1);
+		if (variant === "fade") {
+			const ratio =
+				element.scrollHeight > 0
+					? Math.max(0, 1 - (element.scrollTop + element.clientHeight) / element.scrollHeight)
+					: 0;
+			setRemaining(Math.max(1, Math.ceil(node.children.length * ratio)));
+		}
+		if (stick) setPinned(end);
+		if (!report || ctx.emit === NOOP_EMIT) return;
+		if (reportTimer.current !== undefined) window.clearTimeout(reportTimer.current);
+		reportTimer.current = window.setTimeout(() => {
+			reportTimer.current = undefined;
+			if (ctx.emit === NOOP_EMIT) return;
+			ctx.emit({
+				ev: "scroll",
+				id: node.id,
+				value: {
+					top: element.scrollTop,
+					left: element.scrollLeft,
+					view: { w: element.clientWidth, h: element.clientHeight },
+					content: { w: element.scrollWidth, h: element.scrollHeight },
+				},
+			});
+		}, 120);
+	};
+	useEffect(() => {
+		if (propPinned === undefined || propPinned === lastPropPinned.current) return;
+		lastPropPinned.current = propPinned;
+		setPinned(propPinned);
+		const element = ref.current;
+		if (element) element.scrollTop = propPinned ? element.scrollHeight : 0;
+		if (propPinned) setNewCount(0);
+	}, [propPinned]);
+	useEffect(() => {
+		const previous = lastChildren.current;
+		lastChildren.current = node.children.length;
+		if (stick && !pinned && node.children.length > previous) {
+			setNewCount(count => count + (node.children.length - previous));
+		}
+	}, [node.children.length, stick, pinned]);
+	useEffect(() => {
+		if (pinned) setNewCount(0);
+	}, [pinned]);
+	useLayoutEffect(() => {
+		if (!stick || !pinned) return;
+		const element = ref.current;
+		if (element) element.scrollTop = element.scrollHeight;
+	}, [stick, pinned, node.children]);
+	useLayoutEffect(() => {
+		measure();
+		// Measure once per content change so edges, counts and stick state match the first draw.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [node.children, variant]);
+	useEffect(() => {
+		return () => {
+			if (reportTimer.current !== undefined) window.clearTimeout(reportTimer.current);
+		};
+	}, []);
+	const jumpToEnd = (): void => {
+		const element = ref.current;
+		if (!element) return;
+		element.scrollTop = element.scrollHeight;
+		setPinned(true);
+		setNewCount(0);
+		measure();
+	};
+	const nounText = (count: number): string => scrollNoun(props.noun, count);
+	return (
+		<div
+			{...dom}
+			ref={ref}
+			className={clsx(
+				dom.className,
+				"tsp-scroll",
+				`tsp-scroll-${variant}`,
+				stick && "tsp-scroll-stick",
+				stick && !pinned && "tsp-scroll-unpinned",
+				gapClass(props.gap),
+			)}
+			data-variant={variant}
+			data-stick={stick ? "end" : undefined}
+			data-pinned={stick ? (pinned ? "true" : "false") : undefined}
+			data-report={report || undefined}
+			data-edge-top={edgeTop ? "true" : "false"}
+			data-edge-bottom={edgeBottom ? "true" : "false"}
+			data-motion="scroll"
+			onScroll={measure}
+		>
+			{renderChildren(node, ctx, depth)}
+			{stick && !pinned ? (
+				<button type="button" className="tsp-scroll-pill" data-motion="press" onClick={jumpToEnd}>
+					↓{newCount > 0 ? ` ${newCount} new ${nounText(newCount)}` : ""}
+				</button>
+			) : variant === "fade" && !atEnd ? (
+				<button
+					type="button"
+					className="tsp-scroll-more"
+					data-motion="press"
+					onClick={() => {
+						const element = ref.current;
+						if (element) element.scrollTop += Math.max(40, element.clientHeight * 0.8);
+					}}
+				>
+					{props.noun !== undefined ? `${remaining} more ${nounText(remaining)}` : "More"} ↓
+				</button>
+			) : null}
+		</div>
+	);
+}
+
+/** Normalize split pane shares to sum to 1; missing/invalid shares split what the others leave. */
+export function normalizeSplitSizes(sizes: unknown, count: number): number[] {
+	const total = Math.max(1, Math.floor(count));
+	const raw = Array.isArray(sizes) ? sizes : [];
+	const given = Array.from({ length: total }, (_, index) => {
+		const value = raw[index];
+		return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+	});
+	const positive = given.reduce((sum, value) => sum + (value ?? 0), 0);
+	const missing = given.filter(value => value === undefined).length;
+	if (positive <= 0) return Array.from({ length: total }, () => 1 / total);
+	let out = given.map(value => value ?? 0);
+	if (missing > 0) {
+		const remaining = Math.max(0, 1 - positive);
+		const share = remaining > 0 ? remaining / missing : positive / (total - missing || total);
+		out = given.map(value => value ?? share);
+	}
+	const sum = out.reduce((acc, value) => acc + value, 0);
+	return sum > 0 ? out.map(value => value / sum) : Array.from({ length: total }, () => 1 / total);
+}
+
+interface SplitMin {
+	readonly kind: "fraction" | "ch" | "lines";
+	readonly value: number;
+}
+
+/** Parse a split `min` entry: a fraction, `"<n>ch"` or `"<n>lines"`. */
+export function parseSplitMin(raw: unknown): SplitMin | undefined {
+	if (typeof raw === "number" && Number.isFinite(raw) && raw > 0 && raw < 1) {
+		return { kind: "fraction", value: raw };
+	}
+	if (typeof raw !== "string") return undefined;
+	const text = raw.trim();
+	const ch = /^(\d+(?:\.\d+)?)ch$/.exec(text);
+	if (ch) return { kind: "ch", value: Number(ch[1]) };
+	const lines = /^(\d+(?:\.\d+)?)lines$/.exec(text);
+	if (lines) return { kind: "lines", value: Number(lines[1]) };
+	if (/^\d+(?:\.\d+)?$/.test(text)) return parseSplitMin(Number(text));
+	return undefined;
+}
+
+function splitMinStyle(raw: unknown, dir: "row" | "col"): CSSProperties {
+	const min = parseSplitMin(raw);
+	if (!min) return {};
+	if (min.kind === "fraction") {
+		return dir === "row" ? { minWidth: `${min.value * 100}%` } : { minHeight: `${min.value * 100}%` };
+	}
+	if (min.kind === "ch") {
+		return dir === "row" ? { minWidth: `${min.value}ch` } : { minHeight: `${min.value}ch` };
+	}
+	const value = `calc(${min.value} * var(--tsp-line-height, 1.5em))`;
+	return dir === "row" ? { minWidth: value } : { minHeight: value };
+}
+
+const splitMemory = new Map<string, { readonly propKey: string; readonly sizes: number[] }>();
+
+/** Forget remembered split drags (tests and surface disposal). */
+export function resetSplitMemory(): void {
+	splitMemory.clear();
+}
+
+function SplitView({ node, ctx, depth }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { noClick: true });
+	const variant = props.variant === "gutter" || props.variant === "tiles" ? props.variant : "hairline";
+	const dir = props.dir === "col" ? "col" : "row";
+	const count = node.children.length;
+	const propSizes = useMemo(() => normalizeSplitSizes(props.sizes, count), [props.sizes, count]);
+	const propKey = propSizes.join(",");
+	const memoryKey = asString(props.key) || node.id;
+	const [dragged, setDragged] = useState<{ memoryKey: string; propKey: string; sizes: number[] } | null>(() => {
+		const remembered = splitMemory.get(memoryKey);
+		return remembered && remembered.propKey === propKey
+			? { memoryKey, propKey, sizes: remembered.sizes }
+			: null;
+	});
+	const sizes = dragged && dragged.memoryKey === memoryKey && dragged.propKey === propKey ? dragged.sizes : propSizes;
+	useEffect(() => {
+		const remembered = splitMemory.get(memoryKey);
+		if (!remembered || remembered.propKey !== propKey) return;
+		setDragged(current =>
+			current && current.memoryKey === memoryKey && current.propKey === propKey
+				? current
+				: { memoryKey, propKey, sizes: remembered.sizes },
+		);
+	}, [memoryKey, propKey]);
+	const sizesRef = useRef(sizes);
+	sizesRef.current = sizes;
+	const boxRef = useRef<HTMLDivElement | null>(null);
+	const dragRef = useRef<{ index: number; start: number; from: number[] } | null>(null);
+	const [held, setHeld] = useState<number | null>(null);
+	const active = asNumber(props.active);
+	const minProp = props.min;
+	const minRawFor = (index: number): unknown => (Array.isArray(minProp) ? minProp[index] : minProp);
+	const minFraction = (index: number, extentPx: number, box: HTMLElement): number => {
+		const min = parseSplitMin(minRawFor(index));
+		if (!min) return 0.05;
+		if (min.kind === "fraction") return min.value;
+		let style: CSSStyleDeclaration | undefined;
+		try {
+			style = typeof window !== "undefined" && typeof window.getComputedStyle === "function"
+				? window.getComputedStyle(box)
+				: undefined;
+		} catch {
+			style = undefined;
+		}
+		const fontSize = Number.parseFloat(style?.fontSize ?? "") || 12;
+		if (min.kind === "ch") return Math.max(0.02, (min.value * Math.max(4, fontSize * 0.6)) / Math.max(1, extentPx));
+		const lineHeight = Number.parseFloat(style?.lineHeight ?? "") || fontSize * 1.5;
+		return Math.max(0.02, (min.value * lineHeight) / Math.max(1, extentPx));
+	};
+	const remember = (next: number[]): void => {
+		setDragged({ memoryKey, propKey, sizes: next });
+		splitMemory.set(memoryKey, { propKey, sizes: next });
+	};
+	const axisPoint = (event: ReactPointerEvent<HTMLDivElement>): number => event[dir === "col" ? "clientY" : "clientX"];
+	const pointerDown = (index: number) => (event: ReactPointerEvent<HTMLDivElement>): void => {
+		if (ctx.emit === NOOP_EMIT || event.button !== 0) return;
+		event.preventDefault();
+		event.stopPropagation();
+		dragRef.current = { index, start: axisPoint(event), from: sizesRef.current };
+		setHeld(index);
+		event.currentTarget.setPointerCapture?.(event.pointerId);
+	};
+	const pointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+		const drag = dragRef.current;
+		const box = boxRef.current;
+		if (!drag || !box) return;
+		const rect = box.getBoundingClientRect();
+		const extentPx = dir === "col" ? rect.height : rect.width;
+		if (extentPx <= 0) return;
+		const delta = (axisPoint(event) - drag.start) / extentPx;
+		const from = drag.from;
+		const pair = (from[drag.index] ?? 0) + (from[drag.index + 1] ?? 0);
+		const minA = minFraction(drag.index, extentPx, box);
+		const minB = minFraction(drag.index + 1, extentPx, box);
+		const nextA = Math.max(Math.min(minA, pair), Math.min(pair - Math.min(minB, pair), (from[drag.index] ?? 0) + delta));
+		const next = [...from];
+		next[drag.index] = nextA;
+		next[drag.index + 1] = pair - nextA;
+		remember(next);
+	};
+	const finish = (event: ReactPointerEvent<HTMLDivElement>): void => {
+		const drag = dragRef.current;
+		if (!drag) return;
+		dragRef.current = null;
+		setHeld(null);
+		try {
+			event.currentTarget.releasePointerCapture?.(event.pointerId);
+		} catch {
+			/* already released */
+		}
+		const current = sizesRef.current;
+		const changed = current.some((value, index) => Math.abs(value - (drag.from[index] ?? 0)) > 1e-6);
+		if (changed) {
+			ctx.emit({
+				ev: "change",
+				id: node.id,
+				value: current.map(value => Math.round(value * 10_000) / 10_000),
+			});
+		}
+	};
+	const reset = (): void => {
+		if (ctx.emit === NOOP_EMIT) return;
+		splitMemory.delete(memoryKey);
+		if (sizesRef.current.some((value, index) => Math.abs(value - (propSizes[index] ?? 0)) > 1e-6)) {
+			setDragged(null);
+			ctx.emit({
+				ev: "change",
+				id: node.id,
+				value: propSizes.map(value => Math.round(value * 10_000) / 10_000),
+			});
+		}
+	};
+	const heightStyle = extent(props.h);
+	const style: CSSProperties = { ...dom.style };
+	if (heightStyle) style.height = heightStyle;
+	return (
+		<div
+			{...dom}
+			style={style}
+			className={clsx(
+				dom.className,
+				"tsp-split",
+				`tsp-split-${variant}`,
+				`tsp-split-${dir}`,
+				held !== null && "tsp-split-held",
+			)}
+			data-variant={variant}
+			data-dir={dir}
+		>
+			<div ref={boxRef} className="tsp-split-box">
+				{node.children.map((child, index) => (
+					<Fragment key={child.id}>
+						<div
+							className="tsp-split-pane"
+							style={{
+								flexGrow: sizes[index] ?? 0,
+								flexBasis: 0,
+								minWidth: 0,
+								minHeight: 0,
+								...splitMinStyle(minRawFor(index), dir),
+							}}
+						>
+							<div className="tsp-split-body">
+								<NodeView node={child} ctx={ctx} depth={depth + 1} />
+							</div>
+						</div>
+						{index < count - 1 ? (
+							<div
+								className={clsx(
+									"tsp-split-handle",
+									held === index && "held",
+									active === index && "active",
+								)}
+								role="separator"
+								aria-orientation={dir === "row" ? "vertical" : "horizontal"}
+								aria-valuenow={Math.round((sizes[index] ?? 0) * 100)}
+								aria-valuemin={0}
+								aria-valuemax={100}
+								aria-label="Resize panes"
+								data-motion="press"
+								onPointerDown={pointerDown(index)}
+								onPointerMove={pointerMove}
+								onPointerUp={finish}
+								onPointerCancel={finish}
+								onDoubleClick={reset}
+							>
+								<span className="tsp-split-grip" aria-hidden="true">
+									{variant === "gutter"
+										? Array.from({ length: 6 }, (_, dot) => <span key={dot} className="tsp-split-dot" />)
+										: null}
+								</span>
+								{held === index ? (
+									<span className="tsp-split-tip" aria-hidden="true">
+										<span className="a">{Math.round((sizes[index] ?? 0) * 100)}%</span>
+										<span className="sep">│</span>
+										<span className="b">{Math.round((sizes[index + 1] ?? 0) * 100)}%</span>
+									</span>
+								) : null}
+							</div>
+						) : null}
+					</Fragment>
+				))}
+			</div>
+		</div>
+	);
+}
+
+interface SelectOption {
+	value: string;
+	label: TspText;
+	detail?: TspText;
+	disabled?: boolean | string;
+	group?: string;
+}
+
+function SelectView(props: NodeProps) {
+	// A `select` carrying a picker's catalogue props keeps the existing picker
+	// rendering; the standalone select shape uses `options`.
+	if (!Array.isArray(props.node.props.options)) return <PickerView {...props} />;
+	return <StandaloneSelectView {...props} />;
+}
+
+function selectHits(label: TspText, query: string): readonly (readonly [number, number])[] | undefined {
+	if (!query || typeof label !== "string") return undefined;
+	const haystack = label.toLowerCase();
+	const needle = query.toLowerCase();
+	if (!needle) return undefined;
+	const hits: [number, number][] = [];
+	let from = 0;
+	while (from <= haystack.length) {
+		const at = haystack.indexOf(needle, from);
+		if (at < 0) break;
+		hits.push([at, at + needle.length]);
+		from = at + Math.max(1, needle.length);
+	}
+	return hits.length > 0 ? hits : undefined;
+}
+
+function StandaloneSelectView(props: NodeProps) {
+	const { node, ctx } = props;
+	const nodeProps = node.props;
+	const dom = domAttrs(node, ctx, { noClick: true, label: asString(nodeProps.label) || undefined });
+	const options: SelectOption[] = asArray<unknown>(nodeProps.options).map(option => {
+		if (typeof option === "string") return { value: option, label: option };
+		const record = asRecord(option);
+		const value = asString(record.value);
+		return {
+			value,
+			label: asText(record.label) ?? value,
+			detail: asText(record.detail),
+			disabled: record.disabled as boolean | string | undefined,
+			group: typeof record.group === "string" ? record.group : undefined,
+		};
+	});
+	const reason = typeof nodeProps.disabled === "string" ? nodeProps.disabled : undefined;
+	const disabled = nodeProps.disabled === true || reason !== undefined;
+	const variant = nodeProps.variant === "quiet" ? "quiet" : "field";
+	const search = nodeProps.search === true;
+	const propOpen = asBoolean(nodeProps.open);
+	const [localOpen, setLocalOpen] = useState<{ prop: boolean | undefined; open: boolean } | null>(null);
+	const open = localOpen && localOpen.prop === propOpen ? localOpen.open : propOpen === true;
+	const propValue = asString(nodeProps.value);
+	const [localValue, setLocalValue] = useState<{ prop: string; value: string } | null>(null);
+	const value = localValue && localValue.prop === propValue ? localValue.value : propValue;
+	const propQuery = typeof nodeProps.query === "string" ? nodeProps.query : "";
+	const [queryDraft, setQueryDraft] = useState<{ prop: string; query: string } | null>(null);
+	const query = queryDraft && queryDraft.prop === propQuery ? queryDraft.query : propQuery;
+	useEffect(() => {
+		if (queryDraft && queryDraft.prop !== propQuery) setQueryDraft(null);
+	}, [propQuery, queryDraft]);
+	const current = options.find(option => option.value === value);
+	const label = asText(nodeProps.label);
+	const placeholder = asString(nodeProps.placeholder) || (search ? "Search…" : "Select…");
+	const active = asString(nodeProps.active) || value;
+	const total = asNumber(nodeProps.total);
+	const menuRef = useRef<HTMLDivElement | null>(null);
+	const containerRef = useRef<HTMLDivElement | null>(null);
+	const setOpen = (next: boolean): void => {
+		if (disabled || ctx.emit === NOOP_EMIT) return;
+		setLocalOpen({ prop: propOpen, open: next });
+		ctx.emit({ ev: "toggle", id: node.id, open: next });
+	};
+	useEffect(() => {
+		if (!open) return;
+		const onPointer = (event: globalThis.MouseEvent) => {
+			if (containerRef.current && !containerRef.current.contains(event.target as Node)) setOpen(false);
+		};
+		document.addEventListener("mousedown", onPointer);
+		return () => document.removeEventListener("mousedown", onPointer);
+		// `setOpen` closes over the current controlled props for this open state.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, disabled, propOpen]);
+	const choose = (option: SelectOption): void => {
+		if (disabled || ctx.emit === NOOP_EMIT || option.disabled === true || typeof option.disabled === "string") return;
+		setLocalValue({ prop: propValue, value: option.value });
+		setLocalOpen({ prop: propOpen, open: false });
+		if (option.value !== value) ctx.emit({ ev: "change", id: node.id, value: option.value });
+		ctx.emit({ ev: "toggle", id: node.id, open: false });
+	};
+	const changeQuery = (next: string): void => {
+		if (disabled || ctx.emit === NOOP_EMIT) return;
+		setQueryDraft({ prop: propQuery, query: next });
+		ctx.emit({ ev: "change", id: node.id, item: "query", value: next });
+	};
+	useLayoutEffect(() => {
+		if (!open || !active || !menuRef.current) return;
+		const selected = menuRef.current.querySelector<HTMLElement>(".tsp-select-option.sel");
+		if (selected) revealElement(selected, "nearest");
+	}, [open, active, options.length]);
+	const activeOption = options.find(option => option.value === active);
+	const searchInput = (
+		<div className="tsp-select-search" onClick={event => event.stopPropagation()}>
+			<span className="tsp-select-search-ic" aria-hidden="true">
+				⌕
+			</span>
+			<input
+				type="text"
+				className="tsp-select-input"
+				value={query}
+				placeholder={placeholder}
+				aria-label={asString(nodeProps.label) || asString(nodeProps.aria) || placeholder}
+				disabled={disabled}
+				onChange={event => changeQuery(event.currentTarget.value)}
+				onKeyDown={event => {
+					if (event.nativeEvent.isComposing) return;
+					if (event.key === "Enter" && activeOption) {
+						event.preventDefault();
+						event.stopPropagation();
+						choose(activeOption);
+					} else if (event.key === "Escape" && open) {
+						event.preventDefault();
+						event.stopPropagation();
+						setOpen(false);
+					}
+				}}
+			/>
+			{search ? (
+				<span className="tsp-select-count">
+					{options.length}
+					{query.length > 0 && total !== undefined ? ` of ${total}` : ""}
+				</span>
+			) : null}
+		</div>
+	);
+	const showSearchInTrigger = open && search && variant === "field";
+	let lastGroup: string | undefined;
+	const optionNodes = options.map((option, index) => {
+		const optionDisabled = option.disabled === true || typeof option.disabled === "string";
+		const header =
+			option.group !== undefined && option.group !== lastGroup ? (
+				<div key={`g-${option.group}-${index}`} className="tsp-select-group" role="presentation">
+					{option.group}
+				</div>
+			) : null;
+		lastGroup = option.group;
+		const hits = search ? selectHits(option.label, query) : undefined;
+		return (
+			<Fragment key={`${option.group ?? ""}:${option.value}:${index}`}>
+				{header}
+				<button
+					type="button"
+					role="option"
+					className={clsx("tsp-select-option", active === option.value && "sel")}
+					aria-selected={value === option.value}
+					disabled={optionDisabled}
+					title={typeof option.disabled === "string" ? option.disabled : undefined}
+					data-motion="press"
+					onClick={event => {
+						event.stopPropagation();
+						choose(option);
+					}}
+				>
+					<span className="tsp-select-option-check" aria-hidden="true">
+						{value === option.value ? "✓" : ""}
+					</span>
+					<span className="tsp-select-option-label">
+						{hits ? <HighlightedLabel label={option.label} hits={hits} /> : <RichText text={option.label} />}
+					</span>
+					{option.detail !== undefined ? (
+						<span className="tsp-select-option-detail">
+							<RichText text={option.detail} />
+						</span>
+					) : null}
+				</button>
+			</Fragment>
+		);
+	});
+	return (
+		<div
+			{...dom}
+			ref={containerRef}
+			className={clsx(
+				dom.className,
+				"tsp-select",
+				`tsp-select-${variant}`,
+				nodeProps.size === "sm" && "tsp-select-sm",
+				search && "tsp-select-searchable",
+			)}
+			data-variant={variant}
+			data-search={search || undefined}
+			data-motion="select"
+			aria-disabled={disabled || undefined}
+			title={reason ?? dom.title}
+		>
+			{showSearchInTrigger ? (
+				<div className="tsp-select-trigger tsp-select-trigger-search">
+					{label !== undefined ? (
+						<span className="tsp-select-label">
+							<RichText text={label} />
+						</span>
+					) : null}
+					{searchInput}
+					<span className="tsp-select-chevron" aria-hidden="true">
+						⌄
+					</span>
+				</div>
+			) : (
+				<button
+					type="button"
+					className="tsp-select-trigger"
+					aria-haspopup="listbox"
+					aria-expanded={open}
+					aria-label={asString(nodeProps.label) || asString(nodeProps.aria) || undefined}
+					disabled={disabled}
+					data-motion="press"
+					onClick={event => {
+						event.stopPropagation();
+						setOpen(!open);
+					}}
+				>
+					{label !== undefined ? (
+						<span className="tsp-select-label">
+							<RichText text={label} />
+						</span>
+					) : null}
+					<span className={clsx("tsp-select-value", !current && "tsp-select-placeholder")}>
+						{current ? <RichText text={current.label} /> : placeholder}
+					</span>
+					<span className="tsp-select-chevron" aria-hidden="true">
+						⌄
+					</span>
+				</button>
+			)}
+			{open ? (
+				<div
+					ref={menuRef}
+					className="tsp-select-menu"
+					role="listbox"
+					aria-label={asString(nodeProps.label) || undefined}
+				>
+					{search && variant === "quiet" ? searchInput : null}
+					{optionNodes.length > 0 ? optionNodes : <div className="tsp-select-empty">No options</div>}
+				</div>
+			) : null}
+		</div>
+	);
+}
+
 /** `empty`: a named placeholder region; children still render when a program puts content in it. */
 function EmptyView({ node, ctx, depth }: NodeProps) {
-	const dom = domAttrs(node, ctx, { label: ctx.tt("tsp.empty") });
+	const props = node.props;
+	const dom = domAttrs(node, ctx, {
+		noClick: true,
+		label: plainText(props.title) || plainText(props.text) || ctx.tt("tsp.empty"),
+	});
+	const variant = props.variant === "inline" || props.variant === "drop" ? props.variant : "center";
+	const tone = toneOf(props.tone);
+	const rawIcon = props.icon;
+	const icon =
+		rawIcon === ""
+			? undefined
+			: typeof rawIcon === "string" && rawIcon.length > 0
+				? rawIcon
+				: tone === "error" || tone === "warning"
+					? "warning"
+					: variant === "drop"
+						? "file"
+						: "info";
+	const title = asText(props.title);
+	const text = asText(props.text);
 	return (
-		<div {...dom} className={clsx(dom.className, "tsp-empty", "tsp-empty-state")} data-kind="empty">
-			{renderChildren(node, ctx, depth)}
+		<div
+			{...dom}
+			className={clsx(
+				dom.className,
+				"tsp-empty",
+				"tsp-empty-state",
+				`tsp-empty-${variant}`,
+				props.frame === true && "tsp-empty-framed",
+				props.over === true && "tsp-empty-over",
+			)}
+			data-kind="empty"
+			data-variant={variant}
+			data-tone={tone}
+			role="status"
+		>
+			<div className="tsp-empty-in">
+				{icon !== undefined ? (
+					<span className="tsp-empty-ic" aria-hidden="true">
+						<IconGlyph name={icon} />
+					</span>
+				) : null}
+				{title !== undefined || text !== undefined ? (
+					<div className="tsp-empty-copy">
+						{title !== undefined ? (
+							<div className="tsp-empty-title">
+								<RichText text={title} />
+							</div>
+						) : null}
+						{text !== undefined ? (
+							<div className="tsp-empty-text">
+								<RichText text={text} />
+							</div>
+						) : null}
+					</div>
+				) : null}
+				{node.children.length > 0 ? (
+					<div className="tsp-empty-acts">{renderChildren(node, ctx, depth)}</div>
+				) : null}
+			</div>
 		</div>
 	);
 }
@@ -7723,23 +10299,23 @@ const KIND_VIEWS: Readonly<Record<string, ComponentType<NodeProps>>> = {
 	meter: MeterView,
 	effort: EffortView,
 	el: ElView,
-	select: PickerView,
-	switch: ButtonView,
-	slider: MeterView,
-	field: InputView,
+	select: SelectView,
+	switch: SwitchView,
+	slider: SliderView,
+	field: FormFieldView,
 	otp: InputView,
 	avatar: BadgeView,
 	avatars: BadgeView,
 	breadcrumb: ButtonsView,
 	pager: ButtonsView,
 	empty: EmptyView,
-	skeleton: ShimmerView,
+	skeleton: SkeletonView,
 	calendar: TextNodeView,
 	date: TextNodeView,
 	menubar: ButtonsView,
 	nav: ButtonsView,
-	split: ColView,
-	scroll: ColView,
+	split: SplitView,
+	scroll: ScrollView,
 	carousel: ColView,
 	message: MessageView,
 	attachment: AttachmentView,
@@ -8138,15 +10714,40 @@ export function TspSurface({
 	features,
 	focusedId,
 	focusEnabled = true,
-	interactive = true,
+	interactive: interactiveProp = true,
 	visible = true,
 	conversation = false,
+	dark,
+	reduceMotion,
 	transparency,
 	styles,
 	closable,
 	onClose,
+	settings = TSP_SETTINGS_DEFAULTS,
+	readOnly = false,
 }: TspSurfaceProps) {
+	const interactive = interactiveProp && !readOnly;
 	const { t: tt } = useI18n();
+	const [mediaReduceMotion, setMediaReduceMotion] = useState(() => {
+		if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+		try {
+			return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		} catch {
+			return false;
+		}
+	});
+	useEffect(() => {
+		if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+		const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+		const update = () => setMediaReduceMotion(query.matches);
+		update();
+		if (typeof query.addEventListener === "function") {
+			query.addEventListener("change", update);
+			return () => query.removeEventListener("change", update);
+		}
+		return undefined;
+	}, []);
+	const motionReduced = reduceMotion === true || mediaReduceMotion;
 	// Guest CSS is document-global once mounted, so every sheet is rewritten
 	// against this surface's own attribute. `useId` alone is only unique within
 	// one React root, so a mount sequence keeps two roots from sharing a scope.
@@ -8156,7 +10757,7 @@ export function TspSurface({
 	const state = conversation ? doc.nodes.get("dock/ambient")?.props : undefined;
 	const pageDrag = usePanelDrag(closable === true && !conversation);
 	const viewport = asNumber(state?.viewport);
-	const groupTools = conversation && state?.toolCards !== "full";
+	const groupTools = conversation && state?.toolCards !== "full" && settings.foldWork;
 	const { laidOut, foreground, foregroundNodes, covered, modal } = useMemo(() => {
 		const roots = doc.rootIds.map(id => doc.nodes.get(id)).filter((node): node is TspNode => node !== undefined);
 		const laidOut = surfaceRoots(roots);
@@ -8275,11 +10876,12 @@ export function TspSurface({
 			conversation,
 			viewport,
 			groupTools,
+			settings,
 			openAnnotator,
 			openLightbox,
 			queryRanges,
 		}),
-		[doc, onEvent, tt, blobs, surfaceFeatures, focusedId, canFocus, interactive, visible, onKeySequence, foreground, foregroundNodes, modal, covered, conversation, viewport, groupTools, openAnnotator, openLightbox, queryRanges],
+		[doc, onEvent, tt, blobs, surfaceFeatures, focusedId, canFocus, interactive, visible, onKeySequence, foreground, foregroundNodes, modal, covered, conversation, viewport, groupTools, settings, openAnnotator, openLightbox, queryRanges],
 	);
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const directivesRef = useRef<Map<string, string>>(new Map());
@@ -8510,9 +11112,7 @@ export function TspSurface({
 	useLayoutEffect(() => {
 		const root = rootRef.current;
 		if (!root) return;
-		const reduce =
-			typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-		const animate = motionPrimedRef.current && !reduce;
+		const animate = motionPrimedRef.current && !motionReduced;
 		const next = new Map<string, DOMRect>();
 		for (const element of root.querySelectorAll<HTMLElement>("[data-motion-key]")) {
 			const key = element.dataset.motionKey;
@@ -8542,7 +11142,7 @@ export function TspSurface({
 		}
 		motionRef.current = next;
 		motionPrimedRef.current = true;
-	}, [doc]);
+	}, [doc, motionReduced]);
 
 	useEffect(() => {
 		return () => {
@@ -8880,17 +11480,41 @@ export function TspSurface({
 	return (
 		<div
 			ref={rootRef}
-			className={clsx("tsp-surface", font && `tsp-font-${font}`, className)}
+			className={clsx(
+				"tsp-surface",
+				font && `tsp-font-${font}`,
+				`tsp-surface-wrap-${settings.wrap}`,
+				`tsp-chatstyle-${settings.chatStyle}`,
+				`tsp-diffstyle-${settings.diffStyle}`,
+				!settings.thoughtLines && "tsp-thoughtlines-off",
+				!settings.contextBar && "tsp-contextbar-off",
+				!settings.foldWork && "tsp-foldwork-off",
+				settings.foldFinished && "tsp-foldfinished-on",
+				settings.foldThinking && "tsp-foldthinking-on",
+				readOnly && "tsp-readonly",
+				className,
+			)}
 			style={{ ...sideStyle, ...pageDrag.style }}
 			data-tsp-surface=""
 			data-tsp-scope={scope}
 			data-tsp-foreground={foreground ? "true" : undefined}
+			data-tsp-appearance={dark === undefined ? undefined : dark ? "dark" : "light"}
+			data-tsp-motion={motionReduced ? "reduce" : "full"}
 			data-tsp-palette={styles?.has("zeta-theme") || undefined}
 			data-tsp-started={state?.blank === false || undefined}
 			data-tsp-closable={closable || undefined}
 			data-tsp-input={interactive && visible && onKeySequence ? "true" : undefined}
-			inert={!interactive || !visible}
-			tabIndex={onKeySequence ? -1 : undefined}
+			data-tsp-readonly={readOnly || undefined}
+			data-tsp-wrap={settings.wrap}
+			data-tsp-chatstyle={settings.chatStyle}
+			data-tsp-diffstyle={settings.diffStyle}
+			data-tsp-thoughtlines={settings.thoughtLines ? "true" : "false"}
+			data-tsp-contextbar={settings.contextBar ? "true" : "false"}
+			data-tsp-foldwork={settings.foldWork ? "true" : "false"}
+			data-tsp-foldfinished={settings.foldFinished ? "true" : "false"}
+			data-tsp-foldthinking={settings.foldThinking ? "true" : "false"}
+			inert={(!interactive && !readOnly) || !visible}
+			tabIndex={!readOnly && onKeySequence ? -1 : undefined}
 			onKeyDown={handleKeyDown}
 			onPaste={handlePaste}
 			onPointerOver={handlePointerOver}
@@ -8956,6 +11580,7 @@ export function TspSurface({
 								type="button"
 								role="menuitem"
 								className={clsx("tsp-context-item", entry.danger && "tsp-context-danger")}
+								data-motion="press"
 								disabled={entry.disabled === true || typeof entry.disabled === "string"}
 								title={typeof entry.disabled === "string" ? entry.disabled : undefined}
 								onClick={() => {

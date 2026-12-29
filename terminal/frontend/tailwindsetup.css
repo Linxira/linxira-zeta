@@ -7,35 +7,37 @@
 @source "../node_modules/streamdown/dist/index.js";
 
 @theme {
-    --color-background: #0e1417;
-    --color-foreground: #f7f7f7;
-    --color-white: #f7f7f7;
-    --color-primary: #f7f7f7;
-    --color-muted-foreground: rgb(195, 200, 194);
-    --color-secondary: rgb(195, 200, 194);
-    --color-muted: rgb(140, 145, 140);
-    --color-accent-50: #e6fbf9;
-    --color-accent-100: #c3f5f1;
-    --color-accent-200: #8cebe4;
-    --color-accent-300: #4fddd4;
-    --color-accent-400: #2ac9c1; /* Zeta cyan, from the terminal mark */
-    --color-accent-500: #1fb0a9;
-    --color-accent-600: #178f8a;
-    --color-accent-700: #126f6b;
-    --color-accent-800: #0d504e;
-    --color-accent-900: #083432;
-    --color-error: #f36f5d;
-    --color-warning: rgb(224, 185, 86);
-    --color-success: #2ac9c1;
-    --color-panel: rgba(19, 33, 38, 0.6);
-    --color-hover: rgba(255, 255, 255, 0.1);
-    --color-border: rgba(255, 255, 255, 0.16);
-    --color-modalbg: #232323;
-    --color-accentbg: rgba(42, 201, 193, 0.5);
-    --color-hoverbg: rgba(255, 255, 255, 0.2);
-    --color-highlightbg: rgba(255, 255, 255, 0.2);
-    --color-accent: #2ac9c1;
-    --color-accenthover: #54d9d1;
+    --color-background: #0f0f12;
+    --color-foreground: #ededed;
+    --color-white: #ededed;
+    --color-primary: #ededed;
+    --color-muted-foreground: #a1a1a1;
+    --color-secondary: #a1a1a1;
+    --color-muted: #8a8a92;
+    --color-accent-50: #eef4ff;
+    --color-accent-100: #dbe7ff;
+    --color-accent-200: #bcd3ff;
+    --color-accent-300: #93b8ff;
+    --color-accent-400: #6b9bff;
+    --color-accent-500: #5a8cff; /* Zeta accent mark (Tern Geist) */
+    --color-accent-600: #3f6fe5;
+    --color-accent-700: #2a5fe0;
+    --color-accent-800: #224bc2;
+    --color-accent-900: #1a3a96;
+    --color-error: #ff7b7f;
+    --color-warning: #f5a524;
+    --color-success: #3ecf8e;
+    --color-panel: rgba(23, 23, 26, 0.72);
+    --color-hover: rgba(255, 255, 255, 0.06);
+    --color-border: rgba(255, 255, 255, 0.07);
+    --color-modalbg: #232326;
+    --color-accentbg: rgba(90, 140, 255, 0.2);
+    --color-hoverbg: rgba(255, 255, 255, 0.12);
+    --color-highlightbg: rgba(255, 255, 255, 0.12);
+    --color-accent: #5a8cff;
+    --color-accenthover: #93b8ff;
+    --color-accent-ink: #9dbcff;
+    --color-accent-fill: #2a5fe0;
 
     --font-sans: "Inter", sans-serif;
     /* System-font fallback: no font files are bundled. Keep in sync with
@@ -59,23 +61,23 @@
     /* Shared control radius (--r-6); see design-tokens.md. */
     --radius: 9px;
 
-    /* ANSI Colors (Default Dark Palette) */
-    --ansi-black: #757575;
-    --ansi-red: #cc685c;
-    --ansi-green: #76c266;
-    --ansi-yellow: #cbca9b;
-    --ansi-blue: #85aacb;
-    --ansi-magenta: #cc72ca;
-    --ansi-cyan: #74a7cb;
-    --ansi-white: #c1c1c1;
-    --ansi-brightblack: #727272;
-    --ansi-brightred: #cc9d97;
-    --ansi-brightgreen: #a3dd97;
-    --ansi-brightyellow: #cbcaaa;
-    --ansi-brightblue: #9ab6cb;
-    --ansi-brightmagenta: #cc8ecb;
-    --ansi-brightcyan: #b7b8cb;
-    --ansi-brightwhite: #f0f0f0;
+    /* ANSI Colors (Tern dark palette, matching default-dark) */
+    --ansi-black: #50525a;
+    --ansi-red: #ff6166;
+    --ansi-green: #3ecf8e;
+    --ansi-yellow: #f5b13d;
+    --ansi-blue: #5b8dff;
+    --ansi-magenta: #b98cff;
+    --ansi-cyan: #35c7e6;
+    --ansi-white: #c9cad0;
+    --ansi-brightblack: #7a7c85;
+    --ansi-brightred: #ff8a8e;
+    --ansi-brightgreen: #6fe3b0;
+    --ansi-brightyellow: #ffd27a;
+    --ansi-brightblue: #8fb6ff;
+    --ansi-brightmagenta: #d2b3ff;
+    --ansi-brightcyan: #7fdcf0;
+    --ansi-brightwhite: #f7f7f8;
 
     --container-w600: 600px;
     --container-w450: 450px;

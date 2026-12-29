@@ -27,6 +27,93 @@ zeta-add-wsh-path
 source {{.NUUSERCONFIG}}
 zeta-add-wsh-path
 
+# Nu keeps its default palette in Rust. A user config that replaces
+# `$env.config` wholesale drops `color_config` and the shell loses all color.
+# Merge Nu's default ANSI palette under the user's keys (user values win), and
+# resolve the default "auto" coloring to true so the terminal's truecolor
+# environment is used even when an inherited TERM=dumb/NO_COLOR is present.
+# Explicit user choices (false/true or custom color_config) are preserved.
+let zeta_nu_default_colors = {
+    record: default
+    binary_printable: cyan_bold
+    semver: cyan_bold
+    shape_matching_brackets: default_underline
+    shape_datetime: cyan_bold
+    shape_range: yellow_bold
+    shape_filepath: cyan
+    shape_internalcall: cyan_bold
+    shape_globpattern: cyan_bold
+    string: default
+    shape_binary: purple_bold
+    shape_float: purple_bold
+    shape_directory: cyan
+    cell-path: default
+    binary_null_char: "grey42"
+    list: default
+    shape_custom: green
+    duration: default
+    shape_flag: blue_bold
+    shape_list: cyan_bold
+    shape_external_resolved: light_yellow_bold
+    header: green_bold
+    nothing: default
+    glob: cyan_bold
+    shape_string_interpolation: cyan_bold
+    shape_block: blue_bold
+    shape_string: green
+    shape_bool: light_cyan
+    separator: default
+    binary_whitespace: green_bold
+    shape_redirection: purple_bold
+    shape_table: blue_bold
+    shape_operator: yellow
+    shape_nothing: light_cyan
+    shape_glob_interpolation: cyan_bold
+    row_index: green_bold
+    shape_closure: green_bold
+    closure: green_bold
+    shape_external: cyan
+    shape_variable: purple
+    binary_ascii_other: purple_bold
+    selection_cursor: {attr: n}
+    shape_keyword: cyan_bold
+    shape_int: purple_bold
+    shape_garbage: {fg: default, bg: red, attr: b}
+    shape_externalarg: green_bold
+    shape_raw_string: light_purple
+    leading_trailing_space_bg: {attr: n}
+    shape_match_pattern: green
+    shape_literal: blue
+    shape_record: cyan_bold
+    datetime: purple
+    semver-range: cyan_bold
+    float: default
+    selection: {attr: r}
+    shape_pipe: purple_bold
+    bool: light_cyan
+    int: default
+    shape_vardecl: purple
+    binary_non_ascii: yellow_bold
+    range: default
+    filesize: cyan
+    binary: default
+    search_result: {bg: red, fg: default}
+    block: default
+    hints: dark_gray
+    empty: blue
+    shape_signature: green_bold
+}
+let zeta_nu_user_colors = if (($env.config.color_config? | default null | describe) | str starts-with "record") {
+    $env.config.color_config
+} else {
+    {}
+}
+$env.config = (
+    $env.config
+    | upsert color_config ($zeta_nu_default_colors | merge $zeta_nu_user_colors)
+    | upsert use_ansi_coloring (if (($env.config.use_ansi_coloring? | default "auto") == "auto") { true } else { $env.config.use_ansi_coloring })
+)
+
 if (($zeta_nu_info.major > 0) or ($zeta_nu_info.minor >= 100)) {
     try {
         # Let Nu emit its own OSC 7 metadata only. Native OSC 133 is disabled

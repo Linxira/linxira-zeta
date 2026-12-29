@@ -182,6 +182,7 @@ const isId = (v: unknown): boolean => typeof v === "string" && v.length > 0;
 const isNumber = (v: unknown): boolean => typeof v === "number" && Number.isFinite(v);
 const isBoolean = (v: unknown): boolean => typeof v === "boolean";
 const isStrings = (v: unknown): boolean => Array.isArray(v) && v.every(isString);
+const isNumbers = (v: unknown): boolean => Array.isArray(v) && v.every(isNumber);
 /** A field whose presence would pick another shape (see `EVENT_SHAPES`). */
 const absent = (v: unknown): boolean => v === undefined;
 const optional =
@@ -190,7 +191,7 @@ const optional =
 		v === undefined || check(v);
 
 function isChangeValue(v: unknown): boolean {
-	return v === null || isBoolean(v) || isNumber(v) || isString(v) || isStrings(v);
+	return v === null || isBoolean(v) || isNumber(v) || isString(v) || isStrings(v) || isNumbers(v);
 }
 
 type Check = (v: unknown) => boolean;
@@ -200,6 +201,17 @@ type EventShape<E> = E extends TspEvent ? Record<Exclude<keyof E, "ev">, Check> 
 const UI = { sf: isId, id: isId };
 const isCell: Check = v =>
 	typeof v === "object" && v !== null && "w" in v && isNumber(v.w) && "h" in v && isNumber(v.h);
+const isScrollRect: Check = v =>
+	typeof v === "object" &&
+	v !== null &&
+	"top" in v &&
+	isNumber(v.top) &&
+	"left" in v &&
+	isNumber(v.left) &&
+	"view" in v &&
+	isCell(v.view) &&
+	"content" in v &&
+	isCell(v.content);
 /** A `TspPicture`: the annotated image a terminal hands back. */
 const isPicture: Check = v =>
 	isCell(v) &&
@@ -236,7 +248,11 @@ const EVENT_SHAPES = {
 		{ ...UI, item: isString, value: isChangeValue, text: absent },
 		{ ...UI, value: isPicture, item: absent, text: absent },
 		{ ...UI, text: isString },
+		{ ...UI, value: isChangeValue, item: absent, text: absent },
 	],
+	input: [{ ...UI, value: isChangeValue }],
+	range: [{ ...UI, from: isNumber, to: isNumber }],
+	scroll: [{ ...UI, value: isScrollRect }],
 	comment: [
 		{ ...UI, quote: isString, at: isNumber, note: isString, comment: absent },
 		{ ...UI, comment: isString, note: isString },

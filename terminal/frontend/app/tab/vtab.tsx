@@ -172,7 +172,10 @@ export function VTab({
             )}
         >
             {active && (
-                <div className="pointer-events-none absolute inset-x-1 inset-y-[4px] rounded-sm bg-foreground/10" />
+                <div
+                    className="pointer-events-none absolute inset-x-1 inset-y-[4px] rounded-sm"
+                    style={{ background: "var(--glass-pill-bg)", backdropFilter: "var(--glass-pill-filter)" }}
+                />
             )}
             {!active && !isReordering && (
                 <div className="pointer-events-none absolute inset-x-1 inset-y-[4px] rounded-sm bg-transparent transition-colors group-hover:bg-foreground/10" />

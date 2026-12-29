@@ -528,10 +528,10 @@ func CheckConnStatus(blockId string) error {
 // makeSwapTokenEnv is the environment contract a swap token exports before
 // per-block values are added. It shares shellutil.TerminalEnvVars with the
 // direct PTY path (shellutil.WaveshellLocalEnvVars), so local, SSH, WSL and
-// durable shells always see the same agent renderer signals. termType is empty
-// because the PTY owns TERM.
+// durable shells always see the same TERM, COLORTERM, TERM_PROGRAM and agent
+// renderer signals.
 func makeSwapTokenEnv(renderer string) map[string]string {
-	env := shellutil.TerminalEnvVars("", renderer)
+	env := shellutil.TerminalEnvVars(shellutil.DefaultTermType, renderer)
 	for key, value := range shellutil.NotificationEnvVars() {
 		env[key] = value
 	}

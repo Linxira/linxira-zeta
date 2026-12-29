@@ -153,8 +153,9 @@ func terminalReplyFraming(block *wavesrv.Block) tsp.ReplyFraming {
 // termConfigReply is the subset of wavesrv's getfullconfig reply the terminal
 // runtime reads.
 type termConfigReply struct {
-	Settings    map[string]any            `json:"settings"`
-	Connections map[string]map[string]any `json:"connections"`
+	Settings    map[string]any             `json:"settings"`
+	Connections map[string]map[string]any  `json:"connections"`
+	TermThemes  map[string]theme.TermTheme `json:"termthemes"`
 }
 
 type termBlockResolved struct {
@@ -166,6 +167,9 @@ type termBlockResolved struct {
 	FontSize            float32
 	Cursor              term.CursorStyle
 	CursorBlink         bool
+	ThemeName           string
+	Theme               theme.TermTheme
+	Transparency        float64
 }
 
 type appTermConfigState struct {
@@ -178,6 +182,7 @@ type appTermConfigState struct {
 	refreshing   bool
 	settings     map[string]any
 	connections  map[string]map[string]any
+	termThemes   map[string]theme.TermTheme
 	blockOptions map[string]termBlockResolved
 }
 
@@ -418,7 +423,52 @@ func terminalShiftEnterNewline(mods ui.Modifiers, key ui.Key, enabled bool) bool
 	return enabled && mods == ui.Shift && key == ui.KeyEnter
 }
 
+func appDarkForTheme() bool {
+	if c := currentUI(); c != nil {
+		return ui.Untrack(func() bool { return c.Theme().Dark })
+	}
+	return true
+}
+
+// applyWindowTheme applies window:theme (system|light|dark) to the active
+// MyGo context. System follows the desktop appearance with the Zeta themes.
+func (a *App) applyWindowTheme() {
+	if a == nil {
+		return
+	}
+	theme.ApplyWindowTheme(currentUI(), a.configString(theme.ThemeSettingKey))
+}
+
+func resolveTermThemeName(settings map[string]any, connections map[string]map[string]any, block *wavesrv.Block, themes map[string]theme.TermTheme, dark bool) (string, theme.TermTheme) {
+	raw, _ := resolveTermConfigOverride(settings, connections, block, "term:theme")
+	name, _ := raw.(string)
+	return theme.ResolveTermTheme(themes, name, dark)
+}
+
+func resolveTermTransparency(settings map[string]any, connections map[string]map[string]any, block *wavesrv.Block) float64 {
+	raw, ok := resolveTermConfigOverride(settings, connections, block, "term:transparency")
+	if !ok {
+		return 0.5
+	}
+	value, ok := termNumberValue(raw)
+	if !ok {
+		return 0.5
+	}
+	if value < 0 {
+		return 0
+	}
+	if value > 1 {
+		return 1
+	}
+	return value
+}
+
 func resolveTermBlockOptions(settings map[string]any, connections map[string]map[string]any, block *wavesrv.Block) termBlockResolved {
+	return resolveTermBlockOptionsWithThemes(settings, connections, nil, block, appDarkForTheme())
+}
+
+func resolveTermBlockOptionsWithThemes(settings map[string]any, connections map[string]map[string]any, themes map[string]theme.TermTheme, block *wavesrv.Block, dark bool) termBlockResolved {
+	themeName, themeConfig := resolveTermThemeName(settings, connections, block, themes, dark)
 	return termBlockResolved{
 		Scrollback:          resolveTermScrollback(settings, block),
 		DisableInlineImages: resolveTermDisableInlineImages(settings, connections, block),
@@ -428,6 +478,9 @@ func resolveTermBlockOptions(settings map[string]any, connections map[string]map
 		FontSize:            resolveTermFontSize(settings, connections, block),
 		Cursor:              resolveTermCursor(settings, connections, block),
 		CursorBlink:         resolveTermCursorBlink(settings, connections, block),
+		ThemeName:           themeName,
+		Theme:               themeConfig,
+		Transparency:        resolveTermTransparency(settings, connections, block),
 	}
 }
 
@@ -549,9 +602,9 @@ func termBlockNeedsReset(used, next termBlockResolved) bool {
 		used.CursorBlink != next.CursorBlink
 }
 
-// applyLiveTermBlockOptions updates font and copy-on-select on an existing
-// terminal in place, keeping the view, connection, PTY session and
-// scrollback. It returns whether any live option changed.
+// applyLiveTermBlockOptions updates font, copy-on-select, terminal theme and
+// transparency on an existing terminal in place, keeping the view, connection,
+// PTY session and scrollback. It returns whether any live option changed.
 func (a *App) applyLiveTermBlockOptions(blockID string, tb *term.Block, next termBlockResolved) bool {
 	if tb == nil || blockID == "" {
 		return false
@@ -565,8 +618,10 @@ func (a *App) applyLiveTermBlockOptions(blockID string, tb *term.Block, next ter
 	}
 	fontChanged := used.FontFamily != next.FontFamily || used.FontSize != next.FontSize
 	copyChanged := used.CopyOnSelect != next.CopyOnSelect
+	themeChanged := used.ThemeName != next.ThemeName || used.Theme != next.Theme
+	transparencyChanged := used.Transparency != next.Transparency
 	state.mu.Unlock()
-	if !fontChanged && !copyChanged {
+	if !fontChanged && !copyChanged && !themeChanged && !transparencyChanged {
 		return false
 	}
 	if fontChanged {
@@ -575,11 +630,23 @@ func (a *App) applyLiveTermBlockOptions(blockID string, tb *term.Block, next ter
 	if copyChanged {
 		tb.SetCopyOnSelect(next.CopyOnSelect)
 	}
+	if themeChanged {
+		tb.SetTheme(term.ThemeFromConfig(next.Theme))
+	}
+	if themeChanged || transparencyChanged {
+		if host := a.tspHosts[blockID]; host != nil {
+			host.SetTerminalTheme(term.AnsiPalette(next.Theme), term.ThemeBackground(next.Theme, next.Transparency))
+			host.SetTheme(next.Theme.IsDark())
+		}
+	}
 	state.mu.Lock()
 	if current, ok := state.blockOptions[blockID]; ok {
 		current.FontFamily = next.FontFamily
 		current.FontSize = next.FontSize
 		current.CopyOnSelect = next.CopyOnSelect
+		current.ThemeName = next.ThemeName
+		current.Theme = next.Theme
+		current.Transparency = next.Transparency
 		state.blockOptions[blockID] = current
 	}
 	state.mu.Unlock()
@@ -602,8 +669,40 @@ func (a *App) termConfigSnapshot() (map[string]any, map[string]map[string]any) {
 }
 
 func (a *App) resolveTermBlock(block *wavesrv.Block) termBlockResolved {
-	settings, connections := a.termConfigSnapshot()
-	return resolveTermBlockOptions(settings, connections, block)
+	state := a.termConfigState()
+	state.mu.Lock()
+	settings, connections, themes := state.settings, state.connections, state.termThemes
+	state.mu.Unlock()
+	return resolveTermBlockOptionsWithThemes(settings, connections, themes, block, appDarkForTheme())
+}
+
+// termThemeBackground returns the active terminal theme's background with
+// pane transparency applied once, for the terminal/TSP viewport.
+func (a *App) termThemeBackground(blockID string) s.Color {
+	snap := a.currentSnapshot()
+	var block *wavesrv.Block
+	if snap != nil {
+		block = snap.Blocks[blockID]
+	}
+	if block == nil {
+		return s.Palette.Background
+	}
+	resolved := a.resolveTermBlock(block)
+	return term.ThemeBackground(resolved.Theme, resolved.Transparency)
+}
+
+// termAnsiPalette returns the active terminal theme's 16 ANSI colors for TSP.
+func (a *App) termAnsiPalette(blockID string) [16]s.Color {
+	snap := a.currentSnapshot()
+	var block *wavesrv.Block
+	if snap != nil {
+		block = snap.Blocks[blockID]
+	}
+	if block == nil {
+		return theme.AnsiColors
+	}
+	resolved := a.resolveTermBlock(block)
+	return term.AnsiPalette(resolved.Theme)
 }
 
 // loadTermConfigSync fetches the app settings before a terminal block is
@@ -646,6 +745,7 @@ func (a *App) loadTermConfigSync(snap *wavesrv.Snapshot) {
 		state.lastRPC = rpc
 		state.settings = reply.Settings
 		state.connections = reply.Connections
+		state.termThemes = reply.TermThemes
 	}
 	state.mu.Unlock()
 }
@@ -684,6 +784,7 @@ func (a *App) refreshTermConfigAsync(snap *wavesrv.Snapshot) {
 				state.lastRPC = rpc
 				state.settings = reply.Settings
 				state.connections = reply.Connections
+				state.termThemes = reply.TermThemes
 			}
 			state.mu.Unlock()
 			if err == nil {
@@ -749,6 +850,11 @@ func (a *App) syncSavedTermSettings(updates map[string]any) {
 // blocks to rebuild only when creation-time options changed.
 func (a *App) applyTermConfig() {
 	settings, connections := a.termConfigSnapshot()
+	state := a.termConfigState()
+	state.mu.Lock()
+	themes := state.termThemes
+	state.mu.Unlock()
+	dark := appDarkForTheme()
 	reduce := resolveTermReduceMotion(settings, desktopReduceMotion())
 	for _, host := range a.tspHosts {
 		if host != nil {
@@ -764,7 +870,7 @@ func (a *App) applyTermConfig() {
 				continue
 			}
 			if tb := a.termBlocks[id]; tb != nil {
-				a.applyLiveTermBlockOptions(id, tb, resolveTermBlockOptions(settings, connections, block))
+				a.applyLiveTermBlockOptions(id, tb, resolveTermBlockOptionsWithThemes(settings, connections, themes, block, dark))
 			}
 		}
 	}
@@ -778,6 +884,7 @@ func (a *App) hasStaleTermBlockOptions() bool {
 	if snap == nil {
 		return false
 	}
+	dark := appDarkForTheme()
 	state := a.termConfigState()
 	state.mu.Lock()
 	defer state.mu.Unlock()
@@ -792,7 +899,7 @@ func (a *App) hasStaleTermBlockOptions() bool {
 		if !ok {
 			continue
 		}
-		next := resolveTermBlockOptions(state.settings, state.connections, block)
+		next := resolveTermBlockOptionsWithThemes(state.settings, state.connections, state.termThemes, block, dark)
 		if next != used {
 			return true
 		}
@@ -1267,14 +1374,12 @@ func (a *App) ensureTerminal(snap *wavesrv.Snapshot, block *wavesrv.Block) (*ter
 		}
 	}
 	titleSig := a.blockTitle(block.OID, blockTitleText(snap, block.OID))
-	dark := true
-	if c := currentUI(); c != nil {
-		dark = c.Theme().Dark
-	}
+	dark := resolved.Theme.IsDark()
 	host, sig, conn, err := a.newTerminalTransport(block, dark)
 	if err != nil {
 		return nil, host, sig, err
 	}
+	host.SetTerminalTheme(term.AnsiPalette(resolved.Theme), term.ThemeBackground(resolved.Theme, resolved.Transparency))
 	if visible, reduce := a.terminalHostStateFor(snap, block.OID); true {
 		host.SetVisible(visible)
 		host.SetReduceMotion(reduce)
@@ -1286,6 +1391,8 @@ func (a *App) ensureTerminal(snap *wavesrv.Snapshot, block *wavesrv.Block) (*ter
 	tb, err = term.NewBlock(term.BlockOptions{
 		Conn:                conn,
 		Font:                termFontFromResolved(resolved),
+		Theme:               term.ThemeFromConfig(resolved.Theme),
+		Transparent:         true,
 		Cursor:              resolved.Cursor,
 		CursorBlink:         resolved.CursorBlink,
 		Scrollback:          resolved.Scrollback,
@@ -1422,6 +1529,8 @@ func (a *App) renderTerminalBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) 
 	}
 	a.watchTerminalHost(block.OID, host)
 	a.syncTerminalVisibility(snap)
+	resolved := a.resolveTermBlock(block)
+	termBg := term.ThemeBackground(resolved.Theme, resolved.Transparency)
 	active := func() bool {
 		snapshot := sig.Get()
 		return snapshot.Active && activeTSPSurface(snapshot) != nil
@@ -1435,7 +1544,7 @@ func (a *App) renderTerminalBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) 
 			ui.Show(active, func() {
 				a.renderTSPHost(block.OID, host, sig)
 			}, func() {
-				ui.Column().Style(terminalViewSlotStyle).Children(func() {
+				ui.Column().Style(terminalViewSlotStyle, s.Background(termBg)).Children(func() {
 					view := tb.View().Style(s.Width(s.Fill), s.Height(s.Fill))
 					if a.focusTargets != nil {
 						a.focusTargets[block.OID] = view
@@ -1847,6 +1956,7 @@ func (a *App) renderConnectionDialog(blockID string) {
 			s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Border),
 			s.Radius(theme.RadiusLG),
 		).Label(a.t(i18n.TerminalConnection))
+		panel = theme.ApplyGlass(panel, a.glassMode(), theme.GlassModal, false)
 		ui.Row().Style(
 			s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
 		).Children(func() {

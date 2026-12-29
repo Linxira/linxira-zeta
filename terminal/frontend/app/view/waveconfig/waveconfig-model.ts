@@ -8,7 +8,7 @@ import type { TabModel } from "@/app/store/tab-model";
 import { makeORef } from "@/app/store/wos";
 import { TabRpcClient } from "@/app/store/wshrpcutil";
 import { SecretsContent } from "@/app/view/waveconfig/secretscontent";
-import { ShellSettings } from "@/app/view/waveconfig/shellsettings";
+import { SettingsContent } from "@/app/view/waveconfig/settingscontent";
 import { ZetaModelsSettings } from "@/app/view/waveconfig/zetamodels";
 import { WaveConfigView } from "@/app/view/waveconfig/waveconfig";
 import type { WaveConfigEnv } from "@/app/view/waveconfig/waveconfigenv";
@@ -46,7 +46,7 @@ function makeConfigFiles(isWindows: boolean): ConfigFile[] {
             language: "json",
             docsUrl: "https://linxira-os.github.io/zh/docs/",
             hasJsonView: true,
-            visualComponent: ShellSettings,
+            visualComponent: SettingsContent,
         },
         {
             name: t("settings.connections"),

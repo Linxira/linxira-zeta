@@ -24,14 +24,16 @@ var (
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text), s.Scale(theme.PressScale)),
+		theme.ControlMotion,
 	)
 	addBlockButtonStyle = s.Of(
 		s.Width(28), s.Height(28), s.Radius(theme.RadiusMD),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted), s.NoShrink(true),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text), s.Scale(theme.PressScale)),
+		theme.ControlMotion,
 	)
 	addBlockPanelStyle = s.Of(
 		s.Width(272), s.Padding(theme.SpaceSM), s.Gap(theme.SpaceXS),
@@ -45,7 +47,8 @@ var (
 		s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
 		s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed), s.Scale(theme.PressScaleSmall)),
+		theme.ControlMotion,
 	)
 )
 
@@ -158,6 +161,7 @@ func (a *App) renderAddBlockButton() {
 		})
 	ui.Popover(anchor, a.addMenuOpen, func(panel ui.Element) {
 		panel.Style(addBlockPanelStyle).Role(ui.RoleMenu).Label(a.t(i18n.ChromeNewBlock))
+		panel = theme.ApplyGlass(panel, a.glassMode(), theme.GlassPopover, false)
 		ui.Column().Style(s.Width(s.Fill), s.Gap(theme.SpaceTiny)).Children(func() {
 			ui.Text(a.t(i18n.ChromeNewBlock)).Style(
 				s.FontSize(theme.FontXS), s.FontWeight(s.Semibold), muted,
@@ -413,6 +417,7 @@ func (a *App) renderTerminalSearchDialog() {
 			s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Border),
 			s.Radius(theme.RadiusLG), s.Shadow(theme.OverlayShadow),
 		).Label(a.t(i18n.ChromeSearchTerminal))
+		panel = theme.ApplyGlass(panel, a.glassMode(), theme.GlassFindBar, false)
 		ui.Text(a.t(i18n.ChromeSearchTerminal)).Style(
 			s.FontSize(theme.FontMD), s.FontWeight(s.Semibold), s.SingleLine(true),
 		)

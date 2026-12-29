@@ -444,6 +444,7 @@ func (a *App) renderSessionSelector() {
 			s.Background(s.RGBA(0, 0, 0, 0.4)), s.Padding(theme.SpaceLG), s.Align(s.Center),
 			s.Justify(s.Center), s.Width(s.Fill), s.Height(s.Fill),
 		)
+		backdrop = theme.ApplyScrim(backdrop, a.glassMode(), s.RGBA(0, 0, 0, 0.4))
 		panel.Style(
 			s.Width(s.Px(720)), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(92)),
 			s.Direction(s.Vertical), s.Align(s.Stretch), s.Overflow(s.Clip),
@@ -451,6 +452,7 @@ func (a *App) renderSessionSelector() {
 			s.BorderWidth(theme.Hairline), s.BorderColor(s.Palette.Border),
 			s.Shadow(theme.OverlayShadow), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
 		).Label(a.t(i18n.SessionSelectorTitle))
+		panel = theme.ApplyGlass(panel, a.glassMode(), theme.GlassPicker, false)
 		a.renderSessionSelectorHeader()
 		ui.Dynamic(func() {
 			if a.sessionError != nil && strings.TrimSpace(a.sessionError.Get()) != "" {

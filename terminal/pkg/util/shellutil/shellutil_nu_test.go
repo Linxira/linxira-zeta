@@ -81,6 +81,29 @@ func TestEncodeEnvVarsForNushell(t *testing.T) {
 	}
 }
 
+func TestEncodeColorEnvForEveryShell(t *testing.T) {
+	env := map[string]string{
+		"TERM":         DefaultTermType,
+		"COLORTERM":    "truecolor",
+		"TERM_PROGRAM": "zetaterm",
+	}
+	for _, shellType := range []string{ShellType_bash, ShellType_zsh, ShellType_fish, ShellType_pwsh, ShellType_nushell} {
+		out, err := EncodeEnvVarsForShell(shellType, env)
+		if err != nil {
+			t.Errorf("EncodeEnvVarsForShell(%s) error = %v", shellType, err)
+			continue
+		}
+		for _, key := range []string{"TERM", "COLORTERM", "TERM_PROGRAM"} {
+			if !strings.Contains(out, key) {
+				t.Errorf("%s encoding missing %s: %q", shellType, key, out)
+			}
+		}
+		if !strings.Contains(out, "truecolor") || !strings.Contains(out, "zetaterm") {
+			t.Errorf("%s encoding lost color/terminal values: %q", shellType, out)
+		}
+	}
+}
+
 func TestEncodeEnvVarsForNushellRejectsInvalidName(t *testing.T) {
 	if _, err := EncodeEnvVarsForShell(ShellType_nushell, map[string]string{"BAD-NAME": "x"}); err == nil {
 		t.Fatal("EncodeEnvVarsForShell() expected an error for an invalid env var name")
@@ -132,6 +155,9 @@ func TestNuStartupConfigRendering(t *testing.T) {
 		"shell_integration.osc7 true",
 		"shell_integration.osc133 false",
 		"shell_integration.osc9_9 false",
+		"zeta_nu_default_colors",
+		"use_ansi_coloring",
+		"merge $zeta_nu_user_colors",
 		"16162;M",
 		"16162;D",
 		"16162;A",
@@ -192,6 +218,89 @@ func TestNuStartupConfigParses(t *testing.T) {
 	lastThree := outLines[len(outLines)-3:]
 	if lastThree[0] != "1" || lastThree[1] != "true" || lastThree[2] != "false" {
 		t.Fatalf("unexpected Nu integration output: %q", out)
+	}
+}
+
+func TestNuStartupConfigRestoresColors(t *testing.T) {
+	nuPath, err := exec.LookPath("nu")
+	if err != nil {
+		t.Skip("nu is not installed")
+	}
+	version, err := getShellVersion(nuPath, ShellType_nushell)
+	if err != nil {
+		t.Skipf("unable to determine Nu version: %v", err)
+	}
+	major, minor := parseMajorMinor(t, version)
+	if major == 0 && minor < 100 {
+		t.Skipf("Nu %s is older than the supported 0.100.0", version)
+	}
+
+	configFile := filepath.Join(t.TempDir(), "config.nu")
+	userConfigFile := filepath.Join(t.TempDir(), "user_config.nu")
+	// A user config that replaces $env.config wholesale drops Nu's Rust
+	// defaults, including color_config. It also overrides one key explicitly
+	// to prove user colors win over the restored defaults.
+	userConfig := "$env.config = {}\n$env.config.color_config = {shape_string: red}\n"
+	if err := os.WriteFile(userConfigFile, []byte(userConfig), 0644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+	params := map[string]string{
+		"WSHBINDIR_NU": `""`,
+		"NUUSERCONFIG": HardQuoteNu(userConfigFile),
+	}
+	if err := utilfn.WriteTemplateToFile(configFile, NuStartup_Config, params); err != nil {
+		t.Fatalf("WriteTemplateToFile() error = %v", err)
+	}
+	configHome := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(configHome, "nushell"), 0755); err != nil {
+		t.Fatalf("MkdirAll() error = %v", err)
+	}
+	cmd := exec.Command(nuPath, "--config", configFile, "-c",
+		`print ($env.config.use_ansi_coloring); print ($env.config.color_config.shape_string); print ($env.config.color_config.shape_directory)`)
+	cmd.Env = append(os.Environ(),
+		"XDG_CONFIG_HOME="+configHome,
+		"APPDATA="+configHome,
+		"NO_COLOR=1",
+		"TERM=dumb",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("nu failed to parse generated config: %v\n%s", err, out)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) < 3 {
+		t.Fatalf("unexpected Nu color output: %q", out)
+	}
+	lastThree := lines[len(lines)-3:]
+	if lastThree[0] != "true" {
+		t.Errorf("use_ansi_coloring = %q, want true even with NO_COLOR/TERM=dumb", lastThree[0])
+	}
+	if lastThree[1] != "red" {
+		t.Errorf("user shape_string = %q, want red (user config must win)", lastThree[1])
+	}
+	if lastThree[2] != "cyan" {
+		t.Errorf("restored shape_directory = %q, want cyan", lastThree[2])
+	}
+
+	// An explicit user choice (use_ansi_coloring = false) must not be
+	// overridden by the generated config.
+	userConfigFile2 := filepath.Join(t.TempDir(), "user_config_false.nu")
+	if err := os.WriteFile(userConfigFile2, []byte("$env.config.use_ansi_coloring = false\n"), 0644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+	params["NUUSERCONFIG"] = HardQuoteNu(userConfigFile2)
+	if err := utilfn.WriteTemplateToFile(configFile, NuStartup_Config, params); err != nil {
+		t.Fatalf("WriteTemplateToFile() error = %v", err)
+	}
+	cmd2 := exec.Command(nuPath, "--config", configFile, "-c", `print ($env.config.use_ansi_coloring)`)
+	cmd2.Env = append(os.Environ(), "XDG_CONFIG_HOME="+configHome, "APPDATA="+configHome)
+	out2, err := cmd2.CombinedOutput()
+	if err != nil {
+		t.Fatalf("nu failed with explicit color choice: %v\n%s", err, out2)
+	}
+	lines2 := strings.Split(strings.TrimSpace(string(out2)), "\n")
+	if got := strings.TrimSpace(lines2[len(lines2)-1]); got != "false" {
+		t.Errorf("explicit use_ansi_coloring = %q, want false (must not override user)", got)
 	}
 }
 

@@ -131,7 +131,8 @@
                 top: 0;
                 right: 0;
                 border-radius: 4px;
-                backdrop-filter: blur(8px);
+                background: var(--glass-chip-bg);
+                backdrop-filter: var(--glass-chip-filter);
                 margin: 0.143em;
                 padding: 0.286em;
                 align-items: center;

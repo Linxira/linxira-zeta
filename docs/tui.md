@@ -14,6 +14,25 @@ expanding lists every running job and uses the shared `zeta.ui.button` /
 session's existing `wakeSources` / `isAwaitingAsyncWork()` state is the only
 source, so no second wait registry exists.
 
+## TSP rendering settings and theme
+
+Zeta Terminal exposes the TSP surface policy through `settings.json` (and the
+structured Terminal settings sheet): `tsp:native` (master switch; `false`
+bypasses TSP parsing and keeps raw terminal output), `tsp:wrap`
+(`word|char|none`), `tsp:chatstyle` (`reader|spine|console`), `tsp:diffstyle`
+(`inline|split`), `tsp:foldwork`, `tsp:foldfinished`, `tsp:foldthinking`,
+`tsp:thoughtlines`, and `tsp:contextbar`. Kept (`keep:true`) TSP surfaces stay
+readable in scrollback while the host is inactive. TSP component colors follow
+the active terminal theme (`default-dark` / `default-light`, selected by
+`window:theme: system|light|dark` unless `term:theme` names a specific theme)
+and guest `zeta-theme` sheets.
+
+`window:glass` (`off|subtle|regular`, default `off`) enables frosted glass only
+on floating chrome (tab pills, menus, popovers, pickers, modals, find bar) and
+never on terminal content, TSP cards, or the active composer; reduced
+transparency, high contrast, forced colors, and low-performance tiers fall back
+to solid surfaces.
+
 ## What this subsystem is
 
 The runtime has two layers:

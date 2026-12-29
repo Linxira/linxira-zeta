@@ -4,7 +4,8 @@
 .search-container {
     display: flex;
     flex-direction: row;
-    background-color: var(--modal-bg-color);
+    background-color: var(--glass-find-bg);
+    backdrop-filter: var(--glass-find-filter);
     border: 1px solid var(--accent-color);
     border-radius: var(--modal-border-radius);
     box-shadow: var(--modal-box-shadow);

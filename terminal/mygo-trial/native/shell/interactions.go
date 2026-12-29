@@ -190,11 +190,14 @@ func (a *App) registerThemeWatch() {
 	ui.Watch(func() bool {
 		c := ui.Current()
 		return c != nil && c.Theme().Dark
-	}, func(dark, _ bool) {
+	}, func(dark, prev bool) {
 		for _, host := range a.tspHosts {
 			if host != nil {
 				host.SetTheme(dark)
 			}
+		}
+		if dark != prev {
+			a.applyTermConfig()
 		}
 	})
 }

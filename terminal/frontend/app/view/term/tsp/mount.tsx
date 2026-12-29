@@ -10,10 +10,51 @@ import type { TermWrap } from "../termwrap";
 import { AmbientTank } from "./ambient";
 import { activeAmbientSurface, AMBIENT_SESSION_ROLE, evaluateAmbientEligibility } from "./ambient-eligibility";
 import { WelcomeArt } from "./welcome";
-import type { TspHost, TspHostNode, TspHostSnapshot, TspSurfaceSnapshot } from "./host";
+import { hasReadableTspSurface, type TspHost, type TspHostNode, type TspHostSnapshot, type TspSurfaceSnapshot } from "./host";
 import type { TspDocument, TspNode, TspSurfaceEvent } from "./render-types";
 import { TspSurface } from "./renderer";
 import "./renderer.css";
+
+const TERMINAL_THEME_VARS: Readonly<Record<string, string>> = {
+	black: "--term-black",
+	red: "--term-red",
+	green: "--term-green",
+	yellow: "--term-yellow",
+	blue: "--term-blue",
+	magenta: "--term-magenta",
+	cyan: "--term-cyan",
+	white: "--term-white",
+	brightBlack: "--term-bright-black",
+	brightRed: "--term-bright-red",
+	brightGreen: "--term-bright-green",
+	brightYellow: "--term-bright-yellow",
+	brightBlue: "--term-bright-blue",
+	brightMagenta: "--term-bright-magenta",
+	brightCyan: "--term-bright-cyan",
+	brightWhite: "--term-bright-white",
+	gray: "--term-gray",
+	foreground: "--term-foreground",
+	background: "--term-background",
+	selectionBackground: "--term-selection-background",
+	cursor: "--term-cursor-accent",
+};
+
+/** Publish the active xterm theme to the TSP surface as the terminal `--term-*` tokens. */
+function terminalThemeVars(termWrap: TermWrap | null | undefined): CSSProperties {
+	const theme = termWrap?.terminal?.options?.theme as unknown as
+		| Readonly<Record<string, unknown>>
+		| undefined;
+	const vars: Record<string, string> = {};
+	if (theme) {
+		for (const [key, property] of Object.entries(TERMINAL_THEME_VARS)) {
+			const value = theme[key];
+			if (typeof value === "string" && value.length > 0 && value !== "#00000000" && !/^transparent$/i.test(value)) {
+				vars[property] = value;
+			}
+		}
+	}
+	return vars as CSSProperties;
+}
 
 /** Adapt the host's compact node map to the renderer's view contract. */
 export function toTspDocument(surface: TspSurfaceSnapshot): TspDocument {
@@ -67,16 +108,21 @@ export function TspSurfaceMount({
 	const opening = useRef(false);
 	const container = termWrap?.getTspSurfaceContainer() ?? null;
 
-	if (!termWrap || !host || !snapshot?.active || !container) return null;
-	const surfaces = snapshot.surfaces.filter(surface => !surface.kept && !snapshot.detached?.has(surface.id));
+	const readOnly = snapshot ? !snapshot.active : false;
+	if (!termWrap || !host || !snapshot || !container || !hasReadableTspSurface(snapshot)) return null;
+	const surfaces = snapshot.active
+		? snapshot.surfaces.filter(surface => !surface.kept && !snapshot.detached?.has(surface.id))
+		: snapshot.surfaces.filter(surface => surface.kept && !snapshot.detached?.has(surface.id));
+	if (surfaces.length === 0) return null;
 	// A live screen covers the conversation; an inline tab would only offer a
 	// field the guest suppresses while the page exists.
-	const tabs = surfaces.filter(
-		surface => surface.mode !== "inline" || !surfaces.some(other => other.mode === "screen"),
-	);
-	const active = activeAmbientSurface(snapshot);
+	const tabs = readOnly
+		? []
+		: surfaces.filter(surface => surface.mode !== "inline" || !surfaces.some(other => other.mode === "screen"));
+	const active = snapshot.active ? activeAmbientSurface(snapshot) : undefined;
 	const visible = surfaces.find(surface => surface.id === active?.id) ?? surfaces[0];
-	const showWelcome = visible?.id === active?.id && evaluateAmbientEligibility(snapshot).eligible;
+	const showWelcome =
+		!readOnly && visible?.id === active?.id && evaluateAmbientEligibility(snapshot).eligible;
 	const showAquarium = showWelcome && welcomeIsAquarium();
 	const title = (surface: TspSurfaceSnapshot): string => {
 		if (surface.role === "zeta.git") return t("tsp.gitPage");
@@ -88,11 +134,15 @@ export function TspSurfaceMount({
 
 	return createPortal(
 		<div
-			className="tsp-surface-shell"
+			className={readOnly ? "tsp-surface-shell tsp-surface-shell-readonly" : "tsp-surface-shell"}
+			data-tsp-readonly={readOnly ? "true" : undefined}
 			style={
-				termWrap?.terminal?.options?.fontFamily
-					? ({ "--term-font-family": termWrap.terminal.options.fontFamily } as CSSProperties)
-					: undefined
+				{
+					...terminalThemeVars(termWrap),
+					...(termWrap?.terminal?.options?.fontFamily
+						? { "--term-font-family": termWrap.terminal.options.fontFamily }
+						: {}),
+				} as CSSProperties
 			}
 		>
 			{showWelcome &&
@@ -163,9 +213,10 @@ export function TspSurfaceMount({
 						surface={surface}
 						host={host}
 						termWrap={termWrap}
-						focused={focused}
+						focused={readOnly ? false : focused}
 						visible={surface === visible}
-						interactive={surface === active}
+						interactive={!readOnly && surface === active}
+						readOnly={readOnly}
 						empty={showWelcome}
 						transparency={transparency}
 						snapshot={snapshot}
@@ -184,6 +235,7 @@ function SourceSurface({
 	focused,
 	visible,
 	interactive,
+	readOnly,
 	empty,
 	transparency,
 	snapshot,
@@ -194,6 +246,7 @@ function SourceSurface({
 	focused: boolean;
 	visible: boolean;
 	interactive: boolean;
+	readOnly?: boolean;
 	empty: boolean;
 	transparency?: number;
 	snapshot: TspHostSnapshot;
@@ -201,7 +254,12 @@ function SourceSurface({
 	const doc = useMemo(() => toTspDocument(surface), [surface]);
 	const conversation = surface.mode === "inline" && surface.role === AMBIENT_SESSION_ROLE;
 	const onEvent = (event: TspSurfaceEvent): void => {
-		if (event.ev === "editor" || surface.listen === false || host.getSnapshot().activeSurfaceId !== surface.id)
+		if (
+			readOnly ||
+			event.ev === "editor" ||
+			surface.listen === false ||
+			host.getSnapshot().activeSurfaceId !== surface.id
+		)
 			return;
 		const send = () => host.sendEvent({ ...event, sf: surface.id });
 		if (
@@ -220,16 +278,18 @@ function SourceSurface({
 			conversation={conversation}
 			visible={visible}
 			interactive={interactive}
+			readOnly={readOnly}
+			settings={snapshot.settings}
 			className={conversation ? (empty ? "tsp-conversation tsp-conversation-empty" : "tsp-conversation") : undefined}
 			blobs={host.getBlobs()}
 			focusedId={surface.focusedId}
-			focusEnabled={focused}
+			focusEnabled={focused && !readOnly}
 			features={snapshot.features}
 			transparency={transparency}
-			pasteToField={surface.listen !== false && host.supportsSurfaceInput()}
+			pasteToField={!readOnly && surface.listen !== false && host.supportsSurfaceInput()}
 			onEvent={onEvent}
 			onKeySequence={
-				surface.listen === false
+				readOnly || surface.listen === false
 					? undefined
 					: seq => {
 							if (host.getSnapshot().activeSurfaceId !== surface.id) return;
@@ -238,9 +298,11 @@ function SourceSurface({
 						}
 			}
 			font={surface.font}
+			dark={snapshot.dark}
+			reduceMotion={snapshot.reduceMotion}
 			styles={surface.styles}
-			closable={surface.closable}
-			onClose={() => host.closeSurface(surface.id)}
+			closable={!readOnly && surface.closable}
+			onClose={readOnly ? undefined : () => host.closeSurface(surface.id)}
 		/>
 	);
 }

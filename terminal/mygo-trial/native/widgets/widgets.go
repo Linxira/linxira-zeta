@@ -13,50 +13,75 @@ import (
 )
 
 var (
+	glassModeProvider func() theme.GlassMode
+
 	iconButtonStyle = s.Of(
 		s.Width(theme.ControlSM), s.Height(theme.ControlSM),
 		s.Radius(theme.RadiusMD), s.Direction(s.Horizontal),
 		s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
 		s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text), s.Scale(theme.PressScale)),
+		theme.ControlMotion,
 	)
 
 	tabBaseStyle = s.Of(
 		s.Height(theme.ControlSM), s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Radius(theme.RadiusMD), s.NoShrink(true),
+		theme.ControlMotion,
 	)
 	tabInactiveStyle = s.Of(
 		tabBaseStyle, s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+		s.Pressed(s.Scale(theme.PressScale)),
 	)
 	tabActiveStyle = s.Of(
 		tabBaseStyle, s.Background(theme.TabActiveBg), s.TextColor(s.Palette.Text),
 		s.BorderWidth(0, 0, theme.ActiveLine, 0), s.BorderColor(theme.AccentMark),
+		s.Pressed(s.Scale(theme.PressScale)),
 	)
 	bigTabBaseStyle = s.Of(
 		s.Height(theme.BigTabHeight), s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Radius(theme.RadiusMD), s.NoShrink(true), s.Padding(0, theme.SpaceXS),
 		s.BorderWidth(0, 0, theme.ActiveLine, 0), s.BorderColor(s.Transparent),
+		theme.ControlMotion,
 	)
 	bigTabInactiveStyle = s.Of(
 		bigTabBaseStyle, s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+		s.Pressed(s.Scale(theme.PressScale)),
 	)
 	bigTabActiveStyle = s.Of(
 		bigTabBaseStyle, s.Background(theme.TabActiveBg), s.TextColor(s.Palette.Text),
 		s.BorderColor(theme.AccentMark),
+		s.Pressed(s.Scale(theme.PressScale)),
 	)
 	smallTabBaseStyle = s.Of(
 		s.Height(theme.SmallTabHeight), s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Radius(theme.RadiusPill), s.NoShrink(true), s.Padding(0, theme.Space2),
+		theme.ControlMotion,
 	)
 	smallTabInactiveStyle = s.Of(
 		smallTabBaseStyle, s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+		s.Pressed(s.Scale(theme.PressScaleSmall)),
 	)
 	smallTabActiveStyle = s.Of(
 		smallTabBaseStyle, s.Background(theme.SmallTabActiveBg), s.TextColor(theme.SmallTabActiveText),
+		s.Pressed(s.Scale(theme.PressScaleSmall)),
+	)
+	tabGlassRowStyle = s.Of(
+		tabBaseStyle, s.TextColor(s.Palette.Text),
+		s.Pressed(s.Scale(theme.PressScale)),
+	)
+	bigTabGlassRowStyle = s.Of(
+		bigTabBaseStyle, s.TextColor(s.Palette.Text),
+		s.BorderColor(theme.AccentMark),
+		s.Pressed(s.Scale(theme.PressScale)),
+	)
+	smallTabGlassRowStyle = s.Of(
+		smallTabBaseStyle, s.TextColor(theme.SmallTabActiveText),
+		s.Pressed(s.Scale(theme.PressScaleSmall)),
 	)
 	tabButtonStyle = s.Of(
 		s.Height(s.Fill), s.MinWidth(s.Px(0)), s.Direction(s.Horizontal),
@@ -79,7 +104,8 @@ var (
 		s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
 		s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text), s.Scale(theme.PressScaleSmall)),
+		theme.ControlMotion,
 	)
 
 	railButtonBaseStyle = s.Of(
@@ -89,7 +115,8 @@ var (
 		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted),
 		s.NoShrink(true),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text), s.Scale(theme.PressScale)),
+		theme.ControlMotion,
 	)
 	railButtonActiveStyle = s.Of(
 		railButtonBaseStyle,
@@ -102,15 +129,31 @@ var (
 		s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
 		s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed), s.Scale(theme.PressScaleSmall)),
+		theme.ControlMotion,
 	)
 	smallTabCloseStyle = s.Of(
 		s.Width(16), s.Height(16), s.Radius(theme.RadiusPill),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+		s.Pressed(s.Scale(theme.PressScaleSmall)),
+		theme.ControlMotion,
 	)
 )
+
+// SetGlassModeProvider lets the shell supply window:glass to shared widgets
+// (menus and tab pills) without threading the app through every call site.
+func SetGlassModeProvider(provider func() theme.GlassMode) {
+	glassModeProvider = provider
+}
+
+func currentGlassMode() theme.GlassMode {
+	if glassModeProvider == nil {
+		return theme.GlassOff
+	}
+	return glassModeProvider()
+}
 
 func toolbarStyle(height float32, pad float32, gap float32) s.Attr {
 	return s.Of(
@@ -176,21 +219,29 @@ func StyleMenu(m *ui.Menu) *ui.Menu {
 	if m == nil {
 		return nil
 	}
+	style := s.Of(
+		s.Padding(theme.SpaceXS),
+		s.Radius(theme.RadiusLG),
+		s.Background(theme.OverlayBg),
+		s.BorderWidth(theme.Hairline),
+		s.BorderColor(s.Palette.Border),
+		s.Shadow(theme.OverlayShadow),
+		theme.ControlMotion,
+	)
+	if currentGlassMode().Enabled() {
+		// MyGo's drawn menus have no material hook; use the translucent glass
+		// face and keep the shadow so menus still float over content.
+		style = s.Of(style, s.Background(theme.GlassMenuSurface()))
+	}
 	return m.
 		MaxWidth(320).
-		Style(
-			s.Padding(theme.SpaceXS),
-			s.Radius(theme.RadiusLG),
-			s.Background(theme.OverlayBg),
-			s.BorderWidth(theme.Hairline),
-			s.BorderColor(s.Palette.Border),
-			s.Shadow(theme.OverlayShadow),
-		).
+		Style(style).
 		ItemStyle(
 			s.Padding(theme.SpaceXS, theme.SpaceMD),
 			s.MinHeight(theme.ControlMD),
 			s.Radius(theme.RadiusSM),
 			s.FontSize(theme.FontSM),
+			s.Pressed(s.Scale(theme.PressScaleSmall)),
 		).
 		SeparatorStyle(
 			s.Margin(theme.SpaceXS, theme.SpaceXS),
@@ -224,7 +275,8 @@ func RailButton(icon *ui.SVG, label, accessibleLabel string, active bool, onClic
 func PrimaryButton(label string, onClick func()) ui.Element {
 	return ui.PrimaryButton(label).
 		Style(s.Height(theme.ControlMD), s.Padding(0, theme.SpaceMD),
-			s.FontSize(theme.FontSM), s.Radius(theme.RadiusSM)).
+			s.FontSize(theme.FontSM), s.Radius(theme.RadiusSM),
+			s.Pressed(s.Scale(theme.PressScale)), theme.ControlMotion).
 		OnClick(onClick)
 }
 
@@ -263,6 +315,12 @@ type TabSpec struct {
 	// close icon. Keep one per tab across strip rebuilds, as TabAnimations
 	// does; nil keeps the plain styles and no motion.
 	Animation *TabAnimation
+	// Glass is window:glass. Active tab pills use the tab-pill glass material
+	// when enabled; inactive pills stay solid/transparent.
+	Glass theme.GlassMode
+	// InGlassGroup means the tab row is already a pane of a glass.NewGroup;
+	// the active pill drops its opaque fill instead of painting glass twice.
+	InGlassGroup bool
 }
 
 // Tab is one tab in a tab strip. onClose may be nil; icon may be nil.
@@ -317,7 +375,20 @@ func TabFrom(spec TabSpec) ui.Element {
 		rowStyle = animatedTabRowStyle(spec.Variant, spec.Active)
 		spec.Animation.SetActive(spec.Active)
 	}
+	if spec.Active && spec.Glass.Enabled() && spec.InGlassGroup {
+		switch spec.Variant {
+		case TabBig:
+			rowStyle = bigTabGlassRowStyle
+		case TabSmall:
+			rowStyle = smallTabGlassRowStyle
+		default:
+			rowStyle = tabGlassRowStyle
+		}
+	}
 	row := ui.Row().Style(rowStyle)
+	if spec.Active && spec.Glass.Enabled() && !spec.InGlassGroup {
+		row = theme.ApplyGlass(row, spec.Glass, theme.GlassTabPill, false)
+	}
 	if animated {
 		row = row.OnHover(spec.Animation.SetHovered).Draw(spec.Animation.paint)
 	}

@@ -42,7 +42,7 @@ import { isMacOS, isWindows } from "@/util/platformutil";
 import { boundNumber, fireAndForget, stringToBase64 } from "@/util/util";
 import * as jotai from "jotai";
 import * as React from "react";
-import { computeTheme, DefaultTermTheme, isLikelyOnSameHost, trimTerminalSelection } from "./termutil";
+import { applyTransparencyToColor, computeTheme, DefaultTermTheme, isLikelyOnSameHost, trimTerminalSelection } from "./termutil";
 import { TermWrap, WebGLSupported } from "./termwrap";
 
 export class TermViewModel implements ViewModel {
@@ -255,7 +255,9 @@ export class TermViewModel implements ViewModel {
             const termTransparency = get(this.termTransparencyAtom);
             const [_, bgcolor] = computeTheme(fullConfig, themeName, termTransparency);
             if (bgcolor != null) {
-                return { bg: bgcolor };
+                // The block background owns pane transparency; xterm and TSP
+                // render transparently over it instead of compounding alpha.
+                return { bg: applyTransparencyToColor(bgcolor, termTransparency) };
             }
             return null;
         });

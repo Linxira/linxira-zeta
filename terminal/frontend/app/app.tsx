@@ -35,6 +35,11 @@ import { DndProvider } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
 import { AppBackground } from "./app-bg";
 import { CenteredDiv } from "./element/quickelems";
+import {
+    applyWindowChromeSettings,
+    parseThemePreference,
+    windowSettingsRecord,
+} from "./theme-window";
 
 import "./app.scss";
 
@@ -144,6 +149,7 @@ function AppSettingsUpdater() {
     const windowSettingsAtom = getSettingsPrefixAtom("window");
     const windowSettings = useAtomValue(windowSettingsAtom);
     useEffect(() => {
+        const settings = windowSettingsRecord(windowSettings);
         const isTransparentOrBlur =
             (windowSettings?.["window:transparent"] || windowSettings?.["window:blur"]) ?? false;
         const opacity = util.boundNumber(windowSettings?.["window:opacity"] ?? 0.8, 0, 1);
@@ -166,6 +172,17 @@ function AppSettingsUpdater() {
         } else {
             document.body.style.removeProperty("--main-bg-color");
         }
+        // Window appearance and glass are independent of window transparency:
+        // default system appearance and glass off.
+        applyWindowChromeSettings(settings);
+        const themePreference = parseThemePreference(settings["window:theme"]);
+        if (themePreference !== "system" || typeof window.matchMedia !== "function") {
+            return;
+        }
+        const media = window.matchMedia("(prefers-color-scheme: dark)");
+        const onSchemeChange = () => applyWindowChromeSettings(settings);
+        media.addEventListener?.("change", onSchemeChange);
+        return () => media.removeEventListener?.("change", onSchemeChange);
     }, [windowSettings]);
     return null;
 }

@@ -10,6 +10,7 @@ import {
 } from "./ambient-eligibility";
 import { TspHost } from "./host";
 import type { TspHostNode, TspHostSnapshot, TspSurfaceSnapshot } from "./host";
+import { TSP_SETTINGS_DEFAULTS } from "./settings";
 
 const ESC = "\x1b";
 const SURFACE_ID = "session";
@@ -93,6 +94,7 @@ function makeSnapshot(surface: TspSurfaceSnapshot, overrides: Partial<TspHostSna
 		reduceMotion: false,
 		visible: true,
 		features: [],
+		settings: TSP_SETTINGS_DEFAULTS,
 		...overrides,
 	};
 }

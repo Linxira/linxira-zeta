@@ -10,6 +10,8 @@
  * without this view importing any terminal or protocol code.
  */
 
+import type { TspSettings } from "./settings";
+
 /** Semantic colour of a node's chrome. Unknown values are treated as `neutral`. */
 export type TspTone = "neutral" | "accent" | "info" | "success" | "warning" | "error" | "pending" | "muted" | "user";
 
@@ -77,7 +79,7 @@ export interface TspDocument {
 }
 
 /** A typed value carried by `change` events. */
-export type TspEventValue = boolean | number | string | readonly string[] | null;
+export type TspEventValue = boolean | number | string | readonly string[] | readonly number[] | null;
 
 /** A decoded blob the host holds for `image`/`media` nodes. */
 export interface TspBlobData {
@@ -121,6 +123,23 @@ export type TspSurfaceEvent =
     | { ev: "activate"; id: string; item: string }
     | { ev: "toggle"; id: string; open?: boolean; item?: string; collapsed?: boolean }
     | { ev: "change"; id: string; item: string; value: TspEventValue }
+    /** A slider, switch, select or split changed its value. */
+    | { ev: "change"; id: string; value: TspEventValue }
+    /** A slider moved while dragging (`input: true`). */
+    | { ev: "input"; id: string; value: TspEventValue }
+    /** A windowed picker mounted rows that need their catalog slice. */
+    | { ev: "range"; id: string; from: number; to: number }
+    /** A `scroll` box rested after moving (`report: true`). */
+    | {
+          ev: "scroll";
+          id: string;
+          value: {
+              top: number;
+              left: number;
+              view: { w: number; h: number };
+              content: { w: number; h: number };
+          };
+      }
     /** An `el` checkbox or radio flipped; `name` is its form-control group. */
     | { ev: "change"; id: string; checked?: boolean; name?: string }
     /**
@@ -215,10 +234,18 @@ export interface TspSurfaceProps {
     /** Restore the view when the surface is shown again. */
     visible?: boolean;
     conversation?: boolean;
+    /** The active terminal/guest appearance is dark (paints `color-scheme` and light/dark tokens). */
+    dark?: boolean;
+    /** The host's Reduce Motion snapshot (gates CSS motion and layout WAAPI together with the OS preference). */
+    reduceMotion?: boolean;
     /** Stylesheets installed by the program's `stylesheet` messages. */
     styles?: ReadonlyMap<string, string>;
     /** The program allows the user to dismiss this surface. */
     closable?: boolean;
     /** Dismiss request from the close affordance. */
     onClose?: () => void;
+    /** Live `tsp:*` preferences from the host snapshot. */
+    settings?: TspSettings;
+    /** Kept scrollback: readable/selectable but non-interactive and never emits events. */
+    readOnly?: boolean;
 }

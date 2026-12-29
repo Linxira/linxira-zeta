@@ -216,27 +216,30 @@
   color-scheme: light;
 
   /* 背景组合来自 redesigning-skill-card-components.zip：
-     侧栏/抽屉 = --bg-inset（sb-bg），对话区 = --bg（sb-panel） */
-  --bg: #fbfbfc;
-  --bg-inset: #ffffff;
-  --surface: #ffffff;
-  --surface-2: #f2f2f5;
-  --surface-3: #e8e8ec;
-  --surface-hover: rgba(20, 20, 30, 0.045);
-  --surface-active: rgba(20, 20, 30, 0.08);
+     侧栏/抽屉 = --bg-inset（sb-bg），对话区 = --bg（sb-panel）
+     Ladder follows Tern's Geist tokens (bg-1..bg-6): a warm neutral scale
+     with six distinct steps so fields, pages, cards and overlays separate
+     without relying on borders alone. */
+  --bg: #fbfbfa;
+  --bg-inset: #ededeb;
+  --surface: #f6f6f5;
+  --surface-2: #f0f0ef;
+  --surface-3: #e8e8e4;
+  --surface-hover: rgba(24, 26, 44, 0.045);
+  --surface-active: rgba(24, 26, 44, 0.08);
   --overlay: rgba(15, 18, 25, 0.45);
 
-  --border: rgba(15, 18, 25, 0.09);
-  --border-strong: rgba(15, 18, 25, 0.16);
+  --border: rgba(24, 26, 44, 0.09);
+  --border-strong: rgba(24, 26, 44, 0.14);
 
   /* Text ramp. --text-faint was #8f96a1 — only 2.95:1 on white, and it carries
      real text (thread timestamps, line numbers, diff durations, palette kind
      labels), not just decoration. Both lower tiers were pulled down until they
      clear 4.5:1 while keeping a visible step between them:
-       text-2  7.34:1   text-3  5.95:1   text-faint  4.72:1  */
-  --text: #1d2129;
-  --text-2: #4e5560;
-  --text-3: #5c636e;
+       text-2  7.05:1   text-3  5.34:1   text-faint  4.72:1  */
+  --text: #1b1c20;
+  --text-2: #55575f;
+  --text-3: #6a6c74;
   --text-faint: #6d7480;
   --text-on-accent: #ffffff;
   /* Non-text greys (icon hairlines, rail dots, disabled glyphs) keep the old
@@ -244,20 +247,29 @@
      the chrome heavier than the content. */
   --glyph-faint: #8b929d;
 
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-soft: rgba(37, 99, 235, 0.1);
-  --accent-softer: rgba(37, 99, 235, 0.06);
-  --accent-border: rgba(37, 99, 235, 0.35);
+  /* Accent roles, after Tern's Geist split: --accent is the bright mark for
+     rings, borders and icons; --accent-ink is readable text on tinted fills;
+     --accent-fill is the contrast-safe fill under white text. */
+  --accent: #2f63f0;
+  --accent-hover: #2957d3;
+  --accent-ink: #2448c4;
+  --accent-mark: #3d6fff;
+  --accent-fill: #2f63f0;
+  --accent-fill-hover: #2957d3;
+  --accent-fill-press: #224bc2;
+  --accent-soft: rgba(61, 111, 255, 0.1);
+  --accent-softer: rgba(61, 111, 255, 0.06);
+  --accent-border: rgba(61, 111, 255, 0.3);
+  --accent-ring: rgba(61, 111, 255, 0.55);
 
   /* Status colors darkened to clear 4.5:1 on white — the originals sat at
      3.2-3.9:1, which fails for the small mono text they carry. */
-  --green: #137a52;
-  --green-soft: rgba(19, 122, 82, 0.12);
-  --amber: #8f5a05;
-  --amber-soft: rgba(143, 90, 5, 0.12);
-  --red: #c0272c;
-  --red-soft: rgba(192, 39, 44, 0.1);
+  --green: #15784b;
+  --green-soft: rgba(47, 174, 116, 0.12);
+  --amber: #9a5a00;
+  --amber-soft: rgba(217, 138, 11, 0.12);
+  --red: #c4262e;
+  --red-soft: rgba(229, 72, 77, 0.1);
   /* 警告橙红（Full Access 权限模式专用）：深胡萝卜橙（orange-700 档），
      比上一版红橙混合更偏橙；亮色主题下对白底约 5.2:1。
      -soft 直接用主色的低透明度版本，色相干净不发脏。 */
@@ -332,12 +344,20 @@
   --code-chip-bg: rgba(110, 86, 207, 0.09);
   --code-chip-text: #5a45b8;
 
-  /* Base depth is flat: borders + surface steps. Detached surfaces use
-     --border-float, which separates them from the page on its own. The 光效
-     setting may then add light on top (styles/light.css re-points these two
-     tokens for `data-light~="std"`); `none` here is the "off" picture. */
-  --shadow-menu: none;
-  --shadow-modal: none;
+  /* Detached surfaces carry a real layered shadow and a lit rim. The 光效
+     setting may add more light on top (styles/light.css re-points the shadow
+     tokens for `data-light~="std"`). */
+  --shadow-menu: 0 0 0 0.5px rgba(24, 26, 44, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06), 0 3px 8px rgba(0, 0, 0, 0.06),
+    0 8px 21px -7px rgba(0, 0, 0, 0.12);
+  --shadow-modal: 0 0 0 0.5px rgba(24, 26, 44, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06), 0 4px 10px rgba(0, 0, 0, 0.07),
+    0 10px 24px -8px rgba(0, 0, 0, 0.16);
+  --pop-shadow-busy: 0 0 0 0.5px rgba(24, 26, 44, 0.12), 0 1px 2.5px rgba(0, 0, 0, 0.08), 0 3px 10px rgba(0, 0, 0, 0.08),
+    0 8px 26px -7px rgba(0, 0, 0, 0.18);
+  --modal-shadow-busy: 0 0 0 0.5px rgba(24, 26, 44, 0.14), 0 1px 4px rgba(0, 0, 0, 0.08), 0 4px 13px rgba(0, 0, 0, 0.09),
+    0 10px 30px -8px rgba(0, 0, 0, 0.22);
+  --rim: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.3) 140px, rgba(255, 255, 255, 0.55));
+  --card-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.06);
+  --lift-shadow: 0 0 0 0.5px rgba(24, 26, 44, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06), 0 6px 16px -4px rgba(0, 0, 0, 0.1);
   --border-float: #9b958c;
 
   --scrollbar: rgba(20, 20, 30, 0.18);
@@ -391,42 +411,51 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #121519;
-  --bg-inset: #0e1013;
-  --surface: #1a1b1f;
-  --surface-2: #222329;
-  --surface-3: #2b2c33;
-  --surface-hover: rgba(235, 235, 245, 0.05);
-  --surface-active: rgba(235, 235, 245, 0.09);
+  /* Tern's dark neutral ladder: near-black sunken fields, a lifted charcoal
+     page, then cards, raised cards and overlays. Six steps keep hierarchy
+     readable without turning every surface into the same flat black. */
+  --bg: #0f0f12;
+  --bg-inset: #070709;
+  --surface: #17171a;
+  --surface-2: #1d1d20;
+  --surface-3: #26262a;
+  --surface-hover: rgba(255, 255, 255, 0.06);
+  --surface-active: rgba(255, 255, 255, 0.1);
   --overlay: rgba(0, 0, 0, 0.6);
 
   --border: rgba(255, 255, 255, 0.07);
   --border-strong: rgba(255, 255, 255, 0.12);
 
-  /* Same treatment in dark, measured against --surface (#1a1b1f) rather than
+  /* Same treatment in dark, measured against --surface (#17171a) rather than
      --bg, since --surface is the lighter of the two backgrounds text sits on:
-       text-2  8.1:1   text-3  5.37:1   text-faint  4.55:1  */
-  --text: #e7e8eb;
-  --text-2: #a7abb4;
-  --text-3: #8b909a;
+       text-2  7.43:1   text-3  5.42:1   text-faint  4.76:1  */
+  --text: #ededed;
+  --text-2: #a1a1a1;
+  --text-3: #8a8a92;
   --text-faint: #7c828c;
   --glyph-faint: #676b74;
   /* Dark accent is a light blue — white on it is only 2.76:1. The
      foreground has to invert to the app background instead (7:1). */
   --text-on-accent: #121316;
 
-  --accent: #60a5fa;
-  --accent-hover: #93c5fd;
-  --accent-soft: rgba(96, 165, 250, 0.14);
-  --accent-softer: rgba(96, 165, 250, 0.08);
-  --accent-border: rgba(96, 165, 250, 0.4);
+  --accent: #5a8cff;
+  --accent-hover: #3f6fe5;
+  --accent-ink: #9dbcff;
+  --accent-mark: #5a8cff;
+  --accent-fill: #2a5fe0;
+  --accent-fill-hover: #3f6fe5;
+  --accent-fill-press: #557fe9;
+  --accent-soft: rgba(90, 140, 255, 0.12);
+  --accent-softer: rgba(90, 140, 255, 0.08);
+  --accent-border: rgba(90, 140, 255, 0.32);
+  --accent-ring: rgba(90, 140, 255, 0.55);
 
-  --green: #46b983;
-  --green-soft: rgba(70, 185, 131, 0.15);
-  --amber: #e0a23c;
-  --amber-soft: rgba(224, 162, 60, 0.15);
-  --red: #f06568;
-  --red-soft: rgba(240, 101, 104, 0.14);
+  --green: #3ecf8e;
+  --green-soft: rgba(62, 207, 142, 0.12);
+  --amber: #f5a524;
+  --amber-soft: rgba(245, 165, 36, 0.12);
+  --red: #ff7b7f;
+  --red-soft: rgba(255, 97, 102, 0.12);
   /* 警告橙红（Full Access 权限模式专用）：暖橙，暗色主题下对比约 6.7:1。
      -soft 直接用主色的低透明度版本，色相干净不发脏。 */
   --danger-orange: #ff7a45;
@@ -489,8 +518,17 @@
   --code-chip-bg: rgba(158, 140, 252, 0.14);
   --code-chip-text: #b3a5fd;
 
-  --shadow-menu: none;
-  --shadow-modal: none;
+  --shadow-menu: 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.35), 0 3px 8px rgba(0, 0, 0, 0.3),
+    0 8px 21px -7px rgba(0, 0, 0, 0.55);
+  --shadow-modal: 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 1px 3px rgba(0, 0, 0, 0.4), 0 4px 10px rgba(0, 0, 0, 0.35),
+    0 10px 24px -8px rgba(0, 0, 0, 0.6);
+  --pop-shadow-busy: 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 1px 2.5px rgba(0, 0, 0, 0.56), 0 3px 10px rgba(0, 0, 0, 0.48),
+    0 8px 26px -7px rgba(0, 0, 0, 0.88);
+  --modal-shadow-busy: 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 1px 4px rgba(0, 0, 0, 0.64), 0 4px 13px rgba(0, 0, 0, 0.56),
+    0 10px 30px -8px rgba(0, 0, 0, 0.96);
+  --rim: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.025) 140px, rgba(255, 255, 255, 0.03));
+  --card-shadow: 0 0 0 1px var(--border-strong), 0 1px 2px rgba(0, 0, 0, 0.5);
+  --lift-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.5), 0 6px 16px -4px rgba(0, 0, 0, 0.55);
   --border-float: #46505f;
 
   --scrollbar: rgba(235, 235, 245, 0.16);

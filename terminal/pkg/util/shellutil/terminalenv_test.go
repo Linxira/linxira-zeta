@@ -65,6 +65,9 @@ func TestTerminalEnvVarsRendererContract(t *testing.T) {
 			if got := env["ZETA_TERMINAL"]; got != "1" {
 				t.Errorf("ZETA_TERMINAL = %q, want 1", got)
 			}
+			if got := env["COLORTERM"]; got != "truecolor" {
+				t.Errorf("COLORTERM = %q, want truecolor", got)
+			}
 			if got := env["ZETA_BROWSER_CDP_URL"]; got != "http://127.0.0.1:43155" {
 				t.Errorf("ZETA_BROWSER_CDP_URL = %q", got)
 			}
@@ -111,6 +114,7 @@ func TestTerminalEnvVarsLocalAndSSH(t *testing.T) {
 		"TERM_PROGRAM",
 		"TERM_PROGRAM_VERSION",
 		"ZETA_TERMINAL",
+		"COLORTERM",
 		"ZETA_BROWSER_CDP_URL",
 		"PI_TUI_NATIVE",
 		"ZETA_AGENT_RENDERER",

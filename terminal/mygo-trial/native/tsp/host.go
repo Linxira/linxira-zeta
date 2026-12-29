@@ -12,6 +12,7 @@ import (
 	"time"
 
 	sdk "github.com/Linxira-OS/TSP-sdk/go/tsp"
+	s "github.com/egoist/mygo/style"
 )
 
 // DefaultActivationTimeout is how long after a hello the host waits for an
@@ -97,19 +98,21 @@ const maxHostQueriesPerAccept = 16
 type Host struct {
 	mu sync.Mutex
 
-	send              func(string)
-	colsOption        func() int
-	cols              int
-	dark              bool
-	reduceMotion      bool
-	visible           bool
-	features          []string
-	cell              *CellSize
-	activationTimeout time.Duration
-	afterFunc         AfterFunc
-	replyFraming      ReplyFraming
-	onHostQuery       func(command string, fields map[string]any) bool
-	hostQueries       []hostQuery
+	send               func(string)
+	colsOption         func() int
+	cols               int
+	dark               bool
+	reduceMotion       bool
+	visible            bool
+	features           []string
+	cell               *CellSize
+	activationTimeout  time.Duration
+	afterFunc          AfterFunc
+	replyFraming       ReplyFraming
+	onHostQuery        func(command string, fields map[string]any) bool
+	hostQueries        []hostQuery
+	ansiColors         [16]s.Color
+	terminalBackground s.Color
 
 	timerGen          uint64
 	stopTimer         func()
@@ -416,6 +419,31 @@ func (h *Host) SetTheme(dark bool) {
 	h.sendJSONLocked("e", themeEvent{Ev: "theme", Dark: dark})
 	h.mu.Unlock()
 	h.finish(emits)
+}
+
+// SetTerminalTheme updates the active terminal theme's 16 ANSI colors and
+// background (with pane transparency already applied) used by the native TSP
+// surface. It does not change the guest appearance; SetTheme does that.
+func (h *Host) SetTerminalTheme(colors [16]s.Color, background s.Color) {
+	h.mu.Lock()
+	h.ansiColors = colors
+	h.terminalBackground = background
+	h.mu.Unlock()
+}
+
+// AnsiColors returns the active terminal theme's 16 ANSI colors.
+func (h *Host) AnsiColors() [16]s.Color {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.ansiColors
+}
+
+// TerminalBackground returns the active terminal theme's background with
+// pane transparency applied, or an unset color when none was configured.
+func (h *Host) TerminalBackground() s.Color {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.terminalBackground
 }
 
 // SetReduceMotion reports a reduced-motion setting change.

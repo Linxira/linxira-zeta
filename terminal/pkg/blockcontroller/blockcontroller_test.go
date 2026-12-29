@@ -24,8 +24,14 @@ func TestSwapTokenEnvMatchesWaveshellEnv(t *testing.T) {
 			t.Errorf("swap token env %s=%q, WaveshellLocalEnvVars has %q (present=%v)", key, want, got, ok)
 		}
 	}
-	if got, ok := tokenEnv["TERM"]; ok {
-		t.Errorf("swap token must not set TERM, got %q", got)
+	for key, want := range map[string]string{
+		"TERM":         shellutil.DefaultTermType,
+		"COLORTERM":    "truecolor",
+		"TERM_PROGRAM": "zetaterm",
+	} {
+		if got := tokenEnv[key]; got != want {
+			t.Errorf("swap token env %s = %q, want %q", key, got, want)
+		}
 	}
 }
 

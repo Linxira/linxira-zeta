@@ -12,37 +12,37 @@
 	color-scheme: dark;
 
 	/* Background and surface semantics (canonical values). */
-	--bg: #121519;
-	--bg-inset: #0e1013;
-	--surface: #1a1b1f;
-	--surface-2: #222329;
-	--surface-3: #2b2c33;
-	--surface-hover: rgba(235, 235, 245, 0.05);
-	--surface-active: rgba(235, 235, 245, 0.09);
+	--bg: #0f0f12;
+	--bg-inset: #070709;
+	--surface: #17171a;
+	--surface-2: #1d1d20;
+	--surface-3: #26262a;
+	--surface-hover: rgba(255, 255, 255, 0.06);
+	--surface-active: rgba(255, 255, 255, 0.1);
 	/* Stats local frosted-sheet alpha (design-tokens.md overlay exception). */
 	--overlay: rgba(14, 14, 16, 0.78);
 
 	--border: rgba(255, 255, 255, 0.07);
 	--border-strong: rgba(255, 255, 255, 0.12);
 
-	--text: #e7e8eb;
-	--text-2: #a7abb4;
-	--text-3: #8b909a;
+	--text: #ededed;
+	--text-2: #a1a1a1;
+	--text-3: #8a8a92;
 	--text-faint: #7c828c;
 	--text-on-accent: #121316;
 
-	--accent: #60a5fa;
-	--accent-hover: #93c5fd;
-	--accent-soft: rgba(96, 165, 250, 0.14);
-	--accent-softer: rgba(96, 165, 250, 0.08);
-	--accent-border: rgba(96, 165, 250, 0.4);
+	--accent: #5a8cff;
+	--accent-hover: #3f6fe5;
+	--accent-soft: rgba(90, 140, 255, 0.12);
+	--accent-softer: rgba(90, 140, 255, 0.08);
+	--accent-border: rgba(90, 140, 255, 0.32);
 
-	--green: #46b983;
-	--green-soft: rgba(70, 185, 131, 0.15);
-	--amber: #e0a23c;
-	--amber-soft: rgba(224, 162, 60, 0.15);
-	--red: #f06568;
-	--red-soft: rgba(240, 101, 104, 0.14);
+	--green: #3ecf8e;
+	--green-soft: rgba(62, 207, 142, 0.12);
+	--amber: #f5a524;
+	--amber-soft: rgba(245, 165, 36, 0.12);
+	--red: #ff7b7f;
+	--red-soft: rgba(255, 97, 102, 0.12);
 	--blue: #5da9e0;
 	--blue-soft: rgba(93, 169, 224, 0.15);
 
@@ -63,37 +63,37 @@
 :root[data-theme="light"] {
 	color-scheme: light;
 
-	--bg: #fbfbfc;
-	--bg-inset: #ffffff;
-	--surface: #ffffff;
-	--surface-2: #f2f2f5;
-	--surface-3: #e8e8ec;
-	--surface-hover: rgba(20, 20, 30, 0.045);
-	--surface-active: rgba(20, 20, 30, 0.08);
+	--bg: #fbfbfa;
+	--bg-inset: #ededeb;
+	--surface: #f6f6f5;
+	--surface-2: #f0f0ef;
+	--surface-3: #e8e8e4;
+	--surface-hover: rgba(24, 26, 44, 0.045);
+	--surface-active: rgba(24, 26, 44, 0.08);
 	/* Stats local frosted-sheet alpha (design-tokens.md overlay exception). */
 	--overlay: rgba(255, 255, 255, 0.8);
 
-	--border: rgba(15, 18, 25, 0.09);
-	--border-strong: rgba(15, 18, 25, 0.16);
+	--border: rgba(24, 26, 44, 0.09);
+	--border-strong: rgba(24, 26, 44, 0.14);
 
-	--text: #1d2129;
-	--text-2: #4e5560;
-	--text-3: #5c636e;
+	--text: #1b1c20;
+	--text-2: #55575f;
+	--text-3: #6a6c74;
 	--text-faint: #6d7480;
 	--text-on-accent: #ffffff;
 
-	--accent: #2563eb;
-	--accent-hover: #1d4ed8;
-	--accent-soft: rgba(37, 99, 235, 0.1);
-	--accent-softer: rgba(37, 99, 235, 0.06);
-	--accent-border: rgba(37, 99, 235, 0.35);
+	--accent: #2f63f0;
+	--accent-hover: #2957d3;
+	--accent-soft: rgba(61, 111, 255, 0.1);
+	--accent-softer: rgba(61, 111, 255, 0.06);
+	--accent-border: rgba(61, 111, 255, 0.3);
 
-	--green: #137a52;
-	--green-soft: rgba(19, 122, 82, 0.12);
-	--amber: #8f5a05;
-	--amber-soft: rgba(143, 90, 5, 0.12);
-	--red: #c0272c;
-	--red-soft: rgba(192, 39, 44, 0.1);
+	--green: #15784b;
+	--green-soft: rgba(47, 174, 116, 0.12);
+	--amber: #9a5a00;
+	--amber-soft: rgba(217, 138, 11, 0.12);
+	--red: #c4262e;
+	--red-soft: rgba(229, 72, 77, 0.1);
 	--blue: #1f6ba3;
 	--blue-soft: rgba(31, 107, 163, 0.12);
 

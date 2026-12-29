@@ -58,7 +58,9 @@
           ]
         },
         "app:addmenuhoverdelay": {
-          "type": "integer"
+          "type": "integer",
+          "maximum": 5000,
+          "minimum": 0
         },
         "app:tabresourcehoverdelay": {
           "type": "integer"
@@ -82,11 +84,91 @@
         "feature:waveappbuilder": {
           "type": "boolean"
         },
+        "tsp:*": {
+          "type": "boolean"
+        },
+        "tsp:native": {
+          "type": "boolean",
+          "description": "Use the native MyGo TSP renderer for agent surfaces"
+        },
+        "tsp:foldwork": {
+          "type": "boolean",
+          "description": "Fold agent work (tool calls and thoughts) into one summary row"
+        },
+        "tsp:foldfinished": {
+          "type": "boolean",
+          "description": "Show finished work runs as a head and tool icons"
+        },
+        "tsp:foldthinking": {
+          "type": "boolean",
+          "description": "Fold each thought into a summary row"
+        },
+        "tsp:wrap": {
+          "type": "string",
+          "enum": [
+            "word",
+            "char",
+            "none"
+          ],
+          "description": "Text wrapping policy in TSP surfaces"
+        },
+        "tsp:chatstyle": {
+          "type": "string",
+          "enum": [
+            "reader",
+            "spine",
+            "console"
+          ],
+          "description": "Chat transcript style in TSP surfaces"
+        },
+        "tsp:diffstyle": {
+          "type": "string",
+          "enum": [
+            "inline",
+            "split"
+          ],
+          "description": "Diff layout on TSP surfaces"
+        },
+        "tsp:thoughtlines": {
+          "type": "boolean",
+          "description": "Show reasoning and thought lines in TSP surfaces"
+        },
+        "tsp:contextbar": {
+          "type": "boolean",
+          "description": "Show the context usage bar in TSP surfaces"
+        },
+        "plugins:*": {
+          "type": "boolean"
+        },
+        "plugins:enabled": {
+          "type": "boolean",
+          "description": "Enable local extensions and plugins"
+        },
+        "plugins:updatecheck": {
+          "type": "boolean",
+          "description": "Check for plugin updates on startup"
+        },
+        "plugins:disabled": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Plugin IDs that stay disabled"
+        },
+        "plugins:grants": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Explicit plugin:permission grants"
+        },
         "term:*": {
           "type": "boolean"
         },
         "term:fontsize": {
-          "type": "number"
+          "type": "number",
+          "maximum": 64,
+          "minimum": 4
         },
         "term:fontfamily": {
           "type": "string"
@@ -113,13 +195,17 @@
           "type": "string"
         },
         "term:scrollback": {
-          "type": "integer"
+          "type": "integer",
+          "maximum": 50000,
+          "minimum": 0
         },
         "term:copyonselect": {
           "type": "boolean"
         },
         "term:transparency": {
-          "type": "number"
+          "type": "number",
+          "maximum": 1,
+          "minimum": 0
         },
         "term:allowbracketedpaste": {
           "type": "boolean"
@@ -181,7 +267,9 @@
           "type": "boolean"
         },
         "editor:fontsize": {
-          "type": "number"
+          "type": "number",
+          "maximum": 64,
+          "minimum": 6
         },
         "editor:inlinediff": {
           "type": "boolean"
@@ -214,10 +302,14 @@
           "type": "string"
         },
         "markdown:fontsize": {
-          "type": "number"
+          "type": "number",
+          "maximum": 64,
+          "minimum": 6
         },
         "markdown:fixedfontsize": {
-          "type": "number"
+          "type": "number",
+          "maximum": 64,
+          "minimum": 6
         },
         "preview:showhiddenfiles": {
           "type": "boolean"
@@ -250,6 +342,24 @@
         "window:fullscreenonlaunch": {
           "type": "boolean"
         },
+        "window:theme": {
+          "type": "string",
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ],
+          "description": "Application color theme; system follows the OS"
+        },
+        "window:glass": {
+          "type": "string",
+          "enum": [
+            "off",
+            "subtle",
+            "regular"
+          ],
+          "description": "Window glass effect strength"
+        },
         "window:transparent": {
           "type": "boolean"
         },
@@ -257,7 +367,9 @@
           "type": "boolean"
         },
         "window:opacity": {
-          "type": "number"
+          "type": "number",
+          "maximum": 1,
+          "minimum": 0
         },
         "window:bgcolor": {
           "type": "string"
@@ -276,7 +388,9 @@
           "type": "boolean"
         },
         "window:tilegapsize": {
-          "type": "integer"
+          "type": "integer",
+          "maximum": 32,
+          "minimum": 0
         },
         "window:showmenubar": {
           "type": "boolean"
@@ -288,19 +402,29 @@
           "type": "boolean"
         },
         "window:maxtabcachesize": {
-          "type": "integer"
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
         },
         "window:magnifiedblockopacity": {
-          "type": "number"
+          "type": "number",
+          "maximum": 1,
+          "minimum": 0
         },
         "window:magnifiedblocksize": {
-          "type": "number"
+          "type": "number",
+          "maximum": 1,
+          "minimum": 0.5
         },
         "window:magnifiedblockblurprimarypx": {
-          "type": "integer"
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
         },
         "window:magnifiedblockblursecondarypx": {
-          "type": "integer"
+          "type": "integer",
+          "maximum": 100,
+          "minimum": 0
         },
         "window:confirmclose": {
           "type": "boolean"

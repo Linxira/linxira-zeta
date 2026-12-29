@@ -59,8 +59,9 @@ import {
 	terminalClipboardItems,
 } from "./termutil";
 import { chooseFocusTarget } from "./tsp/focus-target";
-import { SURFACE_INPUT_FEATURE, TspHost, type TspHostSnapshot } from "./tsp/host";
+import { TSP_DEFAULT_FEATURES, TspHost, hasReadableTspSurface, type TspHostSnapshot } from "./tsp/host";
 import { registerTspHost, unregisterTspHost } from "./tsp/host-registry";
+import { readTspSettings } from "./tsp/settings";
 import { pasteClipboard, surfacePasteSelection } from "./tsp/surface-input";
 
 const dlog = debug("wave:termwrap");
@@ -210,6 +211,7 @@ export class TermWrap {
 	tspSnapshotAtom: jotai.PrimitiveAtom<TspHostSnapshot>;
 	/** DOM container a renderer replaces the xterm viewport with once TSP is active. */
 	tspSurfaceHost: HTMLDivElement | null = null;
+	tspSettingsUnsub: (() => void) | null = null;
 	tspMotionSettingUnsub: (() => void) | null = null;
 	tspVisibilityListener: (() => void) | null = null;
 	/** One warning per loss of the TSP focus target, not one per keystroke. */
@@ -393,6 +395,7 @@ export class TermWrap {
 		this.initializeInlineImages();
 
 		const tracePaste = isPasteTraceEnabled();
+		const initialTspSettings = readTspSettings(globalStore.get(atoms.settingsAtom));
 		this.tspHost = new TspHost({
 			send: data => {
 				if (tracePaste) {
@@ -404,7 +407,8 @@ export class TermWrap {
 			dark: isDarkBackground(waveOptions.themeBackground),
 			reduceMotion: globalStore.get(atoms.prefersReducedMotionAtom),
 			visible: typeof document === "undefined" ? true : !document.hidden,
-			features: ["blobs", "settle", "adopt", "dock", "aside", "reduce-motion", "scroll", "flow", "font", "styles", "annotate", SURFACE_INPUT_FEATURE],
+			features: [...TSP_DEFAULT_FEATURES],
+			settings: initialTspSettings,
 			replyFraming: waveOptions.conpty ? "conpty" : "apc",
 		});
 		registerTspHost(this.blockId, this.tspHost);
@@ -412,6 +416,9 @@ export class TermWrap {
 		this.tspHost.subscribe(snapshot => {
 			globalStore.set(this.tspSnapshotAtom, snapshot);
 			this.syncTspSurface(snapshot);
+		});
+		this.tspSettingsUnsub = globalStore.sub(atoms.settingsAtom, () => {
+			this.tspHost?.setSettings(readTspSettings(globalStore.get(atoms.settingsAtom)));
 		});
 		this.tspMotionSettingUnsub = globalStore.sub(atoms.prefersReducedMotionAtom, () => {
 			this.tspHost?.setReduceMotion(globalStore.get(atoms.prefersReducedMotionAtom));
@@ -637,7 +644,7 @@ export class TermWrap {
 
 	/** Hide xterm only once an open/frame proves a TSP guest owns the viewport. */
 	private syncTspSurface(snapshot: TspHostSnapshot): void {
-		if (snapshot.active && !snapshot.disposed) {
+		if (!snapshot.disposed && hasReadableTspSurface(snapshot)) {
 			const host = this.ensureTspSurfaceContainer();
 			host.style.display = "block";
 			const xterm = this.terminal.element;
@@ -663,9 +670,15 @@ export class TermWrap {
 	focusInput(restoreField = false): void {
 		const host = this.tspSurfaceHost;
 		const snapshot = this.tspHost?.getSnapshot();
-		if (!host || !snapshot?.active) {
+		if (!host || !snapshot || !hasReadableTspSurface(snapshot)) {
 			this.tspFocusLossReported = false;
 			this.terminal.focus();
+			return;
+		}
+		if (!snapshot.active) {
+			// Kept scrollback is read-only: keep focus on the scroll container.
+			this.tspFocusLossReported = false;
+			host.focus({ preventScroll: true });
 			return;
 		}
 		let lost = false;
@@ -838,6 +851,8 @@ export class TermWrap {
 	}
 
 	dispose() {
+		this.tspSettingsUnsub?.();
+		this.tspSettingsUnsub = null;
 		this.tspMotionSettingUnsub?.();
 		this.tspMotionSettingUnsub = null;
 		if (this.tspVisibilityListener && typeof document !== "undefined") {

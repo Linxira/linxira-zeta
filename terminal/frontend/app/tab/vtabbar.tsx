@@ -338,7 +338,7 @@ export function VTabBar({ workspace, className }: VTabBarProps) {
     return (
         <div
             className={cn("flex h-full flex-col overflow-hidden", className)}
-            style={{ backdropFilter: "blur(20px)", background: "rgba(0, 0, 0, 0.35)" }}
+            style={{ background: "var(--glass-tabbar-bg)", backdropFilter: "var(--glass-tabbar-filter)" }}
             onContextMenu={handleTabBarContextMenu}
         >
             {env.isMacOS() && <MacOSHeader />}

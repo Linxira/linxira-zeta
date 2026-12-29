@@ -15,8 +15,8 @@
     width: 100vw;
     -webkit-app-region: drag;
     height: max(33px, calc(33px * var(--zoomfactor-inv)));
-    backdrop-filter: blur(20px);
-    background: rgba(0, 0, 0, 0.35);
+    background: var(--glass-tabbar-bg);
+    backdrop-filter: var(--glass-tabbar-filter);
     flex-shrink: 0;
 
     button {
