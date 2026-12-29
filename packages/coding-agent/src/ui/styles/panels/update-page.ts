@@ -9,7 +9,7 @@
  */
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@linxiraos/pi-tui/term/paint";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
-import { truncate, wrap } from "@linxiraos/pi-tui/text/width";
+import { spaces, truncate, wrap } from "@linxiraos/pi-tui/text/width";
 import { M } from "../../../i18n";
 import {
 	managerCommandHint,
@@ -30,6 +30,8 @@ const FILL = "█";
 const EMPTY = "░";
 const SLIDE_MS = 120;
 const SLIDER = 4;
+/** Maximum width of the centered update box; text inside stays left-aligned. */
+const BOX_MAX_WIDTH = 88;
 
 /** A determinate track: `value` of `cells` filled in `tone`. */
 function track(theme: Theme, cells: number, value: number, tone: string): string {
@@ -71,7 +73,9 @@ defineRolePainter("col", "zeta.update", (node, cx): Block => {
 	if (cx.width < 8) return EMPTY_BLOCK;
 	const snapshot = termOf<{ snapshot: UpdatePageSnapshot }>(node).snapshot;
 	const view = snapshot?.view ?? updatePageView(undefined);
-	const inner = Math.max(1, cx.width - 4);
+	const boxWidth = Math.min(cx.width, BOX_MAX_WIDTH);
+	const boxLeft = Math.max(0, Math.floor((cx.width - boxWidth) / 2));
+	const inner = Math.max(1, boxWidth - 4);
 	const tone = toneOf(snapshot ?? { view, busy: false, checking: false, logPath: "" });
 	const lines: string[] = [];
 	const target =
@@ -139,7 +143,9 @@ defineRolePainter("col", "zeta.update", (node, cx): Block => {
 		" · ",
 	);
 	lines.push("", theme.fg("dim", truncate(segments.text, inner, theme.symbols.ellipsis)));
-	const rows = boxRows(theme, M.upTitle, lines, cx.width);
-	const hits = hintHits(segments.ranges, { row: rows.length - 2, col: 2, width: inner, node });
+	const box = boxRows(theme, M.upTitle, lines, boxWidth);
+	const prefix = spaces(boxLeft);
+	const rows = box.map(row => `${prefix}${row}`);
+	const hits = hintHits(segments.ranges, { row: rows.length - 2, col: boxLeft + 2, width: inner, node });
 	return { rows, ...(hits.length > 0 ? { hits } : {}) };
 });

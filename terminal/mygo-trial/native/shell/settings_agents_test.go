@@ -158,7 +158,7 @@ func TestAgentsSettingsCatalogInstallUninstallAndErrors(t *testing.T) {
 		t.Fatalf("click Install Codex: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("Install Codex (@agentclientprotocol/codex-acp@2.18.0) into Terminal's managed ACP directory?") {
+	if !tt.HasText("Install Codex (@agentclientprotocol/codex-acp@2.18.0) into Terminal's managed agents directory?") {
 		t.Fatalf("install confirmation missing; texts=%v", tt.Texts())
 	}
 	if len(recorder.byMethod("PanelInstallAgentComponent")) != 0 {
@@ -168,7 +168,7 @@ func TestAgentsSettingsCatalogInstallUninstallAndErrors(t *testing.T) {
 		t.Fatalf("cancel install confirmation: %v", err)
 	}
 	tt.Frame()
-	if tt.HasText("Install Codex (@agentclientprotocol/codex-acp@2.18.0) into Terminal's managed ACP directory?") {
+	if tt.HasText("Install Codex (@agentclientprotocol/codex-acp@2.18.0) into Terminal's managed agents directory?") {
 		t.Fatal("confirmation stayed visible after Cancel")
 	}
 	if len(recorder.byMethod("PanelInstallAgentComponent")) != 0 {
@@ -205,7 +205,7 @@ func TestAgentsSettingsCatalogInstallUninstallAndErrors(t *testing.T) {
 		t.Fatalf("click Uninstall Codex: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("Uninstall Codex from Terminal's managed ACP directory?") {
+	if !tt.HasText("Uninstall Codex from Terminal's managed agents directory?") {
 		t.Fatalf("uninstall confirmation missing; texts=%v", tt.Texts())
 	}
 	if err := tt.Click("Confirm uninstall"); err != nil {
@@ -340,5 +340,35 @@ func TestAgentsSettingsLoadErrorAndRetry(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Codex") {
 		t.Fatalf("agents catalog missing after retry; texts=%v", tt.Texts())
+	}
+}
+
+func TestAgentRowInstallSourcesAndSpecs(t *testing.T) {
+	app := NewApp(nil)
+	defer app.Close()
+	npmRow := agentCatalogRow{
+		ID: "openclaw", Name: "OpenClaw", Platforms: []string{"linux", "win32", "darwin"},
+		InstallSource: "npm", InstallPackage: "openclaw", InstallNpmArgs: []string{"--allow-scripts=openclaw"},
+	}
+	if !agentRowInstallable(npmRow) || app.agentRowSpec(npmRow) != "openclaw@latest" {
+		t.Fatalf("npm row installable=%v spec=%q", agentRowInstallable(npmRow), app.agentRowSpec(npmRow))
+	}
+	scriptRow := agentCatalogRow{
+		ID: "antigravity", Name: "Antigravity", Platforms: []string{"linux", "win32", "darwin"},
+		InstallSource: "script",
+		InstallScripts: map[string]string{
+			"linux": "https://antigravity.google/cli/install.sh",
+			"win32": "https://antigravity.google/cli/install.ps1",
+		},
+	}
+	if !agentRowInstallable(scriptRow) || !strings.Contains(app.agentRowSpec(scriptRow), "antigravity.google/cli/install") {
+		t.Fatalf("script row installable=%v spec=%q", agentRowInstallable(scriptRow), app.agentRowSpec(scriptRow))
+	}
+	manualRow := agentCatalogRow{
+		ID: "manual", Name: "Manual", Platforms: []string{"linux", "win32", "darwin"},
+		InstallSource: "manual", InstallURL: "https://example.invalid/install",
+	}
+	if agentRowInstallable(manualRow) || app.agentRowSpec(manualRow) != "https://example.invalid/install" {
+		t.Fatalf("manual row installable=%v spec=%q", agentRowInstallable(manualRow), app.agentRowSpec(manualRow))
 	}
 }

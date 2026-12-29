@@ -33,16 +33,13 @@ func (c *Client) InitialView(ctx context.Context) (InitialView, error) {
 	return c.InitialViewForWindow(ctx, "")
 }
 
-// InitialViewForWindow resolves the client/window/workspace/tab for a specific
-// backend window. An empty windowID picks the client's first window (the
-// historical single-window behavior).
-func (c *Client) InitialViewForWindow(ctx context.Context, windowID string) (InitialView, error) {
+func (c *Client) resolveWindow(ctx context.Context, windowID string) (ClientData, string, error) {
 	var data ClientData
 	if err := c.Service(ctx, "client", "GetClientData", nil, &data); err != nil {
-		return InitialView{}, err
+		return data, "", err
 	}
 	if data.ID == "" || len(data.WindowIDs) == 0 || data.WindowIDs[0] == "" {
-		return InitialView{}, fmt.Errorf("wavesrv returned no workspace window")
+		return data, "", fmt.Errorf("wavesrv returned no workspace window")
 	}
 	selected := data.WindowIDs[0]
 	if windowID != "" {
@@ -54,9 +51,38 @@ func (c *Client) InitialViewForWindow(ctx context.Context, windowID string) (Ini
 			}
 		}
 		if !found {
-			return InitialView{}, fmt.Errorf("window %s is not attached to this client", windowID)
+			return data, "", fmt.Errorf("window %s is not attached to this client", windowID)
 		}
 		selected = windowID
+	}
+	return data, selected, nil
+}
+
+// WindowWorkspace resolves the workspace attached to one backend window without
+// requiring an active tab. The native shell uses it to create a tab when a
+// backend window survives with an empty workspace.
+func (c *Client) WindowWorkspace(ctx context.Context, windowID string) (string, error) {
+	_, selected, err := c.resolveWindow(ctx, windowID)
+	if err != nil {
+		return "", err
+	}
+	var win Window
+	if err := c.Service(ctx, "window", "GetWindow", nil, &win, selected); err != nil {
+		return "", err
+	}
+	if win.WorkspaceID == "" {
+		return "", fmt.Errorf("wavesrv returned a window without a workspace")
+	}
+	return win.WorkspaceID, nil
+}
+
+// InitialViewForWindow resolves the client/window/workspace/tab for a specific
+// backend window. An empty windowID picks the client's first window (the
+// historical single-window behavior).
+func (c *Client) InitialViewForWindow(ctx context.Context, windowID string) (InitialView, error) {
+	data, selected, err := c.resolveWindow(ctx, windowID)
+	if err != nil {
+		return InitialView{}, err
 	}
 	var win Window
 	if err := c.Service(ctx, "window", "GetWindow", nil, &win, selected); err != nil {

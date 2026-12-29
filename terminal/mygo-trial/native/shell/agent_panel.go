@@ -37,10 +37,12 @@ var agentPanelEventNames = []string{
 }
 
 type agentPanelAgent struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Tier        string `json:"tier,omitempty"`
-	Description string `json:"description,omitempty"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Tier        string   `json:"tier,omitempty"`
+	Description string   `json:"description,omitempty"`
+	ACPCommand  []string `json:"acpCommand,omitempty"`
+	ManagedCLI  bool     `json:"managedCli,omitempty"`
 }
 
 type agentPanelCommand struct {
@@ -276,7 +278,14 @@ func (a *App) ensureAgentCatalog() {
 				a.bumpAgentPanel()
 				return
 			}
-			a.agentCatalog = agents
+			acpAgents := make([]agentPanelAgent, 0, len(agents))
+			for _, agent := range agents {
+				if agent.ManagedCLI {
+					continue
+				}
+				acpAgents = append(acpAgents, agent)
+			}
+			a.agentCatalog = acpAgents
 			a.agentCatalogLoaded = true
 			a.agentCatalogErr = ""
 			a.reconcileAgentPanelSelection()

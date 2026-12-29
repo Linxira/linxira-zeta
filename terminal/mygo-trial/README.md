@@ -69,8 +69,18 @@ Close to tray and the window layout, and loads the Zeta Code model catalog
 through the `agent.ListModels` backend service. The live performance block uses
 the native `sysmon` package on Windows and Linux and never fabricates
 unavailable metrics. Settings also exposes the **Agents** page (catalog ACP
-components, per-panel agent selection) and a quick **version manager** for
-`zetacode`/`zetaide` activation. Host-only packages do not bundle
+agents plus managed CLIs, per-panel agent selection) and a quick **version
+manager** for `zetacode`/`zetaide` activation. The Agents page follows CC
+Switch's install catalog for package names and channels: npm entries may carry
+extra flags (`--allow-scripts`, `--ignore-scripts=false`, `--engine-strict`,
+optional dependencies) and a registry override; official installer entries use
+platform HTTPS scripts under a managed per-agent HOME/XDG directory and can
+fall back to npm (for example MiniMax Code). The built-in manager includes
+Codex, Claude, OpenCode, Antigravity (`agy` CLI), OMP, Pi, DeepSeek Harness,
+OpenClaw, Hermes, MiniMax Code, Kimi Code, GitHub Copilot CLI and Grok Build;
+entries without a verified ACP command are marked `managed-cli` and stay out of
+ACP panel pickers. Linux managed installs are user-local and require no root;
+global installs require explicit root in a terminal. Host-only packages do not bundle
 `zetacode`/`zetaide`; the host detects an installed matching CLI (or one fetched
 through the managed version manager) and sets `ZETACODE_PATH` for the backend,
 so model discovery prefers that CLI. In development, `-cli <path>` (or an
@@ -104,9 +114,13 @@ in the top strip and opens the left rail only for workspaces and conversations;
 **Sidebar** hides the top strip and moves terminal tabs into the left rail;
 **Studio** adds a wider rail and a labelled terminal stage, with its right agent
 dock deferred. One terminal tab has exactly one chrome, and closing the rail in
-Sidebar or Studio returns to Tiled. `floating` and `dock` are accepted reserved
-values that render as Tiled. The right Agents dock is retired; the right widget
-rail and Git dock remain (ADR-0205).
+Sidebar or Studio returns to Tiled. Closing the last tab or last block in the
+active workspace closes the native window (and quits when no windows remain);
+the next launch recreates a window if the backend has none, and plus/add-block
+actions resolve fresh backend workspace/tab state instead of surfacing stale
+`workspace`/`tab` errors. `floating` and `dock` are accepted reserved values
+that render as Tiled. The right Agents dock is retired; the right widget rail
+and Git dock remain (ADR-0205).
 
 Set `ZETA_MYGO_TEST_SHELL` to an absolute path to PowerShell 7 (`pwsh.exe`)
 on Windows or `sh` on Linux to also test a real PTY round trip through the

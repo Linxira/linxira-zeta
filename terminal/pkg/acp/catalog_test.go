@@ -15,7 +15,7 @@ import (
 
 func TestDefaultAgentCatalogContract(t *testing.T) {
 	entries := DefaultAgentCatalog()
-	for _, id := range []string{"codex", "claude", "opencode", "antigravity", "omp", "pi", "deepseek-harness", "gemini-cli"} {
+	for _, id := range []string{"codex", "claude", "opencode", "antigravity", "omp", "pi", "deepseek-harness"} {
 		entry, ok := FindAgentCatalogEntry(entries, id)
 		if !ok {
 			t.Fatalf("missing catalog agent %q", id)
@@ -24,11 +24,66 @@ func TestDefaultAgentCatalogContract(t *testing.T) {
 			t.Fatalf("agent %q must have an explicit non-npx ACP command, got %#v", id, entry.ACPCommand)
 		}
 	}
+	for _, id := range []string{"openclaw", "hermes", "minimax-code", "kimi-code", "github-copilot", "grok-build"} {
+		entry, ok := FindAgentCatalogEntry(entries, id)
+		if !ok {
+			t.Fatalf("missing managed CLI agent %q", id)
+		}
+		if !entry.ManagedCLI || len(entry.ACPCommand) != 0 {
+			t.Fatalf("agent %q must be a managed CLI without an unverified ACP command: %#v", id, entry)
+		}
+		if entry.EffectiveInstallSource() == "" {
+			t.Fatalf("agent %q has no install source", id)
+		}
+	}
+	for _, id := range []string{"gemini-cli", "workbuddy", "zcode", "codebuddy", "qoder", "qodercn"} {
+		if _, ok := FindAgentCatalogEntry(entries, id); ok {
+			t.Fatalf("excluded agent %q must not be in the default catalog", id)
+		}
+	}
 	if _, ok := FindAgentCatalogEntry(entries, "orca"); ok {
 		t.Fatal("ORCA is a host manager, not an agent")
 	}
 	if _, ok := FindAgentCatalogEntry(entries, "cc-switch"); ok {
 		t.Fatal("CC Switch is a host manager, not an agent")
+	}
+	openclaw, _ := FindAgentCatalogEntry(entries, "openclaw")
+	if _, _, err := ResolveAgentACPCommand(openclaw, ""); err == nil || !strings.Contains(err.Error(), "CLI only") {
+		t.Fatalf("managed-only CLI must not resolve as ACP agent: %v", err)
+	}
+	// Package names, npm flags, registry overrides, and official script URLs
+	// follow CC Switch's app catalog.
+	antigravity, _ := FindAgentCatalogEntry(entries, "antigravity")
+	if antigravity.Binary != "agy" || antigravity.InstallSource != AgentInstallSourceScript || antigravity.InstallScriptForPlatform("win32") == "" {
+		t.Fatalf("antigravity install metadata = %#v", antigravity)
+	}
+	openclaw, _ = FindAgentCatalogEntry(entries, "openclaw")
+	if openclaw.InstallPackage != "openclaw" || len(openclaw.InstallNpmArgs) == 0 {
+		t.Fatalf("openclaw install metadata = %#v", openclaw)
+	}
+	hermes, _ := FindAgentCatalogEntry(entries, "hermes")
+	if hermes.InstallSource != AgentInstallSourceScript || hermes.InstallPackage != "" || hermes.InstallScriptForPlatform("linux") == "" {
+		t.Fatalf("hermes install metadata = %#v", hermes)
+	}
+	minimax, _ := FindAgentCatalogEntry(entries, "minimax-code")
+	if minimax.InstallPackage != "@minimax-ai/code" || minimax.InstallRegistry != "https://registry.npmjs.org/" || !minimax.InstallFallbackNPM || len(minimax.InstallNpmArgs) == 0 {
+		t.Fatalf("minimax install metadata = %#v", minimax)
+	}
+	kimi, _ := FindAgentCatalogEntry(entries, "kimi-code")
+	if kimi.InstallPackage != "@moonshot-ai/kimi-code" {
+		t.Fatalf("kimi install package = %q", kimi.InstallPackage)
+	}
+	copilot, _ := FindAgentCatalogEntry(entries, "github-copilot")
+	if copilot.InstallPackage != "@github/copilot" {
+		t.Fatalf("copilot install package = %q", copilot.InstallPackage)
+	}
+	grok, _ := FindAgentCatalogEntry(entries, "grok-build")
+	if grok.InstallPackage != "@xai-official/grok" || len(grok.InstallNpmArgs) == 0 {
+		t.Fatalf("grok install metadata = %#v", grok)
+	}
+	deepseek, _ := FindAgentCatalogEntry(entries, "deepseek-harness")
+	if deepseek.InstallPackage != "@deepseek-ai/dsh" || len(deepseek.InstallNpmArgs) == 0 || deepseek.Binary != "dsh" {
+		t.Fatalf("deepseek-harness install metadata = %#v", deepseek)
 	}
 }
 

@@ -1022,6 +1022,9 @@ func resolvePanelAgent(agentID string) (acp.AgentCatalogEntry, error) {
 	if !ok {
 		return acp.AgentCatalogEntry{}, fmt.Errorf("unknown ACP agent %q", agentID)
 	}
+	if entry.ManagedCLI || len(entry.ACPCommand) == 0 {
+		return acp.AgentCatalogEntry{}, fmt.Errorf("agent %q is managed as a CLI only; ACP compatibility is not verified", agentID)
+	}
 	return entry, nil
 }
 

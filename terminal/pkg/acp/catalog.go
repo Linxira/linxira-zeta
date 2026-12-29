@@ -16,6 +16,13 @@ import (
 	"github.com/wavetermdev/waveterm/pkg/wavebase"
 )
 
+const (
+	AgentInstallSourceNPM     = "npm"
+	AgentInstallSourceScript  = "script"
+	AgentInstallSourceManual  = "manual"
+	AgentInstallSourceDesktop = "desktop"
+)
+
 // AgentEnvRef maps one private environment variable to an existing encrypted
 // secretstore entry. The agent process receives only the resolved private env;
 // ambient os.Environ is never forwarded.
@@ -26,29 +33,84 @@ type AgentEnvRef struct {
 }
 
 // AgentCatalogEntry is one row in agents.json. ACPCommand is the explicit
-// executable + args (never an implicit npx invocation).
+// executable + args (never an implicit npx invocation). ManagedCLI entries are
+// installable CLIs whose ACP compatibility is not verified; they are hidden
+// from ACP panel pickers but remain visible in the Agents settings manager.
 type AgentCatalogEntry struct {
-	ID                string        `json:"id"`
-	Name              string        `json:"name"`
-	Tier              string        `json:"tier,omitempty"`
-	Description       string        `json:"description,omitempty"`
-	ACPCommand        []string      `json:"acpCommand"`
-	AuthMethods       []string      `json:"authMethods,omitempty"`
-	DefaultAuthMethod string        `json:"defaultAuthMethod,omitempty"`
-	Models            []string      `json:"models,omitempty"`
-	Platforms         []string      `json:"platforms,omitempty"`
-	EnvRefs           []AgentEnvRef `json:"envRefs,omitempty"`
-	InstallPackage    string        `json:"installPackage,omitempty"`
-	InstallVersion    string        `json:"installVersion,omitempty"`
-	Binary            string        `json:"binary,omitempty"`
-	PathEnv           string        `json:"pathEnv,omitempty"`
-	// Installed is computed after loading: a managed npm component exists
-	// under ManagedAgentsRoot for this agent. It is never read from agents.json.
+	ID                 string            `json:"id"`
+	Name               string            `json:"name"`
+	Tier               string            `json:"tier,omitempty"`
+	Description        string            `json:"description,omitempty"`
+	ACPCommand         []string          `json:"acpCommand,omitempty"`
+	AuthMethods        []string          `json:"authMethods,omitempty"`
+	DefaultAuthMethod  string            `json:"defaultAuthMethod,omitempty"`
+	Models             []string          `json:"models,omitempty"`
+	Platforms          []string          `json:"platforms,omitempty"`
+	EnvRefs            []AgentEnvRef     `json:"envRefs,omitempty"`
+	ManagedCLI         bool              `json:"managedCli,omitempty"`
+	InstallSource      string            `json:"installSource,omitempty"`
+	InstallPackage     string            `json:"installPackage,omitempty"`
+	InstallVersion     string            `json:"installVersion,omitempty"`
+	InstallNpmArgs     []string          `json:"installNpmArgs,omitempty"`
+	InstallRegistry    string            `json:"installRegistry,omitempty"`
+	InstallScripts     map[string]string `json:"installScripts,omitempty"`
+	InstallFallbackNPM bool              `json:"installFallbackNpm,omitempty"`
+	InstallURL         string            `json:"installUrl,omitempty"`
+	Binary             string            `json:"binary,omitempty"`
+	PathEnv            string            `json:"pathEnv,omitempty"`
+	// Installed is computed after loading: a managed component exists under
+	// ManagedAgentsRoot for this agent. It is never read from agents.json.
 	Installed bool `json:"installed,omitempty"`
+}
+
+// EffectiveInstallSource resolves the install channel. Existing entries with
+// only InstallPackage keep the historical npm behavior.
+func (entry AgentCatalogEntry) EffectiveInstallSource() string {
+	source := strings.ToLower(strings.TrimSpace(entry.InstallSource))
+	if source != "" {
+		return source
+	}
+	if strings.TrimSpace(entry.InstallPackage) != "" {
+		return AgentInstallSourceNPM
+	}
+	if len(entry.InstallScripts) > 0 {
+		return AgentInstallSourceScript
+	}
+	if strings.TrimSpace(entry.InstallURL) != "" {
+		return AgentInstallSourceManual
+	}
+	return ""
+}
+
+// InstallScriptForPlatform selects an official installer URL for the current
+// platform. Both CC Switch naming styles (win32/windows, darwin/macos) work.
+func (entry AgentCatalogEntry) InstallScriptForPlatform(platform string) string {
+	if len(entry.InstallScripts) == 0 {
+		return ""
+	}
+	normalized := strings.ToLower(strings.TrimSpace(platform))
+	keys := []string{normalized}
+	switch normalized {
+	case "win32", "windows":
+		keys = append(keys, "win32", "windows")
+	case "darwin", "macos":
+		keys = append(keys, "darwin", "macos")
+	case "linux":
+		keys = append(keys, "linux")
+	}
+	keys = append(keys, "all")
+	for _, key := range keys {
+		if url := strings.TrimSpace(entry.InstallScripts[key]); url != "" {
+			return url
+		}
+	}
+	return ""
 }
 
 // DefaultAgentCatalog is the catalog used when no agents.json overrides it.
 // ORCA and CC Switch are host managers, not ACP agents, and never appear here.
+// Package names, npm flags, registry overrides and official installer URLs are
+// aligned with CC Switch's app catalog where the agent has no ACP package.
 func DefaultAgentCatalog() []AgentCatalogEntry {
 	all := []string{"linux", "win32", "darwin"}
 	return []AgentCatalogEntry{
@@ -74,6 +136,7 @@ func DefaultAgentCatalog() []AgentCatalogEntry {
 			Models:            []string{"openai/gpt-5.1-codex", "openai-codex/gpt-5.1-codex"},
 			Platforms:         all,
 			EnvRefs:           []AgentEnvRef{{EnvVar: "OPENAI_API_KEY", SecretName: "EXTERNAL_CODEX_API_KEY", Optional: true}},
+			InstallSource:     AgentInstallSourceNPM,
 			InstallPackage:    "@agentclientprotocol/codex-acp",
 			InstallVersion:    "2.18.0",
 			Binary:            "codex-acp",
@@ -90,47 +153,65 @@ func DefaultAgentCatalog() []AgentCatalogEntry {
 			Models:            []string{"anthropic/claude-sonnet-4-5"},
 			Platforms:         all,
 			EnvRefs:           []AgentEnvRef{{EnvVar: "ANTHROPIC_API_KEY", SecretName: "EXTERNAL_CLAUDE_API_KEY", Optional: true}},
+			InstallSource:     AgentInstallSourceNPM,
 			InstallPackage:    "@agentclientprotocol/claude-agent-acp",
 			InstallVersion:    "0.119.2",
 			Binary:            "claude-agent-acp",
 			PathEnv:           "ZETACODE_EXTERNAL_AGENT_CLAUDE_PATH",
 		},
 		{
-			ID:          "opencode",
-			Name:        "OpenCode",
-			Tier:        "first-class-acp",
-			Description: "OpenCode's built-in ACP server",
-			ACPCommand:  []string{"opencode", "acp"},
-			AuthMethods: []string{"opencode", "agent"},
-			Models:      []string{"opencode/kimi-k2", "openai/gpt-5", "anthropic/claude-sonnet-4-5"},
-			Platforms:   all,
-			Binary:      "opencode",
-			PathEnv:     "ZETACODE_EXTERNAL_AGENT_OPENCODE_PATH",
+			ID:             "opencode",
+			Name:           "OpenCode",
+			Tier:           "first-class-acp",
+			Description:    "OpenCode's built-in ACP server",
+			ACPCommand:     []string{"opencode", "acp"},
+			AuthMethods:    []string{"opencode", "agent"},
+			Models:         []string{"opencode/kimi-k2", "openai/gpt-5", "anthropic/claude-sonnet-4-5"},
+			Platforms:      all,
+			InstallSource:  AgentInstallSourceNPM,
+			InstallPackage: "opencode-ai",
+			InstallNpmArgs: []string{"--ignore-scripts=false", "--include=optional", "--allow-scripts=opencode-ai"},
+			Binary:         "opencode",
+			PathEnv:        "ZETACODE_EXTERNAL_AGENT_OPENCODE_PATH",
 		},
 		{
 			ID:                "antigravity",
 			Name:              "Antigravity",
 			Tier:              "first-class-acp",
-			Description:       "Google Antigravity CLI over ACP",
-			ACPCommand:        []string{"antigravity", "acp"},
+			Description:       "Google Antigravity CLI (agy) over ACP; installs the official CLI",
+			ACPCommand:        []string{"agy", "acp"},
 			AuthMethods:       []string{"google-login", "antigravity", "agent"},
 			DefaultAuthMethod: "google-login",
 			Models:            []string{"google/gemini-2.5-pro"},
 			Platforms:         all,
 			EnvRefs:           []AgentEnvRef{{EnvVar: "GEMINI_API_KEY", SecretName: "EXTERNAL_ANTIGRAVITY_API_KEY", Optional: true}},
-			Binary:            "antigravity",
-			PathEnv:           "ZETACODE_EXTERNAL_AGENT_ANTIGRAVITY_PATH",
+			InstallSource:     AgentInstallSourceScript,
+			InstallScripts: map[string]string{
+				"linux":  "https://antigravity.google/cli/install.sh",
+				"darwin": "https://antigravity.google/cli/install.sh",
+				"win32":  "https://antigravity.google/cli/install.ps1",
+			},
+			InstallURL: "https://antigravity.google/download#antigravity-cli",
+			Binary:     "agy",
+			PathEnv:    "ZETACODE_EXTERNAL_AGENT_ANTIGRAVITY_PATH",
 		},
 		{
-			ID:          "omp",
-			Name:        "OMP",
-			Tier:        "optional-first-class-acp",
-			Description: "Oh My Pi optional first-class ACP agent",
-			ACPCommand:  []string{"omp", "acp"},
-			AuthMethods: []string{"agent"},
-			Platforms:   all,
-			Binary:      "omp",
-			PathEnv:     "ZETACODE_EXTERNAL_AGENT_OMP_PATH",
+			ID:            "omp",
+			Name:          "OMP",
+			Tier:          "optional-first-class-acp",
+			Description:   "Oh My Pi optional first-class ACP agent (official installer)",
+			ACPCommand:    []string{"omp", "acp"},
+			AuthMethods:   []string{"agent"},
+			Platforms:     all,
+			InstallSource: AgentInstallSourceScript,
+			InstallScripts: map[string]string{
+				"linux":  "https://omp.sh/install",
+				"darwin": "https://omp.sh/install",
+				"win32":  "https://omp.sh/install.ps1",
+			},
+			InstallURL: "https://github.com/can1357/oh-my-pi/releases/latest",
+			Binary:     "omp",
+			PathEnv:    "ZETACODE_EXTERNAL_AGENT_OMP_PATH",
 		},
 		{
 			ID:             "pi",
@@ -140,36 +221,131 @@ func DefaultAgentCatalog() []AgentCatalogEntry {
 			ACPCommand:     []string{"pi-acp"},
 			AuthMethods:    []string{"agent"},
 			Platforms:      all,
+			InstallSource:  AgentInstallSourceNPM,
 			InstallPackage: "pi-acp",
 			InstallVersion: "0.0.36",
 			Binary:         "pi-acp",
 			PathEnv:        "ZETACODE_EXTERNAL_AGENT_PI_PATH",
 		},
 		{
-			ID:          "deepseek-harness",
-			Name:        "DeepSeek Harness",
-			Tier:        "adapter-limited",
-			Description: "DeepSeek Harness through its ACP adapter (limited surface)",
-			ACPCommand:  []string{"deepseek-harness", "acp"},
-			AuthMethods: []string{"agent"},
-			Platforms:   all,
-			EnvRefs:     []AgentEnvRef{{EnvVar: "DEEPSEEK_API_KEY", SecretName: "EXTERNAL_DEEPSEEK_API_KEY", Optional: true}},
-			Binary:      "deepseek-harness",
-			PathEnv:     "ZETACODE_EXTERNAL_AGENT_DEEPSEEK_HARNESS_PATH",
+			ID:             "deepseek-harness",
+			Name:           "DeepSeek Harness",
+			Tier:           "adapter-limited",
+			Description:    "DeepSeek Harness CLI (dsh) through its ACP adapter (limited surface)",
+			ACPCommand:     []string{"dsh", "acp"},
+			AuthMethods:    []string{"agent"},
+			Platforms:      all,
+			EnvRefs:        []AgentEnvRef{{EnvVar: "DEEPSEEK_API_KEY", SecretName: "EXTERNAL_DEEPSEEK_API_KEY", Optional: true}},
+			InstallSource:  AgentInstallSourceNPM,
+			InstallPackage: "@deepseek-ai/dsh",
+			InstallNpmArgs: []string{"--engine-strict", "--allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs"},
+			Binary:         "dsh",
+			PathEnv:        "ZETACODE_EXTERNAL_AGENT_DEEPSEEK_HARNESS_PATH",
 		},
 		{
-			ID:             "gemini-cli",
-			Name:           "Gemini CLI",
-			Tier:           "adapter-limited",
-			Description:    "Gemini CLI experimental ACP mode (limited surface)",
-			ACPCommand:     []string{"gemini", "--experimental-acp"},
-			AuthMethods:    []string{"oauth-personal", "gemini-api-key", "agent"},
+			ID:             "openclaw",
+			Name:           "OpenClaw",
+			Tier:           "managed-cli",
+			Description:    "OpenClaw CLI via npm/official installer (ACP compatibility not verified)",
 			Platforms:      all,
-			EnvRefs:        []AgentEnvRef{{EnvVar: "GEMINI_API_KEY", SecretName: "EXTERNAL_GEMINI_API_KEY", Optional: true}},
-			InstallPackage: "@google/gemini-cli",
-			InstallVersion: "0.74.1",
-			Binary:         "gemini",
-			PathEnv:        "ZETACODE_EXTERNAL_AGENT_GEMINI_CLI_PATH",
+			ManagedCLI:     true,
+			InstallSource:  AgentInstallSourceNPM,
+			InstallPackage: "openclaw",
+			InstallNpmArgs: []string{"--allow-scripts=openclaw"},
+			InstallScripts: map[string]string{
+				"linux":  "https://openclaw.ai/install.sh",
+				"darwin": "https://openclaw.ai/install.sh",
+				"win32":  "https://openclaw.ai/install.ps1",
+			},
+			InstallURL: "https://docs.openclaw.ai/install",
+			Binary:     "openclaw",
+		},
+		{
+			ID:            "hermes",
+			Name:          "Hermes",
+			Tier:          "managed-cli",
+			Description:   "Hermes agent via the official installer (ACP compatibility not verified)",
+			Platforms:     all,
+			ManagedCLI:    true,
+			InstallSource: AgentInstallSourceScript,
+			InstallScripts: map[string]string{
+				"linux":  "https://hermes-agent.nousresearch.com/install.sh",
+				"darwin": "https://hermes-agent.nousresearch.com/install.sh",
+				"win32":  "https://hermes-agent.nousresearch.com/install.ps1",
+			},
+			InstallURL: "https://hermes-agent.nousresearch.com/desktop",
+			Binary:     "hermes",
+		},
+		{
+			ID:            "minimax-code",
+			Name:          "MiniMax Code",
+			Tier:          "managed-cli",
+			Description:   "MiniMax Code (mcode) via official installer, falling back to npm (ACP compatibility not verified)",
+			Platforms:     all,
+			ManagedCLI:    true,
+			InstallSource: AgentInstallSourceScript,
+			InstallScripts: map[string]string{
+				"linux":  "https://filecdn.minimax.chat/public/install.sh",
+				"darwin": "https://filecdn.minimax.chat/public/install.sh",
+				"win32":  "https://filecdn.minimax.chat/public/install.ps1",
+			},
+			InstallPackage:     "@minimax-ai/code",
+			InstallNpmArgs:     []string{"--ignore-scripts=false", "--include=optional", "--allow-scripts=@minimax-ai/code,better-sqlite3"},
+			InstallRegistry:    "https://registry.npmjs.org/",
+			InstallFallbackNPM: true,
+			InstallURL:         "https://code.minimax.io/about",
+			Binary:             "mcode",
+		},
+		{
+			ID:             "kimi-code",
+			Name:           "Kimi Code",
+			Tier:           "managed-cli",
+			Description:    "Kimi Code via npm or the official installer (ACP compatibility not verified)",
+			Platforms:      all,
+			ManagedCLI:     true,
+			InstallSource:  AgentInstallSourceNPM,
+			InstallPackage: "@moonshot-ai/kimi-code",
+			InstallScripts: map[string]string{
+				"linux":  "https://code.kimi.com/kimi-code/install.sh",
+				"darwin": "https://code.kimi.com/kimi-code/install.sh",
+				"win32":  "https://code.kimi.com/kimi-code/install.ps1",
+			},
+			InstallURL: "https://www.kimi.com/products/download",
+			Binary:     "kimi",
+		},
+		{
+			ID:             "github-copilot",
+			Name:           "GitHub Copilot CLI",
+			Tier:           "managed-cli",
+			Description:    "GitHub Copilot CLI via npm or official installer (ACP compatibility not verified)",
+			Platforms:      all,
+			ManagedCLI:     true,
+			InstallSource:  AgentInstallSourceNPM,
+			InstallPackage: "@github/copilot",
+			InstallScripts: map[string]string{
+				"linux":  "https://gh.io/copilot-install",
+				"darwin": "https://gh.io/copilot-install",
+			},
+			InstallURL: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
+			Binary:     "copilot",
+		},
+		{
+			ID:             "grok-build",
+			Name:           "Grok Build",
+			Tier:           "managed-cli",
+			Description:    "Grok Build via npm or official installer (ACP compatibility not verified)",
+			Platforms:      all,
+			ManagedCLI:     true,
+			InstallSource:  AgentInstallSourceNPM,
+			InstallPackage: "@xai-official/grok",
+			InstallNpmArgs: []string{"--ignore-scripts=false", "--include=optional", "--allow-scripts=@xai-official/grok"},
+			InstallScripts: map[string]string{
+				"linux":  "https://x.ai/cli/install.sh",
+				"darwin": "https://x.ai/cli/install.sh",
+				"win32":  "https://x.ai/cli/install.ps1",
+			},
+			InstallURL: "https://x.ai/build",
+			Binary:     "grok",
 		},
 	}
 }
@@ -212,11 +388,27 @@ func validateCatalogEntry(entry AgentCatalogEntry) error {
 	if strings.TrimSpace(entry.ID) == "" {
 		return fmt.Errorf("agents.json: entry id is required")
 	}
-	if len(entry.ACPCommand) == 0 || strings.TrimSpace(entry.ACPCommand[0]) == "" {
+	if !entry.ManagedCLI && (len(entry.ACPCommand) == 0 || strings.TrimSpace(entry.ACPCommand[0]) == "") {
 		return fmt.Errorf("agents.json: agent %q requires a non-empty acpCommand", entry.ID)
 	}
-	if isImplicitRunner(entry.ACPCommand[0]) {
+	if len(entry.ACPCommand) > 0 && isImplicitRunner(entry.ACPCommand[0]) {
 		return fmt.Errorf("agents.json: agent %q may not use implicit package runner %q", entry.ID, entry.ACPCommand[0])
+	}
+	switch entry.EffectiveInstallSource() {
+	case "", AgentInstallSourceNPM, AgentInstallSourceScript, AgentInstallSourceManual, AgentInstallSourceDesktop:
+	default:
+		return fmt.Errorf("agents.json: agent %q has unknown installSource %q", entry.ID, entry.InstallSource)
+	}
+	if entry.EffectiveInstallSource() == AgentInstallSourceScript {
+		if len(entry.InstallScripts) == 0 && strings.TrimSpace(entry.InstallURL) == "" {
+			return fmt.Errorf("agents.json: agent %q uses a script installer but has no installScripts or installUrl", entry.ID)
+		}
+		for platform, url := range entry.InstallScripts {
+			trimmed := strings.TrimSpace(url)
+			if !strings.HasPrefix(trimmed, "https://") {
+				return fmt.Errorf("agents.json: agent %q installScripts[%s] must be an https URL", entry.ID, platform)
+			}
+		}
 	}
 	return nil
 }
@@ -293,6 +485,27 @@ func LoadAgentCatalog(path ...string) ([]AgentCatalogEntry, error) {
 					if entry.InstallVersion != "" {
 						merged.InstallVersion = entry.InstallVersion
 					}
+					if entry.InstallSource != "" {
+						merged.InstallSource = entry.InstallSource
+					}
+					if len(entry.InstallNpmArgs) > 0 {
+						merged.InstallNpmArgs = entry.InstallNpmArgs
+					}
+					if entry.InstallRegistry != "" {
+						merged.InstallRegistry = entry.InstallRegistry
+					}
+					if len(entry.InstallScripts) > 0 {
+						merged.InstallScripts = entry.InstallScripts
+					}
+					if entry.InstallFallbackNPM {
+						merged.InstallFallbackNPM = true
+					}
+					if entry.InstallURL != "" {
+						merged.InstallURL = entry.InstallURL
+					}
+					if entry.ManagedCLI {
+						merged.ManagedCLI = true
+					}
 					if entry.Binary != "" {
 						merged.Binary = entry.Binary
 					}
@@ -318,7 +531,9 @@ func LoadAgentCatalog(path ...string) ([]AgentCatalogEntry, error) {
 }
 
 func managedAgentComponentInstalled(entry AgentCatalogEntry) bool {
-	if strings.TrimSpace(entry.InstallPackage) == "" {
+	switch entry.EffectiveInstallSource() {
+	case AgentInstallSourceNPM, AgentInstallSourceScript:
+	default:
 		return false
 	}
 	dir := ManagedAgentDir(entry.ID)
@@ -346,6 +561,9 @@ func FindAgentCatalogEntry(catalog []AgentCatalogEntry, id string) (AgentCatalog
 func ResolveAgentACPCommand(entry AgentCatalogEntry, managedDir string) (string, []string, error) {
 	if err := validateCatalogEntry(entry); err != nil {
 		return "", nil, err
+	}
+	if entry.ManagedCLI || len(entry.ACPCommand) == 0 {
+		return "", nil, fmt.Errorf("agent %q is managed as a CLI only; ACP compatibility is not verified", entry.ID)
 	}
 	if !agentSupportsCurrentPlatform(entry) {
 		return "", nil, fmt.Errorf("agent %q is not supported on %s", entry.ID, currentPlatform())
@@ -395,11 +613,8 @@ func ResolveAgentACPCommand(entry AgentCatalogEntry, managedDir string) (string,
 		}
 	}
 	if managedDir != "" && entry.Binary != "" {
-		for _, name := range executableNames(entry.Binary) {
-			candidate := filepath.Join(managedDir, entry.ID, name)
-			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-				return candidate, append([]string(nil), entry.ACPCommand[1:]...), nil
-			}
+		if candidate := FindManagedAgentBinary(filepath.Join(managedDir, entry.ID), entry); candidate != "" {
+			return candidate, append([]string(nil), entry.ACPCommand[1:]...), nil
 		}
 	}
 	binary := entry.ACPCommand[0]

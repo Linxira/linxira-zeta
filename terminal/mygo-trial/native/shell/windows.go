@@ -4,6 +4,8 @@ package shell
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -15,10 +17,49 @@ type paneTabDragID struct {
 	ChildID string
 }
 
+// errBackendWindowClosed is returned by actions whose backend window has
+// already been closed (for example, closing the last tab or last block). The
+// caller must destroy the native window instead of requesting a refresh, which
+// would otherwise surface "wavesrv returned no workspace window".
+var errBackendWindowClosed = errors.New("backend window closed")
+
+func isBackendWindowGoneError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "wavesrv returned no workspace window") ||
+		strings.Contains(msg, "is not attached to this client") ||
+		strings.Contains(msg, "window without a workspace") ||
+		strings.Contains(msg, "wavesrv returned no active tab") ||
+		strings.Contains(msg, "no workspace window") ||
+		(strings.Contains(msg, "workspace") && strings.Contains(msg, "not found")) ||
+		(strings.Contains(msg, "window") && strings.Contains(msg, "not found"))
+}
+
+func isStaleBackendObjectError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "tab not found") ||
+		strings.Contains(msg, "no tab found for block") ||
+		strings.Contains(msg, "not found in workspace") ||
+		strings.Contains(msg, "block not found") ||
+		strings.Contains(msg, "error getting block")
+}
+
 func (a *App) closeWindowAfterBackendClosed() {
 	if a == nil {
 		return
 	}
+	a.mu.Lock()
+	if a.windowClosed {
+		a.mu.Unlock()
+		return
+	}
+	a.windowClosed = true
+	a.mu.Unlock()
 	if a.Hooks.DestroyWindow != nil {
 		a.Hooks.DestroyWindow()
 		return
@@ -26,6 +67,23 @@ func (a *App) closeWindowAfterBackendClosed() {
 	if a.Win != nil {
 		a.Win.Destroy()
 	}
+}
+
+// backendWindowClosed marks this shell window as gone and schedules the native
+// window destroy. It is safe to call from worker goroutines and from multiple
+// paths racing to close the same backend window.
+func (a *App) backendWindowClosed() error {
+	if a == nil {
+		return errBackendWindowClosed
+	}
+	a.mu.Lock()
+	already := a.windowClosed
+	a.mu.Unlock()
+	if already {
+		return errBackendWindowClosed
+	}
+	a.post(a.closeWindowAfterBackendClosed)
+	return errBackendWindowClosed
 }
 
 func (a *App) pointOutsideWindow(at ui.Point) bool {

@@ -23,20 +23,27 @@ const (
 )
 
 type agentCatalogRow struct {
-	ID                string   `json:"id"`
-	Name              string   `json:"name"`
-	Tier              string   `json:"tier,omitempty"`
-	Description       string   `json:"description,omitempty"`
-	ACPCommand        []string `json:"acpCommand,omitempty"`
-	AuthMethods       []string `json:"authMethods,omitempty"`
-	DefaultAuthMethod string   `json:"defaultAuthMethod,omitempty"`
-	Models            []string `json:"models,omitempty"`
-	Platforms         []string `json:"platforms,omitempty"`
-	InstallPackage    string   `json:"installPackage,omitempty"`
-	InstallVersion    string   `json:"installVersion,omitempty"`
-	Binary            string   `json:"binary,omitempty"`
-	PathEnv           string   `json:"pathEnv,omitempty"`
-	Installed         bool     `json:"installed,omitempty"`
+	ID                 string            `json:"id"`
+	Name               string            `json:"name"`
+	Tier               string            `json:"tier,omitempty"`
+	Description        string            `json:"description,omitempty"`
+	ACPCommand         []string          `json:"acpCommand,omitempty"`
+	AuthMethods        []string          `json:"authMethods,omitempty"`
+	DefaultAuthMethod  string            `json:"defaultAuthMethod,omitempty"`
+	Models             []string          `json:"models,omitempty"`
+	Platforms          []string          `json:"platforms,omitempty"`
+	ManagedCLI         bool              `json:"managedCli,omitempty"`
+	InstallSource      string            `json:"installSource,omitempty"`
+	InstallPackage     string            `json:"installPackage,omitempty"`
+	InstallVersion     string            `json:"installVersion,omitempty"`
+	InstallNpmArgs     []string          `json:"installNpmArgs,omitempty"`
+	InstallRegistry    string            `json:"installRegistry,omitempty"`
+	InstallScripts     map[string]string `json:"installScripts,omitempty"`
+	InstallFallbackNPM bool              `json:"installFallbackNpm,omitempty"`
+	InstallURL         string            `json:"installUrl,omitempty"`
+	Binary             string            `json:"binary,omitempty"`
+	PathEnv            string            `json:"pathEnv,omitempty"`
+	Installed          bool              `json:"installed,omitempty"`
 }
 
 type agentInstallResult struct {
@@ -134,14 +141,21 @@ func (a *App) loadAgentsCatalogAsync(st *settingsState, client *wavesrv.Client) 
 	})
 }
 
+func agentRowPlatformKey() string {
+	if runtime.GOOS == "windows" {
+		return "win32"
+	}
+	if runtime.GOOS == "darwin" {
+		return "darwin"
+	}
+	return "linux"
+}
+
 func agentRowPlatformAvailable(row agentCatalogRow) bool {
 	if len(row.Platforms) == 0 {
 		return true
 	}
-	platform := runtime.GOOS
-	if runtime.GOOS == "windows" {
-		platform = "win32"
-	}
+	platform := agentRowPlatformKey()
 	for _, candidate := range row.Platforms {
 		if strings.EqualFold(candidate, platform) || strings.EqualFold(candidate, runtime.GOOS) {
 			return true
@@ -150,7 +164,77 @@ func agentRowPlatformAvailable(row agentCatalogRow) bool {
 	return false
 }
 
+func agentRowInstallSource(row agentCatalogRow) string {
+	source := strings.ToLower(strings.TrimSpace(row.InstallSource))
+	if source != "" {
+		return source
+	}
+	if strings.TrimSpace(row.InstallPackage) != "" {
+		return "npm"
+	}
+	if len(row.InstallScripts) > 0 {
+		return "script"
+	}
+	if strings.TrimSpace(row.InstallURL) != "" {
+		return "manual"
+	}
+	return ""
+}
+
+func agentRowScriptURL(row agentCatalogRow) string {
+	if len(row.InstallScripts) == 0 {
+		return ""
+	}
+	platform := agentRowPlatformKey()
+	keys := []string{platform}
+	if platform == "win32" {
+		keys = append(keys, "windows")
+	}
+	if platform == "darwin" {
+		keys = append(keys, "macos")
+	}
+	keys = append(keys, "all")
+	for _, key := range keys {
+		if url := strings.TrimSpace(row.InstallScripts[key]); url != "" {
+			return url
+		}
+	}
+	return ""
+}
+
+func agentRowInstallable(row agentCatalogRow) bool {
+	if !agentRowPlatformAvailable(row) {
+		return false
+	}
+	switch agentRowInstallSource(row) {
+	case "npm":
+		return strings.TrimSpace(row.InstallPackage) != ""
+	case "script":
+		return agentRowScriptURL(row) != ""
+	default:
+		return false
+	}
+}
+
 func (a *App) agentRowSpec(row agentCatalogRow) string {
+	switch agentRowInstallSource(row) {
+	case "npm":
+		pkg := strings.TrimSpace(row.InstallPackage)
+		if pkg == "" {
+			return ""
+		}
+		if version := strings.TrimSpace(row.InstallVersion); version != "" {
+			return pkg + "@" + version
+		}
+		return pkg + "@latest"
+	case "script":
+		if url := agentRowScriptURL(row); url != "" {
+			return url
+		}
+		return strings.TrimSpace(row.InstallURL)
+	case "manual", "desktop":
+		return strings.TrimSpace(row.InstallURL)
+	}
 	if strings.TrimSpace(row.InstallPackage) == "" {
 		return ""
 	}
@@ -165,7 +249,13 @@ func (a *App) requestAgentAction(st *settingsState, row agentCatalogRow, action 
 		return
 	}
 	ag := st.agents
-	if ag.busy != "" || !agentRowPlatformAvailable(row) || strings.TrimSpace(row.InstallPackage) == "" {
+	if ag.busy != "" || !agentRowPlatformAvailable(row) {
+		return
+	}
+	if action == agentActionInstall && !agentRowInstallable(row) {
+		return
+	}
+	if action == agentActionUninstall && !row.Installed && !agentRowInstallable(row) {
 		return
 	}
 	ag.actionErr = ""
@@ -359,10 +449,10 @@ func (a *App) renderAgentRow(st *settingsState, row agentCatalogRow) {
 	case row.Installed:
 		statusText = a.t(i18n.SettingsAgentsInstalled)
 		statusColor = s.Palette.Success
-	case strings.TrimSpace(row.InstallPackage) == "" && strings.EqualFold(row.Tier, "bundled"):
+	case strings.EqualFold(row.Tier, "bundled"):
 		statusText = a.t(i18n.SettingsAgentsBuiltIn)
 		statusColor = s.Palette.Success
-	case strings.TrimSpace(row.InstallPackage) == "":
+	case !agentRowInstallable(row):
 		statusText = a.t(i18n.SettingsAgentsAvailable)
 	default:
 		statusText = a.t(i18n.SettingsAgentsNotInstalled)
@@ -407,8 +497,8 @@ func (a *App) renderAgentRow(st *settingsState, row agentCatalogRow) {
 		ui.Text(a.tf(i18n.SettingsAgentsPlatformsFormat, platforms)).Style(
 			s.FontSize(theme.FontXS), muted, s.Wrap(true),
 		)
-		if strings.TrimSpace(row.InstallPackage) == "" {
-			if !strings.EqualFold(row.Tier, "bundled") {
+		if !agentRowInstallable(row) {
+			if !strings.EqualFold(row.Tier, "bundled") && !row.Installed {
 				ui.Text(a.t(i18n.SettingsAgentsNoPackage)).Style(
 					s.FontSize(theme.FontXS), muted, s.Wrap(true),
 				)

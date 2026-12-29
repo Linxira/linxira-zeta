@@ -215,17 +215,76 @@ func (a *App) splitFocusedBlock(targetAction string) {
 	a.createBlockWithTarget(targetBlockID, targetAction, a.newDefaultBlockMeta(snap, a.focusedNode.Peek()))
 }
 
+func (a *App) snapshotDeleteClosesWindow(snap *wavesrv.Snapshot, blockID string) bool {
+	if a == nil || (a.Hooks.DestroyWindow == nil && a.Win == nil) {
+		return false
+	}
+	if snap == nil || snap.Workspace == nil || snap.Tab == nil || blockID == "" {
+		return false
+	}
+	if len(snap.Workspace.TabIDs) != 1 || snap.Workspace.TabIDs[0] != snap.TabID {
+		return false
+	}
+	return len(snap.Tab.BlockIDs) == 1 && snap.Tab.BlockIDs[0] == blockID
+}
+
 func (a *App) createBlockWithTarget(targetBlockID, targetAction string, meta map[string]any) {
 	snap := a.currentSnapshot()
 	if snap == nil || snap.TabID == "" {
 		return
 	}
+	windowID := a.backendWindowID()
 	a.runAsync(func(ctx context.Context) error {
 		rpc := a.rpcClient()
 		if rpc == nil {
 			return errors.New("wavesrv connection is not ready")
 		}
 		_, err := rpc.CreateBlock(ctx, snap.TabID, map[string]any{"meta": meta}, targetBlockID, targetAction)
+		if err == nil {
+			return nil
+		}
+		if isBackendWindowGoneError(err) {
+			return a.backendWindowClosed()
+		}
+		if !isStaleBackendObjectError(err) {
+			return err
+		}
+		view, viewErr := a.Client.InitialViewForWindow(ctx, windowID)
+		if viewErr != nil {
+			if strings.Contains(strings.ToLower(viewErr.Error()), "no active tab") {
+				workspaceID, wsErr := a.Client.WindowWorkspace(ctx, windowID)
+				if wsErr != nil {
+					if isBackendWindowGoneError(wsErr) {
+						return a.backendWindowClosed()
+					}
+					return wsErr
+				}
+				tabID, tabErr := a.Client.CreateTab(ctx, workspaceID, "", true)
+				if tabErr != nil {
+					if isBackendWindowGoneError(tabErr) {
+						return a.backendWindowClosed()
+					}
+					return tabErr
+				}
+				view = wavesrv.InitialView{WindowID: windowID, WorkspaceID: workspaceID, TabID: tabID, Activate: true}
+			} else if isBackendWindowGoneError(viewErr) {
+				return a.backendWindowClosed()
+			} else {
+				return viewErr
+			}
+		}
+		if view.TabID == snap.TabID {
+			return nil
+		}
+		_, err = rpc.CreateBlock(ctx, view.TabID, map[string]any{"meta": meta}, "", "")
+		if err != nil {
+			if isBackendWindowGoneError(err) {
+				return a.backendWindowClosed()
+			}
+			if isStaleBackendObjectError(err) {
+				return nil
+			}
+		}
 		return err
 	})
 }
@@ -235,6 +294,7 @@ func (a *App) deleteBlockByID(blockID string) {
 		return
 	}
 	snap := a.currentSnapshot()
+	closesWindow := a.snapshotDeleteClosesWindow(snap, blockID)
 	flushIDs := []string{blockID}
 	if snap != nil {
 		if block := snap.Blocks[blockID]; block != nil {
@@ -249,7 +309,20 @@ func (a *App) deleteBlockByID(blockID string) {
 		for _, id := range flushIDs {
 			a.flushNotesBlock(id)
 		}
-		return rpc.DeleteBlock(ctx, blockID)
+		err := rpc.DeleteBlock(ctx, blockID)
+		if err != nil {
+			if isBackendWindowGoneError(err) {
+				return a.backendWindowClosed()
+			}
+			if isStaleBackendObjectError(err) {
+				return nil
+			}
+			return err
+		}
+		if closesWindow {
+			return a.backendWindowClosed()
+		}
+		return nil
 	})
 }
 
@@ -354,10 +427,25 @@ func (a *App) closePaneChild(paneID, childID string) {
 		a.flushNotesBlock(childID)
 		if active == childID && next != "" {
 			if err := rpc.SetMeta(ctx, "block:"+paneID, map[string]any{"pane:active": next}); err != nil {
+				if isBackendWindowGoneError(err) {
+					return a.backendWindowClosed()
+				}
+				if isStaleBackendObjectError(err) {
+					return nil
+				}
 				return err
 			}
 		}
-		return rpc.DeleteSubBlock(ctx, childID)
+		err := rpc.DeleteSubBlock(ctx, childID)
+		if err != nil {
+			if isBackendWindowGoneError(err) {
+				return a.backendWindowClosed()
+			}
+			if isStaleBackendObjectError(err) {
+				return nil
+			}
+		}
+		return err
 	})
 }
 

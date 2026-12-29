@@ -184,18 +184,19 @@ type App struct {
 	chordCancel func()
 	jobStatusMu sync.Mutex
 
-	mu         sync.Mutex
-	ctx        *ui.Context
-	statusKey  i18n.Key
-	initial    *wavesrv.InitialView
-	rpc        *wavesrv.RPC
-	refreshing bool
-	dirty      bool
-	started    bool
-	closed     bool
-	readyOnce  sync.Once
-	readyCh    chan struct{}
-	cancel     context.CancelFunc
+	mu           sync.Mutex
+	ctx          *ui.Context
+	statusKey    i18n.Key
+	initial      *wavesrv.InitialView
+	rpc          *wavesrv.RPC
+	refreshing   bool
+	dirty        bool
+	started      bool
+	closed       bool
+	windowClosed bool
+	readyOnce    sync.Once
+	readyCh      chan struct{}
+	cancel       context.CancelFunc
 
 	// Main-thread owned block state, created lazily during view building.
 	termBlocks           map[string]*term.Block
@@ -647,7 +648,7 @@ func (a *App) loop(ctx context.Context) {
 // requestRefresh schedules a background snapshot load, coalescing bursts.
 func (a *App) requestRefresh() {
 	a.mu.Lock()
-	if a.closed {
+	if a.closed || a.windowClosed {
 		a.mu.Unlock()
 		return
 	}
@@ -664,7 +665,7 @@ func (a *App) requestRefresh() {
 func (a *App) refreshLoop() {
 	for {
 		a.mu.Lock()
-		if a.closed {
+		if a.closed || a.windowClosed {
 			a.refreshing = false
 			a.mu.Unlock()
 			return
@@ -673,6 +674,13 @@ func (a *App) refreshLoop() {
 		a.mu.Unlock()
 
 		snap, tabs, workspaces, err := a.load()
+		if err != nil && isBackendWindowGoneError(err) {
+			_ = a.backendWindowClosed()
+			a.mu.Lock()
+			a.refreshing = false
+			a.mu.Unlock()
+			return
+		}
 		a.post(func() {
 			if err != nil {
 				a.setError(err)
@@ -690,7 +698,7 @@ func (a *App) refreshLoop() {
 		})
 
 		a.mu.Lock()
-		if !a.dirty || a.closed {
+		if !a.dirty || a.closed || a.windowClosed {
 			a.refreshing = false
 			a.mu.Unlock()
 			return
@@ -778,6 +786,9 @@ func (a *App) runAsyncTimeout(timeout time.Duration, fn func(ctx context.Context
 		defer cancel()
 		err := fn(ctx)
 		if err != nil {
+			if errors.Is(err, errBackendWindowClosed) {
+				return
+			}
 			a.post(func() { a.Error.Set(err.Error()) })
 			return
 		}
@@ -803,8 +814,34 @@ func (a *App) switchWorkspace(id string) {
 	}
 	a.runAsync(func(ctx context.Context) error {
 		_, err := a.Client.SwitchWorkspace(ctx, snap.WindowID, id)
+		if err != nil {
+			if isBackendWindowGoneError(err) {
+				return a.backendWindowClosed()
+			}
+			if isStaleBackendObjectError(err) {
+				return nil
+			}
+		}
 		return err
 	})
+}
+
+func (a *App) retryWithFreshWorkspace(ctx context.Context, windowID, workspaceID string, call func(string) error) error {
+	err := call(workspaceID)
+	if err == nil || !isBackendWindowGoneError(err) {
+		return err
+	}
+	fresh, freshErr := a.Client.WindowWorkspace(ctx, windowID)
+	if freshErr != nil {
+		if isBackendWindowGoneError(freshErr) {
+			return a.backendWindowClosed()
+		}
+		return freshErr
+	}
+	if fresh == "" || fresh == workspaceID {
+		return a.backendWindowClosed()
+	}
+	return call(fresh)
 }
 
 func (a *App) createTab() {
@@ -812,8 +849,21 @@ func (a *App) createTab() {
 	if snap == nil {
 		return
 	}
+	windowID := a.backendWindowID()
+	workspaceID := snap.WorkspaceID
 	a.runAsync(func(ctx context.Context) error {
-		_, err := a.Client.CreateTab(ctx, snap.WorkspaceID, "", true)
+		err := a.retryWithFreshWorkspace(ctx, windowID, workspaceID, func(ws string) error {
+			_, err := a.Client.CreateTab(ctx, ws, "", true)
+			return err
+		})
+		if err != nil {
+			if isBackendWindowGoneError(err) {
+				return a.backendWindowClosed()
+			}
+			if isStaleBackendObjectError(err) {
+				return nil
+			}
+		}
 		return err
 	})
 }
@@ -823,8 +873,21 @@ func (a *App) setActiveTab(id string) {
 	if snap == nil || id == "" || id == snap.TabID {
 		return
 	}
+	windowID := a.backendWindowID()
+	workspaceID := snap.WorkspaceID
 	a.runAsync(func(ctx context.Context) error {
-		return a.Client.SetActiveTab(ctx, snap.WorkspaceID, id)
+		err := a.retryWithFreshWorkspace(ctx, windowID, workspaceID, func(ws string) error {
+			return a.Client.SetActiveTab(ctx, ws, id)
+		})
+		if err != nil {
+			if isBackendWindowGoneError(err) {
+				return a.backendWindowClosed()
+			}
+			if isStaleBackendObjectError(err) {
+				return nil
+			}
+		}
+		return err
 	})
 }
 
@@ -834,18 +897,29 @@ func (a *App) closeTab(id string) {
 		return
 	}
 	closingCurrent := snap.TabID == id
+	windowID := a.backendWindowID()
+	workspaceID := snap.WorkspaceID
 	a.runAsync(func(ctx context.Context) error {
 		if closingCurrent {
 			a.flushNotesInSnapshot(snap)
 		}
-		out, err := a.Client.CloseTab(ctx, snap.WorkspaceID, id, true)
+		var out *wavesrv.CloseTabRtn
+		err := a.retryWithFreshWorkspace(ctx, windowID, workspaceID, func(ws string) error {
+			var err error
+			out, err = a.Client.CloseTab(ctx, ws, id, true)
+			return err
+		})
 		if err != nil {
+			if isBackendWindowGoneError(err) {
+				return a.backendWindowClosed()
+			}
+			if isStaleBackendObjectError(err) {
+				return nil
+			}
 			return err
 		}
 		if out != nil && out.CloseWindow {
-			a.post(func() {
-				a.closeWindowAfterBackendClosed()
-			})
+			return a.backendWindowClosed()
 		}
 		return nil
 	})
@@ -871,16 +945,41 @@ func (a *App) closeOtherTabs(keepID string) {
 	if !found || len(others) == 0 {
 		return
 	}
-	a.Tabs.Set([]TabEntry{keep})
+	windowID := a.backendWindowID()
+	workspaceID := snap.WorkspaceID
 	closingCurrent := snap.TabID != keepID
+	a.Tabs.Set([]TabEntry{keep})
 	a.runAsync(func(ctx context.Context) error {
 		if closingCurrent {
 			a.flushNotesInSnapshot(snap)
 		}
-		for _, id := range others {
-			if _, err := a.Client.CloseTab(ctx, snap.WorkspaceID, id, true); err != nil {
-				return err
+		closedWindow := false
+		err := a.retryWithFreshWorkspace(ctx, windowID, workspaceID, func(ws string) error {
+			for _, id := range others {
+				out, err := a.Client.CloseTab(ctx, ws, id, true)
+				if err != nil {
+					if isStaleBackendObjectError(err) {
+						continue
+					}
+					return err
+				}
+				if out != nil && out.CloseWindow {
+					closedWindow = true
+				}
 			}
+			return nil
+		})
+		if closedWindow {
+			return a.backendWindowClosed()
+		}
+		if err != nil {
+			if isBackendWindowGoneError(err) {
+				return a.backendWindowClosed()
+			}
+			if isStaleBackendObjectError(err) {
+				return nil
+			}
+			return err
 		}
 		return nil
 	})
@@ -892,10 +991,21 @@ func (a *App) setPaneActive(paneID, childID string) {
 		return
 	}
 	a.runAsync(func(ctx context.Context) error {
+		var err error
 		if rpc := a.rpcClient(); rpc != nil {
-			return rpc.SetMeta(ctx, "block:"+paneID, map[string]any{"pane:active": childID})
+			err = rpc.SetMeta(ctx, "block:"+paneID, map[string]any{"pane:active": childID})
+		} else {
+			err = a.Client.UpdateObjectMeta(ctx, snap.WindowID, snap.TabID, "block:"+paneID, map[string]any{"pane:active": childID})
 		}
-		return a.Client.UpdateObjectMeta(ctx, snap.WindowID, snap.TabID, "block:"+paneID, map[string]any{"pane:active": childID})
+		if err != nil {
+			if isBackendWindowGoneError(err) {
+				return a.backendWindowClosed()
+			}
+			if isStaleBackendObjectError(err) {
+				return nil
+			}
+		}
+		return err
 	})
 }
 

@@ -399,6 +399,14 @@ func (host *nativeHost) start(smoke bool, smokeCh chan error) {
 		defer cancel()
 		initial, err := host.client.InitialView(ctx)
 		if err != nil {
+			// A previous last-tab close can leave the backend client with no
+			// windows. Create a fresh window before giving up so the normal
+			// profile recovers instead of exiting with "no workspace window".
+			if _, createErr := host.client.CreateWindow(ctx, nil, ""); createErr == nil {
+				initial, err = host.client.InitialView(ctx)
+			}
+		}
+		if err != nil {
 			host.post(func() {
 				host.startErr = fmt.Errorf("load initial workspace: %w", err)
 				mygo.App.Quit()
@@ -776,7 +784,7 @@ func (host *nativeHost) maybeQuitWhenEmpty() {
 	host.mu.Lock()
 	empty := len(host.windows) == 0
 	host.mu.Unlock()
-	if empty && !host.trayReady {
+	if empty {
 		mygo.App.Quit()
 	}
 }

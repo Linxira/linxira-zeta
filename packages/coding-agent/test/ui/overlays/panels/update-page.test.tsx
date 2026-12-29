@@ -186,6 +186,21 @@ describe("update page panel", () => {
 		expect(mount(idle.model).rows.join("\n")).not.toContain("Restart");
 	});
 
+	it("centers the update box while keeping its text left-aligned", async () => {
+		const { model, opened } = page(status({ phase: "installing", method: "npm" }));
+		await opened;
+		const rows = mount(model, 120).rows.filter(row => row.trim().length > 0);
+		expect(rows.length).toBeGreaterThan(3);
+		const indent = rows[0]!.length - rows[0]!.trimStart().length;
+		expect(indent).toBeGreaterThan(0);
+		for (const row of rows) expect(row.length - row.trimStart().length).toBe(indent);
+		const content = rows.find(row => row.includes("Installing"));
+		expect(content).toBeDefined();
+		const body = content!.slice(indent);
+		expect(body.indexOf("Installing")).toBeGreaterThanOrEqual(0);
+		expect(body.indexOf("Installing")).toBeLessThanOrEqual(2);
+	});
+
 	it("draws a narrow page without overflowing its width", async () => {
 		const { model, opened } = page(
 			status({ phase: "failed", error: "bun install failed with exit code 1", method: "bun", restore: undefined }),
