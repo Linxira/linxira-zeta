@@ -2321,6 +2321,13 @@ export const zh = {
 	cmdChat: "进入 Personal Harness chat 聊天表面（仅保留 web_search/read；可附带消息）",
 	cmdRoleplay:
 		"进入 Personal Harness 扮演表面（PERSONA/角色 + web_search/read/write/edit/bash/eval 与已启用的渠道工具；可附带消息）",
+	cmdMacro: "录制操作协商草稿，供主代理整理为可复用脚本工具",
+	cmdMacroRecord: "开始将操作步骤录制为协商草稿",
+	cmdMacroStop: "停止录制并将草稿保存到 .zeta/macros/",
+	cmdMacroStatus: "显示当前操作录制状态",
+	cmdMacroList: "列出已保存的操作协商草稿",
+	cmdMacroShow: "显示草稿的步骤与录制耗时",
+	cmdMacroDelete: "删除已保存的草稿",
 	cmdRole: "查看或切换 Personal Harness 角色模拟（PERSONA.md、Team persona、文件或关闭）",
 	cmdBind: "将 Personal Harness 会话绑定到仓库并回到 Coding Agent",
 	cmdCdAcp: "切换会话的工作目录到已存在的目录",

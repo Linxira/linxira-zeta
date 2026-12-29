@@ -2347,6 +2347,13 @@ export interface Messages {
 	cmdMemoryAcp: string;
 	cmdChat: string;
 	cmdRoleplay: string;
+	cmdMacro: string;
+	cmdMacroRecord: string;
+	cmdMacroStop: string;
+	cmdMacroStatus: string;
+	cmdMacroList: string;
+	cmdMacroShow: string;
+	cmdMacroDelete: string;
 	cmdRole: string;
 	cmdBind: string;
 	cmdCdAcp: string;

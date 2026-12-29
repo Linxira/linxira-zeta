@@ -2354,6 +2354,13 @@ export const en = {
 	cmdChat: "Enter the Personal Harness chat surface (web_search/read only; optional prompt)",
 	cmdRoleplay:
 		"Enter the Personal Harness roleplay surface (PERSONA/role + web_search/read/write/edit/bash/eval and enabled channel tools; optional prompt)",
+	cmdMacro: "Record operation negotiation drafts for the main agent to compose into a reusable script tool",
+	cmdMacroRecord: "Start recording operation steps as a negotiation draft",
+	cmdMacroStop: "Stop recording and save the draft under .zeta/macros/",
+	cmdMacroStatus: "Show the current operation recording state",
+	cmdMacroList: "List saved operation negotiation drafts",
+	cmdMacroShow: "Show a draft's steps and recorded timings",
+	cmdMacroDelete: "Delete a saved draft",
 	cmdRole: "Show or switch the Personal Harness role simulation (PERSONA.md, Team persona, file, or off)",
 	cmdBind: "Bind a repository to the Personal Harness session and return to Coding Agent",
 	cmdCdAcp: "Change the session working directory to an existing directory",

@@ -1,3 +1,4 @@
+import { M } from "../i18n";
 import {
 	assertMacroName,
 	deleteMacro,
@@ -122,17 +123,17 @@ async function handleMacroCommand(runtime: SlashCommandRuntime, args: string): P
 
 export const BUILTIN_MACRO_SLASH_COMMAND: SlashCommandSpec = {
 	name: "macro",
-	description: "Record operation negotiation drafts for the main agent to compose into a reusable script tool",
+	description: () => M.cmdMacro,
 	inlineHint: "<record|stop|status|list|show|delete> ...",
 	allowArgs: true,
 	subcommandOptional: true,
 	subcommands: [
-		{ name: "record", description: "Start recording operation steps as a negotiation draft", usage: "<name>" },
-		{ name: "stop", description: "Stop recording and save the draft under .zeta/macros/" },
-		{ name: "status", description: "Show the current operation recording state" },
-		{ name: "list", description: "List saved operation negotiation drafts" },
-		{ name: "show", description: "Show a draft's steps and recorded timings", usage: "<name>" },
-		{ name: "delete", description: "Delete a saved draft", usage: "<name>" },
+		{ name: "record", description: () => M.cmdMacroRecord, usage: "<name>" },
+		{ name: "stop", description: () => M.cmdMacroStop },
+		{ name: "status", description: () => M.cmdMacroStatus },
+		{ name: "list", description: () => M.cmdMacroList },
+		{ name: "show", description: () => M.cmdMacroShow, usage: "<name>" },
+		{ name: "delete", description: () => M.cmdMacroDelete, usage: "<name>" },
 	],
 	handle: (command, runtime) => handleMacroCommand(runtime, command.args),
 };
