@@ -103,7 +103,6 @@ func (a *App) reloadAgentsSettings(st *settingsState) {
 		return
 	}
 	ag.loading = true
-	ag.loaded = false
 	ag.err = ""
 	client := a.Client
 	a.bumpSettingsRev()
@@ -255,7 +254,7 @@ func (a *App) requestAgentAction(st *settingsState, row agentCatalogRow, action 
 	if action == agentActionInstall && !agentRowInstallable(row) {
 		return
 	}
-	if action == agentActionUninstall && !row.Installed && !agentRowInstallable(row) {
+	if action == agentActionUninstall && !row.Installed {
 		return
 	}
 	ag.actionErr = ""
@@ -357,7 +356,8 @@ func (a *App) renderAgentsSettings(st *settingsState) {
 			s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
 		).Children(func() {
 			ui.Box().Style(s.Grow(1))
-			ui.Button(a.t(i18n.SettingsReload)).OnClick(func() { a.reloadAgentsSettings(st) })
+			ui.Button(a.t(i18n.SettingsReload)).OnClick(func() { a.reloadAgentsSettings(st) }).
+				Disabled(func() bool { return ag.loading })
 		})
 		if ag.err != "" {
 			ui.Text(ag.err).Selectable().Style(
@@ -378,9 +378,6 @@ func (a *App) renderAgentsSettings(st *settingsState) {
 			ui.Text(ag.notice).Style(
 				s.FontSize(theme.FontXS), s.TextColor(s.Palette.Success), s.Wrap(true),
 			)
-		}
-		if ag.confirm != nil {
-			a.renderAgentConfirm(st)
 		}
 		if len(ag.rows) == 0 {
 			ui.Text(a.t(i18n.SettingsAgentsEmpty)).Style(s.FontSize(theme.FontSM), muted)
@@ -509,14 +506,20 @@ func (a *App) renderAgentRow(st *settingsState, row agentCatalogRow) {
 			s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center),
 			s.Gap(theme.SpaceSM), s.Wrap(true),
 		).Children(func() {
-			ui.Button(a.t(i18n.SettingsAgentsInstall)).
-				Label(a.tf(i18n.SettingsAgentsInstallLabel, row.Name)).
-				Disabled(func() bool { return ag.busy != "" || !available }).
-				OnClick(func() { a.requestAgentAction(st, row, agentActionInstall) })
-			ui.Button(a.t(i18n.SettingsAgentsUninstall)).
-				Label(a.tf(i18n.SettingsAgentsUninstallLabel, row.Name)).
-				Disabled(func() bool { return ag.busy != "" || !available }).
-				OnClick(func() { a.requestAgentAction(st, row, agentActionUninstall) })
+			if row.Installed {
+				ui.Button(a.t(i18n.SettingsAgentsUninstall)).
+					Label(a.tf(i18n.SettingsAgentsUninstallLabel, row.Name)).
+					Disabled(func() bool { return ag.busy != "" || !available }).
+					OnClick(func() { a.requestAgentAction(st, row, agentActionUninstall) })
+			} else {
+				ui.Button(a.t(i18n.SettingsAgentsInstall)).
+					Label(a.tf(i18n.SettingsAgentsInstallLabel, row.Name)).
+					Disabled(func() bool { return ag.busy != "" || !available }).
+					OnClick(func() { a.requestAgentAction(st, row, agentActionInstall) })
+			}
 		})
+		if ag.confirm != nil && ag.confirm.AgentID == row.ID {
+			a.renderAgentConfirm(st)
+		}
 	})
 }

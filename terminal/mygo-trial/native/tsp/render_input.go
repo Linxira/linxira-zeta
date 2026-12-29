@@ -58,6 +58,19 @@ func (rc *renderContext) forwardSurfaceKey(k ui.KeyEvent, multiline, composer bo
 		return false
 	}
 	plain := k.Mods&(ui.Ctrl|ui.Alt|ui.Super) == 0
+	// While a completion popup is open, arrows belong to the guest's
+	// selection list rather than the local editor's caret. The host still
+	// consumes them, so the editor never moves behind the popup.
+	if rc.shared != nil && rc.shared.completionOpen {
+		switch k.Key {
+		case ui.KeyUp, ui.KeyDown, ui.KeyPageUp, ui.KeyPageDown:
+			return rc.opts.SurfaceKey(k)
+		case ui.KeyLeft, ui.KeyRight:
+			if k.Mods == ui.Shift {
+				return rc.opts.SurfaceKey(k)
+			}
+		}
+	}
 	switch {
 	case k.Key == ui.KeyEscape:
 		return rc.opts.SurfaceKey(k)

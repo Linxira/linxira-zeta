@@ -25,6 +25,9 @@ export interface RuntimeConversation {
 	agentProfileId?: string;
 	model?: { provider: string; model: string };
 	entrances: number;
+	agentKind?: "main" | "sub";
+	longTerm?: boolean;
+	parentId?: string;
 }
 export interface RuntimeDevice {
 	id: string;
@@ -98,6 +101,9 @@ function conversation(value: unknown): RuntimeConversation {
 		...(typeof row.reason === "string" ? { reason: row.reason } : {}),
 		...(typeof row.targetKey === "string" ? { targetKey: row.targetKey } : {}),
 		...(typeof row.agentProfileId === "string" ? { agentProfileId: row.agentProfileId } : {}),
+		...(row.agentKind === "main" || row.agentKind === "sub" ? { agentKind: row.agentKind } : {}),
+		...(row.longTerm === true ? { longTerm: true } : {}),
+		...(typeof row.parentId === "string" ? { parentId: row.parentId } : {}),
 		...(model ? { model: { provider: string(model.provider), model: string(model.model) } } : {}),
 	};
 }

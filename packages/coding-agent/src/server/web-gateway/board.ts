@@ -23,7 +23,6 @@
  * public surface is re-exported here for existing callers.
  */
 
-import * as path from "node:path";
 import {
 	BoardFormatError,
 	BoardInputError,
@@ -38,6 +37,7 @@ import {
 	updateCard,
 } from "../../tools/board-store";
 import { publishStateInvalidation } from "../state-invalidation";
+import { resolveRoot } from "./project-root";
 
 export * from "../../tools/board-store";
 
@@ -45,18 +45,7 @@ function json(data: unknown, status = 200): Response {
 	return Response.json(data, { status });
 }
 
-/**
- * Resolve the project root: an explicit `cwd` wins, then the UI's
- * `x-zeta-cwd` header, then the process directory.
- */
-export async function resolveRoot(req: Request, bodyCwd?: unknown): Promise<string> {
-	if (typeof bodyCwd === "string" && bodyCwd.trim() !== "") return path.resolve(bodyCwd.trim());
-	const fromQuery = new URL(req.url).searchParams.get("cwd")?.trim();
-	if (fromQuery) return path.resolve(fromQuery);
-	const fromHeader = req.headers.get("x-zeta-cwd")?.trim();
-	if (fromHeader) return path.resolve(fromHeader);
-	return path.resolve(process.cwd());
-}
+export { resolveRoot } from "./project-root";
 
 async function bodyOf(req: Request): Promise<Record<string, unknown>> {
 	const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;

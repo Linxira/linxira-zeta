@@ -15,6 +15,28 @@ const files = screenCaseFiles(DIR);
 const originalTheme = currentTheme();
 afterEach(() => setCurrentTheme(originalTheme));
 
+test("IRC card age follows the message timestamp when a live node is painted later", () => {
+	const theme = loadThemeSync("dark");
+	setCurrentTheme(theme);
+	const sentAt = 1_700_000_000_000;
+	setSystemTime(new Date(sentAt));
+	const env = staticEnvironment(theme, { now: sentAt + 2 * 60 * 60 * 1000 });
+	createRoot(dispose => {
+		try {
+			const node = IrcMessageCard({
+				message: { kind: "incoming", from: "Anna", body: "old message", timestamp: sentAt },
+			});
+			if (!isUiNode(node)) throw new Error("Expected an IRC message card");
+			const rows = paintNode(env, node, 100).rows.map(row => Bun.stripANSI(row));
+			expect(rows[0]).toContain("2h ago");
+			expect(rows[0]).not.toContain("just now");
+		} finally {
+			dispose();
+			setSystemTime();
+		}
+	});
+});
+
 test("IRC message cards use the active preset's directional glyphs in native and terminal headings", () => {
 	const theme = loadThemeSync("dark", { symbolPreset: "nerd" });
 	setCurrentTheme(theme);

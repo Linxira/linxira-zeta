@@ -433,10 +433,21 @@ function gitSeg(input: SegInput): SegView | null {
 	const showBranch = opts.showBranch !== false;
 	const counts: [string, string][] = [];
 	if (status) {
-		if (opts.showUnstaged !== false && status.unstaged > 0) counts.push([`*${status.unstaged}`, "statusLineDirty"]);
-		if (opts.showStaged !== false && status.staged > 0) counts.push([`+${status.staged}`, "statusLineStaged"]);
-		if (opts.showUntracked !== false && status.untracked > 0)
-			counts.push([`?${status.untracked}`, "statusLineUntracked"]);
+		const hasDiff = status.insertions !== undefined || status.deletions !== undefined;
+		if (hasDiff) {
+			const added = status.insertions ?? 0;
+			const removed = status.deletions ?? 0;
+			if (opts.showStaged !== false && added > 0) counts.push([`+${formatNumber(added)}`, "statusLineStaged"]);
+			if (opts.showUnstaged !== false && removed > 0) counts.push([`−${formatNumber(removed)}`, "statusLineDirty"]);
+			if (opts.showUntracked !== false && status.untracked > 0)
+				counts.push([`?${status.untracked}`, "statusLineUntracked"]);
+		} else {
+			if (opts.showUnstaged !== false && status.unstaged > 0)
+				counts.push([`*${status.unstaged}`, "statusLineDirty"]);
+			if (opts.showStaged !== false && status.staged > 0) counts.push([`+${status.staged}`, "statusLineStaged"]);
+			if (opts.showUntracked !== false && status.untracked > 0)
+				counts.push([`?${status.untracked}`, "statusLineUntracked"]);
+		}
 	}
 	const branch = showBranch && git.branch ? git.branch : undefined;
 	if (!branch && counts.length === 0) return null;

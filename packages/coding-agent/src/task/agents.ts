@@ -21,6 +21,7 @@ import releaseManagerMd from "../prompts/agents/release-manager.md" with { type:
 import externalLiaisonMd from "../prompts/agents/external-liaison.md" with { type: "text" };
 import securityReviewerMd from "../prompts/agents/security-reviewer.md" with { type: "text" };
 import taskMd from "../prompts/agents/task.md" with { type: "text" };
+import teacherMd from "../prompts/agents/teacher.md" with { type: "text" };
 import technicalWriterMd from "../prompts/agents/technical-writer.md" with { type: "text" };
 import { AUTO_THINKING } from "../thinking/levels";
 
@@ -68,6 +69,7 @@ const EMBEDDED_AGENT_DEFS: EmbeddedAgentDef[] = [
 	{ fileName: "external-liaison.md", template: externalLiaisonMd },
 	{ fileName: "technical-writer.md", template: technicalWriterMd },
 	{ fileName: "data-analyst.md", template: dataAnalystMd },
+	{ fileName: "teacher.md", template: teacherMd },
 	{
 		fileName: "task.md",
 		frontmatter: {

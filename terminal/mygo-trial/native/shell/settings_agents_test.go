@@ -281,7 +281,7 @@ func TestAgentsSettingsCatalogInstallUninstallAndErrors(t *testing.T) {
 	// Chinese localization covers the native agents page.
 	app.applyFullConfig(map[string]any{"app:language": "zh-CN"}, "", "")
 	tt.Frame()
-	for _, want := range []string{"内置", "当前平台不可用", "卸载", "未安装"} {
+	for _, want := range []string{"内置", "当前平台不可用", "安装", "未安装"} {
 		if !tt.HasText(want) {
 			t.Errorf("Chinese agents page missing %q; texts=%v", want, tt.Texts())
 		}

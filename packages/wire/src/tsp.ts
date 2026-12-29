@@ -700,6 +700,13 @@ export interface TspShimmerProps {
 export interface TspElapsedProps {
 	/** Milliseconds already elapsed when the frame was written. */
 	age: number;
+	/**
+	 * Absolute epoch milliseconds to measure the age from (for example a
+	 * message timestamp). When present, renderers compute `now - since`
+	 * instead of anchoring `age` at first paint, so a node replayed/expanded
+	 * later cannot restart its clock.
+	 */
+	since?: number;
 	/** Freeze at this many milliseconds. */
 	stopped?: number;
 	format?: "short" | "clock";
@@ -996,6 +1003,9 @@ export interface TspPickerAction {
 	disabled?: string | true;
 }
 
+/** Thinking-effort element effect (`theme.thinkingFx`). Absent/`off` keeps the standard UI. */
+export type TspThinkingFx = "off" | "earth" | "water" | "fire" | "air" | "lightning";
+
 /** A picker's stepped slider. */
 export interface TspPickerLevel {
 	/** What it sets ("Thinking"): shown, or with `icon` its tooltip and accessible name. */
@@ -1012,6 +1022,8 @@ export interface TspPickerLevel {
 	keys?: readonly string[];
 	/** Drawn but frozen, the reason as its tooltip. */
 	disabled?: string | true;
+	/** Element effect for the native TSP slider; absent/off keeps the standard rail. */
+	fx?: TspThinkingFx;
 }
 
 /** A group header inside a picker's `order`. */
@@ -1322,6 +1334,8 @@ export interface TspAgentProps {
 export interface TspEffortProps {
 	/** `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; anything else (e.g. `auto`) draws an empty dashed ring. */
 	level: string;
+	/** Element effect for the TSP window border scene; absent/off keeps the standard border. */
+	fx?: TspThinkingFx;
 }
 
 /**

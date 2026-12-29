@@ -638,3 +638,82 @@ func TestSettingsQuickButtonAndNavOpenVersionManagerAndAgents(t *testing.T) {
 		t.Fatalf("nav section = %q, want manage-versions", st.section.Peek())
 	}
 }
+
+func TestSettingsVersionRefreshKeepsScrollPosition(t *testing.T) {
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		switch cmd {
+		case "getfullconfig", "getglobalconfig":
+			return map[string]any{"settings": map[string]any{"app:language": "en"}}, nil
+		}
+		return nil, nil
+	})
+	fake.mu.Lock()
+	fake.serviceHandler = func(service, method string, args []json.RawMessage) (any, error) {
+		if service != "agent" {
+			return nil, errUnexpectedService(service, method)
+		}
+		switch method {
+		case "VersionManagerStatus":
+			return testVersionManagerStatus(), nil
+		case "VersionManagerCheck":
+			return map[string]any{
+				"tool": "terminal", "currentversion": "1.5.0", "latestversion": "1.6.0",
+				"updateavailable": true, "source": "github", "checkedat": "2026-12-27T00:00:00Z",
+			}, nil
+		}
+		return nil, errUnexpectedService(service, method)
+	}
+	fake.mu.Unlock()
+
+	app := NewApp(client)
+	t.Cleanup(app.Close)
+	attachShellRPC(app, client, rpc)
+	app.Snapshot.Set(testSnapshot("notes", nil))
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 1200, 900)
+	t.Cleanup(tt.Close)
+	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Frame()
+
+	var st *settingsState
+	waitForShellTestUI(t, tt, "settings load", func() bool {
+		st = app.settingsStates[settingsDialogStateKey]
+		return st != nil && !st.loading && st.settings != nil
+	})
+	tt.Frame()
+	if err := tt.Click("Manage versions"); err != nil {
+		t.Fatalf("click Manage versions: %v", err)
+	}
+	waitForShellTestUI(t, tt, "version manager loaded", func() bool {
+		tt.Frame()
+		return st.section.Peek() == "manage-versions" && st.versions != nil && st.versions.loaded && !st.versions.loading
+	})
+	tt.Frame()
+
+	// Scroll to the lower Zeta Terminal card, then trigger a check-update
+	// re-render; the body must keep its scroll offset instead of jumping to top.
+	tt.Scroll(ui.Point{X: 760, Y: 520}, 0, 1000)
+	tt.Frame()
+	if !tt.HasText("Check updates for Zeta Terminal") {
+		t.Fatalf("Zeta Terminal card not visible after scrolling: %v", tt.Texts())
+	}
+	if err := tt.Click("Check updates for Zeta Terminal"); err != nil {
+		t.Fatalf("click terminal check: %v", err)
+	}
+	waitForShellTestUI(t, tt, "terminal check result", func() bool {
+		tt.Frame()
+		if st.versions == nil {
+			return false
+		}
+		_, ok := st.versions.checks["terminal"]
+		return ok && !st.versions.checkBusy["terminal"]
+	})
+	tt.Frame()
+	if !tt.HasText("Check updates for Zeta Terminal") {
+		t.Fatalf("check-update re-render scrolled settings back to top: %v", tt.Texts())
+	}
+	if tt.HasText("Version Manager") && !tt.HasText("Check updates for Zeta Terminal") {
+		t.Fatalf("settings body reset unexpectedly")
+	}
+}

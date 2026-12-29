@@ -36,6 +36,9 @@ func (rc *renderContext) colView(n *Node, depth int) {
 	if composer := composerFrameStyle(role); composer != (s.Attr{}) {
 		base = s.Of(base, composer)
 	}
+	if isComposerRole(role) {
+		base = s.Of(base, s.Position(s.Relative))
+	}
 	base = s.Of(base, roleStyle("col", role))
 	kept := n.Children
 	// A folded composer keeps its compact line row (or, without one, the
@@ -51,6 +54,10 @@ func (rc *renderContext) colView(n *Node, depth int) {
 	}
 	el := ui.Column().Style(rc.styleFor(n, base))
 	el = rc.applyNodeMeta(n, el, "", true)
+	if isComposerRole(role) && rc.shared != nil {
+		rc.shared.composer = el
+		rc.shared.hasComposer = true
+	}
 	el.Children(func() {
 		if act := asString(props["closeAction"]); act != "" {
 			rc.closeActionRow(n, act)
@@ -60,6 +67,9 @@ func (rc *renderContext) colView(n *Node, depth int) {
 			return
 		}
 		rc.renderNodes(kept, depth)
+		if isComposerRole(role) {
+			rc.renderComposerPopups(depth + 1)
+		}
 	})
 }
 
@@ -177,9 +187,10 @@ func (rc *renderContext) t(key i18n.Key) string {
 const composerRadius = 18
 
 // composerFrameStyle is the visible frame of a composer column (`zeta.editor`,
-// `zeta.editor.<shell>`): Tern's composer surface is a raised card with a
-// subtle hairline rim and contact shadow instead of a bordered inset. It
-// returns an empty Attr for every other role.
+// `zeta.editor.<shell>`): a quiet hairline rim on the page surface instead of
+// a filled gray card. The TUI's start-screen surface tint is a TUI-only look;
+// TSP pages keep the composer blending with the page while preserving the
+// rounded frame and padding.
 func composerFrameStyle(role string) s.Attr {
 	if role != "zeta.editor" && !strings.HasPrefix(role, "zeta.editor.") {
 		return s.Attr{}
@@ -187,10 +198,9 @@ func composerFrameStyle(role string) s.Attr {
 	return s.Of(
 		s.Width(s.Fill), s.MaxWidth(s.Percent(100)), s.MinWidth(s.Px(0)),
 		s.Padding(theme.Space14, theme.Space16),
-		s.Background(theme.CardBg),
+		s.Background(s.Palette.Background),
 		s.BorderWidth(theme.Hairline), s.BorderColor(theme.BorderSubtle),
 		s.Radius(composerRadius),
-		s.Shadow(theme.CardShadow),
 	)
 }
 
@@ -875,7 +885,7 @@ func (rc *renderContext) overlayView(n *Node, depth int) {
 	buildContent := func(panel ui.Element) {
 		style := s.Of(
 			s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM),
-			s.Padding(spaceMD), s.Background(s.Palette.Background),
+			s.Padding(spaceMD), s.Background(theme.OverlayBg),
 			s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(radiusLG),
 		)
 		if width > 0 && size != "full" {
@@ -927,7 +937,7 @@ func (rc *renderContext) overlayView(n *Node, depth int) {
 		ui.Column().Style(
 			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
 			s.Align(s.Center), s.Justify(s.Center), s.Padding(spaceLG),
-		).Children(func() {
+		).PassThrough(true).Children(func() {
 			panel := ui.Column().Style(s.Of(
 				s.MaxHeight(s.Percent(90)), s.MinWidth(s.Px(280)),
 				s.Shadow(theme.OverlayShadow),
@@ -1025,9 +1035,11 @@ func (rc *renderContext) listView(n *Node, depth int) {
 	}
 	selected := asString(props["selected"])
 	sel := ui.NewSignal(selected)
+	role := asString(props["role"])
+	clickActivates := rc.autocompleteDepth > 0 || role == "zeta.autocomplete" || role == "zetacode.mention-picker"
 	base := s.Of(
 		s.Direction(s.Vertical), s.Overflow(s.Scroll), s.Gap(2),
-		s.Padding(spaceXS), s.Radius(radiusMD), s.Background(s.Palette.Background),
+		s.Padding(spaceXS), s.Radius(radiusMD), s.Background(theme.OverlayBg),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	)
 	if max := props["max"]; max != nil {
@@ -1041,6 +1053,30 @@ func (rc *renderContext) listView(n *Node, depth int) {
 	}
 	if h, ok := rc.extentValue(props["height"]); ok {
 		base = s.Of(base, s.Height(h))
+	}
+	if clickActivates {
+		// Completion popups execute on a single click. MyGo's List only
+		// activates on double click/Enter, so render these rows directly and
+		// let the guest keep arrow-key selection through SurfaceKey.
+		el := ui.Column().Style(base)
+		el = rc.applyNodeMeta(n, el, "list", true)
+		el.Children(func() {
+			for _, item := range items {
+				item := item
+				rowStyle := s.Of(
+					s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM),
+					s.Padding(spaceXS, spaceSM), s.Radius(radiusSM),
+					s.Hover(s.Background(s.Palette.SurfaceHover)),
+				)
+				if item.id == selected {
+					rowStyle = s.Of(rowStyle, s.Background(s.Palette.SurfacePressed))
+				}
+				row := ui.Row().Style(rowStyle).Role(ui.RoleButton).Label(listItemLabel(item.node)).
+					OnClick(func() { rc.emitActivate(n, item.id) })
+				row.Children(func() { rc.listRowContent(item.node, depth+1) })
+			}
+		})
+		return
 	}
 	list := ui.List(items, func(item listItemNode) string { return item.id }, func(item listItemNode, row ui.ListRow) {
 		row.Element().Style(s.Padding(spaceXS, spaceSM), s.Radius(radiusSM))

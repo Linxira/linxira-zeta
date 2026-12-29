@@ -94,6 +94,22 @@ values; use the provider's verified deployment contract. Examples under
 login with inference validation, `anthropic.kdl` for a declarative
 authorization-code flow, and `github-copilot.kdl` for a custom flow.
 
+## Periodic catalog refresh
+
+Provider/model catalog data is community-maintained, not a Zeta fork of
+upstream code. Refresh it periodically (at least before a release) instead of
+chasing upstream code:
+
+1. Refresh the pinned models.dev snapshot with `bun run gen:catalog-snapshot`
+   (or check drift with `bun scripts/update-catalog-snapshot.ts --check`).
+2. Regenerate affected provider slices with `bun run gen:models --provider <id>`;
+   review the generated diff rather than editing generated files by hand.
+3. Run `bun run gen:compat` when KDL rules change and keep Zeta-specific
+   compatibility in KDL.
+4. Do not copy upstream catalog files or read upstream state/config directories;
+   runtime additive models.dev refresh stays enabled for the offline baseline
+   plus live additions.
+
 ## Field reference
 
 **Catalog KDL** (compiled by

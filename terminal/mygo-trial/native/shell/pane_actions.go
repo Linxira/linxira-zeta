@@ -148,6 +148,10 @@ func (a *App) blockMetaForView(snap *wavesrv.Snapshot, preferred, view string) m
 		return NotebookBlockMeta()
 	case KanbanView:
 		return a.NewKanbanBlockMeta()
+	case BoardView:
+		return BoardMeta()
+	case CalendarView:
+		return CalendarMeta()
 	case CanvasView:
 		return a.NewCanvasBlockMeta()
 	case DatabaseViewName:

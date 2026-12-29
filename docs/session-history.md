@@ -63,3 +63,35 @@ tree selector, and `none` disables it.
 
 See also [`tree.md`](./tree.md) for the tree selector's filters and selection
 outcomes, and [`slash-command-internals.md`](./slash-command-internals.md) §14.
+
+## Agent-facing read-only history URLs
+
+The `/history` page is the interactive UI over the current conversation. Agents
+read past transcripts through the internal URL surface instead:
+
+- `session://` lists this project's recent sessions; `session://?all=1` lists
+  sessions across every project newest first, with project/cwd metadata and
+  segment counts, bounded by `?limit=` (default 30, max 200). Listings accept
+  `?since=`/`?until=`. `session://<id>` resolves any session globally by full id
+  or unique prefix.
+- `session://<id>` and `history://<id>` accept `?only=user` to render only user
+  prompts with turn/time context, composing with `?turns=`, `?budget=`, and
+  `?detail=`; `?group=turn` groups each logical assistant run (initial and
+  mid-run user messages plus the final assistant reply) into one turn; both
+  also accept `?since=`/`?until=` time windows.
+- Exact user-message lookup: `session://<id>?entry=<entryId>` and
+  `history://<id>?entry=<entryId>` select one persisted user message across the
+  conversation's compaction segments and return its full original
+  user-authored text by default (no silent truncation; `?budget=`/`?detail=`
+  compact explicitly). Hostless `session://?entry=<entryId>` and
+  `session://?fingerprint=<sha256>` (and the same fingerprint predicate on
+  `history://`) search globally across all sessions/segments for missing,
+  stale, or renamed session ids and resume/migration-rebuilt entry ids;
+  fingerprint search prefers the same project/timestamp and returns all
+  ambiguous candidates rather than guessing.
+- Missing sessions, missing session ids, deleted conversations, missing
+  entries, and non-user entries return a normal structured unavailable notice
+  naming the reason and suggesting the tracking fallback excerpt/text instead
+  of a hard error; only malformed query syntax throws.
+- The `/history` page itself has no user-prompt-only or cross-project view; use
+  the URLs above (see [`tools/read.md`](./tools/read.md#internal-urls)).

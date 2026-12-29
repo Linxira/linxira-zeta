@@ -825,6 +825,7 @@ func TestSettingsModelsTabEditsAgentConfigFiles(t *testing.T) {
 	// Edit models.yml, fill the empty key, and save.
 	st.agentTab.Set(agentConfigTabModels)
 	st.modelsText.Set("models:\n  - id: local\n")
+	app.refreshAgentDirty(st)
 	tt.Frame()
 	if err := tt.Click("Save files"); err != nil {
 		t.Fatalf("save files: %v", err)
@@ -1157,9 +1158,136 @@ func TestSettingsSaveValidationAndError(t *testing.T) {
 		t.Fatal("invalid number should not call setconfig")
 	}
 	st.values["term:scrollback"].Set("4096")
+	st.updateDirty()
 	app.saveSettings(st)
 	waitForShellTest(t, "save error", func() bool { return st.saveErr != "" })
 	if !strings.Contains(st.saveErr, "Could not save settings") || !strings.Contains(st.saveErr, "disk full") {
 		t.Fatalf("save error = %q", st.saveErr)
+	}
+}
+
+func TestSettingsSaveFailureKeepsDirtyAndDoesNotApplyOptimistically(t *testing.T) {
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		switch cmd {
+		case "getfullconfig":
+			return map[string]any{"settings": map[string]any{"app:language": "en", "term:scrollback": float64(3000)}}, nil
+		case "setconfig":
+			return nil, errors.New("backend rejected")
+		}
+		return nil, nil
+	})
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	app.applyFullConfig(map[string]any{"app:language": "en", "term:scrollback": float64(3000)}, "", "")
+	st := newSettingsState()
+	st.loading = false
+	st.settings = map[string]any{"app:language": "en", "term:scrollback": float64(3000)}
+	st.initSignals()
+	st.values["app:language"].Set("zh-CN")
+	st.updateDirty()
+	app.saveSettings(st)
+	waitForShellTest(t, "failed save", func() bool { return st.saveErr != "" })
+	if st.saving {
+		t.Fatal("saving stayed true after failed save")
+	}
+	if got := app.currentLocale(); got != i18n.LocaleEnglish {
+		t.Fatalf("failed save changed live locale to %q", got)
+	}
+	if got := st.values["app:language"].Peek(); got != "zh-CN" {
+		t.Fatalf("failed save discarded edited value: %q", got)
+	}
+	if !st.dirty.Peek() {
+		t.Fatal("failed save cleared dirty state")
+	}
+	if calls := len(fake.callsOf("setconfig")); calls != 1 {
+		t.Fatalf("setconfig calls = %d, want 1", calls)
+	}
+}
+
+func TestSettingsSaveSingleFlightAndKeepsLaterEditsDirty(t *testing.T) {
+	release := make(chan struct{})
+	started := make(chan struct{}, 1)
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		switch cmd {
+		case "getfullconfig":
+			return map[string]any{"settings": map[string]any{"app:language": "en", "term:scrollback": float64(3000)}}, nil
+		case "setconfig":
+			select {
+			case started <- struct{}{}:
+			default:
+			}
+			<-release
+			return nil, nil
+		}
+		return nil, nil
+	})
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+	app.applyFullConfig(map[string]any{"app:language": "en", "term:scrollback": float64(3000)}, "", "")
+	st := newSettingsState()
+	st.loading = false
+	st.settings = map[string]any{"app:language": "en", "term:scrollback": float64(3000)}
+	st.initSignals()
+	st.values["term:scrollback"].Set("4096")
+	app.saveSettings(st)
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("setconfig did not start")
+	}
+	if !st.saving {
+		t.Fatal("saving flag not set while RPC in flight")
+	}
+	// A second click while the first RPC is in flight must not submit again.
+	app.saveSettings(st)
+	if got := len(fake.callsOf("setconfig")); got != 1 {
+		t.Fatalf("double submit produced %d setconfig calls", got)
+	}
+	// Edit another field while the first save is in flight.
+	st.values["term:scrollback"].Set("4096")
+	st.values["app:language"].Set("en")
+	// Simulate a second field changed by editing the same value after capture:
+	// mark a different known numeric field dirty.
+	st.values["term:scrollback"].Set("5000")
+	close(release)
+	waitForShellTest(t, "save completion", func() bool {
+		return !st.saving && st.saveErr == "" && st.saveNotice != "" || !st.saving && st.dirty.Peek()
+	})
+	if st.saveNotice != "" && st.dirty.Peek() {
+		t.Fatalf("saved notice shown while later edit is still dirty")
+	}
+	if !st.dirty.Peek() {
+		t.Fatal("later edit during save was cleared from dirty state")
+	}
+	if st.initial["term:scrollback"] != "4096" {
+		t.Fatalf("initial scrollback = %q, want 4096", st.initial["term:scrollback"])
+	}
+}
+
+func TestSettingsExternalConfigUpdatesCleanFieldsOnly(t *testing.T) {
+	app := NewApp(nil)
+	defer app.Close()
+	st := newSettingsState()
+	st.loading = false
+	st.settings = map[string]any{"app:language": "en", "term:scrollback": float64(3000), "term:fontsize": float64(14)}
+	st.initSignals()
+	st.values["term:scrollback"].Set("4000")
+	st.updateDirty()
+	app.settingsStates = map[string]*settingsState{settingsDialogStateKey: st}
+	app.applyFullConfig(map[string]any{
+		"app:language":    "en",
+		"term:scrollback": float64(5000),
+		"term:fontsize":   float64(16),
+	}, "", "")
+	if got := st.values["term:fontsize"].Peek(); got != "16" {
+		t.Fatalf("clean field did not sync from external config: %q", got)
+	}
+	if got := st.values["term:scrollback"].Peek(); got != "4000" {
+		t.Fatalf("dirty field was overwritten by external config: %q", got)
+	}
+	if !st.dirty.Peek() {
+		t.Fatal("dirty state cleared after external config sync")
 	}
 }

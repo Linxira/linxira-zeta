@@ -120,7 +120,13 @@ interface VcsSnapshot {
 	readonly branch: string | null;
 	/** Committed HEAD OID (null for a jj label or an unborn branch). */
 	readonly head: string | null;
-	readonly status: { staged: number; unstaged: number; untracked: number } | null;
+	readonly status: {
+		readonly staged: number;
+		readonly unstaged: number;
+		readonly untracked: number;
+		readonly insertions?: number;
+		readonly deletions?: number;
+	} | null;
 	readonly pr: { number: number; url: string } | null;
 	readonly worktree?: { projectName: string; worktreeName: string };
 	readonly activeRepoRoot?: string;
@@ -856,6 +862,26 @@ export class SessionStatusLine implements StatusLineModel {
 				const operational = git ?? vcs.repo(gitCwd)?.asGit();
 				const prBranch = git ? branch : operational ? headBranch(operational.headSync()) : null;
 				const status = (await repository.statusSummary().catch(() => null)) ?? null;
+				let insertions: number | undefined;
+				let deletions: number | undefined;
+				if (status && operational) {
+					try {
+						const [unstagedStats, stagedStats] = await Promise.all([
+							operational.numstat({}).catch(() => []),
+							operational.numstat({ cached: true }).catch(() => []),
+						]);
+						if (unstagedStats.length > 0 || stagedStats.length > 0) {
+							insertions = 0;
+							deletions = 0;
+							for (const entry of [...unstagedStats, ...stagedStats]) {
+								insertions += entry.added ?? 0;
+								deletions += entry.removed ?? 0;
+							}
+						}
+					} catch {
+						// Line totals are decorative; a failed numstat keeps the file counts.
+					}
+				}
 				const worktree = linkedWorktreeNames(git?.linkedWorktree());
 				// The default branch has no pull request of its own: no lookup for it.
 				const pr =
@@ -866,7 +892,12 @@ export class SessionStatusLine implements StatusLineModel {
 					cwd,
 					branch,
 					head: (head ?? operational?.headSync())?.commit ?? null,
-					status: status && { staged: status.staged, unstaged: status.unstaged, untracked: status.untracked },
+					status: status && {
+						staged: status.staged,
+						unstaged: status.unstaged,
+						untracked: status.untracked,
+						...(insertions === undefined ? {} : { insertions, deletions }),
+					},
 					pr,
 					...(worktree ? { worktree } : {}),
 					...(active ? { activeRepoRoot: active.relativeRepoRoot } : {}),

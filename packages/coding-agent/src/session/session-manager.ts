@@ -4602,6 +4602,7 @@ export class SessionManager {
 		outputSchemaMode?: StructuredSubagentSchemaMode;
 		restrictToolNames?: boolean;
 		ownsTodo?: boolean;
+		longTerm?: boolean;
 		spawns?: string;
 		readSummarize?: boolean;
 		advisor?: string;
@@ -5958,6 +5959,7 @@ export interface PersistedSessionInit {
 	tools: string[];
 	mountedTools?: string[];
 	agent?: string;
+	longTerm?: boolean;
 	modelRole?: string;
 	resolvedModel?: string;
 	perCallModel?: boolean;
@@ -5993,6 +5995,7 @@ export function extractSessionInit(entries: readonly FileEntry[]): PersistedSess
 			tools: entry.tools,
 			mountedTools: entry.mountedTools,
 			agent: entry.agent,
+			longTerm: entry.longTerm,
 			modelRole: entry.modelRole,
 			resolvedModel: entry.resolvedModel,
 			...(entry.perCallModel ? { perCallModel: true } : undefined),

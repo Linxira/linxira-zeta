@@ -16,30 +16,14 @@ import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { getProjectTrackingDir } from "@linxiraos/pi-utils";
 import { readTrackingActionRows, trackingActionLogFiles } from "../../tools/tracking-actions-log";
+import {
+	normalizeTrackingActionRow,
+	normalizeTrackingStatus,
+	type TrackingAction,
+	type TrackingStatus,
+} from "../../tools/tracking-schema";
 
-interface TrackingStatus {
-	phase: string;
-	progress: string;
-	blockers: string[];
-	decisions: string[];
-	lastUpdated: string;
-	/** Present: active work and live user requirements. */
-	now?: string;
-	/** Future: immediate next steps; not the long-term todo list. */
-	next?: string[];
-	/** Current todo phase name (legacy sync_todo mirror). */
-	stage?: string;
-	/** Ordered todo-phase mirror (legacy sync_todo mirror). */
-	phases?: { name: string; status: string }[];
-	/** Session that last wrote tracking state. */
-	lastSessionId?: string | null;
-}
-
-interface TrackingAction {
-	timestamp: string;
-	action: string;
-	detail?: string;
-}
+export type { TrackingAction, TrackingStatus } from "../../tools/tracking-schema";
 
 export interface TrackingData {
 	index: string | null;
@@ -76,33 +60,8 @@ function readIndex(trackingDir: string): string | null {
 
 function readStatus(trackingDir: string): TrackingStatus | null {
 	try {
-		const raw = JSON.parse(
-			fs.readFileSync(path.join(trackingDir, STATUS_FILE), "utf8"),
-		) as Partial<TrackingStatus> | null;
-		if (!raw || typeof raw !== "object") return null;
-		const phaseRows: unknown = raw.phases;
-		const phases = Array.isArray(phaseRows)
-			? phaseRows.flatMap(row => {
-					if (!row || typeof row !== "object") return [];
-					if (!("name" in row) || !("status" in row)) return [];
-					if (typeof row.name !== "string" || typeof row.status !== "string") return [];
-					return [{ name: row.name, status: row.status }];
-				})
-			: undefined;
-		return {
-			phase: String(raw.phase ?? ""),
-			progress: String(raw.progress ?? ""),
-			blockers: Array.isArray(raw.blockers) ? raw.blockers.map(String) : [],
-			decisions: Array.isArray(raw.decisions) ? raw.decisions.map(String) : [],
-			lastUpdated: String(raw.lastUpdated ?? ""),
-			...(typeof raw.now === "string" && raw.now !== "" ? { now: raw.now } : {}),
-			...(Array.isArray(raw.next) ? { next: raw.next.map(String) } : {}),
-			...(typeof raw.stage === "string" && raw.stage !== "" ? { stage: raw.stage } : {}),
-			...(phases && phases.length > 0 ? { phases } : {}),
-			...(typeof raw.lastSessionId === "string" || raw.lastSessionId === null
-				? { lastSessionId: raw.lastSessionId }
-				: {}),
-		};
+		const raw: unknown = JSON.parse(fs.readFileSync(path.join(trackingDir, STATUS_FILE), "utf8"));
+		return normalizeTrackingStatus(raw);
 	} catch {
 		return null;
 	}
@@ -115,16 +74,8 @@ function readStatus(trackingDir: string): TrackingStatus | null {
 async function readActions(trackingDir: string): Promise<TrackingAction[]> {
 	const actions: TrackingAction[] = [];
 	for (const line of await readTrackingActionRows(trackingDir)) {
-		try {
-			const parsed = JSON.parse(line) as Partial<TrackingAction>;
-			actions.push({
-				timestamp: String(parsed.timestamp ?? ""),
-				action: String(parsed.action ?? ""),
-				...(parsed.detail !== undefined ? { detail: String(parsed.detail) } : {}),
-			});
-		} catch {
-			// A malformed row must not hide the rest of the log.
-		}
+		const parsed = normalizeTrackingActionRow(line);
+		if (parsed) actions.push(parsed);
 	}
 	return actions;
 }

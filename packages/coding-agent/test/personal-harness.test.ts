@@ -97,6 +97,7 @@ describe("Personal Harness surfaces", () => {
 			workspaceTree: { ...EMPTY_TREE, rootPath: dir },
 		});
 		const text = systemPrompt.join("\n\n");
+		expect(text.split(/\s+/).filter(Boolean).length).toBeGreaterThanOrEqual(300);
 		expect(text).toContain("Personal Harness chat surface");
 		expect(text).toContain("web_search");
 		expect(text).toContain("ROLE_PERSONA_MARKER: speak like a coach.");
@@ -222,6 +223,15 @@ describe("Personal Harness surfaces", () => {
 		expect(roleplayTools).not.toContain("glob");
 		expect(session.systemPrompt.join("\n")).toContain("Personal Harness chat surface");
 		expect(session.systemPrompt.join("\n")).not.toContain("You are Zeta's trusted coding assistant");
+		expect(session.systemPrompt.join("\n").split(/\s+/).filter(Boolean).length).toBeGreaterThanOrEqual(300);
+
+		// A later base-prompt rebuild (settings, context reload, post-compaction
+		// refresh) must keep the roleplay surface and its tool whitelist.
+		await session.refreshBaseSystemPrompt();
+		expect(session.systemPrompt.join("\n")).toContain("Personal Harness chat surface");
+		expect(session.systemPrompt.join("\n")).not.toContain("You are Zeta's trusted coding assistant");
+		expect(session.getEnabledToolNames()).not.toContain("task");
+		expect(session.getEnabledToolNames()).not.toContain("todo");
 
 		const chat = await enterPersonalHarnessChat(session);
 		expect(chat.changed).toBe(true);

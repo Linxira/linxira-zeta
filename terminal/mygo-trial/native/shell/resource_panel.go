@@ -26,10 +26,89 @@ const (
 	resourcePollInterval         = 1500 * time.Millisecond
 	resourcePollTimeout          = 3 * time.Second
 	resourceHoverCloseDelay      = 250 * time.Millisecond
+	resourceHoverDelayDefault    = 2000 * time.Millisecond
+	resourceHoverDelayMin        = 2000 * time.Millisecond
+	resourceHoverDelayMax        = 15000 * time.Millisecond
+	resourceProcessLimitDefault  = 0
+	resourceProcessLimitMax      = 1000
 	resourceTopProcessLimit      = 8
 	resourceRestartErrorText     = "resource limits require restarting the terminal"
 	resourceUnsupportedErrorText = "hard resource limits are not supported"
 )
+
+// resourceHoverDelayOverride lets tests shorten the product's two-second
+// hover delay without changing the user-facing minimum.
+var resourceHoverDelayOverride time.Duration
+
+func (a *App) configNumberValue(key string, fallback float64) float64 {
+	if a == nil {
+		return fallback
+	}
+	a.configMu.RLock()
+	raw, ok := a.configSettings[key]
+	a.configMu.RUnlock()
+	if !ok {
+		return fallback
+	}
+	value, ok := termNumberValue(raw)
+	if !ok {
+		return fallback
+	}
+	return value
+}
+
+// resourceHoverDelay is the minimum rest time before a tab resource popover
+// opens. The product floor is two seconds; app:tabresourcehoverdelay may only
+// raise it.
+func (a *App) resourceHoverDelay() time.Duration {
+	if resourceHoverDelayOverride > 0 {
+		return resourceHoverDelayOverride
+	}
+	ms := a.configNumberValue("app:tabresourcehoverdelay", float64(resourceHoverDelayDefault/time.Millisecond))
+	if ms < float64(resourceHoverDelayMin/time.Millisecond) {
+		return resourceHoverDelayMin
+	}
+	if ms > float64(resourceHoverDelayMax/time.Millisecond) {
+		return resourceHoverDelayMax
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
+// resourceProcessLimit is the maximum process rows shown in a tab resource
+// popover; 0 means every attributed process (scrollable).
+func (a *App) resourceProcessLimit() int {
+	value := a.configNumberValue("app:tabresourceprocesslimit", float64(resourceProcessLimitDefault))
+	limit := int(value)
+	if limit < 0 {
+		return 0
+	}
+	if limit > resourceProcessLimitMax {
+		return resourceProcessLimitMax
+	}
+	return limit
+}
+
+func (a *App) resourceCPUAlertPercent() float64 {
+	value := a.configNumberValue("app:tabresourcecpualert", 0)
+	if value < 0 {
+		return 0
+	}
+	if value > 100 {
+		return 100
+	}
+	return value
+}
+
+func (a *App) resourceMemoryAlertMB() float64 {
+	value := a.configNumberValue("app:tabresourcememalertmb", 0)
+	if value < 0 {
+		return 0
+	}
+	if value > 1048576 {
+		return 1048576
+	}
+	return value
+}
 
 var (
 	resourcePopoverStyle = s.Of(
@@ -87,9 +166,12 @@ type resourcePanelState struct {
 	inactiveErr     string
 
 	open         *ui.Signal[bool]
+	limitsRev    *ui.Signal[int]
 	cpuDraft     *ui.Signal[string]
 	memDraft     *ui.Signal[string]
 	hoverGen     uint64
+	hovered      bool
+	openTimer    *time.Timer
 	closeTimer   *time.Timer
 	watched      bool
 	draftPrimed  bool
@@ -346,9 +428,10 @@ func (a *App) resourcePanelStateFor(key string) *resourcePanelState {
 	state := a.resourcePanels[key]
 	if state == nil {
 		state = &resourcePanelState{
-			open:     ui.NewSignal(false),
-			cpuDraft: ui.NewSignal(""),
-			memDraft: ui.NewSignal(""),
+			open:      ui.NewSignal(false),
+			limitsRev: ui.NewSignal(0),
+			cpuDraft:  ui.NewSignal(""),
+			memDraft:  ui.NewSignal(""),
 		}
 		a.resourcePanels[key] = state
 	}
@@ -523,6 +606,17 @@ func (a *App) resourceControllerSnapshot(blockID string) resourceControllerSnaps
 	return out
 }
 
+func resourceLimitStatusChanged(prev, next *wavesrv.ControllerStatusData) bool {
+	if prev == nil || next == nil {
+		return prev != next
+	}
+	return prev.ResourceMode != next.ResourceMode ||
+		prev.ResourceCPUCores != next.ResourceCPUCores ||
+		prev.ResourceMemoryMB != next.ResourceMemoryMB ||
+		prev.ResourceError != next.ResourceError ||
+		prev.ShellProcPid != next.ShellProcPid
+}
+
 func (a *App) storeResourceStatus(blockID string, status *wavesrv.ControllerStatusData, err error) {
 	if blockID == "" {
 		return
@@ -533,6 +627,11 @@ func (a *App) storeResourceStatus(blockID string, status *wavesrv.ControllerStat
 	}
 	if a.resourceErrors == nil {
 		a.resourceErrors = make(map[string]string)
+	}
+	var previous *wavesrv.ControllerStatusData
+	if existing := a.resourceStatuses[blockID]; existing != nil {
+		copied := *existing
+		previous = &copied
 	}
 	if err != nil {
 		a.resourceErrors[blockID] = err.Error()
@@ -549,6 +648,13 @@ func (a *App) storeResourceStatus(blockID string, status *wavesrv.ControllerStat
 	a.resourceMu.Unlock()
 	a.bumpResourceRev()
 	a.primeOpenResourceDrafts()
+	if resourceLimitStatusChanged(previous, a.resourceControllerSnapshot(blockID).Status) {
+		for _, panel := range a.resourcePanels {
+			if panel != nil && panel.open != nil && panel.open.Peek() {
+				a.bumpResourceLimitsRev(panel)
+			}
+		}
+	}
 }
 
 func (a *App) bumpResourceRev() {
@@ -556,6 +662,13 @@ func (a *App) bumpResourceRev() {
 		return
 	}
 	a.resourceRev.Set(a.resourceRev.Peek() + 1)
+}
+
+func (a *App) bumpResourceLimitsRev(state *resourcePanelState) {
+	if state == nil || state.limitsRev == nil {
+		return
+	}
+	state.limitsRev.Set(state.limitsRev.Peek() + 1)
 }
 
 // watchResourcePanel follows the popover's open signal, which MyGo itself
@@ -672,7 +785,15 @@ func (a *App) pollResourceStatusesOnce(ctx context.Context) {
 func (a *App) closeResourcePanels() {
 	a.stopResourcePolling()
 	for _, state := range a.resourcePanels {
-		if state != nil && state.closeTimer != nil {
+		if state == nil {
+			continue
+		}
+		state.hovered = false
+		if state.openTimer != nil {
+			state.openTimer.Stop()
+			state.openTimer = nil
+		}
+		if state.closeTimer != nil {
 			state.closeTimer.Stop()
 			state.closeTimer = nil
 		}
@@ -685,35 +806,56 @@ func (a *App) resourcePanelHover(state *resourcePanelState, in bool) {
 	if state == nil || state.open == nil {
 		return
 	}
-	if in {
-		state.hoverGen++
-		if state.closeTimer != nil {
-			state.closeTimer.Stop()
-			state.closeTimer = nil
-		}
-		if !state.open.Peek() {
-			state.draftPrimed = false
-			state.draftTouched = false
-			state.noticeKey = ""
-			state.noticeArg = ""
-			state.noticeDetail = ""
-			state.noticeTone = ""
-			for _, other := range a.resourcePanels {
-				if other != nil && other != state && other.open != nil && other.open.Peek() {
-					other.open.Set(false)
-				}
-			}
-			a.refreshResourcePanelScope(state)
-			a.primeResourceDrafts(state)
-			a.ensurePerformanceSampler()
-			state.open.Set(true)
-			a.ensureInactiveResourceBlocks(state)
-		}
-		return
-	}
+	state.hoverGen++
 	gen := state.hoverGen
 	if state.closeTimer != nil {
 		state.closeTimer.Stop()
+		state.closeTimer = nil
+	}
+	if state.openTimer != nil {
+		state.openTimer.Stop()
+		state.openTimer = nil
+	}
+	if in {
+		state.hovered = true
+		if state.open.Peek() {
+			return
+		}
+		// Warm the sampler while the pointer rests so CPU deltas are ready
+		// when the delayed popover opens.
+		a.ensurePerformanceSampler()
+		state.openTimer = time.AfterFunc(a.resourceHoverDelay(), func() {
+			a.post(func() {
+				if a.isClosed() || state.hoverGen != gen || !state.hovered {
+					return
+				}
+				state.openTimer = nil
+				if state.open.Peek() {
+					return
+				}
+				state.draftPrimed = false
+				state.draftTouched = false
+				state.noticeKey = ""
+				state.noticeArg = ""
+				state.noticeDetail = ""
+				state.noticeTone = ""
+				for _, other := range a.resourcePanels {
+					if other != nil && other != state && other.open != nil && other.open.Peek() {
+						other.open.Set(false)
+					}
+				}
+				a.refreshResourcePanelScope(state)
+				a.primeResourceDrafts(state)
+				a.ensurePerformanceSampler()
+				state.open.Set(true)
+				a.ensureInactiveResourceBlocks(state)
+			})
+		})
+		return
+	}
+	state.hovered = false
+	if !state.open.Peek() {
+		return
 	}
 	state.closeTimer = time.AfterFunc(resourceHoverCloseDelay, func() {
 		a.post(func() {
@@ -767,14 +909,22 @@ func (a *App) registerResourcePanelPruneWatch() {
 			}
 		}
 		for key, state := range a.resourcePanels {
-			if state == nil || state.open == nil || !state.open.Peek() {
+			if state == nil || state.open == nil {
 				continue
 			}
 			if !strings.HasPrefix(key, "tab:") && !strings.HasPrefix(key, "pane:") {
 				continue
 			}
 			if !valid[key] {
-				state.open.Set(false)
+				state.hoverGen++
+				state.hovered = false
+				if state.openTimer != nil {
+					state.openTimer.Stop()
+					state.openTimer = nil
+				}
+				if state.open.Peek() {
+					state.open.Set(false)
+				}
 			}
 		}
 	})
@@ -831,6 +981,7 @@ func (a *App) ensureInactiveResourceBlocks(state *resourcePanelState) {
 			a.primeResourceDrafts(state)
 			a.refreshResourcePollSet()
 			a.bumpResourceRev()
+			a.bumpResourceLimitsRev(state)
 		})
 	}()
 }
@@ -863,25 +1014,56 @@ func (a *App) loadInactiveTabTerminals(ctx context.Context, tabID string) ([]str
 			walk(layout.RootNode)
 		}
 	}
-	ids := make([]string, 0, 4)
-	titles := make(map[string]string, 4)
-	locals := make(map[string]bool, 4)
+	// Fetch the tab's blocks first and expand pane children so terminal
+	// blocks inside a pane are attributed just like the active tab's.
+	blocks := make(map[string]*wavesrv.Block, len(blockIDs))
+	expanded := make([]string, 0, len(blockIDs)+4)
 	for _, id := range blockIDs {
 		if ctx.Err() != nil {
 			return nil, nil, nil, ctx.Err().Error()
 		}
 		block, err := a.Client.GetBlock(ctx, id)
-		if err != nil || !isTerminalBlock(block) {
+		if err != nil {
+			continue
+		}
+		blocks[id] = block
+		expanded = append(expanded, id)
+		if block != nil && block.Meta != nil {
+			if view, _ := block.Meta["view"].(string); view == "pane" {
+				for _, childID := range block.SubBlockIDs {
+					if childID == "" || seen[childID] {
+						continue
+					}
+					seen[childID] = true
+					expanded = append(expanded, childID)
+				}
+			}
+		}
+	}
+	ids := make([]string, 0, 4)
+	titles := make(map[string]string, 4)
+	locals := make(map[string]bool, 4)
+	for _, id := range expanded {
+		if ctx.Err() != nil {
+			return nil, nil, nil, ctx.Err().Error()
+		}
+		block := blocks[id]
+		if block == nil {
+			var err error
+			block, err = a.Client.GetBlock(ctx, id)
+			if err != nil || block == nil {
+				continue
+			}
+		}
+		if !isTerminalBlock(block) {
 			continue
 		}
 		ids = append(ids, id)
 		title := ""
-		if block != nil {
-			for _, key := range []string{"title", "name"} {
-				if value, ok := block.Meta[key].(string); ok && strings.TrimSpace(value) != "" {
-					title = value
-					break
-				}
+		for _, key := range []string{"title", "name"} {
+			if value, ok := block.Meta[key].(string); ok && strings.TrimSpace(value) != "" {
+				title = value
+				break
 			}
 		}
 		titles[id] = title
@@ -889,7 +1071,6 @@ func (a *App) loadInactiveTabTerminals(ctx context.Context, tabID string) ([]str
 	}
 	return ids, titles, locals, ""
 }
-
 func (a *App) primeOpenResourceDrafts() {
 	for _, state := range a.resourcePanels {
 		if state != nil && state.open != nil && state.open.Peek() {
@@ -952,6 +1133,7 @@ func (a *App) applyResourceLimitsState(state *resourcePanelState) {
 	state.noticeArg = ""
 	state.noticeDetail = ""
 	a.bumpResourceRev()
+	a.bumpResourceLimitsRev(state)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
@@ -993,6 +1175,7 @@ func (a *App) applyResourceLimitsState(state *resourcePanelState) {
 				state.noticeTone = theme.ToneSuccess
 			}
 			a.bumpResourceRev()
+			a.bumpResourceLimitsRev(state)
 			// Refresh from the backend rather than trusting drafts as caps.
 			a.refreshResourcePollSet()
 		})
@@ -1023,66 +1206,75 @@ func (a *App) renderResourcePanel(panel ui.Element, state *resourcePanelState) {
 	panel.Style(resourcePopoverStyle)
 	panel.Label(a.tf(i18n.ResourcePanelTitleFormat, state.label))
 	panel.OnHover(func(in bool) {
-		if in {
-			state.hoverGen++
-			if state.closeTimer != nil {
-				state.closeTimer.Stop()
-				state.closeTimer = nil
-			}
-			if !state.open.Peek() {
-				state.open.Set(true)
-			}
-			return
-		}
-		a.resourcePanelHover(state, false)
+		a.resourcePanelHover(state, in)
 	})
-	ui.Dynamic(func() {
-		_ = a.locale.Get()
-		_ = a.resourceRev.Get()
-		a.renderResourcePanelBody(state)
+	// Keep one scroll container outside the Dynamic so resource polls do not
+	// reset the user's scroll position in the all-process list.
+	bodyScroll := ui.ScrollView().Style(
+		s.Width(s.Fill), s.MaxHeight(s.Px(600)), s.MinHeight(s.Px(0)),
+	)
+	bodyScroll.Children(func() {
+		ui.Column().Style(resourcePanelBodyStyle).Children(func() {
+			ui.Dynamic(func() {
+				_ = a.locale.Get()
+				_ = a.resourceRev.Get()
+				a.renderResourcePanelHeader(state)
+			})
+			ui.Dynamic(func() {
+				_ = a.locale.Get()
+				_ = a.resourceRev.Get()
+				if !state.inactive && len(state.blockIDs) > 0 {
+					a.renderResourceUsage(state)
+				}
+			})
+			ui.Dynamic(func() {
+				_ = a.locale.Get()
+				if state.limitsRev != nil {
+					_ = state.limitsRev.Get()
+				}
+				if !state.inactive && len(state.blockIDs) > 0 {
+					ui.Box().Style(s.Width(s.Fill), s.Height(theme.Hairline), s.Background(theme.BorderSubtle))
+					a.renderResourceLimits(state)
+				}
+			})
+		})
 	})
 }
 
-func (a *App) renderResourcePanelBody(state *resourcePanelState) {
-	ui.Column().Style(resourcePanelBodyStyle).Children(func() {
-		ui.Row().Style(resourcePanelHeaderStyle).Children(func() {
-			ui.Icon(widgets.Icons.CPU).Style(
-				s.Width(theme.IconMD), s.Height(theme.IconMD),
-				s.TextColor(s.Palette.Accent),
+func (a *App) renderResourcePanelHeader(state *resourcePanelState) {
+	ui.Row().Style(resourcePanelHeaderStyle).Children(func() {
+		ui.Icon(widgets.Icons.CPU).Style(
+			s.Width(theme.IconMD), s.Height(theme.IconMD),
+			s.TextColor(s.Palette.Accent),
+		)
+		ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.Gap(theme.SpaceTiny)).Children(func() {
+			ui.Text(a.tf(i18n.ResourcePanelTitleFormat, state.label)).Style(
+				s.FontSize(theme.FontMD), s.FontWeight(s.Semibold),
+				s.SingleLine(true), s.MinWidth(s.Px(0)),
 			)
-			ui.Column().Style(s.Grow(1), s.MinWidth(s.Px(0)), s.Gap(theme.SpaceTiny)).Children(func() {
-				ui.Text(a.tf(i18n.ResourcePanelTitleFormat, state.label)).Style(
-					s.FontSize(theme.FontMD), s.FontWeight(s.Semibold),
-					s.SingleLine(true), s.MinWidth(s.Px(0)),
-				)
-				ui.Text(a.t(state.scope)).Style(s.FontSize(theme.FontXS), muted, s.SingleLine(true))
-			})
+			ui.Text(a.t(state.scope)).Style(s.FontSize(theme.FontXS), muted, s.SingleLine(true))
 		})
-		if state.inactive {
-			if state.inactiveLoading {
-				ui.Text(a.t(i18n.ResourceConnecting)).Style(s.FontSize(theme.FontSM), muted, s.Wrap(true))
-				return
-			}
-			ui.Text(a.t(i18n.ResourceInactiveTab)).Style(
-				s.FontSize(theme.FontSM), muted, s.Wrap(true),
-			)
-			if state.inactiveErr != "" {
-				ui.Text(a.tf(i18n.ResourceControllerErrorFormat, state.inactiveErr)).Style(
-					s.FontSize(theme.FontXS), theme.TextMuted, s.Wrap(true),
-				)
-			}
-			return
-		}
-		if len(state.blockIDs) == 0 {
-			ui.Text(a.t(i18n.ResourceNoTerminal)).Style(
-				s.FontSize(theme.FontSM), muted, s.Wrap(true),
-			)
-			return
-		}
-		a.renderResourceUsage(state)
-		ui.Box().Style(s.Width(s.Fill), s.Height(theme.Hairline), s.Background(theme.BorderSubtle))
-		a.renderResourceLimits(state)
 	})
+	if state.inactive {
+		if state.inactiveLoading {
+			ui.Text(a.t(i18n.ResourceConnecting)).Style(s.FontSize(theme.FontSM), muted, s.Wrap(true))
+			return
+		}
+		ui.Text(a.t(i18n.ResourceInactiveTab)).Style(
+			s.FontSize(theme.FontSM), muted, s.Wrap(true),
+		)
+		if state.inactiveErr != "" {
+			ui.Text(a.tf(i18n.ResourceControllerErrorFormat, state.inactiveErr)).Style(
+				s.FontSize(theme.FontXS), theme.TextMuted, s.Wrap(true),
+			)
+		}
+		return
+	}
+	if len(state.blockIDs) == 0 {
+		ui.Text(a.t(i18n.ResourceNoTerminal)).Style(
+			s.FontSize(theme.FontSM), muted, s.Wrap(true),
+		)
+	}
 }
 
 func (a *App) renderResourceUsage(state *resourcePanelState) {
@@ -1152,17 +1344,35 @@ func (a *App) renderResourceUsage(state *resourcePanelState) {
 	if agg.HasRSS {
 		memText = formatResourceMemoryMB(agg.RSSMB)
 	}
+	cpuAlert := a.resourceCPUAlertPercent()
+	memAlert := a.resourceMemoryAlertMB()
+	cpuOver := cpuAlert > 0 && agg.HasCPU && agg.CPU >= cpuAlert
+	memOver := memAlert > 0 && agg.HasRSS && agg.RSSMB >= memAlert
 	ui.Row().Style(resourceMetricRowStyle).Children(func() {
 		ui.Text(a.t(i18n.ResourceCPU)).Style(s.Width(72), s.FontSize(theme.FontSM), muted)
-		ui.Text(cpuText).Style(
-			s.Grow(1), s.FontSize(theme.FontMD), s.FontWeight(s.Semibold), s.SingleLine(true),
-		)
+		style := s.Of(s.Grow(1), s.FontSize(theme.FontMD), s.FontWeight(s.Semibold), s.SingleLine(true))
+		if cpuOver {
+			style = s.Of(style, s.TextColor(theme.ToneText(theme.ToneWarning)))
+		}
+		ui.Text(cpuText).Style(style)
+		if cpuOver {
+			ui.Text(a.t(i18n.ResourceOverLimit)).Style(
+				s.FontSize(theme.FontXS), s.TextColor(theme.ToneText(theme.ToneWarning)),
+			)
+		}
 	})
 	ui.Row().Style(resourceMetricRowStyle).Children(func() {
 		ui.Text(a.t(i18n.ResourceMemory)).Style(s.Width(72), s.FontSize(theme.FontSM), muted)
-		ui.Text(memText).Style(
-			s.Grow(1), s.FontSize(theme.FontMD), s.FontWeight(s.Semibold), s.SingleLine(true),
-		)
+		style := s.Of(s.Grow(1), s.FontSize(theme.FontMD), s.FontWeight(s.Semibold), s.SingleLine(true))
+		if memOver {
+			style = s.Of(style, s.TextColor(theme.ToneText(theme.ToneWarning)))
+		}
+		ui.Text(memText).Style(style)
+		if memOver {
+			ui.Text(a.t(i18n.ResourceOverLimit)).Style(
+				s.FontSize(theme.FontXS), s.TextColor(theme.ToneText(theme.ToneWarning)),
+			)
+		}
 	})
 	ui.Text(a.tf(i18n.ResourceProcessCountFormat, len(agg.Rows))).Style(
 		s.FontSize(theme.FontXS), muted, s.SingleLine(true),
@@ -1170,8 +1380,14 @@ func (a *App) renderResourceUsage(state *resourcePanelState) {
 	if agg.PartialCPU || agg.PartialRSS {
 		ui.Text(a.t(i18n.ResourcePartialData)).Style(s.FontSize(theme.FontXS), muted, s.Wrap(true))
 	}
-	top := topResourceProcesses(agg.Rows, resourceTopProcessLimit)
+	limit := a.resourceProcessLimit()
+	top := topResourceProcesses(agg.Rows, limit)
 	widgets.SectionLabel(a.t(i18n.ResourceTopProcesses))
+	if limit > 0 && len(agg.Rows) > limit {
+		ui.Text(a.tf(i18n.ResourceShowingProcessesFormat, len(top), len(agg.Rows))).Style(
+			s.FontSize(theme.FontXS), muted, s.SingleLine(true),
+		)
+	}
 	ui.Row().Style(resourceTableHeaderStyle).Children(func() {
 		ui.Text(a.t(i18n.ResourceProcess)).Style(
 			s.Grow(1), s.FontSize(theme.FontXS), muted, s.SingleLine(true),
@@ -1183,30 +1399,32 @@ func (a *App) renderResourceUsage(state *resourcePanelState) {
 			s.Width(82), s.FontSize(theme.FontXS), muted, s.TextAlign(s.End), s.SingleLine(true),
 		)
 	})
-	for _, proc := range top {
-		proc := proc
-		cpu := "—"
-		if proc.HasCPU {
-			cpu = formatResourcePercent(proc.CPU)
+	ui.Column().Style(s.Width(s.Fill), s.Direction(s.Vertical)).Children(func() {
+		for _, proc := range top {
+			proc := proc
+			cpu := "—"
+			if proc.HasCPU {
+				cpu = formatResourcePercent(proc.CPU)
+			}
+			rss := "—"
+			if proc.HasRSS {
+				rss = formatResourceMemoryMB(proc.RSSMB)
+			}
+			ui.Row().Style(resourceTableRowStyle).Children(func() {
+				ui.Text(proc.Name).Tooltip(fmt.Sprintf("PID %d", proc.PID)).Style(
+					s.Grow(1), s.FontSize(theme.FontSM), s.SingleLine(true), s.MinWidth(s.Px(0)),
+				)
+				ui.Text(cpu).Style(
+					s.Width(58), s.FontSize(theme.FontXS), theme.TextMuted,
+					s.TextAlign(s.End), s.SingleLine(true),
+				)
+				ui.Text(rss).Style(
+					s.Width(82), s.FontSize(theme.FontXS), theme.TextMuted,
+					s.TextAlign(s.End), s.SingleLine(true),
+				)
+			})
 		}
-		rss := "—"
-		if proc.HasRSS {
-			rss = formatResourceMemoryMB(proc.RSSMB)
-		}
-		ui.Row().Style(resourceTableRowStyle).Children(func() {
-			ui.Text(proc.Name).Tooltip(fmt.Sprintf("PID %d", proc.PID)).Style(
-				s.Grow(1), s.FontSize(theme.FontSM), s.SingleLine(true), s.MinWidth(s.Px(0)),
-			)
-			ui.Text(cpu).Style(
-				s.Width(58), s.FontSize(theme.FontXS), theme.TextMuted,
-				s.TextAlign(s.End), s.SingleLine(true),
-			)
-			ui.Text(rss).Style(
-				s.Width(82), s.FontSize(theme.FontXS), theme.TextMuted,
-				s.TextAlign(s.End), s.SingleLine(true),
-			)
-		})
-	}
+	})
 }
 
 func (a *App) renderResourceLimits(state *resourcePanelState) {

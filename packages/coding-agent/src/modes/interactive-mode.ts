@@ -195,6 +195,7 @@ import type { EventBus } from "../utils/event-bus";
 import { getEditorCommand, openInEditor } from "../utils/external-editor";
 
 import { attachCommand, resumeCommand } from "../utils/resume-command";
+import { formatSessionExitSummary, type SessionExitSummary } from "../utils/session-exit-summary";
 import { messageHasDisplayableThinking } from "../session/transcript/thinking-display";
 import type * as AutoUpdate from "../cli/auto-update";
 import type { TokenRateMeter } from "../utils/token-rate";
@@ -5245,6 +5246,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				}
 			}
 			this.#updateTeamModeStatus();
+			if (this.teamModeEnabled) void this.#openTeamHub();
 			return;
 		}
 		this.#updateTeamModeStatus();
@@ -6551,6 +6553,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#updateTeamModeStatus();
 		this.lastAssistantUsage = undefined;
 		this.showStatus(next ? M.teamModeEnabled : M.teamModeDisabled);
+		if (next) void this.#openTeamHub();
 		return true;
 	}
 
@@ -6578,6 +6581,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.teamModeEnabled = true;
 		this.#updateTeamModeStatus();
 		this.showStatus(`Attached to Team ${teamKey}.`);
+		void this.#openTeamHub();
 		return true;
 	}
 
@@ -7889,6 +7893,23 @@ export class InteractiveMode implements InteractiveModeContext {
 		// A signal teardown or stop() took over while extensions were asked.
 		if (this.session.isDisposed || this.#dialogLifetime.signal.aborted) return;
 		const worktreePlan = await this.#planOwnedWorktreeExit(signal);
+		let exitSummary: SessionExitSummary = {};
+		try {
+			const stats = this.session.getSessionStats();
+			exitSummary = {
+				...(this.sessionName || this.sessionManager.getSessionName()
+					? { title: this.sessionName || this.sessionManager.getSessionName() || undefined }
+					: {}),
+				cwd: this.sessionManager.getCwd(),
+				...(this.session.model ? { model: formatModelStringWithRouting(this.session.model) } : {}),
+				messages: stats.totalMessages,
+				toolCalls: stats.toolCalls,
+				tokens: stats.tokens.total,
+				cost: stats.cost,
+			};
+		} catch {
+			// Stats are best-effort on exit; teardown still prints the resume command.
+		}
 		try {
 			await this.#teardown();
 		} catch (error) {
@@ -7906,15 +7927,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		const sessionId = this.#resumableSessionId();
 		if (options?.suppressHint !== true) {
 			if (attachedSessionId && (options?.hintSessionId !== undefined || this.backendAttach?.launchOwned !== true)) {
-				// Command on its own line so triple-click selects just the command (#11001).
 				process.stderr.write(
-					`\n${chalk.dim("Attach to this session with")}\n${chalk.dim(attachCommand(attachedSessionId))}\n`,
+					formatSessionExitSummary({ ...exitSummary, attachCommand: attachCommand(attachedSessionId) }),
 				);
 			} else if (sessionId) {
 				// Print only for a journal actually materialized to durable storage.
-				process.stderr.write(
-					`\n${chalk.dim("Resume this session with")}\n${chalk.dim(resumeCommand(sessionId))}\n`,
-				);
+				process.stderr.write(formatSessionExitSummary({ ...exitSummary, resumeCommand: resumeCommand(sessionId) }));
 			}
 		}
 

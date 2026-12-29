@@ -58,8 +58,8 @@ browser/GUI popups; do not replace the user's local binaries.
 
 ### Terminal — MyGo native-frontend migration (P0–P6)
 
-P0/P1 are pinned and shipped (current MyGo pin is beta.17 in
-`terminal/mygo-trial/go.mod` per the 1.5.43 batch). Native slices are in
+P0/P1 are pinned and shipped (current MyGo pin is beta.18 in
+`terminal/mygo-trial/go.mod`). Native slices are in
 `terminal/mygo-trial/native/`; `-legacy-webview` keeps the React-in-WebView
 rollback. Remaining work:
 
@@ -152,7 +152,7 @@ Open queue (read-only reference, manual Zeta implementation only):
    (ADR-0200), PiBot triage, ADR-0168 verifier follow-ups, Stencil Cloud rows
    (ADR-0190), ACP external-agent command gap, RobotZeta deployment boundary
    (ADR-0098/0199), external-source ingress (ADR-0206).
-4. All 35 open ADRs (Proposed) are listed at the top of
+4. All open ADRs (Proposed) are listed at the top of
    [`document/adr/README.md`](./adr/README.md#open-decisions-all-proposed).
 
 ## Open work — architecture and product
@@ -199,6 +199,9 @@ Open queue (read-only reference, manual Zeta implementation only):
   picker tags/sorting, Radius observe-only.
 - **P2 robzeta:** enablement/upstream alignment and GitHub bot Team integration
   (ADR-0199 Proposed; deployment/language boundary open).
+- **P1 Tracking v2 — long-term tracking and user-message governance (ADR-0231 Accepted):** versioned `.zeta/tracking/` schema (`schemaVersion`, structured `requirements` with stable `treq_` IDs, lifecycle, reason, refs; typed action events), `source.sessionId` + `source.entryId` binding, and deleted-session/resume resilience (`source.fallback.excerpt`, `source.fingerprint`, `source.aliases`, resume/migration rebind, non-error unavailable result). Resolve exact wording with `history://`/`session://` `?entry=`/`?fingerprint=` (full original text by default; no transcript copy in tracking). Staged: P0 schema/tool/message binding/rebind, P1 inbox/brief/doctor/requirement board, P2 timeline/pulse/time-capsule. Reuse existing tracking files and Web/TUI tracking surfaces; no new DB, scheduler, or background model.
+- **P1 Personal-agent modes, five senses, and operational DB (ADR-0232 Accepted):** default-workspace `.zeta/personal-agent.json` + `/persona-mode basic|extreme` as a workspace settings surface (never a `ModeId`, no second persona store); five host-owned senses (energy/patience/curiosity/social/mood) with 0–100 internal values, qualitative bands, lazy daily decay/restore, shared state across all groups, basic master partial exemption vs extreme normal cost for every interaction, master/@mention never suppressed, audited deterministic deltas, no fake telemetry; autonomous groups gated by host rules plus a model reply-or-silence decision; proactive sends via the existing session idle-maintenance hook (no new timer/scheduler); `~/.zeta/agent/personal-agent.db` operational schema (`personal_settings`, `senses_state/events/daily`, `group_autonomy_state`, `personal_ingress/cursor`, `social_state`, `proactive_log`) explicitly not a memory store (mnemopi remains semantic memory, `PERSONA.md` remains persona input, LKB/LOB, `rooms.db`, history, and stats boundaries unchanged). Staged P0 foundation, P1 sources/autonomy, P2 surfaces.
+- **P1 Personal-agent source/operation adapters and long-term-subagent binding (ADR-0233 Accepted):** separate information-source (read inbound) and operation-source (actions/outbound) interfaces plus built-ins; the side's main agent chooses which owner-enabled interfaces to use subject to bindings/consent; source capability matrix (`delivery`, `trigger`, `canAddBotToGroup`, `autonomousReply`, inbound/outbound/proactive, `connectorType` official-api/protocol-bridge/db-bridge/computer-use/external-source, `auth`/`consent`); trigger-level @ restrictions distinct from group policy `observe`/`mention-only`/`autonomous`; GitHub/GitHub Issues/email, root-Linux WeChat/QQ bridges, computer-use, and user-supplied DB bridges via adapters with no decoder/bridge auto-install and no second scheduler/store; personal agent played by a main's roleplay or a long-term child subagent dispatched by that main; IM/special sources may bind to a main or explicit `longTerm: true` child subagent (Team resident qualifies); built-in IM binding selector lists only mains and long-term children, shows the tag, hides ordinary subagents by default, and rejects them server-side; no auto-spawn; owner bindings/credentials. Staged P0 contracts/selector, P1 personal ingress/bridges, P2 breadth.
 - **P2 `/tracking start` copy:** name the memory boundary and
   `tracking.enabled` gate in the slash-command copy.
 - **P2 Memory stability remainder:** `bun.lock` lockfile v1 → v2 under Bun 1.4
@@ -250,6 +253,12 @@ Detailed rationale and measurements are in
 - **Agent tool-call token/cost efficiency research:** long-term, unscheduled.
 - **Upstream 2.0 evaluation candidates:** full unified backend, omp²/pi-durable,
   tier-1 list; read-only review only on explicit owner request.
+- **MyGo upstream feedback + showcase (later):** re-check
+  `document/mygo-upstream-gaps.md` against current beta.18, then submit selected
+  generic issues/PRs upstream after owner approval; add Zeta Terminal to
+  `egoist/mygo-showcase` later with clean native-shell + expanded-TSP
+  screenshots. Current mainline stays regular Zeta Code releases plus Terminal
+  detail/TSP polish.
 
 ## Owner holds (2026-11-12)
 

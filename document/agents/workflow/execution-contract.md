@@ -3,12 +3,13 @@
 **Status:** normative for Zeta work. Applies to the main agent, direct workers,
 Vibe workers, Team engineers, and subagents.
 
-This contract closes four failures:
+This contract closes five failures:
 
 1. An ADR records decisions but does not stop requirements from being dropped.
 2. The main agent tracks work in chat memory or an ephemeral todo list.
 3. Vibe workers cannot see the main conversation and therefore cannot infer scope.
 4. A new request causes an implicit switch away from the work already in flight.
+5. A mid-run user addition is lost while the agent focuses on the current task.
 
 The durable register is [`document/requirements-ledger.md`](../../requirements-ledger.md).
 The decision register is [`document/adr/README.md`](../../adr/README.md). This file
@@ -26,6 +27,12 @@ and records evidence.
 - Every user item MUST enter the ledger as a row before it is acted on, including
   an item mentioned in passing, a bug report, a review comment, and a request
   that arrives while other work is in progress.
+- Mid-run additions MUST be captured before the next continuation or tool call.
+  When `tracking.enabled` is on, merge the new item into tracking `now`/`next`
+  with `tracking_update` (`update_status`); tracking is both the progress ledger
+  and the queue for temporary user requirements. Append the durable `INBOX` row
+  in the same pass. This is an agent failure mode: focus on the current task
+  drops mid-run user messages; NEVER rely on chat memory.
 - The row starts as `INBOX` and uses the next free `REQ-NNN` ID. Never reuse or
   renumber an ID.
 - Requirement text MUST be captured verbatim. If only an audit restatement exists,
@@ -59,6 +66,10 @@ any state -> DEFERRED (explicit approval)
 
 - A new request MUST be appended to the ledger. It MUST NOT replace, rename, or
   silently re-scope the work already in progress.
+- Mid-run additions follow §1 first: append the new `INBOX` row, merge it into
+  tracking `now`/`next` when tracking is enabled, and dispatch independent work
+  to a persistent subagent. They MUST NOT replace the current WIP; switching
+  records WIP, reason, and resume condition on the old row.
 - An explicit switch MUST record three things in the interrupted row: that it is
   `IN_PROGRESS` with a WIP note, the reason for the switch, and the resume
   condition. The new row records the switch as its source.
@@ -186,7 +197,7 @@ form of this gate.
 
 | Anti-pattern                                              | Why it fails                                              | Required behaviour                                      |
 | --------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------- |
-| "I'll remember it from the chat."                         | Chat is not durable; workers cannot see it.               | Append an `INBOX` row immediately.                      |
+| "I'll remember it from the chat."                         | Chat is not durable; agents drop mid-run additions while focused; workers cannot see it. | Append an `INBOX` row immediately; with tracking enabled, merge into `tracking_update` Now/Next before continuing. |
 | A new request starts a new task and abandons the old one. | Work disappears without a decision.                       | Append; record WIP/reason/resume on the old row.        |
 | "Scoped" means "started".                                 | Planning is mistaken for execution.                       | `SCOPED` only after acceptance and evidence plan exist. |
 | Worker says "all tests pass".                             | Self-report is not evidence.                              | Return changed files, commands, results, gaps.          |

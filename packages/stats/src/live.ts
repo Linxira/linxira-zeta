@@ -12,7 +12,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { getSessionsDir, hasFsCode, isEacces, logger } from "@linxiraos/pi-utils";
+import { getSessionsDir, getStatsDbPath, hasFsCode, isEacces, logger } from "@linxiraos/pi-utils";
 import { syncAllSessions } from "./aggregator";
 import { getDataVersion, initDb } from "./db";
 import { isCompressScratchPath } from "./parser";
@@ -36,6 +36,23 @@ const SYNCING_VERSION_THROTTLE_MS = 15_000;
 const SYNC_RETRY_MS = 10_000;
 /** Minimum spacing of progress-only status events. */
 const PROGRESS_THROTTLE_MS = 150;
+/** Retry cadence while another process owns the stats ingest lease. */
+const LEASE_RETRY_MS = 5_000;
+
+/** Lease file guarding the single stats writer for one stats database. */
+function ingestLeasePath(): string {
+	return `${getStatsDbPath()}.ingest-owner.json`;
+}
+
+function pidAlive(pid: number): boolean {
+	if (pid === process.pid) return true;
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
 
 /** Receives each distinct status and its JSON serialization (shared by every listener). */
 type Listener = (status: LiveStatus, frame: string) => void;
@@ -52,6 +69,8 @@ export class StatsLive {
 	#dataVersion: number | null = null;
 
 	#started = false;
+	#leaseHeld = false;
+	#leaseTimer: NodeJS.Timeout | null = null;
 	#watcher: fs.FSWatcher | null = null;
 	#fullSyncTimer: NodeJS.Timeout | null = null;
 	#debounceTimer: NodeJS.Timeout | null = null;
@@ -81,13 +100,91 @@ export class StatsLive {
 	start(): void {
 		if (this.#started) return;
 		this.#started = true;
+		if (!this.#tryAcquireLease()) {
+			this.#scheduleLeaseRetry();
+			return;
+		}
+		this.#beginIngest();
+	}
+
+	#beginIngest(): void {
 		this.#watch();
 		// Each full sync schedules the next when it ends (see #runSync).
 		this.requestSync();
 	}
 
+	/**
+	 * Acquire the one-writer lease for this stats database. A dashboard reused
+	 * from another process leaves that process as the writer; every other
+	 * process reads the same WAL database without contending for writes.
+	 */
+	#tryAcquireLease(): boolean {
+		if (this.#leaseHeld) return true;
+		const file = ingestLeasePath();
+		try {
+			fs.mkdirSync(path.dirname(file), { recursive: true });
+		} catch {
+			// The lease create below reports an unwritable root.
+		}
+		for (let attempt = 0; attempt < 2; attempt++) {
+			try {
+				const fd = fs.openSync(file, "wx", 0o600);
+				try {
+					fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+				} finally {
+					fs.closeSync(fd);
+				}
+				this.#leaseHeld = true;
+				return true;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+					logger.debug("Stats ingest lease unavailable", { error: String(error) });
+					return false;
+				}
+			}
+			let ownerPid: number | undefined;
+			try {
+				const raw = JSON.parse(fs.readFileSync(file, "utf8")) as { pid?: unknown };
+				if (typeof raw.pid === "number") ownerPid = raw.pid;
+			} catch {
+				// Torn/dead lease: reclaim below.
+			}
+			if (ownerPid !== undefined && ownerPid !== process.pid && pidAlive(ownerPid)) return false;
+			try {
+				fs.rmSync(file, { force: true });
+			} catch {
+				// A racing process may own it now; the next attempt reports that.
+			}
+		}
+		return false;
+	}
+
+	#releaseLease(): void {
+		if (!this.#leaseHeld) return;
+		this.#leaseHeld = false;
+		const file = ingestLeasePath();
+		try {
+			const raw = JSON.parse(fs.readFileSync(file, "utf8")) as { pid?: unknown };
+			if (raw.pid === process.pid) fs.rmSync(file, { force: true });
+		} catch {
+			// Missing/torn lease: nothing to release.
+		}
+	}
+
+	#scheduleLeaseRetry(): void {
+		if (this.#leaseTimer || !this.#started) return;
+		this.#leaseTimer = setTimeout(() => {
+			this.#leaseTimer = null;
+			if (!this.#started) return;
+			if (this.#tryAcquireLease()) this.#beginIngest();
+			else this.#scheduleLeaseRetry();
+		}, LEASE_RETRY_MS);
+		this.#leaseTimer.unref?.();
+	}
+
 	stop(): void {
 		this.#started = false;
+		this.#releaseLease();
 		this.#watcher?.close();
 		this.#watcher = null;
 		for (const timer of [
@@ -97,11 +194,12 @@ export class StatsLive {
 			this.#versionTimer,
 			this.#progressTimer,
 			this.#retryTimer,
+			this.#leaseTimer,
 		]) {
 			clearTimeout(timer ?? undefined);
 		}
 		this.#fullSyncTimer = this.#debounceTimer = this.#maxWaitTimer = null;
-		this.#versionTimer = this.#progressTimer = this.#retryTimer = null;
+		this.#versionTimer = this.#progressTimer = this.#retryTimer = this.#leaseTimer = null;
 		this.#queued = null;
 	}
 

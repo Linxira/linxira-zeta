@@ -20,6 +20,13 @@ import (
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/wavesrv"
 )
 
+func setFastResourceHover(t *testing.T) {
+	t.Helper()
+	previous := resourceHoverDelayOverride
+	resourceHoverDelayOverride = 5 * time.Millisecond
+	t.Cleanup(func() { resourceHoverDelayOverride = previous })
+}
+
 func TestAggregateResourceTreesParentChildDedupAndStaleRoots(t *testing.T) {
 	procs := []sysmon.ProcessInfo{
 		rm16Proc(100, 1, "shell", 2, true, 10, true, 1, "S"),
@@ -360,6 +367,7 @@ func TestSetResourceLimitsRPCWithFakeBackend(t *testing.T) {
 }
 
 func TestResourceHoverPanelOpensAndUnsupportedDisablesApply(t *testing.T) {
+	setFastResourceHover(t)
 	fake, client, rpc := newShellRPCFake(t, func(string, json.RawMessage) (any, error) { return nil, nil })
 	t.Cleanup(func() { _ = rpc.Close() })
 	var mu sync.Mutex
@@ -431,7 +439,7 @@ func TestResourceHoverPanelOpensAndUnsupportedDisablesApply(t *testing.T) {
 	for _, want := range []string{
 		"Resource usage — Work", "Unsupported",
 		"Hard limits are not supported: hard resource limits are not supported on macOS",
-		"Top processes", "zeta-shell", "builder", "2 processes",
+		"Processes", "zeta-shell", "builder", "2 processes",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("resource panel missing %q; texts=%v", want, tt.Texts())
@@ -468,6 +476,7 @@ func TestResourceHoverPanelOpensAndUnsupportedDisablesApply(t *testing.T) {
 }
 
 func TestResourceHoverPanelOpensForPaneTab(t *testing.T) {
+	setFastResourceHover(t)
 	fake, client, rpc := newShellRPCFake(t, func(string, json.RawMessage) (any, error) { return nil, nil })
 	t.Cleanup(func() { _ = rpc.Close() })
 	fake.serviceHandler = func(service, method string, args []json.RawMessage) (any, error) {
@@ -528,6 +537,7 @@ func TestResourceHoverPanelOpensForPaneTab(t *testing.T) {
 }
 
 func TestResourceHoverPanelLoadsInactiveBigTab(t *testing.T) {
+	setFastResourceHover(t)
 	fake, client, rpc := newShellRPCFake(t, func(string, json.RawMessage) (any, error) { return nil, nil })
 	t.Cleanup(func() { _ = rpc.Close() })
 	fake.serviceHandler = func(service, method string, args []json.RawMessage) (any, error) {
@@ -603,5 +613,120 @@ func TestResourceHoverPanelLoadsInactiveBigTab(t *testing.T) {
 		if !tt.HasText(want) {
 			t.Errorf("inactive tab resource panel missing %q; texts=%v", want, tt.Texts())
 		}
+	}
+}
+
+func TestResourceHoverDelayDefaultsAndClamps(t *testing.T) {
+	previous := resourceHoverDelayOverride
+	resourceHoverDelayOverride = 0
+	t.Cleanup(func() { resourceHoverDelayOverride = previous })
+
+	app := NewApp(nil)
+	defer app.Close()
+	if got := app.resourceHoverDelay(); got != resourceHoverDelayDefault {
+		t.Fatalf("default hover delay = %v, want %v", got, resourceHoverDelayDefault)
+	}
+	app.applyFullConfig(map[string]any{"app:tabresourcehoverdelay": float64(500)}, "", "")
+	if got := app.resourceHoverDelay(); got != resourceHoverDelayMin {
+		t.Fatalf("below-minimum hover delay = %v, want %v", got, resourceHoverDelayMin)
+	}
+	app.applyFullConfig(map[string]any{"app:tabresourcehoverdelay": float64(3000)}, "", "")
+	if got := app.resourceHoverDelay(); got != 3*time.Second {
+		t.Fatalf("configured hover delay = %v, want 3s", got)
+	}
+	app.applyFullConfig(map[string]any{"app:tabresourcehoverdelay": float64(20000)}, "", "")
+	if got := app.resourceHoverDelay(); got != resourceHoverDelayMax {
+		t.Fatalf("above-maximum hover delay = %v, want %v", got, resourceHoverDelayMax)
+	}
+	app.applyFullConfig(map[string]any{"app:tabresourcehoverdelay": "nope"}, "", "")
+	if got := app.resourceHoverDelay(); got != resourceHoverDelayDefault {
+		t.Fatalf("invalid hover delay = %v, want default", got)
+	}
+}
+
+func TestResourceProcessLimitAndAlertThresholds(t *testing.T) {
+	app := NewApp(nil)
+	defer app.Close()
+	if got := app.resourceProcessLimit(); got != 0 {
+		t.Fatalf("default process limit = %d, want 0 (all)", got)
+	}
+	app.applyFullConfig(map[string]any{
+		"app:tabresourceprocesslimit": float64(12),
+		"app:tabresourcecpualert":     float64(150),
+		"app:tabresourcememalertmb":   float64(512),
+	}, "", "")
+	if got := app.resourceProcessLimit(); got != 12 {
+		t.Fatalf("process limit = %d, want 12", got)
+	}
+	if got := app.resourceCPUAlertPercent(); got != 100 {
+		t.Fatalf("CPU alert clamp = %v, want 100", got)
+	}
+	if got := app.resourceMemoryAlertMB(); got != 512 {
+		t.Fatalf("memory alert = %v, want 512", got)
+	}
+	app.applyFullConfig(map[string]any{
+		"app:tabresourceprocesslimit": float64(5000),
+		"app:tabresourcecpualert":     float64(-1),
+		"app:tabresourcememalertmb":   float64(-1),
+	}, "", "")
+	if got := app.resourceProcessLimit(); got != resourceProcessLimitMax {
+		t.Fatalf("process limit clamp = %d, want %d", got, resourceProcessLimitMax)
+	}
+	if got := app.resourceCPUAlertPercent(); got != 0 {
+		t.Fatalf("negative CPU alert = %v, want 0", got)
+	}
+	if got := app.resourceMemoryAlertMB(); got != 0 {
+		t.Fatalf("negative memory alert = %v, want 0", got)
+	}
+}
+
+func TestResourceHoverPanelWaitsBeforeOpeningAndLeaveCancels(t *testing.T) {
+	previous := resourceHoverDelayOverride
+	resourceHoverDelayOverride = 60 * time.Millisecond
+	t.Cleanup(func() { resourceHoverDelayOverride = previous })
+
+	app := NewApp(nil)
+	app.StorageDir = t.TempDir()
+	sysinfo16MarkWelcomeSeen(t, app.StorageDir)
+	t.Cleanup(app.Close)
+	app.applyFullConfig(map[string]any{"app:language": "en"}, "", "")
+	app.Snapshot.Set(testSnapshot("notes", map[string]any{"title": "Scratch"}))
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	tt := ui.NewTester(app.View, 1000, 700)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	if err := tt.Hover("Work"); err != nil {
+		t.Fatalf("hover tab: %v", err)
+	}
+	state := app.resourcePanels["tab:tab-1"]
+	if state == nil {
+		t.Fatal("hover state missing")
+	}
+	tt.Frame()
+	if state.open.Peek() {
+		t.Fatal("resource panel opened before the hover delay")
+	}
+	tt.MoveTo(ui.Point{X: 800, Y: 680})
+	time.Sleep(90 * time.Millisecond)
+	tt.Frame()
+	if state.open.Peek() {
+		t.Fatal("resource panel opened after the pointer left during the delay")
+	}
+	if err := tt.Hover("Work"); err != nil {
+		t.Fatalf("hover tab again: %v", err)
+	}
+	waitForShellTestUI(t, tt, "delayed resource popover", func() bool {
+		return state.open.Peek()
+	})
+}
+
+func TestTopResourceProcessesZeroLimitKeepsEveryRow(t *testing.T) {
+	procs := make([]sysmon.ProcessInfo, 0, 12)
+	for i := range 12 {
+		procs = append(procs, rm16Proc(100+i, 1, "proc", float64(i), true, float64(i), true, 1, "S"))
+	}
+	if got := len(topResourceProcesses(procs, 0)); got != len(procs) {
+		t.Fatalf("limit 0 returned %d rows, want %d", got, len(procs))
 	}
 }

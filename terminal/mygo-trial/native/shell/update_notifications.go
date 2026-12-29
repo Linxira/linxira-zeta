@@ -265,8 +265,7 @@ func (a *App) openTerminalUpdateConfirmation(version string) {
 	if st == nil {
 		return
 	}
-	st.section.Set("manage-versions")
-	st.query.Set("")
+	a.selectSettingsSection(st, "manage-versions")
 	if st.versions == nil {
 		st.versions = newVersionManagerState()
 	}

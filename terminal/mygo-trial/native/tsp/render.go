@@ -9,6 +9,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/thinkfx"
 )
 
 // RenderOptions configures one native TSP surface.
@@ -63,6 +65,10 @@ type RenderOptions struct {
 	// negotiated, so Enter in the composer submits instead of inserting a
 	// newline and Escape/Tab/app chords keep their guest meaning.
 	SurfaceKey func(ui.KeyEvent) bool
+	// ReduceMotion lands element-effect transitions and border scenes at
+	// their target without continuous animation frames. The shell forwards
+	// the terminal's reduced-motion preference (desktop or setting).
+	ReduceMotion bool
 }
 
 // DocumentEqual compares two document snapshots by identity. The host
@@ -127,28 +133,130 @@ func RenderLive(doc *ui.Signal[*Document], opts RenderOptions) {
 // (disclosures, menu popups, fold expansion, picker drafts) survives document
 // revisions. Create it once in the shell, publish new documents with
 // SetDocument, and call Mount from a window view.
+//
+// Region documents render through one dynamic boundary per region (main, dock,
+// side, layer). The host shares unchanged Node pointers between revisions, so
+// typing rebuilds only the dock and popup layer instead of the whole
+// transcript; this is what keeps long conversations and slash completion
+// responsive and keeps existing controls alive across unrelated updates.
 type Renderer struct {
-	doc  *ui.Signal[*Document]
-	opts RenderOptions
-	loc  *localStore
+	doc       *ui.Signal[*Document]
+	opts      RenderOptions
+	loc       *localStore
+	shared    *renderShared
+	lastFocus string
+
+	layout   *ui.Signal[int]
+	main     *ui.Signal[*Node]
+	dock     *ui.Signal[*Node]
+	side     *ui.Signal[*Node]
+	layer    *ui.Signal[*Node]
+	start    *ui.Signal[bool]
+	focusGen *ui.Signal[int]
+}
+
+const (
+	layoutDocument = 0
+	layoutRegions  = 1
+)
+
+type layerRenderKey struct {
+	layer *Node
+	dock  *Node
+}
+
+type dockRenderKey struct {
+	dock  *Node
+	layer *Node
+}
+
+type renderShared struct {
+	composer       ui.Element
+	hasComposer    bool
+	anchors        map[string]ui.Element
+	completionOpen bool
+	nodeIDs        map[string]bool
+	composerPopups []*Node
+	startScreen    bool
+
+	// Thinking-effort element effects (Off by default). fxEnabled drives the
+	// border padding and DrawOver; fxBorder/fxSliders hold the Animated values
+	// across region rebuilds.
+	fxEnabled *ui.Signal[bool]
+	fxElement thinkfx.Element
+	fxFrac    float32
+	fxBorder  *thinkfx.Border
+	fxSliders map[string]*thinkfx.SliderState
+}
+
+func newRenderShared() *renderShared {
+	return &renderShared{
+		anchors:   make(map[string]ui.Element),
+		fxEnabled: ui.NewSignal(false),
+	}
 }
 
 // NewRenderer makes a Renderer holding initial (which may be nil).
 func NewRenderer(initial *Document, opts RenderOptions) *Renderer {
-	return &Renderer{
-		doc:  NewDocumentSignal(initial),
-		opts: opts,
-		loc:  newLocalStore(),
+	r := &Renderer{
+		doc:       NewDocumentSignal(nil),
+		opts:      opts,
+		loc:       newLocalStore(),
+		shared:    newRenderShared(),
+		lastFocus: opts.FocusID,
+		layout:    ui.NewSignal(layoutDocument),
+		main:      ui.NewSignal[*Node](nil),
+		dock:      ui.NewSignal[*Node](nil),
+		side:      ui.NewSignal[*Node](nil),
+		layer:     ui.NewSignal[*Node](nil),
+		start:     ui.NewSignal(false),
+		focusGen:  ui.NewSignal(0),
 	}
+	r.SetDocument(initial)
+	return r
 }
 
 // Document returns the signal the host updates; setting it to a new
 // *Document repaints the mounted surface.
 func (r *Renderer) Document() *ui.Signal[*Document] { return r.doc }
 
-// SetDocument publishes a new document snapshot, remaking the rendered tree
-// while keeping node-local disclosure state.
-func (r *Renderer) SetDocument(doc *Document) { r.doc.Set(doc) }
+// SetDocument publishes a new document snapshot, updating only the regions
+// whose shared Node pointer changed while keeping node-local UI state.
+func (r *Renderer) SetDocument(doc *Document) {
+	r.doc.Set(doc)
+	r.loc.resetPopovers()
+	if r.shared == nil {
+		r.shared = newRenderShared()
+	}
+	r.shared.nodeIDs = documentNodeIDs(doc)
+	r.shared.completionOpen = documentHasCompletion(doc)
+	r.shared.syncThinkingFx(doc)
+	if r.opts.FocusID != r.lastFocus {
+		r.lastFocus = r.opts.FocusID
+		r.focusGen.Set(r.focusGen.Peek() + 1)
+	}
+	main, dock, side, layer, ok := documentRegions(doc)
+	if !ok {
+		r.shared.composerPopups = nil
+		r.shared.startScreen = false
+		r.main.Set(nil)
+		r.dock.Set(nil)
+		r.side.Set(nil)
+		r.layer.Set(nil)
+		r.start.Set(false)
+		r.layout.Set(layoutDocument)
+		return
+	}
+	start := isWelcomeOnlyMain(main) && hasVisibleChildren(dock)
+	r.shared.startScreen = start
+	r.shared.composerPopups = composerPopupsFromLayer(layer)
+	r.main.Set(main)
+	r.dock.Set(dock)
+	r.side.Set(side)
+	r.layer.Set(layer)
+	r.start.Set(start)
+	r.layout.Set(layoutRegions)
+}
 
 // SetOptions replaces the callbacks and blob/feature tables used by the next
 // build.
@@ -167,21 +275,172 @@ func (r *Renderer) Mount() ui.Element {
 // when the shell already owns the root column.
 func (r *Renderer) Render() { r.render() }
 
+func (r *Renderer) context() *renderContext {
+	return newRenderContextShared(r.doc.Peek(), r.opts, r.loc, r.shared)
+}
+
 func (r *Renderer) render() {
-	ui.DynamicOn(r.doc.Get, func(doc *Document) {
-		if doc == nil {
+	ui.DynamicOn(r.focusGen.Get, func(int) {
+		ui.DynamicOn(r.layout.Get, func(layout int) {
+			if layout == layoutRegions {
+				r.renderRegionShell()
+				return
+			}
+			ui.DynamicOn(r.doc.Get, func(doc *Document) {
+				if doc == nil {
+					return
+				}
+				rc := r.context()
+				rc.renderRoots()
+			})
+		})
+	})
+}
+
+// renderRegionShell keeps the outer surface structure alive and lets each
+// region update on its own. The start screen centers the welcome and composer
+// together; normal chat pins the composer under the scrollable transcript.
+func (r *Renderer) renderRegionShell() {
+	ui.DynamicOn(r.shared.fxEnabled.Get, func(enabled bool) {
+		border := r.shared.borderForRoot(enabled)
+		style := regionRootStyle()
+		if border != nil {
+			style = s.Of(style, s.Padding(thinkfx.BorderPadTop, thinkfx.BorderPadSide, thinkfx.BorderPadBottom, thinkfx.BorderPadSide))
+		}
+		root := ui.Column().Style(style)
+		if border != nil {
+			root = root.DrawOver(func(p *ui.Painter, rect ui.Rect) {
+				border.Draw(p, rect, p.Now(), r.opts.ReduceMotion || p.ReduceMotion())
+			})
+		}
+		root.Children(func() {
+			r.regionShellChildren()
+		})
+	})
+}
+
+// regionShellChildren builds the region layout inside the surface root.
+func (r *Renderer) regionShellChildren() {
+	ui.Row().Style(
+		s.Direction(s.Horizontal), s.Align(s.Stretch),
+		s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1),
+		s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Overflow(s.Clip),
+	).Children(func() {
+		ui.Column().Style(
+			s.Direction(s.Vertical), s.Align(s.Stretch),
+			s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1),
+			s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Overflow(s.Clip),
+		).Children(func() {
+			ui.DynamicOn(r.start.Get, func(start bool) {
+				if start {
+					r.context().startScreenView(func() {
+						ui.DynamicOn(r.main.Get, func(main *Node) {
+							if main == nil {
+								return
+							}
+							r.context().startMainColumn(main, 0)
+						})
+						ui.DynamicOn(func() dockRenderKey {
+							return dockRenderKey{dock: r.dock.Get()}
+						}, func(key dockRenderKey) {
+							if key.dock == nil {
+								return
+							}
+							r.context().startDockColumn(key.dock, 0)
+						})
+					})
+					return
+				}
+				ui.DynamicOn(r.main.Get, func(main *Node) {
+					if main == nil {
+						return
+					}
+					r.context().renderMainRegion(main, 0)
+				})
+				ui.DynamicOn(func() dockRenderKey {
+					return dockRenderKey{dock: r.dock.Get()}
+				}, func(key dockRenderKey) {
+					if key.dock == nil {
+						return
+					}
+					r.context().renderDockRegion(key.dock, 0)
+				})
+			})
+		})
+		ui.DynamicOn(r.side.Get, func(side *Node) {
+			if side == nil {
+				return
+			}
+			r.context().renderSideRegion(side, 0)
+		})
+	})
+	// The layer is built last so it paints above the content it floats over.
+	// Its key includes the dock: a rebuilt composer is a new anchor element,
+	// so an open popover must reattach to the live one.
+	ui.DynamicOn(func() layerRenderKey {
+		return layerRenderKey{layer: r.layer.Get(), dock: r.dock.Get()}
+	}, func(key layerRenderKey) {
+		if key.layer == nil {
 			return
 		}
-		rc := newRenderContext(doc, r.opts, r.loc)
-		rc.renderRoots()
+		r.context().renderLayerRegion(key.layer, 0)
 	})
+}
+
+func documentRegions(doc *Document) (main, dock, side, layer *Node, ok bool) {
+	if doc == nil || len(doc.Roots) == 0 {
+		return nil, nil, nil, nil, false
+	}
+	return splitRegions(doc.Roots[0])
+}
+
+func documentNodeIDs(doc *Document) map[string]bool {
+	if doc == nil {
+		return map[string]bool{}
+	}
+	ids := make(map[string]bool, len(doc.Nodes))
+	for id := range doc.Nodes {
+		ids[id] = true
+	}
+	return ids
+}
+
+// documentHasCompletion reports whether a visible completion surface is open,
+// so editor arrow keys can reach the guest's selection handler instead of
+// being consumed by the local editor widget.
+func documentHasCompletion(doc *Document) bool {
+	if doc == nil {
+		return false
+	}
+	var walk func(*Node) bool
+	walk = func(n *Node) bool {
+		if n == nil || nodeHidden(n) {
+			return false
+		}
+		role := asString(n.Props["role"])
+		if role == "zeta.autocomplete" || role == "zetacode.mention-picker" {
+			return true
+		}
+		for _, child := range n.Children {
+			if walk(child) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, root := range doc.Roots {
+		if walk(root) {
+			return true
+		}
+	}
+	return false
 }
 
 func surfaceStyle() s.Attr {
 	return s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch),
-		s.Width(s.Fill), s.Gap(spaceSM),
-		s.Padding(spaceSM), s.Background(s.Palette.Background),
+		s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(s.Px(0)),
+		s.Gap(spaceSM), s.Padding(spaceSM), s.Background(s.Palette.Background),
 	)
 }
 
@@ -217,6 +476,19 @@ func (l *localStore) Bool(key string, initial bool) *ui.Signal[bool] {
 	sig := ui.NewSignal(initial)
 	l.bools[key] = sig
 	return sig
+}
+
+// resetPopovers reopens locally dismissed popovers when the guest publishes a
+// new document revision; the guest's own document is authoritative.
+func (l *localStore) resetPopovers() {
+	if l == nil {
+		return
+	}
+	for key, sig := range l.bools {
+		if strings.HasPrefix(key, "popover-open:") && !sig.Peek() {
+			sig.Set(true)
+		}
+	}
 }
 
 func (l *localStore) Size(key string, initial float32) *ui.Signal[float32] {
@@ -307,6 +579,12 @@ type renderContext struct {
 	// editor inside zeta.editor/zeta.composer knows Enter/Tab belong to the
 	// guest's submit/completion contract.
 	composerDepth int
+	// autocompleteDepth counts zeta.autocomplete/mention-picker ancestors so
+	// list rows inside a completion popup activate on a single click.
+	autocompleteDepth int
+	// shared carries cross-region facts (composer element, node anchors,
+	// completion visibility) for the renderer that owns the current tree.
+	shared *renderShared
 }
 
 // defaultCellWidth and defaultCellHeight are the cell metrics the renderer
@@ -317,9 +595,20 @@ const (
 )
 
 func newRenderContext(doc *Document, opts RenderOptions, loc *localStore) *renderContext {
+	shared := newRenderShared()
+	shared.nodeIDs = documentNodeIDs(doc)
+	shared.completionOpen = documentHasCompletion(doc)
+	return newRenderContextShared(doc, opts, loc, shared)
+}
+
+func newRenderContextShared(doc *Document, opts RenderOptions, loc *localStore, shared *renderShared) *renderContext {
 	if loc == nil {
 		loc = newLocalStore()
 	}
+	if shared == nil {
+		shared = newRenderShared()
+	}
+	shared.syncThinkingFx(doc)
 	feats := make(map[string]bool, len(opts.Features))
 	for _, f := range opts.Features {
 		feats[f] = true
@@ -336,6 +625,7 @@ func newRenderContext(doc *Document, opts RenderOptions, loc *localStore) *rende
 		blobs:    opts.Blobs,
 		features: feats,
 		loc:      loc,
+		shared:   shared,
 		cellW:    cellW,
 		cellH:    cellH,
 	}
@@ -712,7 +1002,7 @@ func (rc *renderContext) applyNodeMeta(n *Node, el ui.Element, label string, all
 		if act := clickActionOf(props); act != "" {
 			el = el.Focusable().OnClick(func() {
 				rc.emitAction(n, act)
-			}).Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
+			}).Style(s.Hover(s.Background(s.Palette.SurfaceHover)), controlMotion)
 		}
 		if dbl := actionProp(props, "dblclick"); dbl != "" {
 			el = el.OnPointer(func(ev ui.PointerEvent) {
@@ -726,6 +1016,12 @@ func (rc *renderContext) applyNodeMeta(n *Node, el ui.Element, label string, all
 		el = el.ContextMenu(func(m *ui.Menu) {
 			rc.fillContextMenu(n, m, menu)
 		})
+	}
+	if n != nil && n.ID != "" && rc.shared != nil {
+		if rc.shared.anchors == nil {
+			rc.shared.anchors = make(map[string]ui.Element)
+		}
+		rc.shared.anchors[n.ID] = el
 	}
 	return el
 }

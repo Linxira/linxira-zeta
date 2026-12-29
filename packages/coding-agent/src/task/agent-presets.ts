@@ -31,6 +31,10 @@ export interface AgentPresetDraft {
 	displayName: string;
 	description: string;
 	systemPrompt: string;
+	/** `clean` omits the coding base prompt and ambient project/tool context; omitted means inherit. */
+	promptMode?: "inherit" | "clean";
+	/** Direct long-term child subagent marker (ADR-0233). */
+	longTerm?: boolean;
 	tools: string[];
 	groups: string[];
 	ownsTodo: boolean;
@@ -106,6 +110,8 @@ export function validateAgentPresetDraft(
 		displayName?: unknown;
 		description?: unknown;
 		systemPrompt?: unknown;
+		promptMode?: unknown;
+		longTerm?: unknown;
 		tools?: unknown;
 		groups?: unknown;
 		ownsTodo?: unknown;
@@ -133,6 +139,18 @@ export function validateAgentPresetDraft(
 	if (typeof input.systemPrompt !== "string") throw new Error("systemPrompt is required.");
 	const systemPrompt = input.systemPrompt.trim();
 	assertTaskContractPrompt(systemPrompt);
+	const rawPromptMode = input.promptMode;
+	let promptMode: "inherit" | "clean" | undefined;
+	if (rawPromptMode !== undefined && rawPromptMode !== null && rawPromptMode !== "") {
+		if (rawPromptMode !== "inherit" && rawPromptMode !== "clean") {
+			throw new Error('promptMode must be "inherit" or "clean".');
+		}
+		promptMode = rawPromptMode === "clean" ? "clean" : undefined;
+	}
+	const longTerm = input.longTerm;
+	if (longTerm !== undefined && typeof longTerm !== "boolean") {
+		throw new Error("longTerm must be a boolean.");
+	}
 	if (!Array.isArray(input.tools) || input.tools.some(tool => typeof tool !== "string")) {
 		throw new Error("tools must be an array of tool names.");
 	}
@@ -177,6 +195,8 @@ export function validateAgentPresetDraft(
 		displayName,
 		description,
 		systemPrompt,
+		...(promptMode !== undefined ? { promptMode } : {}),
+		...(longTerm === true ? { longTerm: true } : {}),
 		tools,
 		groups,
 		ownsTodo,
@@ -278,6 +298,8 @@ export function renderAgentPresetMarkdown(draft: AgentPresetDraft): string {
 		displayName: draft.displayName,
 		description: draft.description,
 		systemPrompt: draft.systemPrompt,
+		...(draft.promptMode !== undefined ? { promptMode: draft.promptMode } : {}),
+		...(draft.longTerm === true ? { longTerm: true } : {}),
 		tools: draft.tools,
 		groups: draft.groups,
 		...(draft.ownsTodo ? { ownsTodo: true } : {}),

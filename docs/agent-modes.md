@@ -52,6 +52,13 @@ table are in [plan-approval.md](./plan-approval.md).
 | Context rotation | **PARTIAL** | A committed compaction starts a new JSONL sibling linked by `continuationOf`; JSONL is still not size-capped; `/handoff` summarizes in place; `/rotate` plus archive-and-link is planned |
 | Board and calendar tools | **IMPLEMENTED** | Both are built-in and project-scoped; subagents receive them only by explicit profile opt-in. No current calendar UI or gateway calendar route |
 
+The bundled read-only `teacher` task agent is available in ordinary mode
+(`task` with `agent: "teacher"`); its default model reuses `@advisor` and then
+`@smol`, and Team's `teacher` role/persona template reuses the same contract.
+Team main tool access remains coordinator-first; owners may explicitly grant
+extra built-in tools through `/team main tools add|remove|set|reset`, persisted
+as `policy.mainTools` in `.zeta/team.json` and applied to the active Team main.
+
 ## 1. Runtime roles
 
 ### Coding Agent — OFFICIAL/IMPLEMENTED

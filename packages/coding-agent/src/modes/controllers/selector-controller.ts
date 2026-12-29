@@ -5,7 +5,7 @@ import { LoginCancelledError } from "@linxiraos/pi-ai/error";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vcs from "@linxiraos/pi-natives/vcs";
-import { type JSXNode, type KeyEvent, signal, type UiNode, untrack } from "@linxiraos/pi-tui";
+import { type JSXNode, type KeyEvent, nativeRendering, signal, type UiNode, untrack } from "@linxiraos/pi-tui";
 import type { TspSpan } from "@linxiraos/pi-wire";
 import { actionKey, formatKeyHint } from "../../ui/keys/hints";
 import { getAgentDir, getProjectDir, logger, normalizePathForComparison, sanitizeText } from "@linxiraos/pi-utils";
@@ -2914,7 +2914,7 @@ export class SelectorController {
 
 		selectorOptions = {
 			...selectorOptions,
-			initialScope: options?.initialScope,
+			initialScope: options?.initialScope ?? (nativeRendering() ? "all" : undefined),
 			recentLimit: cfgResumeRecentCount.get(this.ctx.settings),
 		};
 

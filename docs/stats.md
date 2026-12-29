@@ -31,6 +31,12 @@ zetacode stats --json                   # sync + machine-readable JSON
   with a Close control; closing the block (or its Close / Esc / Ctrl+C when
   nothing is selected) stops the dashboard. `/stats` inside zeta opens the
   dashboard in a browser block beside the agent pane.
+- **One shared owner.** When a live `zetacode serve` is running, `zetacode stats`
+  and the standalone page host reuse its published `statsUrl` instead of starting
+  another writer. `StatsLive` also holds a per-database single-writer lease, so
+  reusing a dashboard never starts a second ingest process; narrow ranges such
+  as `24h` read exact raw rows while an unrelated historical rollup backlog is
+  still dirty (ADR-0237).
 - **`zetacode serve` integration.** `zetacode serve` hosts the same dashboard on
   its stats port; see [zeta-server.md](./zeta-server.md) for the serve ports and
   `--stats-port` / `--stats-only` options.

@@ -62,7 +62,7 @@ export function IrcMessageCard(props: { readonly message: IrcMessage; readonly e
 		>
 			{card.timestamp ? (
 				<row gap="xs">
-					<elapsed age={Date.now() - card.timestamp} format="short" />
+					<elapsed age={Math.max(0, Date.now() - card.timestamp)} since={card.timestamp} format="short" />
 					<text spans={[{ s: "dim", t: "ago" }]} />
 				</row>
 			) : undefined}

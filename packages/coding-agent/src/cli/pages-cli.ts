@@ -49,8 +49,17 @@ export interface OpenPageResult {
  */
 export async function openServePage(
 	name: PageName,
-	options: { open?: boolean; baseUrl?: string; registryFile?: string } = {},
+	options: { open?: boolean; baseUrl?: string; registryFile?: string; localHost?: boolean } = {},
 ): Promise<OpenPageResult> {
+	if (options.localHost === true) {
+		// Lazy boundary: the page host pulls the web-gateway/stats graph and
+		// would form a slash-command → gateway → ACP-builtins import cycle.
+		const { ensureStandalonePageHost } = await import("../server/standalone-pages-host");
+		const host = await ensureStandalonePageHost();
+		const url = `${host.url}/pages/${name}/`;
+		if (options.open !== false) openPath(url);
+		return { url, opened: options.open !== false };
+	}
 	const discovery = await discoverServeInstance({
 		targetUrl: options.baseUrl ?? `http://127.0.0.1:${ZETA_WEB_PORT}`,
 		...(options.registryFile ? { registryFile: options.registryFile } : {}),

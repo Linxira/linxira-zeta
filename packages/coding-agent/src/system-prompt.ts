@@ -33,6 +33,7 @@ import { InternalUrlRouter } from "./internal-urls/router";
 import type { SchemeHost } from "./internal-urls/types";
 import activeRepoContextTemplate from "./prompts/system/active-repo-context.md" with { type: "text" };
 import chatSurfaceTemplate from "./prompts/system/chat-surface.md" with { type: "text" };
+import cleanSurfaceTemplate from "./prompts/system/clean-surface.md" with { type: "text" };
 import customSystemPromptTemplate from "./prompts/system/custom-system-prompt.md" with { type: "text" };
 import defaultPersonality from "./prompts/system/personalities/default.md" with { type: "text" };
 import friendlyPersonality from "./prompts/system/personalities/friendly.md" with { type: "text" };
@@ -525,7 +526,7 @@ export function projectSystemPromptToolMetadata(
 	return metadata;
 }
 
-export type SystemPromptSurface = "coding" | "chat";
+export type SystemPromptSurface = "coding" | "chat" | "clean";
 
 /** A Personal Harness role simulation layer, sourced from PERSONA.md or a Team persona record. */
 export interface SystemPromptRolePersona {
@@ -541,8 +542,11 @@ export interface BuildSystemPromptOptions {
 	/** Raw Handlebars template rendered with the default prompt's live context. */
 	systemPromptTemplate?: string;
 	/**
-	 * Prompt surface: `coding` (default) or Personal Harness `chat`. The chat surface uses
-	 * the general conversation template and omits project rules/context.
+	 * Prompt surface: `coding` (default), Personal Harness `chat`, or `clean`
+	 * (a general-purpose base prompt plus explicit tool names, omitting coding
+	 * rules, project context, skills, memory and append prompts). The chat
+	 * surface uses the general conversation template; clean is for subagents
+	 * that must not inherit the coding harness prompt.
 	 */
 	surface?: SystemPromptSurface;
 	/** Optional Personal Harness role simulation block appended after the workspace persona. */
@@ -816,6 +820,8 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	const toolCommandDocs = providedToolCommandDocs.length > 0 ? providedToolCommandDocs : (options.xdevDocs ?? "");
 	const inlineToolDescriptors = providedInlineToolDescriptors ?? false;
 	const chatSurface = surface === "chat";
+	const cleanSurface = surface === "clean";
+	const nonCodingSurface = chatSurface || cleanSurface;
 	const resolvedCwd = cwd ?? getProjectDir();
 	let resolvedSystemPromptTemplate = options.systemPromptTemplate;
 	let resolvedCustomPromptInput = providedResolvedCustomPrompt;
@@ -823,7 +829,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	if (resolvedSystemPromptTemplate !== undefined && hasExplicitCustomPrompt) {
 		throw new Error("systemPromptTemplate cannot be combined with a literal custom system prompt");
 	}
-	if (resolvedSystemPromptTemplate === undefined && !hasExplicitCustomPrompt) {
+	if (!cleanSurface && resolvedSystemPromptTemplate === undefined && !hasExplicitCustomPrompt) {
 		const override = await discoverSystemPromptOverride(resolvedCwd);
 		if (override?.kind === "template" && override.content !== undefined) {
 			resolvedSystemPromptTemplate = override.content;
@@ -844,7 +850,10 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	// A `systemPromptTemplates` file is discovered input like SYSTEM_TEMPLATE.md: it applies only when
 	// nothing above did, and a missing, empty, or invalid file falls back to the bundled prompt.
 	const modelTemplatePath =
-		resolvedSystemPromptTemplate === undefined && resolvedCustomPromptInput === undefined && !hasExplicitCustomPrompt
+		!cleanSurface &&
+		resolvedSystemPromptTemplate === undefined &&
+		resolvedCustomPromptInput === undefined &&
+		!hasExplicitCustomPrompt
 			? matchModelPattern(options.modelSystemPromptTemplates ?? [], model)
 			: undefined;
 	if (modelTemplatePath !== undefined) {
@@ -918,11 +927,16 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	// An explicit literal prompt or selected template owns block 0; the secondary
 	// capability-path SYSTEM.md walk-up must not silently augment either.
 	const callerControlsCustomPrompt =
-		hasExplicitCustomPrompt || resolvedSystemPromptTemplate !== undefined || resolvedCustomPromptInput !== undefined;
-	const systemPromptCustomizationPromise: Promise<string | null> = callerControlsCustomPrompt
-		? Promise.resolve(null)
-		: logger.time("loadSystemPromptFiles", loadSystemPromptFiles, { cwd: resolvedCwd });
+		cleanSurface ||
+		hasExplicitCustomPrompt ||
+		resolvedSystemPromptTemplate !== undefined ||
+		resolvedCustomPromptInput !== undefined;
+	const systemPromptCustomizationPromise: Promise<string | null> =
+		cleanSurface || callerControlsCustomPrompt
+			? Promise.resolve(null)
+			: logger.time("loadSystemPromptFiles", loadSystemPromptFiles, { cwd: resolvedCwd });
 	const contextFilesPromise = (async () => {
+		if (cleanSurface) return [];
 		const primary = providedContextFiles
 			? providedContextFiles
 			: await logger.time("loadProjectContextFiles", loadProjectContextFiles, { cwd: resolvedCwd });
@@ -937,6 +951,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	})();
 	const additionalRootsForTree = additionalWorkspaceRoots.filter(d => path.resolve(d) !== path.resolve(resolvedCwd));
 	const workspaceTreePromise = (async () => {
+		if (cleanSurface) return prepDefaults.workspaceTree;
 		const primary =
 			providedWorkspaceTree !== undefined
 				? await Promise.resolve(providedWorkspaceTree)
@@ -959,23 +974,24 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		);
 		return { ...primary, agentsMdFiles: [...primary.agentsMdFiles, ...extraTrees.flatMap(t => t.agentsMdFiles)] };
 	})();
-	const skillsPromise: Promise<readonly Skill[]> =
-		providedSkills !== undefined
+	const skillsPromise: Promise<readonly Skill[]> = cleanSurface
+		? Promise.resolve([])
+		: providedSkills !== undefined
 			? Promise.resolve(providedSkills)
 			: skillsSettings?.enabled !== false
 				? loadSkills({ ...skillsSettings, cwd: resolvedCwd }).then(result => result.skills)
 				: Promise.resolve([]);
-	const workspacePersonaPromise = options.excludeWorkspacePersona
+	const workspacePersonaPromise =
+		cleanSurface || options.excludeWorkspacePersona ? Promise.resolve(null) : loadWorkspacePersona(resolvedCwd);
+	const activeRepoContextPromise = cleanSurface
 		? Promise.resolve(null)
-		: loadWorkspacePersona(resolvedCwd);
-	const activeRepoContextPromise =
-		providedActiveRepoContext !== undefined
+		: providedActiveRepoContext !== undefined
 			? Promise.resolve(providedActiveRepoContext)
 			: logger.time("resolveActiveRepoContext", () => resolveActiveRepoContext(resolvedCwd));
 	// "none" (explicit off — and every subagent) omits the block and skips the file lookup.
 	const bundledPersonality = personality === "none" ? "" : PERSONALITY_SPECS[personality].trim();
 	const personalityPromise: Promise<string> =
-		personality === "none"
+		cleanSurface || personality === "none"
 			? Promise.resolve("")
 			: logger
 					.time("loadPersonalityOverride", loadPersonalityOverride)
@@ -1017,8 +1033,8 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		withDeadline("loadWorkspacePersona", workspacePersonaPromise, null),
 	]);
 	clearTimeout(deadlineTimer);
-	const contextFiles = chatSurface ? [] : loadedContextFiles;
-	const skills = chatSurface ? [] : loadedSkills;
+	const contextFiles = nonCodingSurface ? [] : loadedContextFiles;
+	const skills = nonCodingSurface ? [] : loadedSkills;
 	const agentsMdFiles = noContextFiles
 		? []
 		: Array.from(new Set(workspaceTree.agentsMdFiles)).sort().slice(0, AGENTS_MD_LIMIT);
@@ -1153,7 +1169,8 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	];
 	const selectedTemplate = resolvedCustomPrompt
 		? customSystemPromptTemplate
-		: (resolvedSystemPromptTemplate ?? (chatSurface ? chatSurfaceTemplate : systemPromptTemplate));
+		: (resolvedSystemPromptTemplate ??
+			(cleanSurface ? cleanSurfaceTemplate : chatSurface ? chatSurfaceTemplate : systemPromptTemplate));
 	const environment = getEnvironmentInfo();
 	const data = {
 		systemPromptCustomization: effectiveSystemPromptCustomization,
@@ -1224,11 +1241,15 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 			error: String(error),
 		});
 		resolvedSystemPromptTemplate = undefined;
-		rendered = prompt.renderTracked(chatSurface ? chatSurfaceTemplate : systemPromptTemplate, data, sourceItems);
+		rendered = prompt.renderTracked(
+			cleanSurface ? cleanSurfaceTemplate : chatSurface ? chatSurfaceTemplate : systemPromptTemplate,
+			data,
+			sourceItems,
+		);
 	}
 	const systemPrompt = [rendered.text];
-	if (workspacePersona) systemPrompt.push(`## Persona (default workspace)\n\n${workspacePersona}`);
-	if (rolePersona?.text.trim()) {
+	if (!cleanSurface && workspacePersona) systemPrompt.push(`## Persona (default workspace)\n\n${workspacePersona}`);
+	if (!cleanSurface && rolePersona?.text.trim()) {
 		systemPrompt.push(`## Persona (Personal Harness role: ${rolePersona.label})\n\n${rolePersona.text.trim()}`);
 	}
 	const sources = trackedSources(rendered, 0, sourceIdentities);
@@ -1242,7 +1263,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	// different directories share the static prefix and the Anthropic head
 	// cache breakpoint lands right before this block. The chat surface keeps
 	// the conversation template free of repository/coding rules.
-	const projectPrompt = chatSurface
+	const projectPrompt = nonCodingSurface
 		? { text: "", ranges: [] }
 		: trimTracked(
 				prompt.renderTracked(

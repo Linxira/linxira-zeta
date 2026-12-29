@@ -482,6 +482,16 @@ func TestTSPRenderForwardsSurfaceKeysWhenNegotiated(t *testing.T) {
 	if !strings.Contains(decoded, `"seq":"\u001b"`) {
 		t.Fatalf("forwarded key sequence = %q, want escape", joined)
 	}
+	*sent = (*sent)[:0]
+	tt.Key(0, ui.KeyTab)
+	joined = strings.Join(*sent, "\n")
+	if !strings.Contains(joined, `"ev":"key"`) || !strings.Contains(joined, `"sf":"page"`) {
+		t.Fatalf("Tab was not forwarded to the TSP surface: %q", joined)
+	}
+	decoded = strings.ReplaceAll(joined, tsp.ConPTYEscape, "\x1b")
+	if !strings.Contains(decoded, `"seq":"\t"`) {
+		t.Fatalf("forwarded Tab sequence = %q, want tab", joined)
+	}
 }
 
 // The native editor consumes Enter as a newline before the surface root sees
@@ -568,5 +578,57 @@ func TestEncodeSurfaceKey(t *testing.T) {
 	}
 	if _, ok := encodeSurfaceKey(ui.KeyEvent{Key: ui.KeyUnknown}); ok {
 		t.Error("unknown key should not encode")
+	}
+}
+
+func TestTSPComposerTypingStaysLocal(t *testing.T) {
+	host, sig, sent := newTSPRenderFixture(t)
+	acceptTSP(t, host, "q", map[string]any{
+		"q": "hello", "v": []int{1}, "app": "fixture",
+		"features": []string{tsp.SurfaceInputFeature},
+	})
+	acceptTSP(t, host, "o", map[string]any{"id": "main", "mode": "inline"})
+	acceptTSP(t, host, "f", map[string]any{
+		"sf": "main", "s": 1,
+		"ops": []any{
+			[]any{"add", "ed", "main", nil, map[string]any{
+				"id": "ed", "k": "editor", "p": map[string]any{"text": "", "placeholder": "Ask"},
+			}},
+			[]any{"focus", "ed"},
+		},
+	})
+	if !host.SupportsSurfaceInput() {
+		t.Fatal("fixture did not negotiate zeta-input")
+	}
+	app := NewApp(nil)
+	defer app.Close()
+	tt := ui.NewTester(func() {
+		app.renderTSPHost("block-1", host, sig)
+	}, 800, 600)
+	tt.Frame()
+	before := len(*sent)
+	// Ordinary physical typing must stay in the local editor: the root OnKey
+	// guard returns false so Windows does not suppress WM_CHAR and the guest
+	// receives no `key` event for letters or shifted symbols.
+	tt.Key(0, ui.KeyA)
+	tt.Key(ui.Shift, ui.Key1)
+	tt.Frame()
+	for _, frame := range (*sent)[before:] {
+		if strings.Contains(frame, `"ev":"key"`) {
+			t.Fatalf("typing was forwarded to the guest as a key event: %q", frame)
+		}
+	}
+	// Text that reaches the local editor is sent to the guest as an edit.
+	tt.Type("a!")
+	tt.Frame()
+	foundEdit := false
+	for _, frame := range (*sent)[before:] {
+		if strings.Contains(frame, `"ev":"edit"`) && strings.Contains(frame, `"text":"a!"`) {
+			foundEdit = true
+			break
+		}
+	}
+	if !foundEdit {
+		t.Fatalf("local edit was not reported to the guest: %v", (*sent)[before:])
 	}
 }

@@ -183,6 +183,7 @@ describe("native handshake", () => {
 		expect(connection.confirmation).toBe("assumed");
 		expect(connection.cols()).toBe(90);
 		expect(connection.hasFeature("blobs")).toBe(true);
+		expect(connection.hasFeature("zeta-input")).toBe(true);
 		// The terminal reported its width before the reply: that width outranks the reply's.
 		tern.event({ ev: "resize", cols: 70 });
 		tern.input({
@@ -206,6 +207,7 @@ describe("native handshake", () => {
 		expect(connection.confirmation).toBe("confirmed");
 		expect([connection.apcLimit, connection.credits, connection.cols()]).toEqual([512, 4, 70]);
 		expect(connection.hasFeature("blobs")).toBe(false);
+		expect(connection.hasFeature("zeta-input")).toBe(false);
 		expect(connection.hasFeature("adopt")).toBe(true);
 		expect(connection.hello.hour12).toBe(true);
 		connection.close();

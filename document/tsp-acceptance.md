@@ -154,7 +154,7 @@ revision was `f678615e2af2a1cf874b18c6ee96894740381d1a`).
 
 ## Non-goals
 
-- Matching the upstream closed-source Tern terminal's private TSP extensions,
+- Matching the upstream Tern terminal's private TSP extensions,
   rendering, layout, styling or interaction tuning.
 - Recording real-Tern acceptance evidence as a release requirement.
 - Treating ANSI fallback inside Zeta Terminal as the host gate.

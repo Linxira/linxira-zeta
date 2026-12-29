@@ -57,6 +57,21 @@
             "zh-CN"
           ]
         },
+        "app:addmenuhoverdelay": {
+          "type": "integer"
+        },
+        "app:tabresourcehoverdelay": {
+          "type": "integer"
+        },
+        "app:tabresourceprocesslimit": {
+          "type": "integer"
+        },
+        "app:tabresourcecpualert": {
+          "type": "number"
+        },
+        "app:tabresourcememalertmb": {
+          "type": "integer"
+        },
         "agent:renderer": {
           "type": "string",
           "enum": [
@@ -246,6 +261,16 @@
         },
         "window:bgcolor": {
           "type": "string"
+        },
+        "window:layout": {
+          "type": "string",
+          "enum": [
+            "tiled",
+            "sidebar",
+            "studio",
+            "floating",
+            "dock"
+          ]
         },
         "window:reducedmotion": {
           "type": "boolean"

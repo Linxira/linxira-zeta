@@ -450,6 +450,13 @@ export class ModelBrowserState {
 		return count;
 	}
 
+	/** Scope rows for the Frontier scatter (separators dropped, query ignored). */
+	frontierItems(): readonly ModelBrowserItem[] {
+		const out: ModelBrowserItem[] = [];
+		for (const row of this.#items()) if (!isSeparator(row)) out.push(row);
+		return out;
+	}
+
 	/** Base rows matching the query, best first (rule dropped); undefined while the query is blank. */
 	get queryMatches(): readonly ModelBrowserItem[] | undefined {
 		if (!this.query.trim()) return undefined;

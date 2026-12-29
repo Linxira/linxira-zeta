@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Added
+
+- Standalone `/pages` now mounts the existing PagesHost with an in-process gateway on an ephemeral loopback listener, without starting serve/daemon/IM; Stats reuses a live serve `statsUrl` or a per-database single-writer lease, and rollup exactness is evaluated for the requested range (ADR-0237).
+- Clean subagent prompt mode (`prompt-mode: clean` / `manage_agent` `promptMode`) renders only the minimal runtime, explicit tool names, and agent contract, omitting coding base prompts, project context, skills, rules, memory, append, MCP, extension, custom, and LSP surfaces (ADR-0234).
+- `/macro record|stop|status|list|show|delete` records project-local negotiation drafts under `.zeta/macros/`; the main agent composes reusable Python/TypeScript script tools through the existing creation modes instead of raw replay (ADR-0236).
+- Personal-agent ingress store (`personal-agent.db`) records normalized source events with deduplication and cursor tracking; teacher task preset, user-granted Team main tools, calendar gateway routes, thinking effects, and session exit summaries ship alongside.
+- TSP/terminal time fixes: live durations prefer absolute `since`, negative elapsed ages count down, and Terminal TSP rendering/tests cover the new elapsed and waiting props.
+
+### Fixed
+
+- TUI and Terminal TSP elapsed timers no longer restart at mount when a `since` timestamp is present, and countdown ages clamp at zero.
+
 ## [1.5.45] - 2026-12-28
 
 ### Added

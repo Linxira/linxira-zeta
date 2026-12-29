@@ -27,7 +27,7 @@ use crate::desktop::{
 	error::{CoreResult, DesktopError},
 };
 
-const SCREENCAST_TOKEN: &str = "screencast-token";
+pub(super) const SCREENCAST_TOKEN: &str = "screencast-token";
 /// Bounds each `ScreenCast` portal step that does not wait on the user.
 const PORTAL_TIMEOUT: Duration = Duration::from_secs(30);
 const FRAME_TIMEOUT: Duration = Duration::from_secs(5);

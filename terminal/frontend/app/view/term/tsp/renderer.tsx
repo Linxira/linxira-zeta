@@ -3908,7 +3908,7 @@ function factValue(column: PickerColumn, value: TspText | number | undefined, ct
 			case "price":
 				return <span className="tsp-num">${value.toFixed(2)}</span>;
 			case "elapsed":
-				return <span className="tsp-num">{formatDuration(value)}</span>;
+				return <LiveDuration className="tsp-num" age={value} running />;
 			case "time":
 				return <span className="tsp-num">{new Date(value).toLocaleTimeString()}</span>;
 			case "num":
@@ -3922,7 +3922,8 @@ function factValue(column: PickerColumn, value: TspText | number | undefined, ct
 
 function usePickerItemActions(item: PickerItem, node: TspNode, ctx: RenderContext, selected: boolean) {
 	const disabled = item.disabled === true || typeof item.disabled === "string";
-	const immediate = item.role === "zeta.resume.more";
+	const role = asString(node.props.role);
+	const immediate = item.role === "zeta.resume.more" || role === "zeta.resume" || role === "zeta.resume.projects";
 	const activatedOnClick = useRef(false);
 	return {
 		onClick(event: MouseEvent<HTMLElement>) {
@@ -5246,8 +5247,13 @@ function ToolView({ node, ctx, depth }: NodeProps) {
 						<RichText text={note} />
 					</span>
 				) : null}
-				{status === "running" && age !== undefined ? (
-					<span className="tsp-tool-time">{formatDuration(age)}</span>
+				{status === "running" && (age !== undefined || asNumber(props.at) !== undefined) ? (
+					<LiveDuration
+						className="tsp-tool-time"
+						age={age}
+						since={asNumber(props.at)}
+						running
+					/>
 				) : null}
 				{status !== "running" && took !== undefined ? (
 					<span className="tsp-tool-time">{formatDuration(took)}</span>
@@ -5480,7 +5486,9 @@ function AgentView({ node, ctx, depth }: NodeProps) {
 							<RichText text={tool.intent} />
 						</span>
 					) : null}
-					{tool.age !== undefined ? <span className="tsp-tool-time">{formatDuration(tool.age)}</span> : null}
+					{tool.age !== undefined ? (
+						<LiveDuration className="tsp-tool-time" age={tool.age} running={status === "running"} />
+					) : null}
 				</div>
 			) : null}
 			{retry ? (
@@ -5506,7 +5514,9 @@ function AgentView({ node, ctx, depth }: NodeProps) {
 				) : null}
 				{stats.contextLabel ? <span>{stats.contextLabel}</span> : null}
 				{stats.cost !== undefined ? <span>${stats.cost.toFixed(2)}</span> : null}
-				{stats.age !== undefined ? <span>{formatDuration(stats.age)}</span> : null}
+				{stats.age !== undefined ? (
+					<LiveDuration age={stats.age} running={status === "running"} />
+				) : null}
 				{stats.took !== undefined ? <span>{formatDuration(stats.took)}</span> : null}
 				{done !== undefined ? (
 					<>
@@ -6666,11 +6676,48 @@ function WebView({ node, ctx }: NodeProps) {
 	);
 }
 
+/**
+ * A duration that keeps ticking while `running`, anchored to an absolute
+ * `since` epoch when one is known. Static durations (finished work) render
+ * once and never mount a timer.
+ */
+function LiveDuration({
+	age,
+	since,
+	running,
+	format = "short",
+	className,
+}: {
+	age?: number;
+	since?: number;
+	running: boolean;
+	format?: "short" | "clock";
+	className?: string;
+}) {
+	const started = useRef(Date.now());
+	const [now, setNow] = useState(started.current);
+	useEffect(() => {
+		if (!running) return;
+		const timer = window.setInterval(() => setNow(Date.now()), 1000);
+		return () => window.clearInterval(timer);
+	}, [running]);
+	let elapsed: number | undefined;
+	if (since !== undefined && Number.isFinite(since)) elapsed = Math.max(0, now - since);
+	else if (age !== undefined && Number.isFinite(age)) {
+		elapsed = running ? Math.max(0, age + Math.max(0, now - started.current)) : Math.max(0, age);
+	}
+	if (elapsed === undefined) return null;
+	return <span className={className}>{formatDuration(elapsed, format)}</span>;
+}
+
 function ElapsedView({ node, ctx }: NodeProps) {
 	const props = node.props;
-	const age = Math.max(0, asNumber(props.age) ?? 0);
+	const rawAge = asNumber(props.age) ?? 0;
+	const age = Number.isFinite(rawAge) ? rawAge : 0;
+	const since = asNumber(props.since);
 	const stopped = asNumber(props.stopped);
 	const format = props.format === "clock" ? "clock" : "short";
+	const countdown = since === undefined && age < 0;
 	const started = useRef(Date.now());
 	const [now, setNow] = useState(started.current);
 	useEffect(() => {
@@ -6678,7 +6725,9 @@ function ElapsedView({ node, ctx }: NodeProps) {
 		const timer = window.setInterval(() => setNow(Date.now()), 1000);
 		return () => window.clearInterval(timer);
 	}, [stopped]);
-	const elapsed = stopped ?? age + Math.max(0, now - started.current);
+	const signed =
+		stopped ?? (since !== undefined ? Math.max(0, now - since) : age + Math.max(0, now - started.current));
+	const elapsed = countdown ? Math.max(0, -signed) : Math.max(0, signed);
 	return (
 		<span {...domAttrs(node, ctx, { label: formatDuration(elapsed, format) })} className="tsp-elapsed">
 			{formatDuration(elapsed, format)}

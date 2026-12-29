@@ -60,7 +60,9 @@ export const BUILTIN_PAGES_SLASH_COMMAND: SlashCommandSpec = {
 			return;
 		}
 		try {
-			const result = await openServePage(page);
+			const result = await openServePage(page, {
+				localHost: runtime.ctx.runtimeHostStartAllowed === false,
+			});
 			runtime.ctx.showStatus(M.pagesOpenedFmt.replace("%s", result.url));
 		} catch (error) {
 			runtime.ctx.showError(errorMessage(error));

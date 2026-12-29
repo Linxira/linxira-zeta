@@ -9,6 +9,22 @@
  * tokenizer reassembles the escape sequences they spell.
  */
 
+/** Stock ConPTY's round-tripped Win32 record for the ESC key (the host ConPTY framing). */
+export const CONPTY_ESCAPE_RECORD = "\x1b[0;0;27;1;0;1_";
+
+const CONPTY_TSP_OSC = `${CONPTY_ESCAPE_RECORD}]877;`;
+
+/**
+ * Rewrite the host's ConPTY-framed TSP reply opener back to a raw OSC opener.
+ * Only the exact record + `]877;` pair is host framing: Win32-relayed input
+ * records the other bytes as records too, and a literal record-shaped paste
+ * must stay untouched. A split opener stays in the tokenizer buffer and is
+ * normalized once its tail arrives.
+ */
+export function normalizeConptyEscapes(text: string): string {
+	return text.includes(CONPTY_TSP_OSC) ? text.split(CONPTY_TSP_OSC).join("\x1b]877;") : text;
+}
+
 const RECORD = /^\x1b\[(\d+);(\d+);(\d+);(\d+);(\d+);(\d+)_$/;
 /** A record starting at `lastIndex` of a longer string. */
 const RECORD_AT = /\x1b\[(\d+);(\d+);(\d+);(\d+);(\d+);(\d+)_/y;

@@ -47,6 +47,9 @@ function fakeRepo(
 	root: string,
 	branch: string | (() => string),
 	statusSummary: () => Promise<GitStatus | null>,
+	numstat: (options: {
+		cached?: boolean;
+	}) => Promise<{ path: string; added?: number; removed?: number }[]> = async () => [],
 ): VcsRepo {
 	const headSync = (): VcsHeadState => {
 		const name = typeof branch === "string" ? branch : branch();
@@ -57,7 +60,7 @@ function fakeRepo(
 			commit: undefined,
 		};
 	};
-	const git = { headSync, linkedWorktree: () => null } as unknown as VcsGitRepo;
+	const git = { headSync, linkedWorktree: () => null, numstat } as unknown as VcsGitRepo;
 	return {
 		kind: () => "git",
 		asGit: () => git,
@@ -164,6 +167,31 @@ describe("status line VCS refresh", () => {
 		await flushStatus();
 		expect(statusSummary).toHaveBeenCalledTimes(3);
 		expect(lineText(line)).toContain("?3");
+	});
+
+	it("shows green additions and red deletions instead of dirty file counts", async () => {
+		vi.spyOn(utils, "getProjectDir").mockReturnValue("/repo/diff");
+		mockRepos({
+			"/repo/diff": fakeRepo(
+				"/repo/diff",
+				"main",
+				async () => ({ staged: 1, unstaged: 3, untracked: 1 }),
+				async options =>
+					options.cached
+						? [{ path: "staged.ts", added: 3, removed: 0 }]
+						: [{ path: "work.ts", added: 12, removed: 4 }],
+			),
+		});
+		const line = statusLine(statusSession(), gitSegment);
+		lineText(line);
+		await flushStatus();
+
+		const text = lineText(line);
+		expect(text).toContain("main");
+		expect(text).toContain("+15");
+		expect(text).toContain("−4");
+		expect(text).toContain("?1");
+		expect(text).not.toContain("*3");
 	});
 
 	it("reads at most once per interval and runs a skipped read once the run yields", async () => {

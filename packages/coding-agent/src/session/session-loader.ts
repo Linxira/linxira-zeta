@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
@@ -745,6 +746,59 @@ export async function loadTranscriptEntries(filePath: string): Promise<SessionEn
 	migrateToCurrentVersion(entries);
 	for (const entry of entries) repairTruncatedSnapcompactFrames(entry);
 	return entries.filter((entry): entry is SessionEntry => entry.type !== "session");
+}
+
+/**
+ * Exact user-authored text of a persisted user-message entry, or `undefined`
+ * when the entry is not a user message. A string content is returned verbatim;
+ * block content joins its text blocks with newlines (images and other
+ * non-text blocks are not user-authored text).
+ */
+export function userMessageText(entry: SessionEntry): string | undefined {
+	if (entry.type !== "message" || entry.message.role !== "user") return undefined;
+	const content = entry.message.content;
+	if (typeof content === "string") return content;
+	const texts: string[] = [];
+	for (const block of content) {
+		if (block.type === "text" && typeof block.text === "string") texts.push(block.text);
+	}
+	return texts.join("\n");
+}
+
+/**
+ * SHA-256 of exact user-authored text (UTF-8), in the `sha256:<hex>` form
+ * stored in tracking `source.fingerprint` and accepted by `?fingerprint=`.
+ */
+export function userMessageFingerprint(text: string): string {
+	return `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
+}
+
+/** Normalize a `sha256:<hex>` or bare 64-char hex digest; `undefined` for malformed input. */
+export function normalizeSha256Fingerprint(value: string): string | undefined {
+	const match = /^(?:sha256:)?([0-9a-f]{64})$/i.exec(value.trim());
+	return match ? `sha256:${match[1]!.toLowerCase()}` : undefined;
+}
+
+/**
+ * Whether a persisted user-message entry matches a normalized fingerprint.
+ * The canonical text is exact; for multi-block user content the direct block
+ * concatenation is also accepted so a writer that joined blocks without a
+ * separator still matches the same message.
+ */
+export function userMessageMatchesFingerprint(entry: SessionEntry, fingerprint: string): boolean {
+	const text = userMessageText(entry);
+	if (text === undefined) return false;
+	const expected = normalizeSha256Fingerprint(fingerprint);
+	if (!expected) return false;
+	if (userMessageFingerprint(text) === expected) return true;
+	if (entry.type === "message" && entry.message.role === "user" && typeof entry.message.content !== "string") {
+		const joined = entry.message.content
+			.filter(block => block.type === "text")
+			.map(block => (block.type === "text" ? block.text : ""))
+			.join("");
+		if (joined !== text && userMessageFingerprint(joined) === expected) return true;
+	}
+	return false;
 }
 
 /**

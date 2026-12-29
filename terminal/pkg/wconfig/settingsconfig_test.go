@@ -229,3 +229,45 @@ func TestSetConnectionsConfigValueMergesAndDeletesEmptyEntry(t *testing.T) {
 		t.Fatalf("empty connection entry survived: %+v", cfg)
 	}
 }
+
+func TestTabResourceSettingsRoundTrip(t *testing.T) {
+	configDir := t.TempDir()
+	oldConfigHome := wavebase.ConfigHome_VarCache
+	wavebase.ConfigHome_VarCache = configDir
+	t.Cleanup(func() {
+		wavebase.ConfigHome_VarCache = oldConfigHome
+	})
+
+	fullConfig := ReadFullConfig()
+	if fullConfig.Settings.AppTabResourceHoverDelay == nil || *fullConfig.Settings.AppTabResourceHoverDelay != 2000 {
+		t.Fatalf("default app:tabresourcehoverdelay = %v, want 2000", fullConfig.Settings.AppTabResourceHoverDelay)
+	}
+	if fullConfig.Settings.AppTabResourceProcessLimit == nil || *fullConfig.Settings.AppTabResourceProcessLimit != 0 {
+		t.Fatalf("default app:tabresourceprocesslimit = %v, want 0", fullConfig.Settings.AppTabResourceProcessLimit)
+	}
+	if err := SetBaseConfigValue(waveobj.MetaMapType{
+		ConfigKey_AppAddMenuHoverDelay:       int64(1200),
+		ConfigKey_AppTabResourceHoverDelay:   int64(2500),
+		ConfigKey_AppTabResourceProcessLimit: int64(0),
+		ConfigKey_AppTabResourceCPUAlert:     float64(80),
+		ConfigKey_AppTabResourceMemAlertMB:   int64(2048),
+	}); err != nil {
+		t.Fatalf("set tab resource settings: %v", err)
+	}
+	fullConfig = ReadFullConfig()
+	if fullConfig.Settings.AppAddMenuHoverDelay == nil || *fullConfig.Settings.AppAddMenuHoverDelay != 1200 {
+		t.Fatalf("app:addmenuhoverdelay = %v, want 1200", fullConfig.Settings.AppAddMenuHoverDelay)
+	}
+	if fullConfig.Settings.AppTabResourceHoverDelay == nil || *fullConfig.Settings.AppTabResourceHoverDelay != 2500 {
+		t.Fatalf("app:tabresourcehoverdelay = %v, want 2500", fullConfig.Settings.AppTabResourceHoverDelay)
+	}
+	if fullConfig.Settings.AppTabResourceProcessLimit == nil || *fullConfig.Settings.AppTabResourceProcessLimit != 0 {
+		t.Fatalf("app:tabresourceprocesslimit = %v, want explicit 0", fullConfig.Settings.AppTabResourceProcessLimit)
+	}
+	if fullConfig.Settings.AppTabResourceCPUAlert == nil || *fullConfig.Settings.AppTabResourceCPUAlert != 80 {
+		t.Fatalf("app:tabresourcecpualert = %v, want 80", fullConfig.Settings.AppTabResourceCPUAlert)
+	}
+	if fullConfig.Settings.AppTabResourceMemAlertMB == nil || *fullConfig.Settings.AppTabResourceMemAlertMB != 2048 {
+		t.Fatalf("app:tabresourcememalertmb = %v, want 2048", fullConfig.Settings.AppTabResourceMemAlertMB)
+	}
+}

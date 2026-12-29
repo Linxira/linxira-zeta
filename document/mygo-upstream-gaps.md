@@ -1,11 +1,14 @@
 # MyGo upstream gaps and contribution candidates
 
 Status: internal working list. **Not submitted upstream** — no issue, PR, or
-discussion is opened without an explicit owner decision.
+discussion is opened without an explicit owner decision. Current MyGo pin:
+`v1.0.0-beta.18`; items 1–4 were first written against `v1.0.0-beta.13` and
+must be re-checked against beta.18 before filing.
 
 Context: native Go UI rewrite of Zeta Terminal (ADR-0160). These are concrete
 gaps hit while implementing the native shell, the TSP renderer, the terminal
-connector and browser automation against pinned MyGo `v1.0.0-beta.13`.
+connector and browser automation against pinned MyGo `v1.0.0-beta.13` (initial
+list; current pin beta.18).
 
 ## 1. WebView/Page exposes no automation identity (CDP target id / webContents id)
 
@@ -157,11 +160,24 @@ log in the session/REQ-251). The TSP slice also runs
 
 ## Contribution policy
 
-- Do not open upstream issues, PRs, or discussions from this list automatically.
-- Decide item by item whether to report upstream, send a patch, or keep a local
-  workaround.
-- Any upstream PR must be authored separately from Zeta-only brand/terminal
-  code and must not include Zeta private context.
+- The list is already compiled (four concrete gaps above plus eight contribution
+  candidates in section 5); it is **not submitted**.
+- Re-check items 1–4 against current beta.18 first. Priority for upstream
+  feedback: item 1 (automation identity), item 2 (Linux WebKitGTK automation
+  surface), item 4 (IME composition callbacks); item 3 is low-priority
+  ergonomics.
+- Do not open upstream issues, PRs, or discussions from this list
+  automatically. Decide item by item whether to report upstream, send a patch,
+  or keep a local workaround; GitHub write actions require owner approval.
+- Report Zeta-specific issues to Zeta maintainers first (see
+  `terminal/ZETA-FORK.md`). If an issue is confirmed as a genuine MyGo defect,
+  a Zeta maintainer decides whether and how to contact upstream.
+- Any upstream issue/PR must be authored separately from Zeta-only brand/terminal
+  code, must not include Zeta private context, and should cover one item.
+- The showcase entry is a later documentation/community contribution: prepare a
+  clean screenshot of the native shell with expanded TSP (no personal paths or
+  data), then submit after owner approval. Current mainline stays regular Zeta
+  Code releases plus Terminal detail/TSP polish.
 
 ## 5. 1.6.0 native-shell contribution candidates (suggestions, not submitted)
 
@@ -206,6 +222,7 @@ without owner approval.
    executed in the native surface.
 8. **Official showcase entries.** The showcase accepts a PR adding
    `showcase.yaml` entries (`name`, `description`, `url`, `author`, `mode`,
-   optional image). Zeta Terminal can apply once a clean screenshot and owner
-   approval are available. This is a documentation/community contribution, not
-   a code dependency.
+   optional image). Zeta Terminal can apply later once a clean native-shell +
+   expanded-TSP screenshot (no personal paths/data) and owner approval are
+   available. This is a documentation/community contribution, not a code
+   dependency.

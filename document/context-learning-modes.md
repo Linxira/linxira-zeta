@@ -97,7 +97,9 @@ Tracking **没有固定轮次提醒**，也没有后台模型。
 
 - 用户中途插入要求（steer/follow-up）且 tracking 开启、`tracking_update` 可用 →
   一次隐藏 `tracking-continuity` 提醒，注入当前 Now / Next / Recent Past 快照，
-  要求把新指令当作修订而不是覆盖，保留未完成的旧 Now/Next。
+  要求把新指令当作修订而不是覆盖，保留未完成的旧 Now/Next。这是 agent 失败模式
+  的防线：中途补充是正式需求，必须先把新要求并入 tracking 的 Now/Next（等待项放
+  Next），不能只靠对话记忆；tracking 同时记录任务进度和用户需求。
 - todo 某个 phase 完全完成 → 一次 `tracking-phase-nudge`，要求 `log_action`
   记录过去并 `update_status` 更新 `now`/`next`；长期清单仍留在 todo。
 - 计划批准 → 镜像 plan。

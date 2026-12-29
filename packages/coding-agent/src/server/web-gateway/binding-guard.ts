@@ -27,7 +27,8 @@ import { gatewayWorkspacePath } from "./projects.js";
 const SESSION_PATTERNS: readonly RegExp[] = [/^\/api\/sessions\/([^/]+)(?:\/|$)/u, /^\/api\/agent\/([^/]+)(?:\/|$)/u];
 
 /** Routes whose resource is the project cwd the request carries. */
-const CWD_ROUTE = /^\/api\/(?:files|file-index|git|git-actions|board|tracking|plan|settings|models|terminal)(?:\/|$)/u;
+const CWD_ROUTE =
+	/^\/api\/(?:files|file-index|git|git-actions|board|calendar|tracking|plan|settings|models|terminal)(?:\/|$)/u;
 
 const TERMINAL_ID_PATTERN = /^\/api\/terminal\/([A-Za-z0-9-]{8,64})(?:\/|$)/u;
 

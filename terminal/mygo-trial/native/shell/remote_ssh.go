@@ -590,12 +590,22 @@ func (a *App) renderRemoteSSHDialog() {
 				ui.Button(a.t(i18n.RemoteSSHRetry)).OnClick(a.loadRemoteSSHHosts)
 				return
 			}
-			hosts := a.remoteSSHHosts.Get()
-			if len(hosts) == 0 {
+			if len(a.remoteSSHHosts.Get()) == 0 {
 				ui.Text(a.t(i18n.RemoteSSHEmpty)).Style(s.FontSize(theme.FontSM), muted)
-				return
 			}
-			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(s.Px(0))).Children(func() {
+		})
+		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(s.Px(0))).Children(func() {
+			ui.Dynamic(func() {
+				if a.remoteSSHLoading != nil && a.remoteSSHLoading.Get() {
+					return
+				}
+				if strings.TrimSpace(a.remoteSSHError.Get()) != "" {
+					return
+				}
+				hosts := a.remoteSSHHosts.Get()
+				if len(hosts) == 0 {
+					return
+				}
 				ui.Column().Style(s.Width(s.Fill), s.Gap(theme.SpaceXS), s.Align(s.Stretch)).Children(func() {
 					for _, entry := range hosts {
 						host := entry

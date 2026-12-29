@@ -65,6 +65,14 @@ other open hosts consume the same program surface.
 - **Fork Tern's UI:** rejected by ADR-0105 and ADR-0100; it reintroduces a closed
   presentation centre Zeta does not own.
 
+## Amendment (2026-12-29)
+
+Owner correction: upstream Tern is an open-source implementation, not a closed
+product. Zeta forked upstream TSP and maintains its own host/renderer
+improvements for Zeta's needs. The product decision to gate on Zeta Terminal
+plus the open wire/SDK contract, rather than requiring Tern parity, still
+stands; the “closed product” premise in the context is corrected.
+
 ## Links
 
 - [TSP acceptance criteria](../tsp-acceptance.md)

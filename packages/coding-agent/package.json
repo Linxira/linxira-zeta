@@ -81,6 +81,14 @@
       "types": "./src/personal-harness/index.ts",
       "import": "./src/personal-harness/index.ts"
     },
+    "./personal-agent": {
+      "types": "./src/personal-agent/index.ts",
+      "import": "./src/personal-agent/index.ts"
+    },
+    "./personal-agent/*": {
+      "types": "./src/personal-agent/*.ts",
+      "import": "./src/personal-agent/*.ts"
+    },
     "./autoresearch": {
       "types": "./src/autoresearch/index.ts",
       "import": "./src/autoresearch/index.ts"

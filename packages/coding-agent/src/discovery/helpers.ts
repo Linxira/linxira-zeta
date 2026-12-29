@@ -229,6 +229,10 @@ export interface ParsedAgentFields {
 	description: string;
 	/** User-facing localized display label; internal `name` stays the stable slug. */
 	displayName?: string;
+	/** `clean` omits the coding base prompt and ambient project/tool context; omitted/`inherit` keeps it. */
+	promptMode?: "inherit" | "clean";
+	/** Direct long-term child subagent marker (ADR-0233). */
+	longTerm?: boolean;
 	/** Stable group ids; absent defaults to the ordinary default group. */
 	groups?: string[];
 	tools?: string[];
@@ -345,6 +349,13 @@ export function parseAgentFields(frontmatter: Record<string, unknown>): ParsedAg
 	const rawDisplayName = readAgentFrontmatterField(frontmatter, "displayName");
 	const displayName =
 		typeof rawDisplayName === "string" && rawDisplayName.trim().length > 0 ? rawDisplayName.trim() : undefined;
+	const rawPromptMode = readAgentFrontmatterField(frontmatter, "promptMode");
+	let promptMode: "inherit" | "clean" | undefined;
+	if (typeof rawPromptMode === "string") {
+		const normalized = rawPromptMode.trim().toLowerCase();
+		if (normalized === "clean" || normalized === "inherit") promptMode = normalized;
+	}
+	const longTerm = parseBoolean(readAgentFrontmatterField(frontmatter, "longTerm"));
 	const parsedGroups = parseArrayOrCSV(readAgentFrontmatterField(frontmatter, "groups"))
 		?.map(group => group.trim())
 		.filter(Boolean);
@@ -353,6 +364,8 @@ export function parseAgentFields(frontmatter: Record<string, unknown>): ParsedAg
 	return {
 		name,
 		displayName,
+		...(promptMode !== undefined ? { promptMode } : {}),
+		...(longTerm !== undefined ? { longTerm } : {}),
 		description,
 		groups,
 		tools,

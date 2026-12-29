@@ -8,7 +8,7 @@
  */
 import type { JSXNode } from "@linxiraos/pi-tui";
 import { M } from "../../i18n";
-import type { TrackingPhase, TrackingStatus, TrackingToolDetails } from "../../tools/tracking";
+import type { TrackingPhase, TrackingRequirement, TrackingStatus, TrackingToolDetails } from "../../tools/tracking";
 import { cleanText, ErrorText } from "./agent-common";
 import type { ToolPresenter, ToolResult, ToolView } from "./contract";
 import { resultText } from "./default";
@@ -26,6 +26,13 @@ interface TrackingArgs {
 	readonly detail?: string;
 	readonly plan_path?: string;
 	readonly content?: string;
+	readonly requirement_id?: string;
+	readonly text?: string;
+	readonly status?: string;
+	readonly priority?: string;
+	readonly reason?: string;
+	readonly owner?: string;
+	readonly refs?: readonly string[];
 }
 
 function opLabel(op: string | undefined): string {
@@ -40,6 +47,8 @@ function opLabel(op: string | undefined): string {
 			return M.trackingToolOpPlan;
 		case "sync_todo":
 			return M.trackingToolOpTodo;
+		case "upsert_requirement":
+			return "requirement";
 		default:
 			return cleanText(op ?? "update");
 	}
@@ -145,6 +154,32 @@ function phasesView(phases: readonly TrackingPhase[] | undefined, stage: string 
 	return body;
 }
 
+function requirementView(requirement: TrackingRequirement | undefined, args: TrackingArgs | undefined): JSXNode[] {
+	const id = textValue(requirement?.id ?? args?.requirement_id);
+	const text = textValue(requirement?.text ?? args?.text);
+	const status = textValue(requirement?.status ?? args?.status);
+	const priority = textValue(requirement?.priority ?? args?.priority);
+	const owner = textValue(requirement?.owner ?? args?.owner);
+	const reason = textValue(requirement?.reason ?? args?.reason);
+	const source = requirement?.source;
+	const meta = [id, status, priority, owner ? `@${owner}` : undefined].filter(
+		(part): part is string => part !== undefined,
+	);
+	const body: JSXNode[] = [];
+	if (meta.length > 0) {
+		body.push(<text key="meta" spans={[{ s: "muted", t: meta.join(" · ") }]} wrap="word" />);
+	}
+	if (text) body.push(<text key="text" spans={[{ s: "strong", t: text }]} wrap="word" />);
+	if (source) {
+		const binding = [source.kind, source.binding, source.entryId ?? source.sessionId]
+			.filter((part): part is string => part !== undefined && part !== "")
+			.join(" · ");
+		body.push(<text key="source" spans={[{ s: "dim", t: `source: ${binding}` }]} wrap="word" />);
+	}
+	if (reason) body.push(<text key="reason" spans={[{ s: "muted", t: `reason: ${reason}` }]} wrap="word" />);
+	return body;
+}
+
 function resultBody(
 	result: ToolResult<TrackingToolDetails>,
 	args: TrackingArgs | undefined,
@@ -154,6 +189,11 @@ function resultBody(
 	switch (op) {
 		case "update_status":
 			return statusView(details.status, args);
+		case "upsert_requirement": {
+			const body = requirementView(details.requirement, args);
+			if (body.length > 0) return body;
+			break;
+		}
 		case "log_action": {
 			const entry = details.action;
 			const action = textValue(entry?.action ?? args?.action);

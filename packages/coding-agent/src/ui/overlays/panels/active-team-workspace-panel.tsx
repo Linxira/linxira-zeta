@@ -82,8 +82,11 @@ export function activeTeamWorkspaceKey(model: ActiveTeamHubModel, key: KeyEvent,
 			}
 		} else {
 			if (id === "escape") {
-				model.cancelCompose();
-				return true;
+				if (model.composerOpen) {
+					model.cancelCompose();
+					return true;
+				}
+				return false;
 			}
 			if (id === "backspace" && model.draft() === "" && model.mentionTargets.length > 0) {
 				model.removeLastMentionTarget();
@@ -94,7 +97,11 @@ export function activeTeamWorkspaceKey(model: ActiveTeamHubModel, key: KeyEvent,
 				return true;
 			}
 		}
-		if (field) feedField(field, { key }, edit => model.editDraft(edit));
+		if (field)
+			feedField(field, { key }, edit => {
+				if (!model.composerOpen) model.beginCompose();
+				model.editDraft(edit);
+			});
 		return true;
 	}
 
@@ -264,6 +271,56 @@ function agentView(agent: ActiveTeamAgentRow): JSXNode {
 	);
 }
 
+function agentChatView(model: ActiveTeamHubModel, agent: ActiveTeamAgentRow, rows: number): JSXNode {
+	const events = model.privateEvents;
+	const visibleCount = Math.max(1, Math.floor(rows / 3));
+	model.setTimelineWindow(events.length, visibleCount);
+	const end = Math.max(0, events.length - model.scroll);
+	const start = Math.max(0, end - visibleCount);
+	const visible = events.slice(start, end);
+	const ownerId = model.snapshot?.ownerId;
+	return (
+		<col key="agent-chat" role="zeta.team.workspace.center" gap="xs" grow={1} min={{ h: 0 }}>
+			<row gap="sm" align="center">
+				<text spans={[{ s: "strong accent", t: `@${agent.label}` }]} />
+				<badge text={agent.status} tone={statusTone(agent.status)} />
+				{agent.role ? <text spans={[{ s: "dim", t: agent.role }]} truncate="end" /> : null}
+			</row>
+			<text
+				spans={[
+					{
+						s: "dim",
+						t:
+							[
+								agent.role ? `role:${agent.role}` : undefined,
+								agent.personaId ? `persona:${agent.personaId}` : undefined,
+								agent.model ? `model:${agent.model}` : undefined,
+								agent.thinking ? `thinking:${agent.thinking}` : undefined,
+								agent.cli,
+							]
+								.filter(Boolean)
+								.join(" · ") || M.activeTeamHubObserveHint,
+					},
+				]}
+				truncate="end"
+			/>
+			{visible.length === 0 ? (
+				<col gap="xs" grow={1}>
+					<text
+						spans={[{ s: "muted", t: agent.lastSummary ?? agent.assignment ?? M.teamHubNoEvents }]}
+						wrap="word"
+					/>
+					<text spans={[{ s: "dim", t: M.activeTeamHubObserveHint }]} wrap="word" />
+				</col>
+			) : (
+				<col key="events" gap="xs" grow={1}>
+					{visible.map(event => messageBubble(event, ownerId))}
+				</col>
+			)}
+		</col>
+	);
+}
+
 function repoHead(summary: NonNullable<ActiveTeamRepoRow["summary"]>): string {
 	return summary.headShortSha === null
 		? M.activeTeamHubRepoNoCommits
@@ -368,11 +425,12 @@ function composerView(
 	rev: Accessor<unknown>,
 	onField: (node: UiNode) => void,
 ): JSXNode | null {
-	if (!model.composerOpen) return null;
+	const selectedAgent = model.selectedAgent;
 	const targets = model.mentionTargets;
 	const defaultTarget = model.mentionDefaultTarget;
-	const recipients =
-		targets.length > 0
+	const recipients = selectedAgent
+		? `@${selectedAgent.label}`
+		: targets.length > 0
 			? targets.map(member => `@${member.label}`).join(" ")
 			: defaultTarget
 				? M.activeTeamHubComposerDefaultTargetFmt(defaultTarget.label)
@@ -383,7 +441,14 @@ function composerView(
 			<text
 				key="target"
 				role="zeta.team.workspace.mention-targets"
-				spans={[{ s: "dim", t: `${M.activeTeamHubComposerTargetFmt(model.room)} · ${recipients}` }]}
+				spans={[
+					{
+						s: "dim",
+						t: selectedAgent
+							? `direct · ${recipients}`
+							: `${M.activeTeamHubComposerTargetFmt(model.room)} · ${recipients}`,
+					},
+				]}
 				truncate="end"
 			/>
 			{model.mentionOpen ? (
@@ -414,8 +479,14 @@ function composerView(
 					placeholder={M.teamHubComposerPlaceholder}
 					maxLines={4}
 					sendable={true}
-					onEdit={(edit: TextEdit) => model.editDraft(edit)}
-					onSend={(text: string) => void model.post(text)}
+					onEdit={(edit: TextEdit) => {
+						if (!model.composerOpen) model.beginCompose();
+						model.editDraft(edit);
+					}}
+					onSend={(text: string) => {
+						if (!model.composerOpen) model.beginCompose();
+						void model.post(text);
+					}}
 				/>
 			</col>
 			<text
@@ -555,7 +626,6 @@ function workspaceContent(
 	const { model } = props;
 	const size = props.size?.() ?? DEFAULT_SIZE;
 	const rows = Math.max(4, size.rows - CHROME_ROWS);
-	const showInspector = size.columns >= INSPECTOR_MIN_COLUMNS;
 	const selected = model.selectedAgent;
 	const selectedRepo = model.selectedRepo;
 	return (
@@ -644,22 +714,17 @@ function workspaceContent(
 								slots.actionField = node;
 							})
 						: selected
-							? agentView(selected)
+							? agentChatView(model, selected, rows)
 							: selectedRepo
 								? repoView(selectedRepo)
 								: roomView(model, rows)}
-					{model.actionOpen || selected || selectedRepo ? null : <spacer grow={1} />}
-					{model.actionOpen || selected || selectedRepo
+					{model.actionOpen || selectedRepo ? null : <spacer grow={1} />}
+					{model.actionOpen || selectedRepo
 						? null
 						: composerView(model, props.rev, node => {
 								slots.composer = node;
 							})}
 				</col>
-				{showInspector ? (
-					<col key="inspector" basis={INSPECTOR_WIDTH} min={{ w: 18 }}>
-						{inspector(model)}
-					</col>
-				) : null}
 			</row>
 			<text
 				key="hint"
@@ -707,13 +772,7 @@ export function ActiveTeamWorkspacePanel(props: ActiveTeamWorkspacePanelProps): 
 			grow={1}
 			// Unique to this panel: `col|zeta.team.workspace` belongs to the legacy Team workspace painter.
 			role="zeta.team.workspace.active"
-			onKey={key =>
-				activeTeamWorkspaceKey(
-					model,
-					key,
-					model.actionOpen ? slots.actionField : model.composerOpen ? slots.composer : undefined,
-				)
-			}
+			onKey={key => activeTeamWorkspaceKey(model, key, model.actionOpen ? slots.actionField : slots.composer)}
 			onPaste={(paste: PasteEvent) => {
 				const actionTarget = model.actionOpen ? slots.actionField : undefined;
 				if (actionTarget) {

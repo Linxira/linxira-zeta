@@ -45,6 +45,14 @@ describe("parseAgentFields", () => {
 		expect(fields).toBeDefined();
 		expect(fields?.blocking).toBeUndefined();
 	});
+	test("parses longTerm from boolean frontmatter and ignores invalid values", () => {
+		expect(parseAgentFields({ name: "worker", description: "desc", longTerm: true })?.longTerm).toBe(true);
+		expect(parseAgentFields({ name: "worker", description: "desc", longTerm: "false" })?.longTerm).toBe(false);
+		expect(
+			parseAgentFields({ name: "worker", description: "desc", longTerm: "sometimes" })?.longTerm,
+		).toBeUndefined();
+	});
+
 	test("parses legacy thinking key", () => {
 		const fields = parseAgentFields({
 			name: "reviewer",

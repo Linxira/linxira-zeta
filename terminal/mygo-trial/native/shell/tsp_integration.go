@@ -60,6 +60,16 @@ func (a *App) renderTSPHost(blockID string, host *tsp.Host, sig *ui.Signal[tsp.H
 		if host == nil || !host.SupportsSurfaceInput() {
 			return false
 		}
+		// Ordinary typing and caret motion belong to the focused local editor;
+		// captureSurfaceKeys already forwarded guest-owned Enter/Escape/Tab/app
+		// chords before they bubble here. Swallowing them here suppresses the
+		// Windows WM_CHAR and sends physical symbol keys into a round trip.
+		// Tab and Escape always stay with the TSP surface when it listens: MyGo
+		// would otherwise traverse the Terminal chrome (workspace tabs/rail).
+		if current := ui.Current(); current != nil && current.FocusTakesText() &&
+			ev.Key != ui.KeyTab && ev.Key != ui.KeyEscape {
+			return false
+		}
 		surface := activeTSPSurface(sig.Peek())
 		if surface == nil || !surface.Listen {
 			return false
@@ -294,6 +304,7 @@ func (a *App) tspRenderOptions(host *tsp.Host, surface tsp.Surface, snapshot tsp
 		},
 		FocusID:      surface.FocusedID,
 		Conversation: surface.Mode == tsp.SurfaceInline && surface.Role == "zeta.session",
+		ReduceMotion: snapshot.ReduceMotion,
 		SurfaceKey: func(ev ui.KeyEvent) bool {
 			if host == nil || !host.SupportsSurfaceInput() || !surface.Listen {
 				return false
@@ -383,6 +394,10 @@ func (a *App) renderTSPPageBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 	root := ui.Column().Style(blockStyle).OnKey(func(ev ui.KeyEvent) bool {
 		host := a.hostForTSPPage(state)
 		if host == nil || !host.SupportsSurfaceInput() {
+			return false
+		}
+		if current := ui.Current(); current != nil && current.FocusTakesText() &&
+			ev.Key != ui.KeyTab && ev.Key != ui.KeyEscape {
 			return false
 		}
 		sig := a.tspSnaps[state.hostID]

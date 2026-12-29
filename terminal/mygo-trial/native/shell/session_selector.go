@@ -456,26 +456,30 @@ func (a *App) renderSessionSelector() {
 			if a.sessionError != nil && strings.TrimSpace(a.sessionError.Get()) != "" {
 				a.renderSessionSelectorError()
 			}
-			rows := a.sessionRows.Get()
-			loading := a.sessionLoading.Get()
-			if len(rows) == 0 {
-				if loading {
-					ui.Column().Style(s.Grow(1), s.Justify(s.Center), s.Padding(theme.SpaceXL)).Children(func() {
-						ui.Text(a.t(i18n.SessionSelectorLoading)).Style(
-							s.FontSize(theme.FontSM), muted, s.TextAlign(s.Center), s.Wrap(true),
-						)
-					})
+		})
+		// Keep the scroll container outside the rows/loading Dynamic so a
+		// reload or row action never jumps the session list back to the top.
+		ui.ScrollView().Style(
+			s.Grow(1), s.Width(s.Fill), s.MinHeight(s.Px(0)), s.MinWidth(s.Px(0)),
+		).Children(func() {
+			ui.Dynamic(func() {
+				rows := a.sessionRows.Get()
+				loading := a.sessionLoading.Get()
+				if len(rows) == 0 {
+					if loading {
+						ui.Column().Style(s.Width(s.Fill), s.Padding(theme.SpaceXL)).Children(func() {
+							ui.Text(a.t(i18n.SessionSelectorLoading)).Style(
+								s.FontSize(theme.FontSM), muted, s.TextAlign(s.Center), s.Wrap(true),
+							)
+						})
+						return
+					}
+					if a.sessionError != nil && strings.TrimSpace(a.sessionError.Get()) != "" {
+						return
+					}
+					widgets.EmptyState(a.t(i18n.SessionSelectorEmptyTitle), a.t(i18n.SessionSelectorEmptyBody))
 					return
 				}
-				if a.sessionError != nil && strings.TrimSpace(a.sessionError.Get()) != "" {
-					return
-				}
-				widgets.EmptyState(a.t(i18n.SessionSelectorEmptyTitle), a.t(i18n.SessionSelectorEmptyBody))
-				return
-			}
-			ui.ScrollView().Style(
-				s.Grow(1), s.Width(s.Fill), s.MinHeight(s.Px(0)), s.MinWidth(s.Px(0)),
-			).Children(func() {
 				ui.Column().Style(
 					s.Width(s.Fill), s.MinWidth(s.Px(0)), s.Gap(theme.SpaceXS),
 					s.Padding(theme.SpaceXS, theme.SpaceMD), s.Align(s.Stretch),

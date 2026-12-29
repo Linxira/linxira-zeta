@@ -11,6 +11,7 @@ import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { TempDir } from "@linxiraos/pi-utils";
+import { enterPersonalHarnessRoleplay } from "../src/personal-harness";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 
 const AGENTS_MARKER = "PROGRESSIVE_AGENTS_MARKER";
@@ -178,6 +179,27 @@ describe("prompt.progressive", () => {
 		expect(second.toolNames.length).toBeGreaterThan(first.toolNames.length);
 		expect(second.systemPrompt).toContain(AGENTS_MARKER);
 		expect(second.systemPrompt).toContain(SKILL_NAME);
+	});
+
+	it("keeps the Personal Harness roleplay whitelist across progressive escalation", async () => {
+		using tempDir = TempDir.createSync("@pi-progressive-roleplay-");
+		const harness = await openProgressiveSession(tempDir);
+		sessions.push(harness);
+
+		await enterPersonalHarnessRoleplay(harness.session);
+		await harness.session.sendUserMessage("first");
+		await harness.session.sendUserMessage("second");
+
+		expect(harness.requests).toHaveLength(2);
+		for (const request of harness.requests) {
+			expect(request.systemPrompt).toContain("Personal Harness chat surface");
+			expect(request.systemPrompt).not.toContain("You are Zeta's trusted coding assistant");
+			expect(request.toolNames).not.toContain("task");
+			expect(request.toolNames).not.toContain("todo");
+			expect(request.toolNames).not.toContain("glob");
+			expect(request.toolNames).toContain("bash");
+			expect(request.toolNames).toContain("read");
+		}
 	});
 
 	it("escalates mid-turn: the request after the first reply carries the full prompt", async () => {

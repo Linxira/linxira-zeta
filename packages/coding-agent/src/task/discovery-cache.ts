@@ -11,7 +11,7 @@ import type { AgentSource } from "./task-details";
 import type { AgentDefinition } from "./types";
 
 // Release changes also invalidate parser output and tool-name normalization.
-const CACHE_VERSION = `${packageJson.version}:1`;
+const CACHE_VERSION = `${packageJson.version}:3`;
 const READ_FLAGS = constants.O_RDONLY | constants.O_NONBLOCK;
 
 interface CachedAgent {
@@ -63,6 +63,8 @@ function isCachedAgent(entry: unknown, filePath: string): entry is CachedAgent {
 		typeof agent.description === "string" &&
 		agent.description.length > 0 &&
 		typeof agent.systemPrompt === "string" &&
+		(agent.promptMode === undefined || agent.promptMode === "inherit" || agent.promptMode === "clean") &&
+		(agent.longTerm === undefined || typeof agent.longTerm === "boolean") &&
 		(agent.tools === undefined || isStringArray(agent.tools)) &&
 		(agent.spawns === undefined || agent.spawns === "*" || isStringArray(agent.spawns)) &&
 		(agent.model === undefined || isStringArray(agent.model)) &&

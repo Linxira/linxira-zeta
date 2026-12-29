@@ -20,6 +20,14 @@
 - Personal Harness 的 chat/role-play/IM 都是该工作区的表面，不新增模式、不新增存储。
 - 细节：`docs/agent-modes.md`、`docs/plan-approval.md`、`docs/vibe-mode.md`。
 
+## 0.2 中途补充铁纪律（agent 失败模式）
+
+- **用户中途补充是正式需求，不是噪声。** Agent 在专注当前任务时容易漏掉插话，这是 agent 自身的失败模式；禁止假设“以后会记得”，禁止只靠对话记忆或静默丢弃。
+- **开启 tracking 时先入 tracking 队列。** `tracking.enabled` 打开且 `tracking_update` 可用时，必须在继续当前动作前用 `tracking_update` `update_status` 把新要求合并进 `now`/`next`（保留未完成的旧项；用户明确取消/替换的除外）。Tracking 同时追踪任务进度和用户需求，临时提到的事项可以先放在 `now`/`next` 等待处理；需要长期保留的仓库需求仍追加到 `document/requirements-ledger.md` 的 `INBOX`（必要时进 `todo`）。
+- **未开启 tracking 时仍认真用 `todo`。** Tracking 是 opt-in；`tracking_update` 不可用时，把中途补充保守合并进现有 `todo`：保留全部旧项，追加或并入相关项（必要时用 `init` 重写并保留所有 phase/item），避免重复或冲突条目，等待中的旧项移到后续任务/阶段而不是丢弃。禁止只靠对话记忆；独立新增项照常派给子代理；不新建第二套需求存储或额外工具。
+- **不替换当前主线。** 独立的新增项立即派给对应持久子代理；若必须切换，记录旧任务的 WIP、原因和恢复条件。
+- **外置仓库/独立工作区由持久子代理维护。** 例如 `TSP-sdk`、`MyGo`、历史查询；主代理只做 intake、分派、整合和验证，不直接双写子代理正在编辑的工作树。
+
 ## 1. 方向与上游
 
 Zeta 的运行时源自 OMP 的 19.3.0 分叉；终端呈现层是 Wave Terminal 下游，并以

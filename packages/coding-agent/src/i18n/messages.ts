@@ -2231,6 +2231,7 @@ export interface Messages {
 	cmdTeamStatus: string;
 	cmdTeamSpawn: string;
 	cmdTeamTeacher: string;
+	cmdTeamMain: string;
 	teamHubUsage: string;
 	cmdPages: string;
 	cmdPagesHome: string;

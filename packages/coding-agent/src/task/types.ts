@@ -316,6 +316,10 @@ export interface AgentDefinition {
 	displayName?: string;
 	description: string;
 	systemPrompt: string;
+	/** `clean` omits the coding base prompt and ambient project/tool context; omitted/`inherit` keeps it. */
+	promptMode?: "inherit" | "clean";
+	/** Direct long-term child subagent marker (ADR-0233): eligible as an IM binding target. */
+	longTerm?: boolean;
 	tools?: string[];
 	spawns?: string[] | "*";
 	/** Stable group ids; absent means `[DEFAULT_AGENT_GROUP_ID]`. */

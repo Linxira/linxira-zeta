@@ -302,8 +302,12 @@ func spanAttr(tokenList string) s.Attr {
 			attrs = append(attrs, s.Italic(true))
 		case "accent", "link", "path":
 			attrs = append(attrs, s.TextColor(s.Palette.Accent))
-		case "success":
+		case "success", "statusLineStaged", "statusLineGitClean":
 			attrs = append(attrs, s.TextColor(s.Palette.Success))
+		case "statusLineDirty", "statusLineGitDirty":
+			attrs = append(attrs, s.TextColor(s.Palette.Danger))
+		case "statusLineUntracked":
+			attrs = append(attrs, s.TextColor(colorPending))
 		case "ins":
 			attrs = append(attrs, s.TextColor(s.Palette.Success), s.Underline(true))
 		case "warning":

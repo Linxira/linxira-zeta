@@ -27,6 +27,7 @@ import { AuthStorage, SqliteAuthCredentialStore } from "../src/session/auth-stor
 import { TEAM_MODE_CONTEXT_MESSAGE_TYPE } from "../src/session/messages";
 import { SessionManager } from "../src/session/session-manager";
 import { resolveTeamEntry } from "../src/team/entry";
+import { writeTeamMarkerFileAtomic } from "../src/team/catalog";
 import { createTools, type ToolSession } from "../src/tools";
 import { cfgBoardEnabled, cfgTrackingEnabled } from "../src/tools/settings";
 import { createTeamTools, createVibeTools } from "../src/tools/vibe";
@@ -253,8 +254,8 @@ describe("Team mode lifecycle", () => {
 		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
 		expect(harness.mode.teamModeEnabled).toBe(true);
 		expect(harness.session.getEnabledToolNames()).toContain("vibe_spawn");
-		// Cold resume keeps the coding transcript; it must not open the Hub.
-		expect(teamOverlayRole(harness.mode)).toBeUndefined();
+		// Team mode's primary surface is the Team Hub chat.
+		expect(teamOverlayRole(harness.mode)).toBe("zeta.team.workspace");
 		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("team");
 	});
 
@@ -273,8 +274,8 @@ describe("Team mode lifecycle", () => {
 		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
 		expect(harness.session.getEnabledToolNames()).toContain("vibe_spawn");
 		expect(harness.session.sessionManager.getSessionFile()).toBe(targetPath);
-		// Explicit resume keeps the coding page: no Team Hub/workspace overlay.
-		expect(teamOverlayRole(harness.mode)).toBeUndefined();
+		// Explicit resume enters Team mode and opens its Team Hub surface.
+		expect(teamOverlayRole(harness.mode)).toBe("zeta.team.workspace");
 		// The restore reuses the persisted pre-Team snapshot, not Team's live set.
 		await harness.mode.handleTeamModeCommand(false);
 		const restored = new Set(harness.session.getEnabledToolNames());
@@ -1030,13 +1031,13 @@ describe("Team mode lifecycle", () => {
 		expect(isActiveTeamScope(scope)).toBe(false);
 	});
 
-	it("does not open an overlay on /team on, opens the active workspace on /team and /team hub, and closes it on /team off", async () => {
+	it("opens the active Team Hub on /team on, keeps it on /team hub, and closes it on /team off", async () => {
 		harness = await startHarness(await makeManager());
 		expect(teamOverlayRole(harness.mode)).toBeUndefined();
 
 		expect(await harness.mode.handleTeamModeCommand(true)).toBe(true);
 		expect(harness.mode.teamModeEnabled).toBe(true);
-		expect(teamOverlayRole(harness.mode)).toBeUndefined();
+		expect(teamOverlayRole(harness.mode)).toBe("zeta.team.workspace");
 
 		harness.mode.showTeamWorkspace();
 		expect(teamOverlayRole(harness.mode)).toBe("zeta.team.workspace");
@@ -1113,6 +1114,43 @@ describe("Team mode lifecycle", () => {
 		expect(warning).toHaveBeenCalledWith(expect.stringContaining("attached backend session is not in Team mode"));
 		expect(harness.mode.shell.overlays.open()).toBe(false);
 		expect(teamOverlayRole(harness.mode)).toBeUndefined();
+	});
+
+	it("applies Team policy.mainTools on entry, live refresh and restores the previous toolset on exit", async () => {
+		const marker = path.join(tempDir.path(), ".zeta", "team.json");
+		await fs.mkdir(path.dirname(marker), { recursive: true });
+		const markerValue = (mainTools: string[]) => ({
+			schemaVersion: 2 as const,
+			kind: "team" as const,
+			teamId: "main-tools",
+			name: "Main Tools",
+			projects: [],
+			roles: [],
+			policy: {
+				defaultLifecycle: "ephemeral" as const,
+				maxResidents: 4,
+				allowCrossProjectRead: true,
+				requireModuleScope: true,
+				mainTools,
+			},
+		});
+		await writeTeamMarkerFileAtomic(marker, markerValue(["edit", "write"]));
+		harness = await startHarness(await makeManager());
+
+		await harness.session.enterTeamMode();
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+		expect(harness.session.getEnabledToolNames()).toEqual(expect.arrayContaining(["edit", "write"]));
+		expect(harness.session.getTeamMainTools()).toEqual(expect.arrayContaining(["edit", "write"]));
+
+		await writeTeamMarkerFileAtomic(marker, markerValue(["edit"]));
+		expect(await harness.session.refreshTeamMainTools()).toEqual(["edit"]);
+		expect(harness.session.getEnabledToolNames()).toContain("edit");
+		expect(harness.session.getEnabledToolNames()).not.toContain("write");
+
+		await harness.session.exitTeamMode();
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.session.getEnabledToolNames()).not.toContain("vibe_spawn");
+		expect(harness.session.getEnabledToolNames()).toEqual(expect.arrayContaining(PREVIOUS_TOOLS));
 	});
 
 	it("reports an unavailable backend hub", async () => {

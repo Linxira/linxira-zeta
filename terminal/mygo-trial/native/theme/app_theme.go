@@ -8,20 +8,20 @@ import (
 )
 
 // LightTheme and DarkTheme implement Tern's Geist-style chrome palette:
-// near-neutral surfaces, ink-wash hairlines, one blue accent split into a
-// bright mark and a contrast-safe fill, and muted semantic colors. Every
-// surface, panel and TSP node reads these tokens through s.Palette or the
-// adaptive tokens in tokens.go, so both appearances stay consistent without
-// local hex values.
+// a clear surface ladder (page → cards/controls → hover → pressed), ink-wash
+// hairlines, one blue accent split into a bright mark and a contrast-safe
+// fill, and muted semantic colors. Every surface, panel and TSP node reads
+// these tokens through s.Palette or the adaptive tokens in tokens.go, so both
+// appearances stay consistent without local hex values.
 func LightTheme() *ui.Theme {
 	t := *ui.LightTheme()
 	t.Background = s.Hex("#fbfbfa")
-	t.Surface = s.Hex("#efefec")
-	t.SurfaceHover = s.Hex("#e6e6e3")
-	t.SurfacePressed = s.Hex("#dcdcd8")
-	t.Border = s.RGBA(24, 26, 44, 0.09)
+	t.Surface = s.Hex("#f2f2ef")
+	t.SurfaceHover = s.Hex("#e8e8e4")
+	t.SurfacePressed = s.Hex("#ddddda")
+	t.Border = s.RGBA(24, 26, 44, 0.10)
 	t.Text = s.Hex("#1b1c20")
-	t.TextMuted = s.Hex("#6a6c74")
+	t.TextMuted = s.Hex("#5c5e66")
 	t.Accent = s.Hex("#2f63f0")
 	t.AccentHover = s.Hex("#2957d3")
 	t.AccentPressed = s.Hex("#224bc2")
@@ -41,13 +41,16 @@ func LightTheme() *ui.Theme {
 
 func DarkTheme() *ui.Theme {
 	t := *ui.DarkTheme()
-	t.Background = s.Hex("#0f0f12")
-	t.Surface = s.Hex("#09090b")
-	t.SurfaceHover = s.Hex("#161619")
-	t.SurfacePressed = s.Hex("#202024")
+	// A lifted charcoal ladder instead of pure-black panes: page 121216,
+	// cards/controls 1a1a1f, hover 222228, pressed 2a2a31. This keeps Tern's
+	// hierarchy readable without turning every card and field into a black hole.
+	t.Background = s.Hex("#121216")
+	t.Surface = s.Hex("#1a1a1f")
+	t.SurfaceHover = s.Hex("#222228")
+	t.SurfacePressed = s.Hex("#2a2a31")
 	t.Border = s.RGBA(255, 255, 255, 0.10)
 	t.Text = s.Hex("#ededed")
-	t.TextMuted = s.Hex("#8a8a92")
+	t.TextMuted = s.Hex("#a1a1a1")
 	t.Accent = s.Hex("#2a5fe0")
 	t.AccentHover = s.Hex("#3f6fe5")
 	t.AccentPressed = s.Hex("#557fe9")
@@ -61,6 +64,6 @@ func DarkTheme() *ui.Theme {
 	t.Scrollbar = s.RGBA(255, 255, 255, 0.18)
 	t.BorderStrong = s.RGBA(255, 255, 255, 0.15)
 	t.Inverse = s.Hex("#ededed")
-	t.InverseText = s.Hex("#0f0f12")
+	t.InverseText = s.Hex("#121216")
 	return &t
 }

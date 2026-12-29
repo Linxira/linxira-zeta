@@ -287,6 +287,24 @@ describe("InputDecoder: every family, byte by byte", () => {
 		]);
 	});
 
+	it("normalizes ConPTY-framed ESC records and reassembles a byte-split TSP event", () => {
+		const { decoder, events, keys } = setup();
+		decoder.win32Possible = true;
+		const body = '{"ev":"action","id":"dock/bar/model","act":"status.model"}';
+		const message = `\x1b]877;tsp;e;${body}\x07`;
+		const framed = message.replaceAll("\x1b", "\x1b[0;0;27;1;0;1_");
+		for (const ch of framed) decoder.process(ch);
+		expect(events).toEqual([{ type: "tsp", verb: "e", params: {}, body }]);
+		expect(keys()).toEqual([]);
+	});
+
+	it("keeps ordinary symbol keys local while normalizing ConPTY replies", () => {
+		const { bytes, events, keys } = setup();
+		bytes("!a");
+		expect(keys()).toEqual(["!", "a"]);
+		expect(events.every(event => event.type === "key")).toBe(true);
+	});
+
 	it("drops a malformed TSP reply whose stalled tail starts with a space, preserving the next key", () => {
 		const { clock, decoder, keys } = setup();
 		decoder.process('\x1b_tsp;;{"ev":"error","msg":"unknown surface');

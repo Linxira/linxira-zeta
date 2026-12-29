@@ -88,7 +88,27 @@ var settingsKnownSpecs = []settingSpec{
 	{
 		Key: "app:addmenuhoverdelay", Section: "general",
 		Label: i18n.SettingsAddMenuDelay, Description: i18n.SettingsAddMenuDelayDesc,
-		Kind: settingKindNumber, Default: "800", IsNumber: true,
+		Kind: settingKindNumber, Default: "800", IsNumber: true, Min: 0, Max: 5000,
+	},
+	{
+		Key: "app:tabresourcehoverdelay", Section: "general",
+		Label: i18n.SettingsTabResourceHoverDelay, Description: i18n.SettingsTabResourceHoverDesc,
+		Kind: settingKindNumber, Default: "2000", IsNumber: true, Min: 2000, Max: 15000,
+	},
+	{
+		Key: "app:tabresourceprocesslimit", Section: "general",
+		Label: i18n.SettingsTabResourceProcLimit, Description: i18n.SettingsTabResourceProcDesc,
+		Kind: settingKindNumber, Default: "0", IsNumber: true, Min: 0, Max: 1000,
+	},
+	{
+		Key: "app:tabresourcecpualert", Section: "general",
+		Label: i18n.SettingsTabResourceCPUAlert, Description: i18n.SettingsTabResourceCPUDesc,
+		Kind: settingKindNumber, Default: "0", IsNumber: true, Min: 0, Max: 100,
+	},
+	{
+		Key: "app:tabresourcememalertmb", Section: "general",
+		Label: i18n.SettingsTabResourceMemAlert, Description: i18n.SettingsTabResourceMemDesc,
+		Kind: settingKindNumber, Default: "0", IsNumber: true, Min: 0, Max: 1048576,
 	},
 	{
 		Key: "window:reducedmotion", Section: "general",
@@ -294,6 +314,14 @@ type settingsState struct {
 
 	versions *versionManagerState
 	agents   *agentsSettingsState
+
+	// contentScroll is the persistent settings body scroll container; keeping
+	// it outside the settingsRev Dynamic preserves the scroll offset across
+	// refresh/check-update re-renders.
+	contentScroll ui.Element
+	scrollState   *ui.ScrollState
+	saving        bool
+	noticeRev     *ui.Signal[int]
 }
 
 func newSettingsState() *settingsState {
@@ -313,6 +341,8 @@ func newSettingsState() *settingsState {
 		newEnvValue: ui.NewSignal(""),
 		modelsDirty: ui.NewSignal(false),
 		envDirty:    ui.NewSignal(false),
+		scrollState: ui.NewScrollState(),
+		noticeRev:   ui.NewSignal(0),
 		versions:    newVersionManagerState(),
 		agents:      newAgentsSettingsState(),
 	}
@@ -543,10 +573,11 @@ func (a *App) syncNativeSettingsSignals(st *settingsState) {
 }
 
 func (a *App) saveSettings(st *settingsState) {
-	if st == nil || st.settings == nil {
+	if st == nil || st.settings == nil || st.saving {
 		return
 	}
 	updates := make(map[string]any)
+	savedDisplay := make(map[string]string)
 	for _, spec := range settingsKnownSpecs {
 		current := st.currentValue(spec)
 		if current == st.initial[spec.Key] {
@@ -582,6 +613,7 @@ func (a *App) saveSettings(st *settingsState) {
 		default:
 			updates[spec.Key] = current
 		}
+		savedDisplay[spec.Key] = current
 	}
 	if len(updates) == 0 {
 		return
@@ -592,45 +624,88 @@ func (a *App) saveSettings(st *settingsState) {
 		a.bumpSettingsRev()
 		return
 	}
+	st.saving = true
 	st.saveErr = ""
 	st.saveNotice = ""
-	for key, val := range updates {
-		st.settings[key] = val
-	}
-	if raw, ok := updates["app:language"]; ok {
-		if lang, ok := raw.(string); ok {
-			a.applyLanguageSetting(lang)
-		}
-	}
-	a.applySavedSettings(updates, st)
 	a.bumpSettingsRev()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		if err := rpc.Call(ctx, "setconfig", updates, nil); err != nil {
-			a.post(func() {
+		err := rpc.Call(ctx, "setconfig", updates, nil)
+		a.post(func() {
+			st.saving = false
+			if err != nil {
+				// Keep the user's edited signals and dirty state; the live app
+				// was not changed optimistically, so a failed save leaves no
+				// half-applied configuration behind.
 				st.saveErr = a.tf(i18n.SettingsSaveFailed, err.Error())
 				a.bumpSettingsRev()
-			})
-			return
-		}
-		a.post(func() {
-			for key, spec := range settingsSpecByKey {
-				if _, ok := updates[key]; ok {
-					raw, exists := st.settings[key]
-					st.initial[key] = st.displayValue(spec, raw, exists)
+				return
+			}
+			// Apply live behavior only after the backend accepted the write.
+			if raw, ok := updates["app:language"]; ok {
+				if lang, ok := raw.(string); ok {
+					a.applyLanguageSetting(lang)
+				}
+			}
+			a.applySavedSettings(updates, st)
+			for key, val := range updates {
+				spec, ok := settingsSpecByKey[key]
+				if !ok {
+					continue
+				}
+				st.settings[key] = val
+				normalized := st.displayValue(spec, val, true)
+				st.initial[key] = normalized
+				// Normalize only the saved field if the user has not edited it
+				// again while the RPC was in flight.
+				if st.currentValue(spec) == savedDisplay[key] {
+					if spec.Kind == settingKindBool {
+						if sig := st.bools[key]; sig != nil {
+							sig.Set(strings.EqualFold(normalized, "true"))
+						}
+					} else if sig := st.values[key]; sig != nil {
+						sig.Set(normalized)
+					}
 				}
 			}
 			st.saveErr = ""
-			st.saveNotice = a.t(i18n.SettingsSaved)
-			st.dirty.Set(false)
+			st.updateDirty()
+			if !st.dirty.Peek() {
+				st.saveNotice = a.t(i18n.SettingsSaved)
+			} else {
+				st.saveNotice = ""
+			}
 			a.bumpSettingsRev()
 		})
 	}()
 }
+func (a *App) settingsHasUnsavedChanges(st *settingsState) bool {
+	if st == nil {
+		return false
+	}
+	if st.dirty != nil && st.dirty.Peek() {
+		return true
+	}
+	if st.modelsDirty != nil && st.modelsDirty.Peek() {
+		return true
+	}
+	if st.envDirty != nil && st.envDirty.Peek() {
+		return true
+	}
+	return false
+}
 
 func (a *App) reloadSettings(st *settingsState) {
 	if st == nil || st.loading {
+		return
+	}
+	if a.settingsHasUnsavedChanges(st) {
+		st.saveErr = a.t(i18n.SettingsUnsaved)
+		st.saveNotice = ""
+		if st.noticeRev != nil {
+			st.noticeRev.Set(st.noticeRev.Peek() + 1)
+		}
 		return
 	}
 	st.loading = true
@@ -639,6 +714,52 @@ func (a *App) reloadSettings(st *settingsState) {
 	st.saveNotice = ""
 	a.bumpSettingsRev()
 	go a.loadSettings(settingsDialogStateKey, st)
+}
+
+// syncSettingsStatesFromConfig updates clean settings fields after an
+// external config event so the sheet never shows stale values or lets Save
+// overwrite a change made elsewhere. Dirty fields stay untouched.
+func (a *App) syncSettingsStatesFromConfig(settings map[string]any) {
+	if a == nil || len(a.settingsStates) == 0 {
+		return
+	}
+	for _, st := range a.settingsStates {
+		if st == nil || st.loading || st.settings == nil {
+			continue
+		}
+		changed := false
+		for _, spec := range settingsKnownSpecs {
+			raw, exists := settings[spec.Key]
+			display := st.displayValue(spec, raw, exists)
+			oldInitial := st.initial[spec.Key]
+			if oldInitial == display {
+				continue
+			}
+			if st.currentValue(spec) != oldInitial {
+				continue // user has an unsaved edit; leave it alone
+			}
+			st.initial[spec.Key] = display
+			if st.settings != nil {
+				if exists {
+					st.settings[spec.Key] = raw
+				} else {
+					delete(st.settings, spec.Key)
+				}
+			}
+			if spec.Kind == settingKindBool {
+				if sig := st.bools[spec.Key]; sig != nil {
+					sig.Set(strings.EqualFold(display, "true"))
+				}
+			} else if sig := st.values[spec.Key]; sig != nil {
+				sig.Set(display)
+			}
+			changed = true
+		}
+		if changed {
+			st.updateDirty()
+			a.bumpSettingsRev()
+		}
+	}
 }
 
 func (a *App) openSettings() {
@@ -651,12 +772,39 @@ func (a *App) OpenSettings() {
 	a.post(func() { a.openSettings() })
 }
 
+// selectSettingsSection switches the settings sheet to one section and
+// returns the body to its top. External entry points (notification bell,
+// update confirmation, palette) share it so a previously scrolled section
+// never hides the new content.
+func (a *App) selectSettingsSection(st *settingsState, section string) {
+	if st == nil {
+		return
+	}
+	st.section.Set(section)
+	st.query.Set("")
+	if st.agents != nil {
+		st.agents.confirm = nil
+	}
+	if st.versions != nil {
+		st.versions.pendingConfirm = nil
+	}
+	if st.scrollState != nil {
+		st.scrollState.ScrollTo(0, 0)
+	}
+	st.contentScroll.ScrollTo(0, 0)
+	a.bumpSettingsRev()
+}
+
 func (a *App) openSettingsDialog() {
 	if a.settingsDialogOpen == nil {
 		return
 	}
+	wasOpen := a.settingsDialogOpen.Peek()
 	a.settingsDialogOpen.Set(true)
 	st := a.ensureSettingsState(settingsDialogStateKey)
+	if !wasOpen && st.scrollState != nil {
+		st.scrollState.ScrollTo(0, 0)
+	}
 	a.syncNativeSettingsSignals(st)
 	if !st.loading && st.settings != nil {
 		a.bumpSettingsRev()
@@ -664,6 +812,14 @@ func (a *App) openSettingsDialog() {
 }
 
 func (a *App) closeSettingsDialog() {
+	if st := a.settingsStates[settingsDialogStateKey]; st != nil {
+		if st.agents != nil {
+			st.agents.confirm = nil
+		}
+		if st.versions != nil {
+			st.versions.pendingConfirm = nil
+		}
+	}
 	if a.settingsDialogOpen != nil {
 		a.settingsDialogOpen.Set(false)
 	}
@@ -700,11 +856,17 @@ func (a *App) renderSettingsDialog() {
 				)
 			})
 			widgets.PrimaryButton(a.t(i18n.SettingsVersionManagerQuick), func() {
-				st.section.Set("manage-versions")
-				st.query.Set("")
-				a.bumpSettingsRev()
+				a.selectSettingsSection(st, "manage-versions")
 			})
 			widgets.CompactIconButton(widgets.Icons.Reload, a.t(i18n.SettingsReload), func() {
+				if a.settingsHasUnsavedChanges(st) {
+					st.saveErr = a.t(i18n.SettingsUnsaved)
+					st.saveNotice = ""
+					if st.noticeRev != nil {
+						st.noticeRev.Set(st.noticeRev.Peek() + 1)
+					}
+					return
+				}
 				a.reloadSettings(st)
 				a.reloadAgentConfigFiles(st)
 			})
@@ -720,9 +882,18 @@ func (a *App) renderSettingsDialog() {
 				s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
 				s.Background(s.Palette.Background),
 			).Children(func() {
-				ui.Dynamic(func() {
-					_ = a.settingsRev.Get()
-					a.renderSettingsContent(st)
+				scroll := ui.ScrollView().Style(
+					s.Grow(1), s.Width(s.Fill), s.MinHeight(s.Px(0)), s.MinWidth(s.Px(0)),
+				)
+				if st.scrollState != nil {
+					scroll = scroll.TrackScroll(st.scrollState)
+				}
+				st.contentScroll = scroll
+				scroll.Children(func() {
+					ui.Dynamic(func() {
+						_ = a.settingsRev.Get()
+						a.renderSettingsContent(st)
+					})
 				})
 			})
 		})
@@ -747,6 +918,12 @@ func (a *App) renderSettingsNav(st *settingsState) {
 			)
 			ui.TextInput(st.query).Placeholder(a.t(i18n.SettingsSearch)).
 				Label(a.t(i18n.SettingsSearch)).
+				OnChange(func() {
+					if st.scrollState != nil {
+						st.scrollState.ScrollTo(0, 0)
+					}
+					st.contentScroll.ScrollTo(0, 0)
+				}).
 				Style(s.Grow(1), s.FontSize(theme.FontSM))
 		})
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(s.Px(0))).Children(func() {
@@ -800,8 +977,7 @@ func (a *App) renderSettingsNavItem(st *settingsState, item settingsNavItem) {
 		)
 	}
 	ui.Row().Style(rowStyle).Role(ui.RoleButton).OnClick(func() {
-		st.section.Set(item.ID)
-		st.query.Set("")
+		a.selectSettingsSection(st, item.ID)
 	}).Children(func() {
 		ui.Box().Style(
 			s.Width(theme.DotSize), s.Height(theme.DotSize), s.Radius(theme.RadiusPill),
@@ -880,73 +1056,65 @@ func (a *App) renderSettingsSection(st *settingsState, item settingsNavItem) {
 			subtitle = a.t(i18n.SettingsAgentsDescription)
 		}
 	}
-	ui.ScrollView().Style(
-		s.Grow(1), s.Width(s.Fill), s.MinHeight(s.Px(0)), s.MinWidth(s.Px(0)),
+	ui.Column().Style(
+		s.Width(s.Fill), s.MaxWidth(s.Px(760)),
+		s.Padding(theme.SpaceXL, theme.SpaceXL, theme.SpaceLG, theme.SpaceXL),
+		s.Gap(theme.SpaceMD), s.Align(s.Stretch),
 	).Children(func() {
-		ui.Column().Style(
-			s.Width(s.Fill), s.MaxWidth(s.Px(760)),
-			s.Padding(theme.SpaceXL, theme.SpaceXL, theme.SpaceLG, theme.SpaceXL),
-			s.Gap(theme.SpaceMD), s.Align(s.Stretch),
-		).Children(func() {
-			widgets.SectionLabel(strings.ToUpper(groupLabel + " · " + title))
-			ui.Text(title).Style(
-				s.FontSize(theme.Font2XL), s.FontWeight(s.Semibold), s.SingleLine(true),
-			)
-			ui.Text(subtitle).Style(s.FontSize(theme.FontSM), muted, s.Wrap(true))
-			switch item.Section {
-			case "versions":
-				a.renderVersionManager(st)
-				return
-			case "agents":
-				a.renderAgentsSettings(st)
-				return
-			case "models":
-				a.renderAgentConfigFiles(st)
-				return
-			case "general":
-				a.renderNativeToggle(st, a.t(i18n.SettingsStartAtLogin), a.t(i18n.SettingsStartAtLoginDesc), st.autostart, func(v bool) {
-					a.setStartAtLogin(st, v)
-				})
-				a.renderNativeToggle(st, a.t(i18n.SettingsCloseToTray), a.t(i18n.SettingsCloseToTrayDesc), st.closeToTray, func(v bool) {
-					a.setCloseToTray(st, v)
-				})
-			case "browser":
-				a.renderBrowserEngineCard()
-			case "notifications":
-				a.renderNotificationSettingsIntro(st)
+		widgets.SectionLabel(strings.ToUpper(groupLabel + " · " + title))
+		ui.Text(title).Style(
+			s.FontSize(theme.Font2XL), s.FontWeight(s.Semibold), s.SingleLine(true),
+		)
+		ui.Text(subtitle).Style(s.FontSize(theme.FontSM), muted, s.Wrap(true))
+		switch item.Section {
+		case "versions":
+			a.renderVersionManager(st)
+			return
+		case "agents":
+			a.renderAgentsSettings(st)
+			return
+		case "models":
+			a.renderAgentConfigFiles(st)
+			return
+		case "general":
+			a.renderNativeToggle(st, a.t(i18n.SettingsStartAtLogin), a.t(i18n.SettingsStartAtLoginDesc), st.autostart, func(v bool) {
+				a.setStartAtLogin(st, v)
+			})
+			a.renderNativeToggle(st, a.t(i18n.SettingsCloseToTray), a.t(i18n.SettingsCloseToTrayDesc), st.closeToTray, func(v bool) {
+				a.setCloseToTray(st, v)
+			})
+		case "browser":
+			a.renderBrowserEngineCard()
+		case "notifications":
+			a.renderNotificationSettingsIntro(st)
+		}
+		for _, spec := range settingsKnownSpecs {
+			if spec.Section != item.Section {
+				continue
 			}
-			for _, spec := range settingsKnownSpecs {
-				if spec.Section != item.Section {
-					continue
-				}
-				a.renderSettingsField(st, spec)
-			}
-		})
+			a.renderSettingsField(st, spec)
+		}
 	})
 }
 
 func (a *App) renderSettingsSearchResults(st *settingsState, query string) {
-	ui.ScrollView().Style(
-		s.Grow(1), s.Width(s.Fill), s.MinHeight(s.Px(0)), s.MinWidth(s.Px(0)),
+	ui.Column().Style(
+		s.Width(s.Fill), s.MaxWidth(s.Px(760)),
+		s.Padding(theme.SpaceXL, theme.SpaceXL, theme.SpaceLG, theme.SpaceXL),
+		s.Gap(theme.SpaceSM), s.Align(s.Stretch),
 	).Children(func() {
-		ui.Column().Style(
-			s.Width(s.Fill), s.MaxWidth(s.Px(760)),
-			s.Padding(theme.SpaceXL, theme.SpaceXL, theme.SpaceLG, theme.SpaceXL),
-			s.Gap(theme.SpaceSM), s.Align(s.Stretch),
-		).Children(func() {
-			matched := 0
-			for _, spec := range settingsKnownSpecs {
-				haystack := strings.ToLower(a.t(spec.Label) + " " + a.t(spec.Description))
-				if !strings.Contains(haystack, query) {
-					continue
-				}
-				matched++
-				a.renderSettingsField(st, spec)
+		matched := 0
+		for _, spec := range settingsKnownSpecs {
+			haystack := strings.ToLower(a.t(spec.Label) + " " + a.t(spec.Description))
+			if !strings.Contains(haystack, query) {
+				continue
 			}
-			if matched == 0 {
-				ui.Text(a.t(i18n.SettingsNoMatches)).Style(s.FontSize(theme.FontSM), muted)
-			}
-		})
+			matched++
+			a.renderSettingsField(st, spec)
+		}
+		if matched == 0 {
+			ui.Text(a.t(i18n.SettingsNoMatches)).Style(s.FontSize(theme.FontSM), muted)
+		}
 	})
 }
 
@@ -1078,14 +1246,18 @@ func (a *App) setStartAtLogin(st *settingsState, enabled bool) {
 			if st.autostart != nil {
 				st.autostart.Set(a.Hooks.Autostart())
 			}
-			a.bumpSettingsRev()
+			if st.noticeRev != nil {
+				st.noticeRev.Set(st.noticeRev.Peek() + 1)
+			}
 		}
 		return
 	}
 	if st != nil {
 		st.saveErr = ""
 		st.saveNotice = a.t(i18n.SettingsSaved)
-		a.bumpSettingsRev()
+		if st.noticeRev != nil {
+			st.noticeRev.Set(st.noticeRev.Peek() + 1)
+		}
 	}
 }
 
@@ -1102,14 +1274,18 @@ func (a *App) setCloseToTray(st *settingsState, enabled bool) {
 			if st.closeToTray != nil {
 				st.closeToTray.Set(a.Hooks.CloseToTray())
 			}
-			a.bumpSettingsRev()
+			if st.noticeRev != nil {
+				st.noticeRev.Set(st.noticeRev.Peek() + 1)
+			}
 		}
 		return
 	}
 	if st != nil {
 		st.saveErr = ""
 		st.saveNotice = a.t(i18n.SettingsSaved)
-		a.bumpSettingsRev()
+		if st.noticeRev != nil {
+			st.noticeRev.Set(st.noticeRev.Peek() + 1)
+		}
 	}
 }
 
@@ -1222,6 +1398,9 @@ func (a *App) renderSettingsFooter(st *settingsState) {
 	).Children(func() {
 		ui.Dynamic(func() {
 			_ = a.settingsRev.Get()
+			if st.noticeRev != nil {
+				_ = st.noticeRev.Get()
+			}
 			if st.saveErr != "" {
 				ui.Text(st.saveErr).Style(
 					s.FontSize(theme.FontXS), s.TextColor(s.Palette.Danger),
@@ -1245,13 +1424,13 @@ func (a *App) renderSettingsFooter(st *settingsState) {
 			}
 			ui.Box().Style(s.Grow(1))
 		})
-		ui.Button(a.t(i18n.SettingsReset)).Disabled(func() bool { return !st.dirty.Get() }).OnClick(func() {
+		ui.Button(a.t(i18n.SettingsReset)).Disabled(func() bool { return st.saving || !st.dirty.Get() }).OnClick(func() {
 			st.initSignals()
 			st.saveErr = ""
 			st.saveNotice = ""
 			a.bumpSettingsRev()
 		})
-		ui.PrimaryButton(a.t(i18n.SettingsSave)).Disabled(func() bool { return !st.dirty.Get() }).OnClick(func() {
+		ui.PrimaryButton(a.t(i18n.SettingsSave)).Disabled(func() bool { return st.saving || !st.dirty.Get() }).OnClick(func() {
 			a.saveSettings(st)
 		})
 	})

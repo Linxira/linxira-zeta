@@ -1,6 +1,6 @@
 /**
  * QQ channel — a generic OneBot v11 adapter. The bridge is the user's own
- * process (NapCat, LLBot, SnowLuma, …); this file implements only the
+ * process (community bridges, …); this file implements only the
  * protocol, never a bridge-specific branch.
  *
  * Transport: forward WebSocket (we dial the bridge, `Authorization: Bearer`)

@@ -19,41 +19,61 @@ import indexTemplate from "../prompts/tracking/index-template.md" with { type: "
 import { MAIN_AGENT_ID } from "../registry/agent-hub-types";
 import type { TodoPhase } from "./details/todo";
 import type { ToolSession } from "../sdk";
-import type { CompactionEntry } from "../session/session-entries";
+import type { CompactionEntry, SessionEntry } from "../session/session-entries";
+import { userMessageText } from "../session/session-loader";
 import { replaceFileAtomically } from "../utils/atomic-file";
 import { cfgTrackingEnabled } from "./settings";
 import { ToolError } from "./tool-errors";
 import { appendTrackingActionRow, readTrackingActionRows } from "./tracking-actions-log";
+import {
+	createTrackingActionRow,
+	defaultTrackingStatus,
+	isTrackingRequirementId,
+	isTrackingRequirementStatus,
+	newTrackingRequirementId,
+	normalizeRequirementSource,
+	normalizeSourceAliases,
+	normalizeTrackingActionRow,
+	normalizeTrackingStatus,
+	TRACKING_SCHEMA_VERSION,
+	type TrackingAction,
+	type TrackingPhase,
+	type TrackingRequirement,
+	type TrackingRequirementBinding,
+	type TrackingRequirementSource,
+	type TrackingRequirementSourceInput,
+	type TrackingSourceAlias,
+	type TrackingStatus,
+	trackingFallbackFromText,
+	trackingSourceAliasKey,
+	trackingSourceIdentity,
+	trackingTextFingerprint,
+} from "./tracking-schema";
+
+export type {
+	TrackingAction,
+	TrackingActionType,
+	TrackingPhase,
+	TrackingRequirement,
+	TrackingRequirementBinding,
+	TrackingRequirementSource,
+	TrackingRequirementSourceInput,
+	TrackingRequirementStatus,
+	TrackingSourceAlias,
+	TrackingStatus,
+} from "./tracking-schema";
 
 // =============================================================================
 // Types
 // =============================================================================
 
-export type TrackingOperation = "update_status" | "update_index" | "log_action" | "sync_plan" | "sync_todo";
-
-/** Mirrored todo-phase state (Tracking v2). */
-export interface TrackingPhase {
-	name: string;
-	status: "pending" | "in_progress" | "completed";
-}
-
-export interface TrackingStatus {
-	phase: string;
-	progress: string;
-	blockers: string[];
-	decisions: string[];
-	lastUpdated: string;
-	/** Present: what is active right now, including live user amendments. */
-	now?: string;
-	/** Future: immediate next steps (not the long-term todo checklist). */
-	next?: string[];
-	/** Current todo phase name (legacy sync_todo mirror). */
-	stage?: string;
-	/** Ordered todo-phase mirror (legacy sync_todo mirror). */
-	phases?: TrackingPhase[];
-	/** Session that last wrote tracking state. */
-	lastSessionId?: string | null;
-}
+export type TrackingOperation =
+	| "update_status"
+	| "update_index"
+	| "log_action"
+	| "sync_plan"
+	| "sync_todo"
+	| "upsert_requirement";
 
 /** Compact temporal view injected into the model after a mid-run user amendment. */
 export interface TrackingTemporalSnapshot {
@@ -61,22 +81,20 @@ export interface TrackingTemporalSnapshot {
 	next: string[];
 	/** Newest action-log lines, formatted for a human/model; oldest first. */
 	past: string[];
-}
-
-export interface TrackingAction {
-	timestamp: string;
-	action: string;
-	detail?: string;
+	/** Open structured requirements, oldest first, including source binding state. */
+	requirements: string[];
 }
 
 export interface TrackingToolDetails {
 	op: TrackingOperation;
 	path: string;
 	message: string;
-	/** Full status snapshot after `update_status` (for structured UI rendering). */
+	/** Full status snapshot after `update_status` / `upsert_requirement`. */
 	readonly status?: TrackingStatus;
 	/** Appended action entry after `log_action`. */
 	readonly action?: TrackingAction;
+	/** Requirement created or updated by `upsert_requirement`. */
+	readonly requirement?: TrackingRequirement;
 	/** Mirrored stage after `sync_todo`. */
 	readonly stage?: string;
 	/** Mirrored todo phases after `sync_todo`. */
@@ -92,10 +110,40 @@ export interface TrackingToolDetails {
 // Schema
 // =============================================================================
 
+const trackingSourceAliasSchema = type({
+	"sessionId?": type("string").describe("previous session id"),
+	"conversationId?": type("string").describe("previous conversation id"),
+	"segmentId?": type("string").describe("previous segment id"),
+	"entryId?": type("string").describe("previous persisted user-message entry id"),
+	"historyId?": type("string").describe("previous history/agent id"),
+});
+
+const trackingRequirementFallbackSchema = type({
+	"excerpt?": type("string").describe("bounded verbatim user-text excerpt (<= 1000 chars)"),
+	"originalLength?": type("number").describe("length of the original user text"),
+	"truncated?": type("boolean").describe("whether the excerpt was truncated"),
+});
+
+const trackingRequirementSourceSchema = type({
+	"kind?": type("string").describe("source kind (default 'user')"),
+	"sessionId?": type("string").describe("conversation/segment id that owns the user message"),
+	"entryId?": type("string").describe("persisted user-message entry id (SessionMessageEntry.id)"),
+	"segmentId?": type("string").describe("segment id of the session file"),
+	"conversationId?": type("string").describe("canonical conversation id"),
+	"turnIndex?": type("number").describe("zero-based user turn index fallback"),
+	"historyId?": type("string").describe("history:// agent id when known"),
+	"platformMessageId?": type("string").describe("optional IM platform message id"),
+	"timestamp?": type("string").describe("user message timestamp (ISO)"),
+	"binding?": type('"exact" | "pending" | "rebound" | "fallback"').describe("how the source is bound"),
+	"fingerprint?": type("string").describe("SHA-256 of the exact persisted user text"),
+	"aliases?": trackingSourceAliasSchema.array().describe("previous identity tuples after resume/migration rebind"),
+	"fallback?": trackingRequirementFallbackSchema.describe("bounded excerpt for deleted-session resilience"),
+});
+
 const trackingSchema = type({
-	op: type('"update_status" | "update_index" | "log_action" | "sync_plan" | "sync_todo"').describe(
-		"tracking operation to perform",
-	),
+	op: type(
+		'"update_status" | "update_index" | "log_action" | "sync_plan" | "sync_todo" | "upsert_requirement"',
+	).describe("tracking operation to perform"),
 	"content?": type("string").describe("content to write (markdown for update_index)"),
 	"phase?": type("string").describe("durable project phase label (for update_status)"),
 	"progress?": type("string").describe("durable progress summary (for update_status)"),
@@ -112,6 +160,22 @@ const trackingSchema = type({
 	"plan_path?": type("string").describe("path to plan file to sync (for sync_plan)"),
 	"current_phase?": type("string").describe("ignored; sync_todo derives the stage from the session todo list"),
 	"phases?": type("string").array().describe("ignored; sync_todo derives phases from the session todo list"),
+	"requirement_id?": type("string").describe(
+		"existing treq_... id to update (omit to create, for upsert_requirement)",
+	),
+	"text?": type("string").describe("requirement statement; required when creating (for upsert_requirement)"),
+	"status?": type('"inbox" | "queued" | "active" | "blocked" | "deferred" | "done" | "dropped"').describe(
+		"requirement lifecycle status (for upsert_requirement)",
+	),
+	"priority?": type("string").describe("optional priority label, e.g. P0/P1 (for upsert_requirement)"),
+	"reason?": type("string").describe("reason; required for deferred/dropped (for upsert_requirement)"),
+	"owner?": type("string").describe("optional owner (for upsert_requirement)"),
+	"refs?": type("string")
+		.array()
+		.describe("links to REQ-NNN, plans, commits, files or artifacts (for upsert_requirement)"),
+	"source?": trackingRequirementSourceSchema.describe(
+		"user-message provenance for the requirement (for upsert_requirement)",
+	),
 }).describe("update project tracking documents");
 
 type TrackingSchema = typeof trackingSchema.infer;
@@ -147,15 +211,26 @@ export class TrackingRecorder {
 
 			const timestamp = entry.timestamp.replace(/[:.]/g, "-");
 			const summaryPath = path.join(summariesDir, `compaction-${timestamp}.md`);
+			let summaryName = `compaction-${timestamp}.md`;
 			try {
 				await fs.writeFile(summaryPath, `${entry.summary}\n`, { flag: "wx" });
 			} catch (error) {
 				if (!isFileExistsError(error)) throw error;
-				await Bun.write(
-					path.join(summariesDir, `compaction-${timestamp}-${entry.id}.md`),
-					`${entry.summary.trim()}\n`,
-				);
+				summaryName = `compaction-${timestamp}-${entry.id}.md`;
+				await Bun.write(path.join(summariesDir, summaryName), `${entry.summary.trim()}\n`);
 			}
+			appendTrackingActionRow(
+				trackingDir,
+				JSON.stringify(
+					createTrackingActionRow({
+						type: "compaction.recorded",
+						actor: "system",
+						action: "compaction recorded",
+						detail: summaryName,
+						timestamp: entry.timestamp,
+					}),
+				),
+			);
 		} catch (error) {
 			logger.warn("Failed to persist tracking compaction summary", {
 				cwd,
@@ -243,26 +318,26 @@ export async function readTrackingTemporalSnapshot(cwd: string): Promise<Trackin
 	} catch {
 		raw = undefined;
 	}
-	const status: Partial<TrackingStatus> =
-		raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Partial<TrackingStatus>) : {};
-	const now = typeof status.now === "string" ? status.now : typeof status.progress === "string" ? status.progress : "";
-	const next = Array.isArray(status.next)
-		? status.next.filter((item): item is string => typeof item === "string")
-		: [];
+	const status = normalizeTrackingStatus(raw) ?? defaultTrackingStatus();
+	const now = status.now ?? status.progress;
+	const next = status.next ?? [];
+	const requirements = status.requirements
+		.filter(requirement => requirement.status !== "done" && requirement.status !== "dropped")
+		.slice(0, 10)
+		.map(requirement => {
+			const binding = requirement.source ? ` [source: ${requirement.source.binding}]` : "";
+			const text = requirement.text.length > 200 ? `${requirement.text.slice(0, 199)}…` : requirement.text;
+			return `- [${requirement.status}] ${requirement.id}: ${text}${binding}`;
+		});
 
 	const past: string[] = [];
 	try {
 		const rows = await readTrackingActionRows(dir);
 		for (const line of rows.slice(-3)) {
-			try {
-				const parsed = JSON.parse(line) as Partial<TrackingAction>;
-				if (!parsed || typeof parsed.action !== "string") continue;
-				const stamp = typeof parsed.timestamp === "string" ? parsed.timestamp : "";
-				const detail = typeof parsed.detail === "string" && parsed.detail ? ` · ${parsed.detail}` : "";
-				past.push(`${stamp}${stamp ? " " : ""}${parsed.action}${detail}`.trim());
-			} catch {
-				// Ignore one malformed log line; the snapshot still reflects readable rows.
-			}
+			const parsed = normalizeTrackingActionRow(line);
+			if (!parsed) continue;
+			const detail = parsed.detail ? ` · ${parsed.detail}` : "";
+			past.push(`${parsed.timestamp}${parsed.timestamp ? " " : ""}${parsed.action}${detail}`.trim());
 		}
 	} catch {
 		// Missing/unreadable log is an empty past window, not an error.
@@ -271,6 +346,7 @@ export async function readTrackingTemporalSnapshot(cwd: string): Promise<Trackin
 		now: now.trim(),
 		next: next.map(item => item.trim()).filter(Boolean),
 		past,
+		requirements,
 	};
 }
 
@@ -297,15 +373,10 @@ async function writeJsonFileAtomically(filePath: string, value: unknown): Promis
 /** Current `status.json`, or the empty status a first write starts from. */
 async function readStatusOrDefault(statusPath: string): Promise<TrackingStatus> {
 	try {
-		return await Bun.file(statusPath).json();
+		const raw: unknown = await Bun.file(statusPath).json();
+		return normalizeTrackingStatus(raw) ?? defaultTrackingStatus();
 	} catch {
-		return {
-			phase: "",
-			progress: "",
-			blockers: [],
-			decisions: [],
-			lastUpdated: new Date().toISOString(),
-		};
+		return defaultTrackingStatus();
 	}
 }
 
@@ -343,10 +414,12 @@ async function updateTrackingIndex(cwd: string): Promise<void> {
 		// Merge live status fields when status.json already exists.
 		try {
 			const statusPath = path.join(getProjectTrackingDir(cwd), STATUS_FILE);
-			const status: TrackingStatus = await Bun.file(statusPath).json();
-			refreshed.phase = status.phase ?? refreshed.phase;
-			refreshed.progress = status.progress ?? refreshed.progress;
-			refreshed.lastActiveSessionId = status.lastSessionId ?? refreshed.lastActiveSessionId;
+			const status = normalizeTrackingStatus(await Bun.file(statusPath).json());
+			if (status) {
+				refreshed.phase = status.phase || refreshed.phase;
+				refreshed.progress = status.progress || refreshed.progress;
+				refreshed.lastActiveSessionId = status.lastSessionId ?? refreshed.lastActiveSessionId;
+			}
 		} catch {
 			// No status yet — keep defaults.
 		}
@@ -356,23 +429,32 @@ async function updateTrackingIndex(cwd: string): Promise<void> {
 	});
 }
 
+type LockedTrackingEvent = TrackingAction | TrackingAction[] | void;
+
 /**
  * Read-modify-write `status.json` under the project's tracking lease.
  * `apply` runs inside the critical section, so it may also record what only a
- * serialized view of the previous status can decide (a stage advance).
+ * serialized view of the previous status can decide (a stage advance). Any
+ * action rows returned by `apply` are appended after the status write while
+ * the same lease is still held.
  */
 async function updateStatusLocked(
 	dir: string,
-	apply: (status: TrackingStatus) => void,
+	apply: (status: TrackingStatus) => LockedTrackingEvent,
 	sessionId: string | null,
 ): Promise<TrackingStatus> {
 	const statusPath = path.join(dir, STATUS_FILE);
 	return await withFileLock(trackingLockPath(dir), async () => {
 		const status = await readStatusOrDefault(statusPath);
-		apply(status);
+		const emitted = apply(status);
+		status.schemaVersion = TRACKING_SCHEMA_VERSION;
+		if (!Array.isArray(status.requirements)) status.requirements = [];
 		status.lastUpdated = new Date().toISOString();
 		status.lastSessionId = sessionId;
 		await writeJsonFileAtomically(statusPath, status);
+		const events: TrackingAction[] =
+			emitted === undefined ? [] : Array.isArray(emitted) ? emitted : [emitted as TrackingAction];
+		for (const event of events) appendTrackingActionRow(dir, JSON.stringify(event));
 		return status;
 	});
 }
@@ -395,6 +477,13 @@ async function handleUpdateStatus(
 			if (params.decisions) {
 				current.decisions = [...new Set([...current.decisions, ...params.decisions])];
 			}
+			return createTrackingActionRow({
+				type: "status.updated",
+				actor: "agent",
+				sessionId,
+				action: "status updated",
+				detail: params.now ?? params.progress,
+			});
 		},
 		sessionId,
 	);
@@ -452,15 +541,16 @@ async function handleSyncTodo(
 				if (!current.phase) current.phase = currentPhase;
 			}
 			current.phases = mirrored;
-			// Logged inside the critical section: only the serialized view of the
-			// previous stage can tell a real advance from a repeat call.
+			// Only the serialized view of the previous stage can tell a real
+			// advance from a repeat call.
 			if (previousStage && currentPhase && previousStage !== currentPhase) {
-				const entry: TrackingAction = {
-					timestamp: new Date().toISOString(),
+				return createTrackingActionRow({
+					type: "phase.complete",
+					actor: "agent",
+					sessionId,
 					action: "phase_complete",
 					detail: previousStage,
-				};
-				appendTrackingActionRow(dir, JSON.stringify(entry));
+				});
 			}
 		},
 		sessionId,
@@ -491,14 +581,17 @@ async function handleUpdateIndex(cwd: string, params: TrackingSchema): Promise<{
 async function handleLogAction(
 	cwd: string,
 	params: TrackingSchema,
+	sessionId: string | null,
 ): Promise<{ message: string; action: TrackingAction }> {
 	const dir = await ensureTrackingDir(cwd);
 
-	const entry: TrackingAction = {
-		timestamp: new Date().toISOString(),
+	const entry = createTrackingActionRow({
+		type: "action.logged",
+		actor: "agent",
+		sessionId,
 		action: params.action ?? "unknown",
 		detail: params.detail,
-	};
+	});
 
 	appendTrackingActionRow(dir, JSON.stringify(entry));
 	await updateTrackingIndex(cwd);
@@ -543,6 +636,7 @@ export async function mirrorPlanToTracking(input: {
 async function handleSyncPlan(
 	cwd: string,
 	params: TrackingSchema,
+	sessionId: string | null,
 ): Promise<{ message: string; planName: string; planPath: string }> {
 	const dir = await ensureTrackingDir(cwd);
 	const sessionsDir = path.join(dir, SESSIONS_DIR);
@@ -562,9 +656,430 @@ async function handleSyncPlan(
 	const basename = path.basename(planPath, ".md");
 	const destPath = path.join(sessionsDir, `${basename}.md`);
 	await Bun.write(destPath, content);
+	appendTrackingActionRow(
+		dir,
+		JSON.stringify(
+			createTrackingActionRow({
+				type: "plan.synced",
+				actor: "agent",
+				sessionId,
+				action: "plan synced",
+				detail: basename,
+			}),
+		),
+	);
 	await updateTrackingIndex(cwd);
 
 	return { message: `Plan synced: ${basename} → ${destPath}`, planName: basename, planPath: destPath };
+}
+
+// =============================================================================
+// Requirement capture + resume/migration rebind
+// =============================================================================
+
+interface TrackingCaptureContext {
+	sessionId: string | null;
+	entries: readonly SessionEntry[] | undefined;
+	hasSessionManager: boolean;
+}
+
+function captureRequirementSource(
+	input: TrackingRequirementSourceInput | undefined,
+	context: TrackingCaptureContext,
+	requirementText: string | undefined,
+): TrackingRequirementSource | undefined {
+	if (!input) return undefined;
+	const raw: TrackingRequirementSourceInput = { ...input };
+	const fallbackSessionId = raw.sessionId?.trim() || context.sessionId || undefined;
+	raw.sessionId = fallbackSessionId;
+	let persistedText: string | undefined;
+
+	if (raw.entryId) {
+		if (context.hasSessionManager) {
+			const entry = context.entries?.find(candidate => candidate.type === "message" && candidate.id === raw.entryId);
+			if (entry && entry.type === "message" && entry.message.role === "user" && entry.message.synthetic !== true) {
+				persistedText = userMessageText(entry);
+				raw.sessionId = context.sessionId ?? fallbackSessionId;
+				raw.conversationId = raw.conversationId ?? context.sessionId ?? undefined;
+				raw.timestamp = raw.timestamp ?? entry.timestamp;
+			} else {
+				// Never store a dangling entry reference: drop the unverified id and
+				// degrade to the bounded fallback (or keep pending for queued input).
+				delete raw.entryId;
+				raw.binding = raw.binding === "pending" ? "pending" : "fallback";
+			}
+		}
+	}
+
+	if (persistedText !== undefined) {
+		raw.fingerprint = trackingTextFingerprint(persistedText);
+		raw.fallback = trackingFallbackFromText(persistedText);
+		if (!raw.binding || raw.binding === "fallback" || raw.binding === "pending") raw.binding = "exact";
+	} else if (raw.fingerprint === undefined && typeof raw.fallback?.excerpt === "string") {
+		const excerpt = raw.fallback.excerpt;
+		const originalLength = raw.fallback.originalLength ?? excerpt.length;
+		const truncated = raw.fallback.truncated ?? originalLength > excerpt.length;
+		if (!truncated && originalLength === excerpt.length) {
+			raw.fingerprint = trackingTextFingerprint(excerpt);
+		}
+	}
+
+	const fallbackText = persistedText ?? raw.fallback?.excerpt ?? requirementText;
+	return normalizeRequirementSource(raw, { fallbackText, enforceCapture: true });
+}
+
+function cleanRequirementRefs(refs: readonly string[] | undefined): string[] {
+	if (!refs) return [];
+	const seen = new Set<string>();
+	const cleaned: string[] = [];
+	for (const ref of refs) {
+		const trimmed = ref.trim();
+		if (trimmed === "" || seen.has(trimmed)) continue;
+		seen.add(trimmed);
+		cleaned.push(trimmed);
+	}
+	return cleaned;
+}
+
+function optionalFieldText(value: string | undefined): string | undefined {
+	if (value === undefined) return undefined;
+	const trimmed = value.trim();
+	return trimmed === "" ? undefined : trimmed;
+}
+
+async function handleUpsertRequirement(
+	cwd: string,
+	params: TrackingSchema,
+	sessionId: string | null,
+	captureContext: TrackingCaptureContext,
+): Promise<{ message: string; status: TrackingStatus; requirement: TrackingRequirement }> {
+	const dir = await ensureTrackingDir(cwd);
+	const rawId = params.requirement_id?.trim();
+	const requirementId = rawId === "" ? undefined : rawId;
+	if (requirementId !== undefined && !isTrackingRequirementId(requirementId)) {
+		throw new ToolError(`Invalid requirement_id "${requirementId}": expected treq_<id>.`);
+	}
+	if (params.status !== undefined && !isTrackingRequirementStatus(params.status)) {
+		throw new ToolError(
+			`Invalid requirement status "${String(params.status)}". Expected inbox|queued|active|blocked|deferred|done|dropped.`,
+		);
+	}
+	const textParam = params.text === undefined ? undefined : params.text.trim();
+	if (textParam === "") throw new ToolError("Requirement text must not be empty.");
+	const statusParam = params.status;
+	const priorityParam = optionalFieldText(params.priority);
+	const reasonParam = optionalFieldText(params.reason);
+	const ownerParam = optionalFieldText(params.owner);
+	const refsParam = params.refs === undefined ? undefined : cleanRequirementRefs(params.refs);
+	const sourceInput = params.source as TrackingRequirementSourceInput | undefined;
+
+	let saved: TrackingRequirement | undefined;
+	const status = await updateStatusLocked(
+		dir,
+		current => {
+			const now = new Date().toISOString();
+			if (requirementId !== undefined) {
+				const existing = current.requirements.find(requirement => requirement.id === requirementId);
+				if (!existing) throw new ToolError(`Requirement not found: ${requirementId}`);
+				if (textParam !== undefined) existing.text = textParam;
+				if (statusParam !== undefined) {
+					if ((statusParam === "deferred" || statusParam === "dropped") && !(reasonParam ?? existing.reason)) {
+						throw new ToolError(`Requirement status "${statusParam}" requires a reason.`);
+					}
+					existing.status = statusParam;
+					if (statusParam === "done" || statusParam === "dropped") {
+						existing.closedAt = existing.closedAt ?? now;
+					} else {
+						delete existing.closedAt;
+					}
+				}
+				if (reasonParam !== undefined) existing.reason = reasonParam;
+				if ((existing.status === "deferred" || existing.status === "dropped") && !existing.reason) {
+					throw new ToolError(`Requirement status "${existing.status}" requires a reason.`);
+				}
+				if (priorityParam !== undefined) existing.priority = priorityParam;
+				if (ownerParam !== undefined) existing.owner = ownerParam;
+				if (refsParam !== undefined) existing.refs = refsParam;
+				if (sourceInput !== undefined) {
+					const source = captureRequirementSource(sourceInput, captureContext, textParam ?? existing.text);
+					if (source !== undefined) existing.source = source;
+				}
+				existing.updatedAt = now;
+				saved = existing;
+				const closed = statusParam === "done" || statusParam === "dropped";
+				return createTrackingActionRow({
+					type: closed ? "requirement.closed" : "requirement.updated",
+					actor: "agent",
+					sessionId,
+					requirementId: existing.id,
+					action: closed
+						? `requirement ${existing.id} closed (${existing.status})`
+						: `requirement ${existing.id} updated`,
+					detail: existing.text,
+					refs: existing.refs,
+				});
+			}
+
+			if (textParam === undefined) {
+				throw new ToolError("text is required to create a requirement.");
+			}
+			const initialStatus = statusParam ?? "inbox";
+			if ((initialStatus === "deferred" || initialStatus === "dropped") && !reasonParam) {
+				throw new ToolError(`Requirement status "${initialStatus}" requires a reason.`);
+			}
+			let id = newTrackingRequirementId();
+			while (current.requirements.some(requirement => requirement.id === id)) {
+				id = newTrackingRequirementId();
+			}
+			const source = captureRequirementSource(sourceInput, captureContext, textParam);
+			const requirement: TrackingRequirement = {
+				id,
+				text: textParam,
+				status: initialStatus,
+				...(priorityParam ? { priority: priorityParam } : {}),
+				...(source ? { source } : {}),
+				createdAt: now,
+				updatedAt: now,
+				...(initialStatus === "done" || initialStatus === "dropped" ? { closedAt: now } : {}),
+				...(reasonParam ? { reason: reasonParam } : {}),
+				...(ownerParam ? { owner: ownerParam } : {}),
+				refs: refsParam ?? [],
+			};
+			current.requirements.push(requirement);
+			saved = requirement;
+			return createTrackingActionRow({
+				type: "requirement.added",
+				actor: "agent",
+				sessionId,
+				requirementId: requirement.id,
+				action: `requirement ${requirement.id} added`,
+				detail: requirement.text,
+				refs: requirement.refs,
+			});
+		},
+		sessionId,
+	);
+	await updateTrackingIndex(cwd);
+	if (!saved) throw new Error("Requirement update did not produce a record.");
+	const requirement = saved;
+	return {
+		message: `Requirement ${requirementId ? "updated" : "added"}: ${requirement.id} [${requirement.status}] ${requirement.text}`,
+		status,
+		requirement,
+	};
+}
+
+/** One persisted user message offered to the resume/migration rebind scan. */
+export interface TrackingRebindEntry {
+	id: string;
+	timestamp: string;
+	turnIndex: number;
+	text: string;
+}
+
+export interface TrackingRebindSession {
+	sessionId?: string | null;
+	conversationId?: string | null;
+	segmentId?: string | null;
+	historyId?: string | null;
+	entries: readonly TrackingRebindEntry[];
+}
+
+export interface TrackingRebindResult {
+	rebound: number;
+	backfilled: number;
+	fallback: number;
+}
+
+/** Extract user-authored persisted messages from session entries for rebinding. */
+export function trackingRebindEntriesFromSessionEntries(entries: readonly SessionEntry[]): TrackingRebindEntry[] {
+	const result: TrackingRebindEntry[] = [];
+	let turnIndex = 0;
+	for (const entry of entries) {
+		if (entry.type !== "message") continue;
+		const message = entry.message;
+		if (message.role !== "user") continue;
+		if (message.synthetic === true || message.attribution === "agent") continue;
+		const text = userMessageText(entry);
+		if (!text) continue;
+		result.push({ id: entry.id, timestamp: entry.timestamp, turnIndex, text });
+		turnIndex += 1;
+	}
+	return result;
+}
+
+/**
+ * Rebind project tracking requirements after a session resume, segment
+ * rotation, or v1→v2 migration rebuilt conversation/segment/entry IDs.
+ *
+ * Matches by still-valid entry ID or exact SHA-256 fingerprint (disambiguated
+ * by timestamp/turn when the same text was sent more than once). A match
+ * updates the primary IDs, appends the previous identity tuple to aliases,
+ * sets `binding: "rebound"` (or `"exact"` when backfilling a pending queued
+ * message), and logs a `requirement.rebound` action. No match keeps the
+ * aliases, marks `binding: "fallback"`, and never deletes the requirement.
+ */
+export async function rebindTrackingRequirements(
+	cwd: string,
+	session: TrackingRebindSession,
+): Promise<TrackingRebindResult> {
+	const result: TrackingRebindResult = { rebound: 0, backfilled: 0, fallback: 0 };
+	if (session.entries.length === 0) return result;
+	const dir = getProjectTrackingDir(cwd);
+	const statusPath = path.join(dir, STATUS_FILE);
+	try {
+		await fs.access(statusPath);
+	} catch {
+		return result;
+	}
+	const currentSessionId = session.sessionId ?? session.conversationId ?? session.segmentId ?? undefined;
+	const newEntries = session.entries.map(entry => ({
+		...entry,
+		fingerprint: trackingTextFingerprint(entry.text),
+	}));
+	const byId = new Map(newEntries.map(entry => [entry.id, entry]));
+	const byFingerprint = new Map<string, typeof newEntries>();
+	for (const entry of newEntries) {
+		const bucket = byFingerprint.get(entry.fingerprint);
+		if (bucket) bucket.push(entry);
+		else byFingerprint.set(entry.fingerprint, [entry]);
+	}
+
+	return await withFileLock(trackingLockPath(dir), async () => {
+		let raw: unknown;
+		try {
+			raw = await Bun.file(statusPath).json();
+		} catch {
+			return result;
+		}
+		const status = normalizeTrackingStatus(raw);
+		if (!status || status.requirements.length === 0) return result;
+		const now = new Date().toISOString();
+		const events: TrackingAction[] = [];
+		let changed = false;
+
+		for (const requirement of status.requirements) {
+			const source = requirement.source;
+			if (!source) continue;
+			const oldTuple = trackingSourceIdentity(source);
+			const directEntry = source.entryId ? byId.get(source.entryId) : undefined;
+			const directEntryValid =
+				directEntry !== undefined &&
+				(source.fingerprint === undefined || trackingTextFingerprint(directEntry.text) === source.fingerprint);
+			const primaryMatchesCurrent =
+				directEntryValid &&
+				source.sessionId === currentSessionId &&
+				(source.segmentId === undefined ||
+					session.segmentId === undefined ||
+					source.segmentId === session.segmentId) &&
+				(source.conversationId === undefined ||
+					session.conversationId === undefined ||
+					source.conversationId === session.conversationId);
+			if (source.binding === "exact" && primaryMatchesCurrent) continue;
+
+			let match: (typeof newEntries)[number] | undefined;
+			if (directEntryValid) {
+				match = directEntry;
+			} else if (source.fingerprint) {
+				let candidates = byFingerprint.get(source.fingerprint) ?? [];
+				if (candidates.length > 1 && source.timestamp) {
+					const byTime = candidates.filter(candidate => candidate.timestamp === source.timestamp);
+					if (byTime.length > 0) candidates = byTime;
+				}
+				if (candidates.length > 1 && source.turnIndex !== undefined) {
+					const byTurn = candidates.filter(candidate => candidate.turnIndex === source.turnIndex);
+					if (byTurn.length > 0) candidates = byTurn;
+				}
+				if (candidates.length === 1) match = candidates[0];
+			}
+
+			if (match) {
+				const nextSessionId = currentSessionId ?? source.sessionId;
+				const nextConversationId = session.conversationId ?? source.conversationId;
+				const nextSegmentId = session.segmentId ?? source.segmentId;
+				const newTuple: TrackingSourceAlias = {
+					...(nextSessionId ? { sessionId: nextSessionId } : {}),
+					...(nextConversationId ? { conversationId: nextConversationId } : {}),
+					...(nextSegmentId ? { segmentId: nextSegmentId } : {}),
+					entryId: match.id,
+					...(session.historyId ? { historyId: session.historyId } : {}),
+				};
+				const oldKey = trackingSourceAliasKey(oldTuple);
+				const newKey = trackingSourceAliasKey(newTuple);
+				const aliases = normalizeSourceAliases([
+					...source.aliases,
+					...(Object.keys(oldTuple).length > 0 && oldKey !== newKey ? [oldTuple] : []),
+				]);
+				const backfill =
+					source.binding === "pending" ||
+					(source.binding === "fallback" && directEntryValid && source.sessionId === currentSessionId);
+				const binding: TrackingRequirementBinding = backfill ? "exact" : "rebound";
+				const nextSource: TrackingRequirementSource = {
+					...source,
+					...(nextSessionId ? { sessionId: nextSessionId } : {}),
+					...(nextConversationId ? { conversationId: nextConversationId } : {}),
+					...(nextSegmentId ? { segmentId: nextSegmentId } : {}),
+					entryId: match.id,
+					...(session.historyId ? { historyId: session.historyId } : {}),
+					turnIndex: match.turnIndex,
+					timestamp: source.timestamp ?? match.timestamp,
+					binding,
+					fingerprint: source.fingerprint ?? trackingTextFingerprint(match.text),
+					aliases,
+					fallback: source.fallback ?? trackingFallbackFromText(match.text),
+				};
+				if (JSON.stringify(nextSource) !== JSON.stringify(source)) {
+					requirement.source = nextSource;
+					requirement.updatedAt = now;
+					changed = true;
+					if (backfill) result.backfilled += 1;
+					else result.rebound += 1;
+					events.push(
+						createTrackingActionRow({
+							type: "requirement.rebound",
+							actor: "system",
+							sessionId: currentSessionId,
+							requirementId: requirement.id,
+							action: backfill
+								? `requirement ${requirement.id} entry backfilled`
+								: `requirement ${requirement.id} rebound`,
+							detail: `${oldTuple.entryId ?? "no-entry"} -> ${match.id}`,
+							refs: requirement.refs,
+						}),
+					);
+				}
+				continue;
+			}
+
+			const staleEntry = source.entryId !== undefined && !directEntryValid;
+			if (source.binding !== "fallback" || staleEntry) {
+				const aliases = normalizeSourceAliases([
+					...source.aliases,
+					...(Object.keys(oldTuple).length > 0 ? [oldTuple] : []),
+				]);
+				const fallback = source.fallback ?? trackingFallbackFromText(requirement.text);
+				const nextSource: TrackingRequirementSource = {
+					...source,
+					binding: "fallback",
+					aliases,
+					...(fallback ? { fallback } : {}),
+				};
+				if (JSON.stringify(nextSource) !== JSON.stringify(source)) {
+					requirement.source = nextSource;
+					requirement.updatedAt = now;
+					changed = true;
+					result.fallback += 1;
+				}
+			}
+		}
+
+		if (!changed) return result;
+		status.lastUpdated = now;
+		status.lastSessionId = currentSessionId ?? status.lastSessionId ?? null;
+		await writeJsonFileAtomically(statusPath, status);
+		for (const event of events) appendTrackingActionRow(dir, JSON.stringify(event));
+		return result;
+	});
 }
 
 // =============================================================================
@@ -618,13 +1133,13 @@ export class TrackingTool implements AgentTool<typeof trackingSchema, TrackingTo
 					break;
 				}
 				case "log_action": {
-					const outcome = await handleLogAction(cwd, params);
+					const outcome = await handleLogAction(cwd, params, sessionId);
 					message = outcome.message;
 					extra = { action: outcome.action };
 					break;
 				}
 				case "sync_plan": {
-					const outcome = await handleSyncPlan(cwd, params);
+					const outcome = await handleSyncPlan(cwd, params, sessionId);
 					message = outcome.message;
 					extra = { planName: outcome.planName, planPath: outcome.planPath };
 					break;
@@ -633,6 +1148,18 @@ export class TrackingTool implements AgentTool<typeof trackingSchema, TrackingTo
 					const outcome = await handleSyncTodo(cwd, this.session.getTodoPhases?.() ?? [], sessionId);
 					message = outcome.message;
 					extra = { stage: outcome.stage, phases: outcome.phases };
+					break;
+				}
+				case "upsert_requirement": {
+					const sessionManager = this.session.sessionManager;
+					const captureContext: TrackingCaptureContext = {
+						sessionId: sessionId ?? sessionManager?.getSessionId?.() ?? null,
+						entries: sessionManager ? sessionManager.getEntries() : undefined,
+						hasSessionManager: sessionManager !== undefined,
+					};
+					const outcome = await handleUpsertRequirement(cwd, params, sessionId, captureContext);
+					message = outcome.message;
+					extra = { status: outcome.status, requirement: outcome.requirement };
 					break;
 				}
 				default:

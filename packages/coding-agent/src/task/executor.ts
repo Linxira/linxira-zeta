@@ -711,6 +711,8 @@ export interface ExecutorOptions {
 	parentAgentId?: string;
 	/** Runtime identity of the spawning session; names alone can collide across roots. */
 	parentSessionKey?: string;
+	/** Direct long-term child subagent marker (ADR-0233); Team residents set it through Vibe. */
+	longTerm?: boolean;
 	/** Same-type siblings share a cache route without sharing conversation state. */
 	parentPromptCacheKey?: string;
 	/**
@@ -4472,6 +4474,8 @@ interface SubagentPromptInputs {
 	id: string;
 	model?: string;
 	agentSystemPrompt: string;
+	/** Omit the coding base prompt and ambient project/tool context for this child. */
+	cleanPrompt: boolean;
 	context: string;
 	planReference: string;
 	planReferencePath: string;
@@ -4552,6 +4556,13 @@ function buildSubagentSessionOptions(
 		},
 		resolveServiceTierByFamily: launch?.resolveServiceTierByFamily,
 		onFirstChatDispatch: launch?.onFirstChatDispatch,
+		...(inputs.cleanPrompt
+			? {
+					systemPromptSurface: "clean" as const,
+					allowRestrictedEvalPreludes: true,
+					allowRestrictedCustomTools: true,
+				}
+			: {}),
 		// A launch prompts its assignment only after setup; a revive's turns are its IRC wakes.
 		awaitingAssignment: launch !== undefined,
 		systemPrompt: defaultPrompt => {
@@ -5009,7 +5020,8 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 	const { softRequestBudget, softRequestBudgetNotice } = softRequestBudgetFor(agent.name, settings);
 	const parentDepth = options.taskDepth ?? 0;
 	const childDepth = parentDepth + 1;
-	const restrictToolNames = options.restrictToolNames === true;
+	const cleanPrompt = agent.promptMode === "clean";
+	const restrictToolNames = options.restrictToolNames === true || cleanPrompt;
 	const atMaxDepth = maxRecursionDepth >= 0 && childDepth >= maxRecursionDepth;
 	// Only a first-level worker whose preset explicitly opts in owns its todo list.
 	// Nested children stay lightweight even when their agent definition opts in.
@@ -5024,6 +5036,9 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 		if (agent.spawns !== undefined && !toolNames.includes("task") && !atMaxDepth) {
 			toolNames = [...toolNames, "task"];
 		}
+	} else if (cleanPrompt) {
+		// A clean child with no explicit tool list gets no ambient coding tools.
+		toolNames = [];
 	}
 
 	if (atMaxDepth && toolNames?.includes("task")) {
@@ -5064,7 +5079,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				? "*"
 				: agent.spawns.join(",");
 
-	const lspEnabled = enableLsp ?? true;
+	const lspEnabled = cleanPrompt ? false : (enableLsp ?? true);
 	const skipPythonPreflight = Array.isArray(toolNames) && !toolNames.includes("eval");
 
 	const completionProbe = isCompletionProbeEnabled(settings, parentDepth);
@@ -5529,6 +5544,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					outputSchemaMode: options.outputSchemaMode,
 					restrictToolNames,
 					requireYieldTool: structured,
+					longTerm: options.longTerm === true || agent.longTerm === true || undefined,
 					contextFiles: options.contextFiles,
 					noContextFiles: options.noContextFiles,
 					...(options.teamWriteScope ? { teamWriteScope: options.teamWriteScope } : {}),
@@ -5581,6 +5597,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					id,
 					model: progress.resolvedModel,
 					agentSystemPrompt: agent.systemPrompt,
+					cleanPrompt,
 					context: options.context?.trim() ?? "",
 					planReference: options.planReference?.content ?? "",
 					planReferencePath: options.planReference?.path ?? "",
@@ -5772,6 +5789,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				tools: persistedSubagentTools,
 				mountedTools: session.getMountedToolCommandNames(),
 				agent: agent.name,
+				...(options.longTerm === true || agent.longTerm === true ? { longTerm: true } : {}),
 				modelRole: spawnModelRole ?? resolveExplicitModelRole(spawnModelOverride ?? agent.model, subagentSettings),
 				resolvedModel: progress.resolvedModel,
 				...(perCallModelGrants

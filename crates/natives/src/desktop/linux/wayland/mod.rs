@@ -187,8 +187,9 @@ fn compositor_pid() -> Option<u32> {
 impl WaylandBackend {
 	pub fn new(display: DisplaySelector) -> Self {
 		// Remove the world-readable RemoteDesktop restore token that pre-#7884
-		// builds wrote during read-only calls; nothing reads it anymore (#7884).
-		portal::remove_orphaned_remote_desktop_token();
+		// builds wrote during read-only calls (#7884) and any portal tokens left
+		// in the legacy OMP state directory; nothing reads them anymore.
+		portal::remove_legacy_tokens();
 		let (ax, ax_error) = match AtSpiAx::new() {
 			Ok(ax) => (Some(ax.with_alert_windows()), None),
 			Err(err) => (None, Some(err)),

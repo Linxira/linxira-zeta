@@ -45,6 +45,7 @@ import { FileSessionStorage } from "../session/session-storage";
 import { isImSession, sameSessionOrigin, type SessionOrigin } from "../session/session-origin";
 import type { ChannelSendFile, ChannelSendRequest, ChannelSendTarget } from "./channel-send-target";
 import type { ImControlParams, ImControlResult } from "./im-control";
+import { imBindingTargetError } from "./im-binding-target";
 import { isOutboundPeerAllowed, outboundPeerDeniedMessage } from "./outbound-policy";
 import {
 	type ImBinding,
@@ -1106,14 +1107,12 @@ export class SessionRouter {
 		context?: ImDeliveryContext,
 	): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
 		if (binding.sessionId === "relay") return { ok: true, id: "relay" };
-		// A reusable worker/subagent id is not a conversation: external IM binds
-		// the main session, whose room choice selects the group surface.
+		// A reusable worker/subagent id is not a conversation unless it is an
+		// explicit direct long-term child; ordinary subagents are rejected server-side.
 		const registered = AgentRegistry.global().get(binding.sessionId);
-		if (registered && !isRootAgentRef(registered)) {
-			return {
-				ok: false,
-				error: `IM binds a main conversation; "${binding.sessionId}" is a ${registered.kind} agent, not a main.`,
-			};
+		const targetError = imBindingTargetError(binding.sessionId, registered, AgentRegistry.global());
+		if (targetError) {
+			return { ok: false, error: targetError };
 		}
 		const resolved = await this.resolveImTargetCwd(binding.target);
 		if (!resolved.ok) return resolved;

@@ -75,7 +75,13 @@ export interface TeamModeEntryOptions {
 import { resolvePlanModelTransition } from "../plan-mode/model-transition";
 import { type ApprovalGrantStore, clearApprovalSessionGrants, getApprovalGrants } from "../tools/approval-cache";
 import type { MCPEvalNamespaceCatalog } from "../mcp/eval-namespaces";
-import { readTrackingTemporalSnapshot, type TrackingTemporalSnapshot, TrackingRecorder } from "../tools/tracking";
+import {
+	readTrackingTemporalSnapshot,
+	rebindTrackingRequirements,
+	type TrackingTemporalSnapshot,
+	TrackingRecorder,
+	trackingRebindEntriesFromSessionEntries,
+} from "../tools/tracking";
 import { completionRecord, journalCompletion } from "./model-usage-journal";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -228,6 +234,7 @@ import { releaseJudgmentBatches } from "../eval/judgment-batch-bridge";
 import type { EvalPreludeDefinition } from "../eval/preludes";
 import type { PythonResult } from "../eval/py/executor";
 import { EVAL_STATE_CONTEXT_TYPE, formatEvalStateContext, isEvalStateContext } from "../eval/state";
+import { recordMacroToolEnd, recordMacroToolStart } from "../macros/recorder";
 import { WorkPoolRegistry } from "../task/workpool";
 import { memoryPressureLevel, readMemorySample } from "../task/fanout-pressure";
 import { shedUnderMemoryPressure } from "../task/memory-shed";
@@ -328,6 +335,7 @@ import skillfulNoticePrompt from "../prompts/system/skillful-notice.md" with { t
 import vibeModeActivePrompt from "../prompts/system/vibe-mode-active.md" with { type: "text" };
 import teamModeActivePrompt from "../prompts/team/team-mode-active.md" with { type: "text" };
 import { buildTeamMainIdentitySection } from "../team/identity";
+import { resolveTeamSpawnCatalog } from "../team/scope";
 import {
 	deobfuscateAssistantContent,
 	deobfuscateSessionContext,
@@ -1688,6 +1696,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	readonly #strategyMode = new StrategyMode();
 	#teamModeEnabled = false;
 	#teamModePreviousTools: string[] | undefined;
+	/** Default coordinator tool surface captured at Team entry; policy extras are added on top. */
+	#teamModeBaseTools: string[] | undefined;
 	#teamModeOwnerScope: VibeOwnerScope | undefined;
 	/** Session file whose post-compaction segment rotation waits for Team/Vibe exit. */
 	#deferredCompactionSegmentFile: string | undefined;
@@ -3417,6 +3427,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const parentSession = this.#vibeParentSession();
 		let ownerScope: VibeOwnerScope | undefined;
 		let createdTeamScope = false;
+		let baseTools: string[] = [];
 		try {
 			this.#teamTrackingPreviousOverride = previousOverride;
 			this.#teamBoardPreviousOverride = previousBoardOverride;
@@ -3429,7 +3440,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			ownerScope = vibeRegistry.ownerScope(parentSession);
 			vibeRegistry.activateScope(ownerScope, true, parentSession);
 			this.#teamModeOwnerScope = ownerScope;
-			const baseTools = ["read"];
+			baseTools = ["read"];
 			if (this.hasBuiltInTool("todo")) baseTools.push("todo");
 			baseTools.push("tracking_update");
 			// Team messaging rides the durable local room log: the lead and workers
@@ -3453,7 +3464,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 			createdTeamScope = !isActiveTeamScope(ownerScope);
 			ensureTeam(ownerScope, this.sessionManager.getSessionId());
-			await this.activateTeamTools(baseTools);
+			await this.activateTeamTools([...new Set([...baseTools, ...this.#teamMainToolsFromPolicy()])]);
 		} catch (error) {
 			const recordRollbackFailure = (context: string, cleanupError: unknown): void => {
 				logger.warn(context, {
@@ -3502,10 +3513,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#teamTrackingPreviousOverride = undefined;
 			this.#teamBoardPreviousOverride = undefined;
 			this.#teamModeOwnerScope = undefined;
+			this.#teamModeBaseTools = undefined;
 			throw error;
 		}
 		if (!ownerScope) throw new Error("Team mode owner scope was not created.");
 		this.#teamModePreviousTools = previousTools;
+		this.#teamModeBaseTools = [...baseTools];
 		this.#teamModeEnabled = true;
 		this.bumpStateVersion();
 		// One-time ADR skill: loaded once per Team owner scope and re-used by every
@@ -3893,6 +3906,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#teamModeEnabled = false;
 			this.#teamModeOwnerScope = undefined;
 			this.#teamModePreviousTools = undefined;
+			this.#teamModeBaseTools = undefined;
 			this.#teamTrackingPreviousOverride = undefined;
 			this.#teamBoardPreviousOverride = undefined;
 			this.bumpStateVersion();
@@ -3920,6 +3934,31 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	getTeamModeState(): { enabled: boolean } | undefined {
 		return this.#teamModeEnabled ? { enabled: true } : undefined;
+	}
+
+	/** Extra built-in tools explicitly granted to the Team main by the active Team catalog. */
+	#teamMainToolsFromPolicy(): string[] {
+		const resolution = resolveTeamSpawnCatalog(this.sessionManager.getCwd());
+		if (resolution.kind !== "catalog") return [];
+		return (resolution.catalog.policy.mainTools ?? []).filter(name => this.hasBuiltInTool(name));
+	}
+
+	/**
+	 * Re-read the active Team catalog's `policy.mainTools` and apply it to the
+	 * live Team main toolset. Returns undefined when Team mode is not active.
+	 */
+	async refreshTeamMainTools(): Promise<string[] | undefined> {
+		if (!this.#teamModeEnabled || !this.#teamModeBaseTools) return undefined;
+		const mainTools = this.#teamMainToolsFromPolicy();
+		await this.activateTeamTools([...new Set([...this.#teamModeBaseTools, ...mainTools])]);
+		this.bumpStateVersion();
+		return mainTools;
+	}
+
+	/** Effective Team main tools (base coordinator surface plus policy extras), when Team mode is active. */
+	getTeamMainTools(): string[] | undefined {
+		if (!this.#teamModeEnabled || !this.#teamModeBaseTools) return undefined;
+		return [...new Set([...this.#teamModeBaseTools, ...this.#teamMainToolsFromPolicy()])];
 	}
 
 	/**
@@ -3996,6 +4035,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#teamModeEnabled = false;
 			this.#teamModeOwnerScope = undefined;
 			this.#teamModePreviousTools = undefined;
+			this.#teamModeBaseTools = undefined;
 			this.#teamTrackingPreviousOverride = undefined;
 			this.#teamBoardPreviousOverride = undefined;
 			this.bumpStateVersion();
@@ -4051,6 +4091,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 		}
 		this.settings = config.settings;
+		// Startup resume may have rebuilt session/segment/entry IDs; rebind any
+		// tracking requirements that still point at the previous identity.
+		void this.#rebindTrackingOnResume();
 		this.#ownsCostGate = config.costGate === undefined;
 		this.#costGate = config.costGate ?? this.#createCostGate();
 		this.#skillDescriptions = config.skillDescriptions ?? new SkillDescriptionCatalog();
@@ -8671,6 +8714,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	#afterToolCall(ctx: AfterToolCallContext): AfterToolCallResult | undefined {
+		recordMacroToolEnd(this, ctx.toolCall.id, ctx.args, ctx.isError);
 		if (
 			this.#isTerminalYieldToolResult({
 				toolName: ctx.toolCall.name,
@@ -8724,6 +8768,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * execution still emit there).
 	 */
 	async #beforeToolCall(ctx: BeforeToolCallContext, signal?: AbortSignal): Promise<BeforeToolCallResult | undefined> {
+		recordMacroToolStart(this, ctx.toolCall.id, ctx.toolCall.name, ctx.args);
 		const runner = this.#extensionRunner;
 		runner?.markLoopToolCall?.(ctx.toolCall.id, ctx.tool.name);
 		const ttsrResult = await this.#ttsr.beforeToolCall(ctx);
@@ -14128,6 +14173,25 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return steering || followUp;
 	}
 
+	/** Rebind tracking requirements after a resume/load rebuilt session identity. */
+	async #rebindTrackingOnResume(): Promise<void> {
+		try {
+			if (this.#isDisposed || cfgTrackingEnabled.get(this.settings) !== true) return;
+			const entries = trackingRebindEntriesFromSessionEntries(this.sessionManager.getEntries());
+			if (entries.length === 0) return;
+			await rebindTrackingRequirements(this.sessionManager.getCwd(), {
+				sessionId: this.sessionManager.getSessionId?.() ?? null,
+				conversationId: this.sessionManager.getSessionId?.() ?? null,
+				segmentId: this.sessionManager.getSegmentId?.() ?? null,
+				entries,
+			});
+		} catch (error) {
+			logger.warn("Failed to rebind tracking requirements on resume", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
 	/** Add one hidden Now/Next/Past snapshot so a mid-run amendment cannot displace earlier work. */
 	async #appendTrackingContinuityAside(thunks: AsideMessage[]): Promise<AsideMessage[]> {
 		if (this.#isDisposed || cfgTrackingEnabled.get(this.settings) !== true) return thunks;
@@ -14145,10 +14209,14 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				? snapshot.next.map((item, index) => `${index + 1}. ${clip(item, 300)}`).join("\n")
 				: "(none)";
 		const past = snapshot.past.length > 0 ? snapshot.past.map(item => `- ${clip(item, 300)}`).join("\n") : "(none)";
+		const requirements =
+			snapshot.requirements.length > 0
+				? snapshot.requirements.map(item => `- ${clip(item, 300)}`).join("\n")
+				: "(none)";
 		const message: AgentMessage = {
 			role: "custom",
 			customType: "tracking-continuity",
-			content: prompt.render(trackingContinuityPrompt, { now, next, past }),
+			content: prompt.render(trackingContinuityPrompt, { now, next, past, requirements }),
 			display: false,
 			attribution: "agent",
 			timestamp: Date.now(),
@@ -18757,6 +18825,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (previousSessionState.sessionId !== this.sessionManager.getSessionId()) {
 				this.#notifySessionChangeCallbacks();
 			}
+			await this.#rebindTrackingOnResume();
 			generationSettled.resolve();
 			this.#sessionGenerationSettled = previousSessionGenerationSettled;
 			if (modelFallbackWarning) {

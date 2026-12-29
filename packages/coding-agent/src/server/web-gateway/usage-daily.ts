@@ -166,12 +166,15 @@ export function buildUsageDaily(source: UsageDailySource, now = Date.now()): Tok
 async function readStatsHistory(now: number): Promise<UsageDailySource> {
 	// Lazy: the stats graph (SQLite schema, catalog pricing, session parser) is
 	// only loaded by a process that actually serves a usage read.
-	const [{ getUsageHistory }, { statsLive }] = await Promise.all([
+	const [{ getUsageHistory }, { statsLive }, { statsServerOwnedByThisProcess }] = await Promise.all([
 		import("@linxiraos/pi-stats/db"),
 		import("@linxiraos/pi-stats/live"),
+		import("@linxiraos/pi-stats/server"),
 	]);
-	// Idempotent; the dashboard's own SSE handler calls the same singleton.
-	statsLive().start();
+	// A reused dashboard belongs to another process; that owner runs the shared
+	// writer. Starting a second ingest here contends on stats.db and can leave
+	// the owner's first rollup incomplete (the old 24h-zero symptom).
+	if (statsServerOwnedByThisProcess()) statsLive().start();
 	return getUsageHistory(now);
 }
 

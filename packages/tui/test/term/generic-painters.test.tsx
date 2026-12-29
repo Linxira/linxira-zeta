@@ -202,4 +202,22 @@ describe("generic painters", () => {
 		expect(paint(<elapsed age={0} stopped={65_000} format="clock" />, 10)).toEqual(["1:05"]);
 		expect(formatDuration(3_725_000)).toBe("1h 2m");
 	});
+
+	test("negative elapsed counts down and clamps at zero", () => {
+		createRoot(dispose => {
+			try {
+				const node = <elapsed age={-5000} />;
+				if (!isUiNode(node)) throw new Error("expected one node");
+				const env = staticEnvironment(theme, { now: 1000 });
+				const rows = () => [...paintNode(env, node, 10).rows].map(stripEscapes);
+				expect(rows()).toEqual(["5.0s"]);
+				env.setNow(3000);
+				expect(rows()).toEqual(["3.0s"]);
+				env.setNow(7000);
+				expect(rows()).toEqual(["0ms"]);
+			} finally {
+				dispose();
+			}
+		});
+	});
 });

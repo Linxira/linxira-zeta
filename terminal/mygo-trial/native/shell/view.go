@@ -361,11 +361,17 @@ func (a *App) renderStudioStage() {
 }
 
 func (a *App) renderWorkspaceSwitcher() {
-	ui.Dynamic(func() {
-		_ = a.Snapshot.Get()
-		_ = a.Workspaces.Get()
+	key := func() string {
 		currentID := a.currentWorkspaceID()
-		if currentID != "" && a.renamingWorkspaceID.Get() == currentID {
+		renaming := a.renamingWorkspaceID.Get()
+		if currentID != "" && renaming == currentID {
+			return "rename:" + currentID
+		}
+		return "button:" + currentID + ":" + a.currentWorkspaceName()
+	}
+	ui.DynamicOn(key, func(_ string) {
+		currentID := a.currentWorkspaceID()
+		if currentID != "" && a.renamingWorkspaceID.Peek() == currentID {
 			a.renderWorkspaceRenameRow()
 			return
 		}
@@ -459,10 +465,37 @@ func (a *App) workspaceMenu(m *ui.Menu) {
 }
 
 func (a *App) renderTabs() {
-	ui.Dynamic(func() {
-		tabs := a.Tabs.Get()
-		snap := a.Snapshot.Get()
+	key := func() string {
 		renamingID := a.renamingTabID.Get()
+		if renamingID != "" {
+			return "rename:" + renamingID
+		}
+		tabs := a.Tabs.Peek()
+		snap := a.Snapshot.Peek()
+		activeTab := ""
+		focused := ""
+		if snap != nil {
+			activeTab = snap.TabID
+			focused = a.focusedBlockLabel(snap)
+		}
+		var b strings.Builder
+		b.WriteString("tabs:")
+		for _, tab := range tabs {
+			b.WriteString(tab.ID)
+			b.WriteByte(':')
+			b.WriteString(a.displayTabName(tab, snap))
+			b.WriteByte('|')
+		}
+		b.WriteString("active:")
+		b.WriteString(activeTab)
+		b.WriteString("|focus:")
+		b.WriteString(focused)
+		return b.String()
+	}
+	ui.DynamicOn(key, func(_ string) {
+		tabs := a.Tabs.Peek()
+		snap := a.Snapshot.Peek()
+		renamingID := a.renamingTabID.Peek()
 		activeTab := ""
 		if snap != nil {
 			activeTab = snap.TabID
@@ -1079,6 +1112,10 @@ func (a *App) renderBlock(snap *wavesrv.Snapshot, block *wavesrv.Block) {
 		a.renderNotebookBlock(snap, block)
 	case KanbanView:
 		a.RenderKanbanBlock(snap, block)
+	case BoardView:
+		a.renderBoardBlock(snap, block)
+	case CalendarView:
+		a.renderCalendarBlock(snap, block)
 	case CanvasView:
 		a.RenderCanvasBlock(snap, block)
 	case DatabaseViewName:
@@ -1156,6 +1193,10 @@ func (a *App) blockTitleText(snap *wavesrv.Snapshot, id string) string {
 				return a.t(i18n.BlockNotebook)
 			case KanbanView:
 				return a.t(i18n.BlockKanban)
+			case BoardView:
+				return a.t(i18n.BlockBoard)
+			case CalendarView:
+				return a.t(i18n.BlockCalendar)
 			case CanvasView:
 				return a.t(i18n.BlockCanvas)
 			case DatabaseViewName:
@@ -1209,6 +1250,10 @@ func blockTitleText(snap *wavesrv.Snapshot, id string) string {
 		return "Notebook"
 	case KanbanView:
 		return "Kanban"
+	case BoardView:
+		return "Board"
+	case CalendarView:
+		return "Calendar"
 	case CanvasView:
 		return "Canvas"
 	case DatabaseViewName:

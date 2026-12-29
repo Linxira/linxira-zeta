@@ -172,8 +172,13 @@ export function startScreenGit(facts: StatusFacts | undefined): StartScreenGit |
 	if (!git) return undefined;
 	const counts: string[] = [];
 	if (git.status) {
-		if (git.status.unstaged > 0) counts.push(`*${git.status.unstaged}`);
-		if (git.status.staged > 0) counts.push(`+${git.status.staged}`);
+		if (git.status.insertions !== undefined || git.status.deletions !== undefined) {
+			if ((git.status.insertions ?? 0) > 0) counts.push(`+${git.status.insertions}`);
+			if ((git.status.deletions ?? 0) > 0) counts.push(`−${git.status.deletions}`);
+		} else {
+			if (git.status.unstaged > 0) counts.push(`*${git.status.unstaged}`);
+			if (git.status.staged > 0) counts.push(`+${git.status.staged}`);
+		}
 		if (git.status.untracked > 0) counts.push(`?${git.status.untracked}`);
 	}
 	const branch = git.branch ?? undefined;

@@ -10,6 +10,7 @@ import { WebConfig } from "@linxiraos/zeta/config/web-config";
 import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
 import { invalidateSessionListCache } from "../src/server/web-gateway/sessions";
 import { usageOps } from "../src/server/pages-host/ops/usage";
+import { runWithPagesSelection } from "../src/server/pages-host/selection";
 import { assistantMsg, userMsg } from "./utilities";
 
 let tempDir: TempDir;
@@ -87,5 +88,18 @@ describe("Pages history empty draft filtering", () => {
 		const ids = result.entries.map(entry => String(entry.sessionId)).sort();
 		expect(ids).toEqual(["prompt-zero", "real-turn", "titled-zero"]);
 		expect(result.total).toBe(3);
+	});
+
+	it("does not hide other workspaces when an embedded page has no explicit workspaceId", async () => {
+		const bucket = path.join(getSessionsDir(), "repo");
+		fs.mkdirSync(bucket, { recursive: true });
+		writeFixture(bucket, { id: "real-turn", messages: "turn" });
+		const handler = usageOps.queries?.["history.list"];
+		if (!handler) throw new Error("history.list handler missing");
+		const result = await runWithPagesSelection({ workspaceId: "ws-somewhere-else", closed: false }, () =>
+			handler({ status: "active" } as never, {} as never),
+		);
+		expect(result.total).toBe(1);
+		expect(String(result.entries[0]?.sessionId)).toBe("real-turn");
 	});
 });

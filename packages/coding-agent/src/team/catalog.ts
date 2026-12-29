@@ -14,6 +14,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
 import { parseCliThinkingLevel } from "../thinking/levels";
+import { BUILTIN_TOOL_NAMES, normalizeToolName } from "../tools/builtin-names";
 import { TeamError } from "./errors";
 
 /** Current Team marker schema version. */
@@ -69,6 +70,11 @@ export interface TeamPolicy {
 	readonly maxResidents: number;
 	readonly allowCrossProjectRead: boolean;
 	readonly requireModuleScope: boolean;
+	/**
+	 * Extra built-in tools explicitly granted to the Team main in addition to
+	 * its default coordinator surface. Empty/absent keeps the default.
+	 */
+	readonly mainTools?: readonly string[];
 }
 
 export interface TeamCatalogMarker {
@@ -283,12 +289,32 @@ function parseProject(value: unknown, label: string, file?: string): TeamProject
 	};
 }
 
+/** Validate the optional Team-main extra-tool list; names are canonical built-ins, deduplicated in order. */
+export function normalizeTeamMainTools(value: unknown, label = "team policy.mainTools", file?: string): string[] {
+	if (value === undefined) return [];
+	if (!Array.isArray(value)) {
+		throw new TeamError(`Invalid ${label} (expected an array of built-in tool names${file ? `): ${file}` : ")"}`);
+	}
+	const names: string[] = [];
+	for (const entry of value) {
+		if (typeof entry !== "string" || entry.trim() === "") {
+			throw new TeamError(`Invalid ${label} entry (expected a built-in tool name${file ? `): ${file}` : ")"}`);
+		}
+		const name = normalizeToolName(entry.trim());
+		if (!(BUILTIN_TOOL_NAMES as readonly string[]).includes(name)) {
+			throw new TeamError(`Invalid ${label} entry "${entry}" (unknown built-in tool${file ? `): ${file}` : ")"}`);
+		}
+		if (!names.includes(name)) names.push(name);
+	}
+	return names;
+}
+
 function parsePolicy(value: unknown, file?: string): TeamPolicy {
 	if (value === undefined) return { ...DEFAULT_TEAM_POLICY };
 	const record = requireRecord(value, "team policy", file);
 	assertKnownKeys(
 		record,
-		["defaultLifecycle", "maxResidents", "allowCrossProjectRead", "requireModuleScope"],
+		["defaultLifecycle", "maxResidents", "allowCrossProjectRead", "requireModuleScope", "mainTools"],
 		"team policy",
 		file,
 	);
@@ -315,11 +341,13 @@ function parsePolicy(value: unknown, file?: string): TeamPolicy {
 	if (typeof requireModuleScope !== "boolean") {
 		throw new TeamError(`Invalid team policy.requireModuleScope (expected boolean${file ? `): ${file}` : ")"}`);
 	}
+	const mainTools = normalizeTeamMainTools(record.mainTools, "team policy.mainTools", file);
 	return {
 		defaultLifecycle: defaultLifecycle as TeamDefaultLifecycle,
 		maxResidents,
 		allowCrossProjectRead,
 		requireModuleScope,
+		...(mainTools.length > 0 ? { mainTools } : {}),
 	};
 }
 
@@ -749,6 +777,18 @@ export function replaceProjectInCatalog(catalog: TeamCatalogMarker, projectInput
 	if (index >= 0) projects[index] = project;
 	else projects.push(project);
 	const updated: TeamCatalogMarker = { ...next, projects };
+	validateTeamCatalog(updated);
+	return updated;
+}
+
+export function replaceTeamMainTools(catalog: TeamCatalogMarker, input: unknown): TeamCatalogMarker {
+	const mainTools = normalizeTeamMainTools(input, "main.tools");
+	const next = cloneCatalog(catalog);
+	const { mainTools: _previous, ...policy } = next.policy;
+	const updated: TeamCatalogMarker = {
+		...next,
+		policy: mainTools.length > 0 ? { ...policy, mainTools } : policy,
+	};
 	validateTeamCatalog(updated);
 	return updated;
 }

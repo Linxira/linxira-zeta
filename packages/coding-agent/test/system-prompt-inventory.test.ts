@@ -1019,6 +1019,37 @@ describe("system prompt tool inventory", () => {
 		expect(withTodo).toContain("Update todos");
 	});
 
+	it("falls back to conservative todo merging for mid-turn additions when tracking is off", async () => {
+		const opts = {
+			cwd: tempDir,
+			contextFiles: [],
+			skills: [],
+			rules: [],
+			workspaceTree: { ...EMPTY_TREE, rootPath: tempDir },
+			tools: TOOLS,
+			nativeTools: true,
+			inlineToolDescriptors: false,
+		};
+		const withoutTracking = (
+			await buildSystemPrompt({ ...opts, toolNames: ["read", "bash", "todo"] })
+		).systemPrompt.join("\n\n");
+		expect(withoutTracking).toContain("tracking is opt-in and unavailable here");
+		expect(withoutTracking).toContain("merge it into the existing `todo` list conservatively");
+		expect(withoutTracking).not.toContain("with tracking enabled, merge it into tracking Now/Next");
+
+		const withTracking = (
+			await buildSystemPrompt({ ...opts, toolNames: ["read", "bash", "todo", "tracking_update"] })
+		).systemPrompt.join("\n\n");
+		expect(withTracking).toContain("with tracking enabled, merge it into tracking Now/Next");
+		expect(withTracking).not.toContain("tracking is opt-in and unavailable here");
+
+		const withoutTodoOrTracking = (
+			await buildSystemPrompt({ ...opts, toolNames: ["read", "bash"] })
+		).systemPrompt.join("\n\n");
+		expect(withoutTodoOrTracking).not.toContain("tracking is opt-in and unavailable here");
+		expect(withoutTodoOrTracking).not.toContain("with tracking enabled");
+	});
+
 	// A session without `read` cannot open `help://read/urls`, so the grammar that link stands for must ship inline.
 	it("links the internal URL reference only while read can fetch it", async () => {
 		const opts = {

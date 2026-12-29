@@ -95,6 +95,8 @@ export interface AgentRef {
 	displayName: string;
 	kind: AgentKind;
 	parentId?: string;
+	/** Direct long-term child subagent marker (ADR-0233): eligible as an IM binding target. */
+	longTerm?: boolean;
 	status: AgentStatus;
 	/**
 	 * Workspace (mesh workspace id) the agent's root session belongs to. Set on
@@ -170,6 +172,8 @@ export interface RegisterInput {
 	displayName: string;
 	kind: AgentKind;
 	parentId?: string;
+	/** Direct long-term child subagent marker (ADR-0233). */
+	longTerm?: boolean;
 	/** Workspace of the agent's root session; inherited by subagents. */
 	workspaceId?: string;
 	session: AgentSessionHandle | null;
@@ -287,6 +291,7 @@ export class AgentRegistry implements AgentRegistryApi {
 			displayName: input.displayName,
 			kind: input.kind,
 			parentId: input.parentId,
+			longTerm: input.longTerm === true || undefined,
 			workspaceId: input.workspaceId,
 			status: input.status ?? "running",
 			session: input.session,
@@ -388,6 +393,7 @@ export class AgentRegistry implements AgentRegistryApi {
 			displayName: current.displayName,
 			kind: current.kind,
 			parentId: current.parentId,
+			longTerm: current.longTerm === true || undefined,
 			session: null,
 			sessionFile: current.sessionFile,
 			status: "parked",

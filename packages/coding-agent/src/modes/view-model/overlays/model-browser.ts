@@ -1056,6 +1056,17 @@ export function pickerPrice(model: Model): string {
 	return priceWith(model, "·");
 }
 
+/** Effective input (else output) price per million tokens, for the Frontier scatter x axis. */
+export function modelPricePerMillion(model: Model): number | undefined {
+	const cost = getEffectiveTokenCost(model.cost);
+	const input = Number.isFinite(cost.input) && cost.input >= 0 ? cost.input : undefined;
+	const output = Number.isFinite(cost.output) && cost.output >= 0 ? cost.output : undefined;
+	if (input !== undefined && input > 0) return input;
+	if (output !== undefined && output > 0) return output;
+	if (input !== undefined) return input;
+	return output;
+}
+
 /** `$2 in · $10 out · $0.2 cache` for a model preview. */
 export function previewPrice(model: Model): string {
 	const declared = declaredPricingStatus(model);

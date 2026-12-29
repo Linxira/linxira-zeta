@@ -482,6 +482,7 @@ type agentEnvRow struct {
 	key       *ui.Signal[string]
 	value     *ui.Signal[string]
 	replacing bool
+	changed   bool
 }
 
 // agentConfigTabs lists the two file tabs. File names are not translated.
@@ -504,7 +505,12 @@ func (a *App) reloadAgentConfigFiles(st *settingsState) {
 	if st == nil || st.agentLoading || !st.agentLoaded {
 		return
 	}
-	st.agentLoaded = false
+	if (st.modelsDirty != nil && st.modelsDirty.Peek()) || (st.envDirty != nil && st.envDirty.Peek()) {
+		st.agentErr = a.t(i18n.SettingsUnsaved)
+		st.agentNotice = ""
+		a.bumpSettingsRev()
+		return
+	}
 	st.agentLoading = true
 	st.agentErr = ""
 	st.agentNotice = ""
@@ -534,6 +540,7 @@ func (a *App) loadAgentConfigFiles(st *settingsState) {
 		if err != nil {
 			st.modelsText.Set("")
 			st.modelsBase = ""
+			st.modelsPath, st.envPath = "", ""
 			// A nil env marks "never loaded": saving must not write empty
 			// files over whatever failed to read.
 			st.env = nil
@@ -588,7 +595,17 @@ func (st *settingsState) envEdits() []agentEnvEdit {
 		if !row.replacing && row.entry.Set {
 			continue // a stored value is only changed by an explicit replace
 		}
-		if value := row.value.Peek(); value != "" {
+		if !row.replacing && !row.entry.Set {
+			if value := row.value.Peek(); value != "" {
+				edits = append(edits, agentEnvEdit{Key: row.entry.Key, Value: value})
+			}
+			continue
+		}
+		// Replacing a stored value must be able to clear it to empty, but
+		// merely opening Replace (without typing) is not an edit.
+		if row.replacing && row.changed {
+			edits = append(edits, agentEnvEdit{Key: row.entry.Key, Value: row.value.Peek()})
+		} else if value := row.value.Peek(); value != "" {
 			edits = append(edits, agentEnvEdit{Key: row.entry.Key, Value: value})
 		}
 	}
@@ -672,6 +689,12 @@ func (a *App) addAgentEnvRow(st *settingsState) {
 	for _, row := range st.agentRows {
 		if row.entry != nil && row.entry.Key == key {
 			row.replacing = true
+			row.changed = true
+			row.value.Set(value)
+			replaced = true
+			break
+		}
+		if row.entry == nil && strings.TrimSpace(row.key.Peek()) == key {
 			row.value.Set(value)
 			replaced = true
 			break
@@ -768,6 +791,9 @@ func (a *App) renderAgentConfigFiles(st *settingsState) {
 						active := st.agentTab.Get() == tab.id
 						dirty := st.tabDirty(tab.id).Get()
 						widgets.Tab(active, tab.label, nil, nil, func() {
+							if st.agentTab.Peek() == tab.id {
+								return
+							}
 							st.agentTab.Set(tab.id)
 							a.bumpSettingsRev()
 						})
@@ -793,10 +819,13 @@ func (a *App) renderAgentConfigFiles(st *settingsState) {
 			})
 			ui.Button(a.t(i18n.SettingsReload)).OnClick(func() {
 				a.reloadAgentConfigFiles(st)
-			})
+			}).Disabled(func() bool { return st.agentLoading })
 			if st.env != nil {
-				widgets.PrimaryButton(a.t(i18n.SettingsAgentFilesSave), func() {
+				saveBtn := widgets.PrimaryButton(a.t(i18n.SettingsAgentFilesSave), func() {
 					a.saveAgentConfigFiles(st)
+				})
+				saveBtn.Disabled(func() bool {
+					return !st.modelsDirty.Get() && !st.envDirty.Get()
 				})
 			}
 		})
@@ -881,7 +910,12 @@ func (a *App) renderAgentEnvRow(st *settingsState, row *agentEnvRow) {
 				ui.TextInput(row.key).
 					Placeholder(a.t(i18n.SettingsAgentEnvNewKey)).
 					Label(a.t(i18n.SettingsAgentEnvNewKey)).
-					OnChange(func() { a.refreshAgentDirty(st) }).
+					OnChange(func() {
+						if strings.TrimSpace(st.agentErr) != "" {
+							st.agentErr = ""
+						}
+						a.refreshAgentDirty(st)
+					}).
 					Style(s.Width(s.Px(220)), s.FontSize(theme.FontSM), s.Font("monospace"))
 				ui.Text("=").Style(s.FontSize(theme.FontSM), muted)
 				a.renderAgentEnvValueInput(st, row, row.key.Peek(), a.t(i18n.SettingsAgentEnvValuePlaceholder))
@@ -899,6 +933,7 @@ func (a *App) renderAgentEnvRow(st *settingsState, row *agentEnvRow) {
 				a.renderAgentEnvValueInput(st, row, row.entry.Key, a.t(i18n.SettingsAgentEnvValuePlaceholder))
 				ui.Button(a.t(i18n.SettingsAgentEnvCancel)).OnClick(func() {
 					row.replacing = false
+					row.changed = false
 					row.value.Set("")
 					a.refreshAgentDirty(st)
 					a.bumpSettingsRev()
@@ -916,7 +951,10 @@ func (a *App) renderAgentEnvValueInput(st *settingsState, row *agentEnvRow, key,
 		Password(true).
 		Placeholder(placeholder).
 		Label(a.tf(i18n.SettingsAgentEnvValueLabelNamed, key)).
-		OnChange(func() { a.refreshAgentDirty(st) }).
+		OnChange(func() {
+			row.changed = true
+			a.refreshAgentDirty(st)
+		}).
 		Style(s.Width(s.Px(240)), s.FontSize(theme.FontSM), s.Font("monospace"))
 }
 
@@ -930,7 +968,12 @@ func (a *App) renderAgentEnvAdd(st *settingsState) {
 		ui.TextInput(st.newEnvKey).
 			Placeholder(a.t(i18n.SettingsAgentEnvNewKey)).
 			Label(a.t(i18n.SettingsAgentEnvNewKey)).
-			OnChange(func() { a.refreshAgentDirty(st) }).
+			OnChange(func() {
+				if strings.TrimSpace(st.agentErr) != "" {
+					st.agentErr = ""
+				}
+				a.refreshAgentDirty(st)
+			}).
 			Style(s.Width(s.Px(220)), s.FontSize(theme.FontSM), s.Font("monospace"))
 		ui.Text("=").Style(s.FontSize(theme.FontSM), muted)
 		ui.TextInput(st.newEnvValue).

@@ -18,6 +18,8 @@
 |`displayName`|`string`|Preset|Chinese user-facing label.|
 |`description`|`string`|No|One-line description.|
 |`systemPrompt`|`string`|Preset|English task-contract prose; identity claims such as "You are ..." are rejected.|
+|`promptMode`|`"inherit" \| "clean"`|No|`clean` omits the coding base prompt and ambient project/tool context; the subagent gets only its explicit `tools` (plus `yield` when structured).|
+|`longTerm`|`boolean`|No|Marks a direct long-term child subagent (ADR-0233); persisted in `session_init`, eligible as an IM binding target, and restored on cold revival.|
 |`tools`|`string[]`|Preset|Allowed tool names.|
 |`groups`|`string[]`|No|Stable group ids; defaults to `ordinary:default` for `create_preset`; exact new membership list for `set_group`.|
 |`model`|`string \| string[]`|No|Prioritized model selector(s); rendered as frontmatter `model`.|

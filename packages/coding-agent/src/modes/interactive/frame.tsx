@@ -28,6 +28,7 @@ import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import { formatNumber } from "@linxiraos/pi-utils";
 import type { ChatStyle } from "../../config/chat-style";
 import { setSymbolPreset } from "../../ui/theme/service";
+import { thinkingFxProp } from "../../ui/thinking-fx";
 import type { BackendTabsState } from "../../backend/client";
 import type { BackendTabsController } from "../../backend/attach-tabs";
 import { SessionTabs } from "../../ui/components/session-tabs";
@@ -659,10 +660,12 @@ export class AppFrame {
 				>
 					{() => {
 						const level = facts.effort();
+						const fx = thinkingFxProp();
 						return level !== undefined && statusLine.settings().compactThinkingLevel ? (
 							<effort
 								key="effort"
 								level={level}
+								fx={fx}
 								role="zeta.composer.model.effort"
 								title={keyedTitle(`Thinking effort: ${level}`, "app.thinking.cycle")}
 								actions={click("thinking.cycle")}
@@ -678,6 +681,7 @@ export class AppFrame {
 			effort: () => {
 				const level = facts.effort();
 				if (level === undefined || statusLine.settings().compactThinkingLevel) return undefined;
+				const fx = thinkingFxProp();
 				return (
 					<row
 						key="effort"
@@ -687,7 +691,7 @@ export class AppFrame {
 						title={keyedTitle("Thinking effort", "app.thinking.cycle")}
 						actions={click("thinking.cycle")}
 					>
-						<effort key="glyph" level={level} />
+						<effort key="glyph" level={level} fx={fx} />
 						<text key="level" text={level} wrap="none" />
 					</row>
 				);

@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Elapsed timers with a `since` timestamp stay live instead of restarting at mount, and negative ages render as countdowns clamped at zero.
+
 ## [1.5.45] - 2026-12-28
 
 ### Fixed

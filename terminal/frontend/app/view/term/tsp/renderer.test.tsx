@@ -687,6 +687,18 @@ describe("TspSurface data-first fallbacks", () => {
 		expect(markup).toContain("Unsupported content: quantum-json");
 		expect(markup).toContain("&quot;alpha&quot;: 1");
 	});
+
+	it("measures an absolute-since elapsed clock instead of restarting at mount", () => {
+		const markup = render([node("elapsed", "elapsed", { age: 0, since: Date.now() - 3_600_000 })]);
+		expect(markup).toMatch(/60m [01]s/);
+		expect(markup).not.toContain("0ms");
+	});
+
+	it("renders a negative elapsed age as a countdown", () => {
+		const markup = render([node("elapsed", "elapsed", { age: -5000 })]);
+		expect(markup).toContain("5.0s");
+		expect(markup).not.toContain("0ms");
+	});
 });
 
 describe("TspSurface media bytes", () => {

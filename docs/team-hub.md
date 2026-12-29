@@ -53,7 +53,8 @@ view, not a second Team backend and not a second transcript store.
 ## Catalog, status, and identity surfaces
 
 The lead-only `team_config` tool and `/team project list|put <json>`,
-`/team role list|put <json>`, `/team upgrade`, and `/team status` commands
+`/team role list|put <json>`, `/team main tools ...`, `/team upgrade`, and
+`/team status` commands
 manage and inspect `.zeta/team.json` schema v2 (projects with `git|dir|docs`
 kinds and module globs, role catalog with lifecycle/scopes/write, policy). Writes
 validate the whole marker and replace it atomically; retiring a role via
@@ -118,13 +119,27 @@ Users and the main agent share one first-level worker spawn service:
   and on worker changes. TUI/HTML show model, thinking, persona, lifecycle and
   a teacher badge; newly created persistent agents appear in contacts, room
   members/group chat and the Team graph without waiting for unrelated activity.
-- **Teacher:** a bundled `teacher` template is a resident, read-only
-  (`write: false`) first-level peer with a knowledge-specialist prompt and
-  configurable strong model/thinking. Main queries it with `vibe_send`;
-  first-level siblings query it through the Team room (`@teacher`). A reply
-  without explicit targets/mentions routes back to the triggering asker, and
-  main-originated questions route to main. It has no hidden management
-  hierarchy or spawn authority.
+- **Teacher:** a bundled `teacher` task agent is available in ordinary mode
+  (`task` with `agent: "teacher"`), with read-only tools
+  (`read`, `find`, `grep`, `glob`, `ast_grep`, `web_search`) and no spawning.
+  Its model defaults to `@advisor` first and `@smol` second, so the configured
+  advisor model is reused unless a per-agent override changes it. Team's
+  `teacher` role/persona template reuses this same bundled contract and keeps
+  the resident, read-only (`write: false`) first-level peer behavior. Main
+  queries it with `vibe_send`; first-level siblings query it through the Team
+  room (`@teacher`). A reply without explicit targets/mentions routes back to
+  the triggering asker, and main-originated questions route to main. It has no
+  hidden management hierarchy or spawn authority.
+- **Team main tools:** the Team main keeps its default coordinator surface
+  (`read`, optional `todo`, `tracking_update`, Team room tools, `im_control`,
+  `persona_manage`, `plugin_manager`, optional `board`, and the Team/Vibe worker
+  tools). Owners can explicitly grant extra built-in tools with
+  `/team main tools add|remove|set|reset [tool ...]`; the list is stored as
+  `policy.mainTools` in `.zeta/team.json`, validated against built-in tool
+  names, applied live in the active Team main, and restored on `/team off`.
+  Empty/absent `mainTools` keeps the default coordinator surface. These
+  user-owned commands are the grant path; `team_config` does not self-grant
+  tools.
 
 ## TUI invocation and smoke
 

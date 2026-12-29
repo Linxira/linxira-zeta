@@ -728,6 +728,42 @@ export const SETTINGS_SCHEMA = {
 			description: "Use blue instead of green for diff additions",
 		},
 	},
+	"theme.thinkingFx": {
+		type: "enum",
+		values: ["off", "earth", "water", "fire", "air", "lightning"] as const,
+		default: "off",
+		ui: {
+			tab: "appearance",
+			group: "Theme",
+			label: "Thinking Effort Element",
+			description:
+				"Element effect for the thinking-effort slider and TSP window border: Earth, Water, Fire, Air, or Lightning. Off keeps the standard slider.",
+			options: [
+				{ value: "off", label: "Off", description: "Standard slider, no element effect (default)" },
+				{
+					value: "earth",
+					label: "Earth",
+					description: "Stone rail, faceted rock thumb, vines and grass on the border",
+				},
+				{
+					value: "water",
+					label: "Water",
+					description: "Water surface rail, droplet thumb, pond and lotus on the border",
+				},
+				{ value: "fire", label: "Fire", description: "Ember rail, fireball thumb, coals and flames on the border" },
+				{
+					value: "air",
+					label: "Air",
+					description: "Wind rail, vortex thumb, drifting leaves and grass on the border",
+				},
+				{
+					value: "lightning",
+					label: "Lightning",
+					description: "Plasma rail, crackling thumb, arcs and sparks on the border",
+				},
+			],
+		},
+	},
 	// Composer
 	"composer.shape": {
 		type: "string",

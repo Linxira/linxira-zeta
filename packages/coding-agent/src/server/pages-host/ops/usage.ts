@@ -281,7 +281,7 @@ async function listHistory(input: {
 	if (!isRecord(input)) throw invalid("input must be an object");
 	const status = historyStatus(input.status);
 	const limit = historyLimit(input.limit);
-	const workspaceId = input.workspaceId ?? currentPagesSelection()?.workspaceId;
+	const workspaceId = input.workspaceId;
 	if (workspaceId !== undefined && typeof workspaceId !== "string") throw invalid("workspaceId must be a string");
 	if (input.includeIm !== undefined && typeof input.includeIm !== "boolean")
 		throw invalid("includeIm must be a boolean");
@@ -391,9 +391,14 @@ async function readRecentWorkspaces(context: PagesHostContext): Promise<readonly
 
 async function homeReadModel(context: PagesHostContext): Promise<HomeReadModel> {
 	const { authority, runtime } = hostFacts();
+	const selection = currentPagesSelection();
 	const [snapshot, history, recentWorkspaces] = await Promise.all([
 		readLiveSnapshot(context),
-		listHistory({ limit: RECENT_THREADS_LIMIT, status: "active" }),
+		listHistory({
+			limit: RECENT_THREADS_LIMIT,
+			status: "active",
+			...(selection === undefined ? {} : { workspaceId: selection.workspaceId as WorkspaceId }),
+		}),
 		readRecentWorkspaces(context),
 	]);
 	return {

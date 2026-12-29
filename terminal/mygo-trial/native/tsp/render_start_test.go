@@ -231,8 +231,7 @@ func TestWelcomeOnlyMainCentersHeroAndTranscriptReturnsTop(t *testing.T) {
 	if !ok {
 		t.Fatalf("welcome logo missing: %v", startTT.Texts())
 	}
-	tip, ok := startTT.Find("Tip text")
-	if !ok {
+	if _, ok := startTT.Find("Tip text"); !ok {
 		t.Fatalf("welcome tip missing: %v", startTT.Texts())
 	}
 	prompt, ok := startTT.Find("Prompt")
@@ -243,17 +242,19 @@ func TestWelcomeOnlyMainCentersHeroAndTranscriptReturnsTop(t *testing.T) {
 	if lockupCentre < width/2-2 || lockupCentre > width/2+2 {
 		t.Fatalf("welcome hero not centered horizontally: lockupCentre=%v logo=%+v wordmark=%+v", lockupCentre, logo, wordmark)
 	}
-	meter, ok := startTT.Find("42% 200K")
-	if !ok {
+	if _, ok := startTT.Find("42% 200K"); !ok {
 		t.Fatalf("composer context meter missing: %v", startTT.Texts())
 	}
-	// The composer card's top is the meter's top minus its 14px padding and
-	// 1px rim; the welcome hero centers in the main area above the dock.
-	mainBottom := meter.Y - 16
-	heroTop := min(logo.Y, wordmark.Y)
-	heroCentre := (heroTop + tip.Y + tip.H) / 2
-	if heroCentre < mainBottom/2-6 || heroCentre > mainBottom/2+6 {
-		t.Fatalf("welcome hero not vertically centered in main: heroCentre=%v mainCenter=%v", heroCentre, mainBottom/2)
+	// The new-conversation hero and composer are one centered stack, like the
+	// TUI first screen and upstream's TSP start surface.
+	stackTop := min(logo.Y, wordmark.Y)
+	stackBottom := prompt.Y + prompt.H
+	stackCentre := (stackTop + stackBottom) / 2
+	if stackCentre < height/2-70 || stackCentre > height/2+70 {
+		t.Fatalf("start screen stack not centered: centre=%v windowCentre=%v logo=%+v prompt=%+v", stackCentre, height/2, logo, prompt)
+	}
+	if prompt.Y < height/4 || prompt.Y+prompt.H > height*4/5 {
+		t.Fatalf("start composer not part of the centered first screen: %+v", prompt)
 	}
 	// Tern Reader draws the welcome directly on the page: the card area has
 	// the page background, not a framed CardBg panel.
@@ -263,7 +264,8 @@ func TestWelcomeOnlyMainCentersHeroAndTranscriptReturnsTop(t *testing.T) {
 		t.Fatalf("welcome card draws a framed background: %v vs page %v", got, bg)
 	}
 
-	// Real transcript content returns main to a top-aligned scroll.
+	// Real transcript content returns main to a top-aligned scroll and pins
+	// the composer under it.
 	msgDoc := guestSessionDoc(nil, tnode("msg", "text", map[string]any{"text": "hello transcript"}))
 	msgTT := ui.NewTester(guestSurfaceView(msgDoc, opts), width, height)
 	defer msgTT.Close()
@@ -274,15 +276,12 @@ func TestWelcomeOnlyMainCentersHeroAndTranscriptReturnsTop(t *testing.T) {
 	if msg.Y > 40 {
 		t.Fatalf("transcript message not top-aligned: %+v", msg)
 	}
-
-	// The composer is the same dock element before and after the welcome card:
-	// same position and size, and it stays bottom-anchored.
 	msgPrompt, ok := msgTT.Find("Prompt")
 	if !ok {
 		t.Fatalf("composer missing after transcript: %v", msgTT.Texts())
 	}
-	if msgPrompt != prompt {
-		t.Fatalf("composer moved with welcome presence: start=%+v transcript=%+v", prompt, msgPrompt)
+	if msgPrompt.Y < prompt.Y+40 {
+		t.Fatalf("composer did not move to the bottom dock after transcript: start=%+v transcript=%+v", prompt, msgPrompt)
 	}
 	if msgPrompt.Y+msgPrompt.H > height+0.5 {
 		t.Fatalf("composer not pinned at the bottom: %+v", msgPrompt)
@@ -314,8 +313,8 @@ func TestWelcomeLogoBlobRendersBareAtDeclaredWidth(t *testing.T) {
 
 // TestComposerParityAndTernCardLayout checks the start/composer layout: the
 // composer card stays inside the dock's centered ~736 DIP measure on a wide
-// pane, stays fill-safe on a narrow one, and has the same geometry whether or
-// not the welcome card is present.
+// pane, sits in the centered first screen on a new conversation, stays
+// fill-safe on a narrow one, and pins to the bottom once a transcript exists.
 func TestComposerParityAndTernCardLayout(t *testing.T) {
 	opts := guestRenderOptions(t)
 	startDoc := guestSessionDoc(guestWelcomeNode("logo-blob", "Tip text"))
@@ -331,8 +330,8 @@ func TestComposerParityAndTernCardLayout(t *testing.T) {
 	if startPrompt.W > 740 {
 		t.Fatalf("composer wider than the 736 DIP dock content: %+v", startPrompt)
 	}
-	if startPrompt.Y+startPrompt.H > 600.5 {
-		t.Fatalf("composer not bottom-anchored: %+v", startPrompt)
+	if startPrompt.Y < 200 || startPrompt.Y+startPrompt.H > 480 {
+		t.Fatalf("start composer not centered on the first screen: %+v", startPrompt)
 	}
 
 	narrowDoc := guestSessionDoc(nil, tnode("msg", "text", map[string]any{"text": "hello"}))
@@ -344,6 +343,9 @@ func TestComposerParityAndTernCardLayout(t *testing.T) {
 	}
 	if narrowPrompt.X < 0 || narrowPrompt.X+narrowPrompt.W > 380.5 {
 		t.Fatalf("composer overflowed the narrow pane: %+v", narrowPrompt)
+	}
+	if narrowPrompt.Y+narrowPrompt.H > 420.5 {
+		t.Fatalf("composer not bottom-pinned with a transcript: %+v", narrowPrompt)
 	}
 }
 

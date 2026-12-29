@@ -58,6 +58,7 @@ const TEAM_CATALOG_SUBCOMMANDS = new Set([
 	"status",
 	"spawn",
 	"teacher",
+	"main",
 ]);
 
 function isTeamCatalogCommand(parts: readonly string[]): boolean {
@@ -67,6 +68,7 @@ function isTeamCatalogCommand(parts: readonly string[]): boolean {
 	if (first === "project") return second === "" || second === "list" || second === "put";
 	if (first === "role") return second === "" || second === "list" || second === "put" || second === "template";
 	if (first === "team") return second === "upgrade";
+	if (first === "main") return second === "" || second === "tools";
 	return true;
 }
 
@@ -212,7 +214,7 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "team",
 		description: () => M.cmdTeam,
 		icon: "agents",
-		inlineHint: "[on|off|hub|attach <key>|spawn|teacher|project|role|upgrade|status]",
+		inlineHint: "[on|off|hub|attach <key>|spawn|teacher|main|project|role|upgrade|status]",
 		subcommands: [
 			{ name: "home", description: () => M.cmdTeamHome },
 			{ name: "hub", description: () => M.cmdTeamHub },
@@ -225,6 +227,11 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				usage: "<role> [--lifecycle resident|ephemeral] [--persona id] [--model selector] [--thinking level] [--name name] [--prompt text]",
 			},
 			{ name: "teacher", description: () => M.cmdTeamTeacher, usage: "[--model selector] [--thinking level]" },
+			{
+				name: "main",
+				description: () => M.cmdTeamMain,
+				usage: "tools [add|remove|set|reset] [tool ...]",
+			},
 			{ name: "project", description: () => M.cmdTeamProject },
 			{ name: "role", description: () => M.cmdTeamRole },
 			{ name: "upgrade", description: () => M.cmdTeamUpgrade },

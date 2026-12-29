@@ -63,6 +63,30 @@ describe("role preset task contracts (ADR-0147)", () => {
 		}
 	});
 
+	test("validates longTerm as a boolean on agent preset drafts", () => {
+		const draft = validateAgentPresetDraft({
+			name: "worker",
+			displayName: "工作代理",
+			description: "desc",
+			systemPrompt: "# Task contract\n\n- Objective: inspect the workspace.",
+			longTerm: true,
+			tools: ["read"],
+			groups: ["ordinary:default"],
+		});
+		expect(draft.longTerm).toBe(true);
+		expect(() =>
+			validateAgentPresetDraft({
+				name: "worker",
+				displayName: "工作代理",
+				description: "desc",
+				systemPrompt: "# Task contract\n\n- Objective: inspect the workspace.",
+				longTerm: "yes",
+				tools: ["read"],
+				groups: ["ordinary:default"],
+			}),
+		).toThrow(/longTerm/);
+	});
+
 	test("task-contract validation rejects persona prose", () => {
 		expect(() => assertTaskContractPrompt("You are a senior release engineer.")).toThrow(/task contract/);
 		expect(() => assertTaskContractPrompt("Act as a reviewer and approve this.")).toThrow(/task contract/);

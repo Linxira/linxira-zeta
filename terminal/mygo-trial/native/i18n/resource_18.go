@@ -21,6 +21,16 @@ const (
 	ResourceNoTree                 Key = "resource18.noTree"
 	ResourceProcessCountFormat     Key = "resource18.processCountFormat"
 	ResourceTopProcesses           Key = "resource18.topProcesses"
+	ResourceShowingProcessesFormat Key = "resource18.showingProcessesFormat"
+	ResourceOverLimit              Key = "resource18.overLimit"
+	SettingsTabResourceHoverDelay  Key = "resource18.settings.hoverDelay"
+	SettingsTabResourceHoverDesc   Key = "resource18.settings.hoverDelayDesc"
+	SettingsTabResourceProcLimit   Key = "resource18.settings.processLimit"
+	SettingsTabResourceProcDesc    Key = "resource18.settings.processLimitDesc"
+	SettingsTabResourceCPUAlert    Key = "resource18.settings.cpuAlert"
+	SettingsTabResourceCPUDesc     Key = "resource18.settings.cpuAlertDesc"
+	SettingsTabResourceMemAlert    Key = "resource18.settings.memAlert"
+	SettingsTabResourceMemDesc     Key = "resource18.settings.memAlertDesc"
 	ResourceCPU                    Key = "resource18.cpu"
 	ResourceMemory                 Key = "resource18.memory"
 	ResourceProcess                Key = "resource18.process"
@@ -81,7 +91,17 @@ func init() {
 		ResourceNoShellPID:             "No shell process is reported yet (the terminal may still be starting or remote).",
 		ResourceNoTree:                 "No live process tree was found for this terminal.",
 		ResourceProcessCountFormat:     "%d processes",
-		ResourceTopProcesses:           "Top processes",
+		ResourceTopProcesses:           "Processes",
+		ResourceShowingProcessesFormat: "Showing %d of %d processes",
+		ResourceOverLimit:              "Over limit",
+		SettingsTabResourceHoverDelay:  "Tab resource hover delay (ms)",
+		SettingsTabResourceHoverDesc:   "Minimum rest time before a tab's resource popover opens (2000–15000 ms).",
+		SettingsTabResourceProcLimit:   "Tab process row limit",
+		SettingsTabResourceProcDesc:    "Maximum process rows shown in a tab resource popover; 0 shows all processes.",
+		SettingsTabResourceCPUAlert:    "Tab CPU alert threshold (%)",
+		SettingsTabResourceCPUDesc:     "Highlight a tab's CPU usage at or above this percent of all cores; 0 disables the warning.",
+		SettingsTabResourceMemAlert:    "Tab memory alert threshold (MB)",
+		SettingsTabResourceMemDesc:     "Highlight a tab's RSS memory at or above this many MB; 0 disables the warning.",
 		ResourceCPU:                    "CPU",
 		ResourceMemory:                 "Memory",
 		ResourceProcess:                "Process",
@@ -132,7 +152,17 @@ func init() {
 		ResourceNoShellPID:             "尚未报告 shell 进程（终端可能仍在启动或为远程连接）。",
 		ResourceNoTree:                 "未找到此终端的活动进程树。",
 		ResourceProcessCountFormat:     "%d 个进程",
-		ResourceTopProcesses:           "进程排行",
+		ResourceTopProcesses:           "进程",
+		ResourceShowingProcessesFormat: "显示 %d / %d 个进程",
+		ResourceOverLimit:              "超出上限",
+		SettingsTabResourceHoverDelay:  "标签页资源悬停延迟 (ms)",
+		SettingsTabResourceHoverDesc:   "鼠标停留在标签页上多久后显示资源浮层（2000–15000 ms）。",
+		SettingsTabResourceProcLimit:   "标签页进程显示上限",
+		SettingsTabResourceProcDesc:    "资源浮层最多显示的进程行数；0 表示显示全部进程。",
+		SettingsTabResourceCPUAlert:    "标签页 CPU 告警上限 (%)",
+		SettingsTabResourceCPUDesc:     "标签页 CPU 占用达到或超过全部核心的该百分比时高亮；0 关闭告警。",
+		SettingsTabResourceMemAlert:    "标签页内存告警上限 (MB)",
+		SettingsTabResourceMemDesc:     "标签页 RSS 内存达到或超过该 MB 时高亮；0 关闭告警。",
 		ResourceCPU:                    "CPU",
 		ResourceMemory:                 "内存",
 		ResourceProcess:                "进程",

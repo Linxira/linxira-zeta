@@ -188,7 +188,7 @@ func (a *App) renderSystemInfoBlock(snap *wavesrv.Snapshot, block *wavesrv.Block
 			).Children(func() {
 				a.renderSystemInfoStatus()
 				a.renderSystemInfoMetrics()
-				a.renderSystemInfoCalendar(st)
+				a.renderSystemInfoCalendar(st, snap)
 				a.renderSystemInfoHistory()
 				a.renderSystemInfoCores()
 				a.renderSystemInfoHost()
@@ -648,7 +648,7 @@ func (a *App) renderSystemInfoHost() {
 	})
 }
 
-func (a *App) renderSystemInfoCalendar(st *sysInfoState) {
+func (a *App) renderSystemInfoCalendar(st *sysInfoState, snap *wavesrv.Snapshot) {
 	locale := a.currentLocale()
 	card := ui.Column().Style(
 		s.Width(s.Fill), s.Radius(theme.RadiusLG), s.Background(theme.CardBg),
@@ -694,8 +694,25 @@ func (a *App) renderSystemInfoCalendar(st *sysInfoState) {
 					_ = st.clockTick.Get()
 					return sysInfoNow().Format("2006-01-02")
 				}, func(dayKey string) {
-					now := sysInfoNow()
-					renderMonthCalendar(now, locale)
+					ui.Dynamic(func() {
+						_ = a.locale.Get()
+						cache := a.calendarCache()
+						_ = cache.rev.Get()
+						now := sysInfoNow()
+						nowLocale := a.currentLocale()
+						from, to := calendarMonthWindow(now, nowLocale)
+						cwd := a.filesRootForSnapshot(snap)
+						if strings.TrimSpace(cwd) == "" {
+							cwd = a.WorkingDir()
+						}
+						a.ensureCalendarEvents(cwd, from, to)
+						cs := a.calendarSnapshot()
+						byDay := calendarEventsByDay(cs.Events, time.Local)
+						renderMonthCalendarEvents(now, nowLocale, byDay, "", nil)
+						if cs.Loaded {
+							a.renderCalendarUpcoming(cs, now, nowLocale, 5)
+						}
+					})
 				})
 				ui.Row().Style(
 					s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center),

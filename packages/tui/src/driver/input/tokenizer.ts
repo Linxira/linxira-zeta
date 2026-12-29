@@ -25,7 +25,7 @@
  */
 import { type Clock, systemClock } from "./clock";
 import { TSP_OPENERS } from "./tsp";
-import { isWin32RecordHead, readWin32PasteRecord } from "./win32";
+import { CONPTY_ESCAPE_RECORD, isWin32RecordHead, normalizeConptyEscapes, readWin32PasteRecord } from "./win32";
 
 export interface TokenSink {
 	/** One complete sequence: a single character, an escape sequence, or an unterminated head flushed on timeout. */
@@ -207,6 +207,21 @@ interface PasteState {
 	sawTsp: boolean;
 }
 
+/**
+ * Index of a ConPTY ESC opener record whose following bytes are still empty or
+ * a prefix of `]877;` (the host's OSC 877 TSP opener); -1 otherwise.
+ */
+function conptyOpenerHold(buf: string): number {
+	let from = 0;
+	for (;;) {
+		const at = buf.indexOf(CONPTY_ESCAPE_RECORD, from);
+		if (at < 0) return -1;
+		const rest = buf.slice(at + CONPTY_ESCAPE_RECORD.length);
+		if (rest === "" || "]877;".startsWith(rest)) return at;
+		from = at + CONPTY_ESCAPE_RECORD.length;
+	}
+}
+
 export class InputTokenizer {
 	/** The kitty keyboard protocol is active: a bare ESC is always the head of a sequence. */
 	kitty = false;
@@ -242,6 +257,7 @@ export class InputTokenizer {
 	/** Where the string-terminator search of the head resumes. */
 	#hint = 0;
 	#cancelPartial: (() => void) | null = null;
+	#cancelConptyHold: (() => void) | null = null;
 	#str: StringTracking | null = null;
 	#cancelAbandon: (() => void) | null = null;
 	#dormant: { readonly head: string; readonly until: number } | null = null;
@@ -348,6 +364,8 @@ export class InputTokenizer {
 	clear(): void {
 		this.#cancelPartial?.();
 		this.#cancelPartial = null;
+		this.#cancelConptyHold?.();
+		this.#cancelConptyHold = null;
 		this.#cancelAbandon?.();
 		this.#cancelAbandon = null;
 		this.#cancelBurst?.();
@@ -369,7 +387,30 @@ export class InputTokenizer {
 	}
 
 	#append(data: string): void {
-		this.#buf += data;
+		this.#cancelConptyHold?.();
+		this.#cancelConptyHold = null;
+		const buf = normalizeConptyEscapes(this.#buf + data);
+		const hold = conptyOpenerHold(buf);
+		if (hold >= 0) {
+			const prefix = buf.slice(0, hold);
+			const pending = buf.slice(hold);
+			if (prefix !== "") {
+				this.#buf = prefix;
+				this.#scan(false);
+			} else {
+				this.#buf = "";
+			}
+			this.#buf += pending;
+			// The opener record can arrive alone before `]877;`; keep it until
+			// the next read decides whether this is host ConPTY framing or a
+			// relayed Win32 ESC record.
+			this.#cancelConptyHold = this.#clock.schedule(this.#keyTimeout, () => {
+				this.#cancelConptyHold = null;
+				this.#scan(true);
+			});
+			return;
+		}
+		this.#buf = buf;
 		this.#scan(false);
 	}
 

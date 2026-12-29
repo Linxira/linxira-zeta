@@ -547,10 +547,18 @@ func applyOp(nodes map[string]*hostNode, rawOp any) string {
 // tree: rootID plus child links become Node trees, and reveal/scroll
 // directives ride on the affected nodes.
 func buildDocument(nodes map[string]*hostNode, rootID string) Document {
+	return buildDocumentFrom(nodes, rootID, Document{})
+}
+
+// buildDocumentFrom is buildDocument with structural sharing against prev:
+// a node whose host node and children are unchanged keeps its previous
+// *Node pointer, so the reactive renderer can skip whole unchanged regions
+// instead of remaking every element on each revision.
+func buildDocumentFrom(nodes map[string]*hostNode, rootID string, prev Document) Document {
 	doc := Document{Nodes: make(map[string]*Node, len(nodes))}
 	visited := make(map[string]struct{}, len(nodes))
-	var build func(id string, parent *Node) *Node
-	build = func(id string, parent *Node) *Node {
+	var build func(id string, root bool) *Node
+	build = func(id string, root bool) *Node {
 		if _, seen := visited[id]; seen {
 			return nil
 		}
@@ -559,26 +567,49 @@ func buildDocument(nodes map[string]*hostNode, rootID string) Document {
 			return nil
 		}
 		visited[id] = struct{}{}
-		node := &Node{
-			ID:     hostNode.id,
-			Kind:   hostNode.kind,
-			Props:  hostNode.props,
-			Reveal: hostNode.reveal,
-			Scroll: hostNode.scroll,
+		children := make([]*Node, 0, len(hostNode.children))
+		for _, childID := range hostNode.children {
+			if child := build(childID, false); child != nil {
+				children = append(children, child)
+			}
+		}
+		var node *Node
+		if previous := prev.Nodes[id]; previous != nil && previous.host == hostNode && sameNodeChildren(previous.Children, children) {
+			node = previous
+		} else {
+			if len(children) == 0 {
+				children = nil
+			}
+			node = &Node{
+				ID:       hostNode.id,
+				Kind:     hostNode.kind,
+				Props:    hostNode.props,
+				Children: children,
+				Reveal:   hostNode.reveal,
+				Scroll:   hostNode.scroll,
+				host:     hostNode,
+			}
 		}
 		doc.Nodes[id] = node
-		if parent == nil {
+		if root {
 			doc.Roots = append(doc.Roots, node)
-		}
-		for _, childID := range hostNode.children {
-			if child := build(childID, node); child != nil {
-				node.Children = append(node.Children, child)
-			}
 		}
 		return node
 	}
-	build(rootID, nil)
+	build(rootID, true)
 	return doc
+}
+
+func sameNodeChildren(a, b []*Node) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func copyStringMap(source map[string]string) map[string]string {

@@ -29,6 +29,8 @@ const manageAgentSchema = type({
 	"displayName?": "string",
 	"description?": "string",
 	"systemPrompt?": "string",
+	"promptMode?": "'inherit' | 'clean'",
+	"longTerm?": "boolean",
 	"tools?": "string[]",
 	"groups?": "string[]",
 	"ownsTodo?": "boolean",
@@ -184,6 +186,8 @@ function scopeFromForm(value: unknown): AgentPresetScope | undefined {
 
 function presetSummary(preset: AgentPresetDraft): string {
 	const lines = [
+		`Prompt mode: ${preset.promptMode ?? "(inherit)"}`,
+		`Long-term child: ${preset.longTerm === true ? "yes" : "no"}`,
 		`Model: ${preset.model?.length ? preset.model.join(", ") : "(inherit)"}`,
 		`Thinking level: ${preset.thinkingLevel ?? "(inherit)"}`,
 		`Spawns: ${

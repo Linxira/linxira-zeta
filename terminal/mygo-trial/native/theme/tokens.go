@@ -94,14 +94,14 @@ var (
 	// Chrome layers. The opaque ladder is Tern's bg-1..bg-6: sunken fields,
 	// page/sidebar/toolbar, pane, card, raised card and overlay. Hairlines are
 	// Tern's l1/l2/l3 ink washes, never a solid gray border.
-	SidebarBg    = s.LightDark(s.Hex("#efefec"), s.Hex("#09090b"))                    // bg-2
-	ToolbarBg    = s.LightDark(s.Hex("#efefec"), s.Hex("#09090b"))                    // bg-2
-	PanelBg      = s.LightDark(s.Hex("#fbfbfa"), s.Hex("#0f0f12"))                    // bg-3
-	CardBg       = s.LightDark(s.Hex("#f6f6f5"), s.Hex("#17171a"))                    // bg-4
-	OverlayBg    = s.LightDark(s.Hex("#f5f5f4"), s.Hex("#232326"))                    // bg-6
-	InsetBg      = s.LightDark(s.Hex("#ededeb"), s.Hex("#070709"))                    // bg-1
+	SidebarBg    = s.LightDark(s.Hex("#efefec"), s.Hex("#0f0f13"))                    // bg-2
+	ToolbarBg    = s.LightDark(s.Hex("#efefec"), s.Hex("#0f0f13"))                    // bg-2
+	PanelBg      = s.LightDark(s.Hex("#fbfbfa"), s.Hex("#121216"))                    // bg-3
+	CardBg       = s.LightDark(s.Hex("#f6f6f5"), s.Hex("#1a1a1f"))                    // bg-4
+	OverlayBg    = s.LightDark(s.Hex("#f5f5f4"), s.Hex("#24242b"))                    // bg-6
+	InsetBg      = s.LightDark(s.Hex("#ededeb"), s.Hex("#131317"))                    // bg-1
 	RowActiveBg  = s.LightDark(s.RGBA(24, 26, 44, 0.10), s.RGBA(255, 255, 255, 0.10)) // fill-3
-	TabActiveBg  = s.LightDark(s.Hex("#fbfbfa"), s.Hex("#0f0f12"))                    // bg-3
+	TabActiveBg  = s.LightDark(s.Hex("#fbfbfa"), s.Hex("#1a1a1f"))                    // bg-3
 	BorderSubtle = s.LightDark(s.RGBA(24, 26, 44, 0.06), s.RGBA(255, 255, 255, 0.07)) // l1
 	ShadowColor  = s.LightDark(s.RGBA(0, 0, 0, 0.12), s.RGBA(0, 0, 0, 0.55))
 
@@ -136,7 +136,7 @@ var (
 	BgDel   = s.LightDark(s.RGBA(229, 72, 77, 0.10), s.RGBA(255, 97, 102, 0.12))
 	TextDel = s.LightDark(s.Hex("#c4262e"), s.Hex("#ff7b7f"))
 
-	CodeBg     = s.LightDark(s.Hex("#ededeb"), s.Hex("#070709"))
+	CodeBg     = s.LightDark(s.Hex("#ededeb"), s.Hex("#0d0d11"))
 	CodeBorder = s.LightDark(s.RGBA(24, 26, 44, 0.06), s.RGBA(255, 255, 255, 0.07))
 
 	// CardShadow and OverlayShadow keep Tern's light contact shadow under

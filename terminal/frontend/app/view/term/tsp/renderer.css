@@ -5181,6 +5181,8 @@ input.tsp-input {
 
 .tsp-picker-anchored.tsp-picker-composer {
     width: var(--tsp-picker-width, min(520px, calc(100% - 16px)));
+    height: min(420px, calc(100% - 16px));
+    max-height: calc(100% - 16px);
 }
 
 .tsp-picker-search-bar {

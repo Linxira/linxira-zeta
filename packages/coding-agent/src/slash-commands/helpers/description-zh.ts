@@ -87,6 +87,7 @@ export const BUILTIN_DESCRIPTION_ZH: Readonly<Record<string, string>> = {
 	marketplace: "管理插件市场来源和已安装插件",
 	plugins: "浏览可用插件",
 	force: "强制下一回合使用指定工具",
+	macro: "录制操作协商草稿，供主代理精简并编排成可复用脚本工具",
 	live: "启动 Codex 驱动的实时语音模式",
 	pause: "冻结所有 agent（主、子代理、顾问）直到恢复",
 	"forget-approvals": "忘记 Ask 和 remember 记录的所有文件和文件夹批准",

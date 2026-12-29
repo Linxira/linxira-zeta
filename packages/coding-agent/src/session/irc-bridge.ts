@@ -337,6 +337,7 @@ export class IrcBridge {
 					record.display,
 					record.details,
 					record.attribution ?? "agent",
+					record.timestamp,
 				);
 			}
 			return "injected";

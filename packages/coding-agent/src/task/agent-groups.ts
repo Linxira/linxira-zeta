@@ -72,6 +72,7 @@ export const BUILTIN_PRESET_LABELS: Readonly<Record<string, string>> = {
 	"security-reviewer": "安全审查员",
 	sonic: "快速执行员",
 	task: "通用执行员",
+	teacher: "导师",
 };
 
 /** Built-in groups: first-level parents and second-level leaf groups. */

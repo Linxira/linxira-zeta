@@ -86,9 +86,7 @@ func (a *App) openNotificationSettings() {
 	if st == nil {
 		return
 	}
-	st.section.Set("terminal-notifications")
-	st.query.Set("")
-	a.bumpSettingsRev()
+	a.selectSettingsSection(st, "terminal-notifications")
 }
 
 // defaultAddMenuHoverDelay is how long the pointer must rest on the + before
@@ -172,6 +170,8 @@ func (a *App) renderAddBlockButton() {
 			a.addBlockItem(widgets.Icons.File, i18n.BlockNewNotes, func() { a.createBlockOfView(NotesViewID) })
 			a.addBlockItem(widgets.Icons.List, i18n.BlockNewNotebook, func() { a.createBlockOfView(NotebookViewID) })
 			a.addBlockItem(widgets.Icons.Workspace, i18n.BlockKanban, func() { a.createBlockOfView(KanbanView) })
+			a.addBlockItem(widgets.Icons.Workspace, i18n.BlockBoard, func() { a.createBlockOfView(BoardView) })
+			a.addBlockItem(widgets.Icons.Clock, i18n.BlockCalendar, func() { a.createBlockOfView(CalendarView) })
 			a.addBlockItem(widgets.Icons.Image, i18n.BlockCanvas, func() { a.createBlockOfView(CanvasView) })
 			a.addBlockItem(widgets.Icons.Database, i18n.BlockDatabase, func() { a.createBlockOfView(DatabaseViewName) })
 			a.addBlockItem(widgets.Icons.Search, i18n.BlockKnowledgeBase, func() { a.createBlockOfView(KnowledgeBaseView) })
@@ -235,6 +235,8 @@ func (a *App) paletteCommands() []command.Item {
 		{ID: "view.notes", Title: a.t(i18n.BlockNotes), Keywords: "notes markdown note"},
 		{ID: "view.notebook", Title: a.t(i18n.BlockNotebook), Keywords: "notebook cells docs"},
 		{ID: "view.kanban", Title: a.t(i18n.BlockKanban), Keywords: "kanban board cards"},
+		{ID: "view.board", Title: a.t(i18n.BlockBoard), Keywords: "board project cards todo doing done"},
+		{ID: "view.calendar", Title: a.t(i18n.BlockCalendar), Keywords: "calendar events schedule agenda"},
 		{ID: "view.canvas", Title: a.t(i18n.BlockCanvas), Keywords: "canvas notes sticky"},
 		{ID: "view.database", Title: a.t(i18n.BlockDatabase), Keywords: "database sqlite query"},
 		{ID: "view.knowledgebase", Title: a.t(i18n.BlockKnowledgeBase), Keywords: "knowledge base lkb wiki search answer pages"},
@@ -281,6 +283,10 @@ func (a *App) runPaletteCommand(id string) {
 		a.createBlockOfView(NotebookViewID)
 	case "view.kanban":
 		a.createBlockOfView(KanbanView)
+	case "view.board":
+		a.createBlockOfView(BoardView)
+	case "view.calendar":
+		a.createBlockOfView(CalendarView)
 	case "view.canvas":
 		a.createBlockOfView(CanvasView)
 	case "view.database":

@@ -532,12 +532,23 @@ func (rc *renderContext) elapsedView(n *Node) {
 		}).Style(monoStyle)
 	}
 	if stopped, ok := asNumber(props["stopped"]); ok {
+		if stopped < 0 {
+			stopped = -stopped
+		}
 		el := ui.Text(formatDurationMs(stopped, format)).Style(rc.styleFor(n, monoStyle))
 		el = rc.applyNodeMeta(n, el, "elapsed", true)
 		_ = el
 		return
 	}
 	age := numOr(props["age"], 0)
+	since, hasSince := asNumber(props["since"])
+	if hasSince {
+		age = float64(time.Now().UnixMilli()) - since
+	}
+	countdown := !hasSince && age < 0
+	if countdown {
+		age = -age
+	}
 	if age < 0 {
 		age = 0
 	}
@@ -547,7 +558,16 @@ func (rc *renderContext) elapsedView(n *Node) {
 	var tick func()
 	tick = func() {
 		cancel = c.After(time.Second, func() {
-			sig.Update(func(v float64) float64 { return v + 1000 })
+			if countdown {
+				sig.Update(func(v float64) float64 {
+					if v <= 1000 {
+						return 0
+					}
+					return v - 1000
+				})
+			} else {
+				sig.Update(func(v float64) float64 { return v + 1000 })
+			}
 			tick()
 		})
 	}
@@ -993,7 +1013,7 @@ func (rc *renderContext) effortView(n *Node) {
 func (rc *renderContext) chartView(n *Node) {
 	props := n.Props
 	kind := asString(props["kind"])
-	if kind != "heatmap" && kind != "bars" && kind != "spark" {
+	if kind != "heatmap" && kind != "bars" && kind != "spark" && kind != "scatter" {
 		kind = "spark"
 	}
 	size := asString(props["size"])
@@ -1003,6 +1023,8 @@ func (rc *renderContext) chartView(n *Node) {
 	el.Role(ui.RoleImage)
 	el.Children(func() {
 		switch kind {
+		case "scatter":
+			rc.scatterChartView(props)
 		case "heatmap":
 			cells := asArray(props["cells"])
 			rows := asArray(props["rows"])

@@ -10,6 +10,7 @@ Main-session only: never call or rely on this from worker/subagent sessions; per
 - `displayName`: Chinese user-facing label.
 - `description`: one-line summary (optional).
 - `systemPrompt`: English task-contract prose (objective, inputs, allowed tools, deliverable, acceptance criteria, constraints, hand-off). Never write persona/identity prose; role labels are UI metadata.
+- `promptMode`: optional `"inherit"` (default) or `"clean"`. Use `"clean"` for subagents that must not inherit the coding base prompt, project rules, skills, memory, or ambient tool descriptions; clean children receive only the preset's explicit `tools` (plus `yield` when structured).
 - `tools`: array of allowed tool names.
 - `groups`: optional stable group ids (`ordinary:default` by default); may include built-in groups or `user:<slug>`.
 - `model`: optional prioritized model selector or selector list (e.g. `"@task"` or `["@slow", "@task"]`).

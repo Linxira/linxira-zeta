@@ -286,6 +286,10 @@ TUI and ACP/RPC dispatch the shared built-in registry before `session.prompt(...
    - discovered user/project commands (including the native OMP provider): warning + fallback key/value parse
 - Extension/custom command handler exceptions are caught and reported via extension error channel (or logger fallback for custom commands without extension runner), and treated as handled (no unintended fallback execution).
 
+## Built-in command note: `/macro`
+
+`/macro` records a **negotiation draft** of an operation between the user and the main agent; it is not a raw replay tool. `/macro record <name>` records successful top-level tool calls with start-to-start delays; `/macro stop` saves `<cwd>/.zeta/macros/<name>.json`; `/macro status`, `/macro list`, `/macro show <name>`, and `/macro delete <name>` manage drafts. The main agent reads the draft, simplifies the steps and parameters, and composes the real reusable tool through existing creation modes: a TypeScript session dev plugin (`plugin_manager` `scaffold` → edit `index.ts` → `validate` → `load_dev`) or a Python/JavaScript kernel-defined tool (`eval` `@tool` / `tool(fn)` with `eval.tools.enabled`, exposed to `task` via `tools`). Clean subagents admit explicitly named eval-defined custom tools without ambient coding tools. See [Operation recording](./operation-recording.md), [`plugin_manager`](./tools/plugin-manager.md), and [`eval`](./tools/eval.md).
+
 ## 10) Built-in command note: `/pause`
 
 `/pause` (host interactive sessions only) holds agents at safe boundaries; in-flight calls finish. The screen counts draining turns and running jobs; parked or finished turns stop counting. When both counts reach zero, it hides the rows and signals readiness.

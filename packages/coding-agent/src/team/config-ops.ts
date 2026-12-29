@@ -9,11 +9,13 @@ import { withFileLock } from "@linxiraos/pi-utils/file-lock";
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
 import {
 	isLegacyTeamMarker,
+	normalizeTeamMainTools,
 	normalizeTeamModelSelector,
 	normalizeTeamThinkingLevel,
 	readTeamCatalog,
 	replaceProjectInCatalog,
 	replaceRoleInCatalog,
+	replaceTeamMainTools,
 	teamMarkerFile,
 	upgradeTeamCatalog,
 	writeTeamMarkerFileAtomic,
@@ -130,7 +132,9 @@ function catalogText(catalog: TeamCatalogMarker, heading: string): string {
 		...formatProjects(catalog),
 		"Roles:",
 		...formatRoles(catalog),
-		`Policy: defaultLifecycle=${catalog.policy.defaultLifecycle} maxResidents=${catalog.policy.maxResidents} allowCrossProjectRead=${catalog.policy.allowCrossProjectRead} requireModuleScope=${catalog.policy.requireModuleScope}`,
+		`Policy: defaultLifecycle=${catalog.policy.defaultLifecycle} maxResidents=${catalog.policy.maxResidents} allowCrossProjectRead=${catalog.policy.allowCrossProjectRead} requireModuleScope=${catalog.policy.requireModuleScope}${
+			catalog.policy.mainTools?.length ? ` mainTools=${catalog.policy.mainTools.join(",")}` : ""
+		}`,
 	].join("\n");
 }
 
@@ -350,6 +354,7 @@ function usageText(): string {
 		"  /team project list | /team project put <json>",
 		"  /team role list | /team role put <json>",
 		"  /team teacher [--model selector] [--thinking level]",
+		"  /team main tools [add|remove|set|reset] [tool ...]",
 		"  /team spawn <role> [--lifecycle resident|ephemeral] [--persona id] [--model selector] [--thinking level] [--name name] [--prompt text]",
 		"  /team upgrade",
 		"  /team status",
@@ -407,6 +412,85 @@ export async function handleTeamSubcommand(
 			return {
 				ok: false,
 				text: `teacher template failed: ${error instanceof Error ? error.message : String(error)}`,
+			};
+		}
+	}
+	if (lower === "main") {
+		const mainSub = rest[0]?.toLowerCase() ?? "tools";
+		if (mainSub !== "tools") {
+			return { ok: false, text: usageText() };
+		}
+		const action = rest[1]?.toLowerCase() ?? "list";
+		if (!["list", "add", "remove", "set", "reset"].includes(action)) {
+			return { ok: false, text: usageText() };
+		}
+		try {
+			const teamRoot = await resolveTeamRootFromCwd(context.cwd);
+			const read = await requireCatalog(teamRoot);
+			const current = [...(read.catalog.policy.mainTools ?? [])];
+			if (action === "list") {
+				const effective = context.session?.getTeamMainTools?.();
+				return {
+					ok: true,
+					text: [
+						`Team main extra tools: ${current.length > 0 ? current.join(", ") : "none (default coordinator surface)"}.`,
+						...(effective ? [`Effective Team main tools: ${effective.join(", ")}.`] : []),
+						"Use /team main tools add <tool...> | remove <tool...> | set <tool...> | reset.",
+					].join("\n"),
+				};
+			}
+			const requested = rest
+				.slice(2)
+				.map(token => token.trim())
+				.filter(Boolean);
+			if (action !== "reset" && requested.length === 0) {
+				throw new TeamError(`${action} requires at least one built-in tool name.`);
+			}
+			if (action === "reset" && requested.length > 0) {
+				throw new TeamError("reset takes no tool names.");
+			}
+			const normalized = normalizeTeamMainTools(requested, "main.tools");
+			let next: string[];
+			if (action === "reset") next = [];
+			else if (action === "set") next = normalized;
+			else if (action === "add") next = normalizeTeamMainTools([...current, ...normalized], "main.tools");
+			else next = current.filter(name => !normalized.includes(name));
+			const nextCatalog = replaceTeamMainTools(read.catalog, next);
+			const changed = JSON.stringify(next) !== JSON.stringify(current);
+			if (changed) {
+				await writeTeamMarkerFileAtomic(teamMarkerFile(teamRoot), nextCatalog);
+				appendTeamAudit(teamRoot, {
+					action: "config.main.tools",
+					outcome: "ok",
+					changed,
+					mainTools: next,
+				});
+			}
+			let applied: string[] | undefined;
+			let applyError: string | undefined;
+			if (context.session?.refreshTeamMainTools) {
+				try {
+					applied = await context.session.refreshTeamMainTools();
+				} catch (error) {
+					applyError = error instanceof Error ? error.message : String(error);
+				}
+			}
+			const status = applyError
+				? `persisted, but applying to the active Team main failed: ${applyError}`
+				: applied !== undefined
+					? "applied to the active Team main"
+					: "applies on the next /team on";
+			return {
+				ok: !applyError,
+				text: [
+					`Team main extra tools: ${next.length > 0 ? next.join(", ") : "none (default coordinator surface)"}.`,
+					changed ? `Saved policy.mainTools (${status}).` : `No change (${status}).`,
+				].join("\n"),
+			};
+		} catch (error) {
+			return {
+				ok: false,
+				text: `main tools failed: ${error instanceof Error ? error.message : String(error)}`,
 			};
 		}
 	}
@@ -581,6 +665,7 @@ export async function buildTeamStatusReport(
 	const lines = [
 		`Team ${catalog.name} (${catalog.teamId}) — schema v2`,
 		`Projects: ${catalog.projects.length} · Roles: ${catalog.roles.length} (${retiredRoles} retired)`,
+		`Main tools: ${catalog.policy.mainTools?.length ? catalog.policy.mainTools.join(", ") : "default coordinator surface"}`,
 		`Workers: ${workers.length} · residents ${residents}/${maxResidents}${atCap ? " (resident cap reached)" : ""}`,
 		`Unbound workers: ${unboundWorkers.length > 0 ? unboundWorkers.join(", ") : "none"}`,
 		`Out-of-scope changes: ${

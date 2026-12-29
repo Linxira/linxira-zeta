@@ -1,7 +1,7 @@
 // Copyright 2026, Command Line Inc.
 // SPDX-License-Identifier: Apache-2.0
-// Zeta modification: 2026-12-22; see terminal/ZETA-MODIFICATIONS.md.
 // Zeta modification; see terminal/ZETA-MODIFICATIONS.md.
+// Zeta modification: 2026-12-22; see terminal/ZETA-MODIFICATIONS.md.
 
 // Generated Code. DO NOT EDIT.
 
@@ -13,6 +13,9 @@ const (
 	MetaKey_Controller                       = "controller"
 
 	MetaKey_PaneActive                       = "pane:active"
+
+	MetaKey_TspHost                          = "tsp:host"
+	MetaKey_TspSurface                       = "tsp:surface"
 
 	MetaKey_File                             = "file"
 

@@ -54,7 +54,8 @@ the TypeScript SDK directly.
 ## Alternatives
 
 - **Do not fork; pin `@stencil-hq/tern` only:** rejected on 2026-12-02. It leaves
-  Zeta unable to fix contract gaps without waiting on a closed-product upstream.
+  Zeta unable to fix contract gaps without waiting on an upstream
+  implementation.
 - **Hand-write a second protocol producer in `terminal/`:** rejected; it would
   drift from `packages/wire` and the SDK.
 - **Build the editor only in Rust:** possible for `zetaide`, a separate product

@@ -332,8 +332,13 @@ func (a *App) reloadVersionManager(st *settingsState) {
 		return
 	}
 	vm.loading = true
-	vm.loaded = false
 	vm.err = ""
+	for tool := range vm.actionErr {
+		delete(vm.actionErr, tool)
+	}
+	for tool := range vm.actionNotice {
+		delete(vm.actionNotice, tool)
+	}
 	client := a.Client
 	a.bumpSettingsRev()
 	go a.loadVersionManagerAsync(st, client)
@@ -384,6 +389,8 @@ func (a *App) checkVersionUpdates(st *settingsState, tool string) {
 	}
 	vm.checkBusy[tool] = true
 	delete(vm.checkErr, tool)
+	delete(vm.actionErr, tool)
+	delete(vm.actionNotice, tool)
 	a.bumpSettingsRev()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
@@ -493,6 +500,7 @@ func (a *App) runVersionInstall(st *settingsState, tool, version string) {
 			}
 			a.applyVersionInstallResult(vm, tool, result)
 			delete(vm.checks, tool)
+			delete(vm.checkErr, tool)
 			vm.actionNotice[tool] = a.tf(i18n.SettingsVersionsInstalled, a.versionToolLabel(tool), result.Version)
 			a.bumpSettingsRev()
 		})
@@ -526,15 +534,24 @@ func (a *App) applyVersionInstallResult(vm *versionManagerState, tool string, re
 		BinaryPath:  result.BinaryPath,
 		Source:      result.Source,
 		InstalledAt: result.InstalledAt,
-		Active:      true,
+		Active:      result.Active,
 	}}, rows...)
+	if !result.Active {
+		for i := range rows {
+			if rows[i].Version == result.Version {
+				rows[i].Active = false
+			}
+		}
+	}
 	status.Installed = rows
-	status.ActiveVersion = result.Version
-	status.ActivePath = result.BinaryPath
-	if status.CurrentSource == "" || status.CurrentSource == "missing" || status.CurrentSource == "managed" {
-		status.CurrentSource = "managed"
-		status.CurrentVersion = result.Version
-		status.CurrentPath = result.BinaryPath
+	if result.Active {
+		status.ActiveVersion = result.Version
+		status.ActivePath = result.BinaryPath
+		if status.CurrentSource == "" || status.CurrentSource == "missing" || status.CurrentSource == "managed" {
+			status.CurrentSource = "managed"
+			status.CurrentVersion = result.Version
+			status.CurrentPath = result.BinaryPath
+		}
 	}
 }
 
@@ -570,6 +587,7 @@ func (a *App) activateVersionTool(st *settingsState, tool, version string) {
 			}
 			a.replaceVersionToolStatus(vm, status)
 			delete(vm.checks, tool)
+			delete(vm.checkErr, tool)
 			vm.actionNotice[tool] = a.tf(i18n.SettingsVersionsActivated, a.versionToolLabel(tool), version)
 			a.bumpSettingsRev()
 		})
@@ -623,6 +641,7 @@ func (a *App) runTerminalUpdate(st *settingsState) {
 				a.bumpSettingsRev()
 				return
 			}
+			delete(vm.checkErr, versionToolTerminal)
 			vm.actionNotice[versionToolTerminal] = a.t(i18n.SettingsVersionsReleaseOpened)
 			a.bumpSettingsRev()
 		})
@@ -650,9 +669,14 @@ func (a *App) renderVersionManager(st *settingsState) {
 			s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM),
 		).Children(func() {
 			ui.Box().Style(s.Grow(1))
+			if vm.loading && vm.loaded {
+				ui.Text(a.t(i18n.SettingsVersionsChecking)).Style(
+					s.FontSize(theme.FontXS), muted, s.SingleLine(true),
+				)
+			}
 			ui.Button(a.t(i18n.SettingsVersionsRefresh)).OnClick(func() {
 				a.reloadVersionManager(st)
-			})
+			}).Disabled(func() bool { return vm.loading })
 		})
 		if vm.err != "" {
 			ui.Text(vm.err).Selectable().Style(

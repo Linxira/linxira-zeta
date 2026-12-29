@@ -129,9 +129,10 @@ type agentPanelState struct {
 	stopped       bool
 	configLive    bool
 
-	commands    []agentPanelCommand
-	messages    []agentPanelMessage
-	permissions []*agentPanelPermission
+	commands         []agentPanelCommand
+	messages         []agentPanelMessage
+	permissions      []*agentPanelPermission
+	transcriptScroll *ui.ScrollState
 }
 
 type agentPanelStartSnapshot struct {
@@ -202,10 +203,11 @@ func (a *App) addAgentPanel() *agentPanelState {
 	a.ensureAgentPanelState()
 	a.agentPanelSeq++
 	panel := &agentPanelState{
-		id:      fmt.Sprintf("%s%d", a.agentPanelIDPrefix(), a.agentPanelSeq),
-		agentID: a.defaultAgentPanelAgentID(),
-		cwd:     ui.NewSignal(""),
-		prompt:  ui.NewSignal(""),
+		id:               fmt.Sprintf("%s%d", a.agentPanelIDPrefix(), a.agentPanelSeq),
+		agentID:          a.defaultAgentPanelAgentID(),
+		cwd:              ui.NewSignal(""),
+		prompt:           ui.NewSignal(""),
+		transcriptScroll: ui.NewScrollState(),
 	}
 	a.agentPanels = append(a.agentPanels, panel)
 	a.agentActivePanelID = panel.id

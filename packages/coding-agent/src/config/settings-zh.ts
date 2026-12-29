@@ -481,6 +481,10 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "色盲模式",
 		description: "diff 新增内容使用蓝色而非绿色",
 	},
+	"theme.thinkingFx": {
+		label: "思考强度元素",
+		description: "思考强度滑块与 TSP 窗口边框的元素特效：土、水、火、风、电；关闭保持标准滑块",
+	},
 	"statusLine.preset": {
 		label: "状态栏预设",
 		description: "预置的状态栏配置",
@@ -3276,6 +3280,30 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	"symbolPreset::ascii": {
 		label: "ASCII",
 		description: "最大兼容性",
+	},
+	"theme.thinkingFx::off": {
+		label: "关闭",
+		description: "标准滑块，无元素特效（默认）",
+	},
+	"theme.thinkingFx::earth": {
+		label: "土",
+		description: "石质轨道、岩石滑块，边框藤蔓与草地",
+	},
+	"theme.thinkingFx::water": {
+		label: "水",
+		description: "水面轨道、水滴滑块，边框池塘与莲花",
+	},
+	"theme.thinkingFx::fire": {
+		label: "火",
+		description: "余烬轨道、火球滑块，边框炭火与火焰",
+	},
+	"theme.thinkingFx::air": {
+		label: "风",
+		description: "气流轨道、涡旋滑块，边框落叶与草地",
+	},
+	"theme.thinkingFx::lightning": {
+		label: "电",
+		description: "等离子轨道、电弧滑块，边框电弧与火花",
 	},
 	"statusLine.contextLine::off": {
 		label: "关闭",

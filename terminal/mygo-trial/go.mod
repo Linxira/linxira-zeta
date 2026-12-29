@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/Linxira-OS/TSP-sdk/go/tsp v0.1.0
-	github.com/egoist/mygo v1.0.0-beta.17
+	github.com/egoist/mygo v1.0.0-beta.18
 	golang.org/x/net v0.59.0
 	golang.org/x/sys v0.50.0
 	modernc.org/sqlite v1.64.0
@@ -27,3 +27,4 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
+

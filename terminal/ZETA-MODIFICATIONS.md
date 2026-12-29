@@ -73,8 +73,9 @@ product shell and adapting the runtime for Zeta.
 
 - Wave cloud AI, provider backends and the Wave AI panel are removed; the agent
   surface is Zeta Code over ACP and TSP.
-- Zeta owns the open TSP host/renderer contract and its native renderer. TSP
-  wire additions are published through the Zeta SDK fork and `packages/wire`.
+- Zeta maintains its own TSP host/renderer fork and native renderer; upstream
+  Tern/TSP remains a separate open-source implementation. TSP wire additions
+  are published through the Zeta SDK fork and `packages/wire`.
 - ACP panel lifecycle, agent settings, shell integration and TSP input/focus
   behavior are adapted for Zeta.
 

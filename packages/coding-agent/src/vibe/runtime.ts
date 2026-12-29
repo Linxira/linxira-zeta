@@ -2115,6 +2115,7 @@ export class VibeSessionRegistry {
 					displayName: spawn.id,
 					kind: "sub",
 					parentId: scope.ownerId,
+					...(record.identity.lifecycle === "resident" ? { longTerm: true } : {}),
 					session: null,
 					sessionFile: childSessionFile,
 					status: "parked",
@@ -3612,6 +3613,7 @@ export class VibeSessionRegistry {
 			...(record.modelFallbackChain === undefined ? {} : { modelFallbackChain: record.modelFallbackChain }),
 			...(record.identityThinkingLevel === undefined ? {} : { identityThinkingLevel: record.identityThinkingLevel }),
 			agentMode: "vibe",
+			...(record.identity.lifecycle === "resident" ? { longTerm: true } : {}),
 			parentActiveModelPattern: parent.getActiveModelString?.(),
 			thinkingLevel: record.thinking ?? workerDefaultThinkingLevel(record.agent, record.cli),
 			...(schema === undefined

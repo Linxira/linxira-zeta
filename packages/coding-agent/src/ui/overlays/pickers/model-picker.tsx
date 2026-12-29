@@ -17,6 +17,7 @@ import { batch, computed, effect, type JSXNode, type KeyEvent, signal } from "@l
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import type { TspPickerLevel, TspPickerScope } from "@linxiraos/pi-wire";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
+import { thinkingFxProp } from "../../thinking-fx";
 import { connectedProviderName } from "../../../modes/view-model/chrome/format";
 import type { ScopedModelItem } from "../../../modes/view-model/overlays/model-hub";
 import {
@@ -42,6 +43,7 @@ import { segmentPalette } from "../../styles/pickers/model-browser";
 import type { ModelPickerLookTerm } from "../../styles/pickers/model-picker";
 import { END_SLICE, runSlicedWork, type SlicedWork } from "../../../utils/sliced-work";
 import { ModelBrowserState } from "./model-browser-state";
+import { modelPreview } from "./model-browser";
 import { pickerAction } from "./select-sheet";
 import { formatKeyHint } from "../../keys/hints";
 import { bindingGlyph, keyGlyph, selectNavGlyphs } from "../../styles/panels/common";
@@ -408,6 +410,7 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 		if (!shown) return null;
 		// The rows leave their provider out: the chip names the highlighted one's.
 		const provider = browser.selected()?.model.provider ?? "";
+		const fx = shown.disabled ? undefined : thinkingFxProp();
 		return {
 			label: "Thinking",
 			steps: shown.steps.map(id => ({ id, label: STEP_LABELS[id] ?? id })),
@@ -416,6 +419,7 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 			icon: "brain",
 			keys: ["left", "right"],
 			...(shown.disabled ? { disabled: shown.disabled } : {}),
+			...(fx ? { fx } : {}),
 		};
 	};
 
@@ -490,7 +494,7 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 			search="list"
 			density="snug"
 			layout="rows"
-			preview="none"
+			preview="aside"
 			closeAction="dismiss"
 			placeholder={() => (mode() === "task" ? "Search Task models…" : "Search, @ for roles…")}
 			scopes={() => (mode() === "role" ? undefined : scopes())}
@@ -556,6 +560,12 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 						return;
 				}
 			}}
-		/>
+		>
+			{() => {
+				const selected = browser.selected();
+				if (!selected || mode() === "role") return [];
+				return modelPreview(browser, selected, "full", options.currentSelector);
+			}}
+		</picker>
 	);
 }

@@ -35,6 +35,9 @@ interface AnchoredNode {
 /** Milliseconds an `elapsed` node shows at `now`. */
 export function elapsedAt(node: UiNode, props: TspElapsedProps, now: number): number {
 	if (props.stopped !== undefined) return props.stopped;
+	if (typeof props.since === "number" && Number.isFinite(props.since)) {
+		return Math.max(0, now - props.since);
+	}
 	const holder = node as AnchoredNode;
 	let anchor = holder[kAnchor];
 	if (!anchor || anchor.age !== props.age) {
@@ -46,6 +49,8 @@ export function elapsedAt(node: UiNode, props: TspElapsedProps, now: number): nu
 
 definePainter("elapsed", (node, cx) => {
 	const props = node.props() as TspElapsedProps & { tone?: TspTone };
-	const ms = props.stopped ?? elapsedAt(node, props, cx.now());
+	const raw = props.stopped ?? elapsedAt(node, props, cx.now());
+	const countdown = props.since === undefined && props.age < 0;
+	const ms = countdown ? Math.max(0, -raw) : Math.max(0, raw);
 	return lineBlock(cx.theme.style(props.tone ?? "muted", formatDuration(ms, props.format)), cx);
 });

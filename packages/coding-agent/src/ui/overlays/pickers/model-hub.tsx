@@ -36,7 +36,7 @@ import { getConfiguredThinkingLevelMetadata } from "../../../thinking/levels";
 import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
 import "../../styles/pickers/model-hub";
 import { compactionNotice, type ModelHubTerm } from "../../styles/pickers/model-hub";
-import { modelPreview } from "./model-browser";
+import { frontierSection, modelPreview } from "./model-browser";
 import {
 	compactionConfirmPending,
 	MODEL_KIND_LABELS,
@@ -638,7 +638,13 @@ function hubPreview(hub: ModelHubState): JSXNode[] {
 	if (hub.rolesView()) return rolePreview(hub, hub.rolesRows[hub.roleIndex]);
 	if (hub.lockedView()) return lockedPreview(hub);
 	const selected = hub.browser.selected();
-	return selected ? modelPreview(hub.browser, selected, "full", hub.currentSelector) : [];
+	const preview = selected ? modelPreview(hub.browser, selected, "full", hub.currentSelector) : [];
+	const entry = hub.activeEntry();
+	if (entry.kind === "provider") {
+		const frontier = frontierSection(hub.browser, selected);
+		if (frontier) preview.unshift(frontier);
+	}
+	return preview;
 }
 
 export function ModelHub(props: ModelHubProps): JSXNode {

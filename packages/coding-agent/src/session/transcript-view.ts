@@ -15,6 +15,12 @@
  * rendering fits; when the tersest rung still overflows, blocks drop from the
  * middle of the conversation outward, agent work before user prompts, and
  * each dropped run leaves a marker counting what it held.
+ *
+ * `group: "turn"` instead groups one logical assistant run per turn: the
+ * initial user message, any mid-run user messages in order, and the run's
+ * final assistant reply. Earlier assistant replies fold into a metadata note,
+ * tool calls and results keep their detail/fold policy, and a run that ends
+ * without a final reply leaves an explicit no-final-reply marker.
  */
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import { type TranscriptRecord, TranscriptRecordKind } from "@linxiraos/pi-natives";
@@ -58,7 +64,7 @@ export type TranscriptDetailRequest =
 
 /** A rendered transcript. */
 export interface TranscriptView {
-	/** User turns in the whole transcript. */
+	/** User turns in the whole transcript; logical assistant runs when grouped. */
 	turns: number;
 	/** Records of the rendered turns. */
 	records: number;
@@ -70,6 +76,12 @@ export interface TranscriptView {
 	text: string;
 }
 
+/** How transcript records group into turns. */
+export type TranscriptGroup = "turn";
+
+/** Every group mode a request may name. */
+export const TRANSCRIPT_GROUPS: readonly TranscriptGroup[] = ["turn"];
+
 /** What a transcript view shows. */
 export interface TranscriptViewOptions {
 	/** Most characters of the rendering; `Infinity` renders whole at the requested detail. */
@@ -79,6 +91,14 @@ export interface TranscriptViewOptions {
 	turns: number | readonly [number, number] | undefined;
 	/** Keeps the turns active in it. */
 	window: TimeWindow | undefined;
+	/** Render only items of this kind; other items are omitted before turn selection. */
+	only?: "user";
+	/**
+	 * Group each logical assistant run into one turn (`"turn"`): its initial
+	 * user message, mid-run user messages in order, and its final assistant
+	 * reply. Omit for the default per-user-message turns.
+	 */
+	group?: TranscriptGroup;
 	/** Leads the heading: `<title> · 3 turns · …`. */
 	title: string;
 }
@@ -134,6 +154,10 @@ interface TextItem {
 	text: string;
 	/** {@link text} with code and tags replaced, once a rung needs it. */
 	cleaned?: string;
+	/** Grouped-view label override, e.g. `user (steer)` or `assistant (aborted)`. */
+	label?: string;
+	/** A user message injected mid-run as a steer (from `UserMessage.steering`). */
+	steer?: boolean;
 }
 
 /** A tool call with its result; either may be missing from the transcript. */
@@ -157,9 +181,23 @@ interface NoteItem {
 	kind: "note";
 	at: number;
 	text: string;
+	/** Kept ahead of ordinary work when the budget forces drops (explicit run markers). */
+	keep?: boolean;
 }
 
-type Item = TextItem | CallItem | NoteItem;
+/**
+ * Hidden assistant-step boundary, used only to group logical turns: whether
+ * the assistant message ended the run's step (no tool calls), and why it
+ * stopped without a final reply when known.
+ */
+interface StepItem {
+	kind: "step";
+	at: number;
+	closes: boolean;
+	failure?: "aborted" | "error";
+}
+
+type Item = TextItem | CallItem | NoteItem | StepItem;
 
 /** Records from one user message up to the next. */
 interface Turn {
@@ -181,6 +219,8 @@ interface Block {
 	records: number;
 	/** Turn a user block opens; `undefined` for agent work. */
 	prompt: number | undefined;
+	/** Kept ahead of ordinary work when the budget forces drops. */
+	keep?: boolean;
 }
 
 /** Detail of a shown record. */
@@ -195,27 +235,66 @@ export function renderTranscriptRecords(
 	options: TranscriptViewOptions,
 ): TranscriptView {
 	const builder = new TurnBuilder();
+	// The assistant message whose thinking/reply/calls are being read; its step
+	// closes once a message without tool calls ends and the next user or
+	// assistant record begins.
+	let pending:
+		| { at: number; entry: string | undefined; hasText: boolean; hasCalls: boolean; sawResult: boolean }
+		| undefined;
+	const sameStep = (record: TranscriptRecord): boolean => {
+		if (!pending) return false;
+		if (pending.entry !== undefined && record.entry !== undefined) return pending.entry === record.entry;
+		// Without entry ids, the scanner's order is thinking → reply → calls.
+		switch (record.kind) {
+			case TranscriptRecordKind.Thinking:
+			case TranscriptRecordKind.Assistant:
+				return !pending.hasText && !pending.hasCalls && !pending.sawResult;
+			case TranscriptRecordKind.Call:
+				return !pending.sawResult;
+			default:
+				return false;
+		}
+	};
+	const closeStep = (): void => {
+		if (!pending) return;
+		builder.step(pending.at, !pending.hasCalls);
+		pending = undefined;
+	};
+	const beginStep = (record: TranscriptRecord): void => {
+		if (sameStep(record)) return;
+		closeStep();
+		pending = { at: record.at, entry: record.entry, hasText: false, hasCalls: false, sawResult: false };
+	};
 	for (const record of records) {
 		const text = record.text ?? "";
 		switch (record.kind) {
 			case TranscriptRecordKind.User:
+				closeStep();
 				builder.prompt(record.at, text);
 				break;
 			case TranscriptRecordKind.Assistant:
+				beginStep(record);
+				if (pending) pending.hasText = true;
 				builder.text("assistant", record.at, text);
 				break;
 			case TranscriptRecordKind.Thinking:
+				beginStep(record);
 				builder.text("thinking", record.at, text);
 				break;
 			case TranscriptRecordKind.Call:
+				beginStep(record);
+				if (pending) pending.hasCalls = true;
 				builder.call(record.at, record.tool ?? "tool", record.callId, record.args ?? "{}");
 				break;
 			case TranscriptRecordKind.Result:
+				if (pending) pending.sawResult = true;
 				builder.result(record.at, record.tool, record.callId, text, record.isError === true);
 				break;
 		}
 	}
-	return renderTurns(builder.turns, options);
+	closeStep();
+	const turns = options.group === "turn" ? groupTranscriptTurns(builder.turns, "records") : builder.turns;
+	return renderTurns(turns, options);
 }
 
 /**
@@ -233,7 +312,7 @@ export function renderTranscriptMessages(
 		switch (message.role) {
 			case "user": {
 				const text = contentToText(message.content).trim();
-				if (text) builder.prompt(at, text);
+				if (text) builder.prompt(at, text, message.steering === true || message.liveSteered === true);
 				break;
 			}
 			case "developer": {
@@ -245,9 +324,11 @@ export function renderTranscriptMessages(
 				// The scanner's order: thinking, then the reply, then the calls.
 				const thinking: string[] = [];
 				const replies: string[] = [];
+				let calls = 0;
 				for (const block of message.content) {
 					if (block.type === "thinking") thinking.push(block.thinking);
 					else if (block.type === "text") replies.push(block.text);
+					else if (block.type === "toolCall") calls++;
 				}
 				const thought = thinking.join("\n\n").trim();
 				if (thought) builder.text("thinking", at, thought);
@@ -256,6 +337,9 @@ export function renderTranscriptMessages(
 				for (const block of message.content) {
 					if (block.type === "toolCall") builder.call(at, block.name, block.id, block.arguments);
 				}
+				const failure =
+					message.stopReason === "aborted" ? "aborted" : message.stopReason === "error" ? "error" : undefined;
+				builder.step(at, calls === 0 && message.stopReason !== "toolUse" && failure === undefined, failure);
 				break;
 			}
 			case "toolResult":
@@ -267,7 +351,8 @@ export function renderTranscriptMessages(
 			}
 		}
 	}
-	return renderTurns(builder.turns, options);
+	const turns = options.group === "turn" ? groupTranscriptTurns(builder.turns, "messages") : builder.turns;
+	return renderTurns(turns, options);
 }
 
 /** Call arguments from the scanner's JSON; unparseable JSON or a non-object reads as none. */
@@ -286,10 +371,10 @@ class TurnBuilder {
 	#calls = new Map<string, CallItem>();
 	#prompts = 0;
 
-	/** A user message, opening the next turn. */
-	prompt(at: number, text: string): void {
+	/** A user message, opening the next turn; `steer` marks a mid-run steering injection. */
+	prompt(at: number, text: string, steer = false): void {
 		this.turns.push({ number: ++this.#prompts, items: [] });
-		this.#add({ kind: "user", at, text });
+		this.#add({ kind: "user", at, text, ...(steer ? { steer: true } : {}) });
 	}
 
 	text(kind: "assistant" | "thinking", at: number, text: string): void {
@@ -298,6 +383,11 @@ class TurnBuilder {
 
 	note(at: number, text: string): void {
 		this.#add({ kind: "note", at, text });
+	}
+
+	/** An assistant message's end: `closes` when it ended the run's step without tool calls. */
+	step(at: number, closes: boolean, failure?: "aborted" | "error"): void {
+		this.#add({ kind: "step", at, closes, ...(failure ? { failure } : {}) });
 	}
 
 	call(at: number, tool: string, callId: string | undefined, args: string | Record<string, unknown>): void {
@@ -324,11 +414,160 @@ class TurnBuilder {
 	}
 }
 
+/** One logical turn while grouping: raw items plus its run's reply state. */
+interface GroupState {
+	number: number;
+	items: Item[];
+	finalReply: TextItem | undefined;
+	abortedPartial: TextItem | undefined;
+	failure: "aborted" | "error" | undefined;
+	closed: boolean;
+	/** Assistant reply texts seen since the last step marker. */
+	stepTexts: TextItem[];
+}
+
+/**
+ * Groups raw turns into logical assistant runs: the initial user message,
+ * mid-run user messages in order, and the run's final assistant reply.
+ *
+ * A user message opens a new logical turn once the previous run closed with a
+ * final reply or an abort; while the run is open it joins the current turn as
+ * a mid-run addition, and a steering message reopens a closed run because the
+ * loop delivered it mid-run. Earlier assistant replies fold into one metadata
+ * note, and a run without a final reply gets an explicit marker.
+ */
+function groupTranscriptTurns(all: readonly Turn[], source: "messages" | "records"): Turn[] {
+	const states: GroupState[] = [];
+	let current: GroupState | undefined;
+	let nextNumber = 1;
+
+	const start = (): GroupState => {
+		const state: GroupState = {
+			number: nextNumber++,
+			items: [],
+			finalReply: undefined,
+			abortedPartial: undefined,
+			failure: undefined,
+			closed: false,
+			stepTexts: [],
+		};
+		states.push(state);
+		current = state;
+		return state;
+	};
+
+	const first = all[0];
+	let leading: Turn | undefined;
+	let startIndex = 0;
+	if (first && first.number === 0) {
+		// Records before the first user message keep their own turn, ungrouped.
+		const items = first.items.filter(item => item.kind !== "step");
+		if (items.length > 0) leading = { number: 0, items };
+		startIndex = 1;
+	}
+
+	for (let index = startIndex; index < all.length; index++) {
+		for (const item of all[index].items) {
+			if (item.kind === "user") {
+				if (!current) {
+					const state = start();
+					state.items.push(item.steer ? { ...item, label: "user (steer)" } : item);
+					continue;
+				}
+				if (current.closed) {
+					if (item.steer) {
+						// A steering message at the stop boundary keeps the same run going.
+						current.closed = false;
+						current.finalReply = undefined;
+						current.abortedPartial = undefined;
+						current.failure = undefined;
+						current.items.push({ ...item, label: "user (steer)" });
+					} else {
+						const state = start();
+						state.items.push(item);
+					}
+					continue;
+				}
+				const label = item.steer ? "user (steer)" : source === "messages" ? "user (follow-up)" : "user (mid-run)";
+				current.items.push({ ...item, label });
+				continue;
+			}
+			const state = current ?? start();
+			state.items.push(item);
+			if (item.kind === "assistant") {
+				state.stepTexts.push(item);
+			} else if (item.kind === "step") {
+				if (item.failure) {
+					state.failure = item.failure;
+					state.abortedPartial = state.stepTexts.at(-1);
+					state.finalReply = undefined;
+					state.closed = true;
+					state.stepTexts = [];
+				} else if (item.closes) {
+					state.finalReply = state.stepTexts.at(-1);
+					state.abortedPartial = undefined;
+					state.failure = undefined;
+					state.closed = true;
+					state.stepTexts = [];
+				} else {
+					// Tool-use step: its assistant text is earlier work, not the reply.
+					state.stepTexts = [];
+				}
+			}
+		}
+	}
+
+	return leading ? [leading, ...states.map(finishGroupedTurn)] : states.map(finishGroupedTurn);
+}
+
+/** `[2 earlier assistant messages folded]` or `[no final reply — aborted]`. */
+function finishGroupedTurn(state: GroupState): Turn {
+	const { number, items, finalReply, abortedPartial, failure } = state;
+	const folded = new Set<TextItem>(
+		items.filter(
+			(item): item is TextItem => item.kind === "assistant" && item !== finalReply && item !== abortedPartial,
+		),
+	);
+	const out: Item[] = [];
+	let noted = false;
+	for (const item of items) {
+		if (item.kind === "assistant" && folded.has(item)) {
+			if (!noted) {
+				out.push({
+					kind: "note",
+					at: item.at,
+					text: `[${formatCount("earlier assistant message", folded.size)} folded]`,
+				});
+				noted = true;
+			}
+			continue;
+		}
+		if (item === abortedPartial) {
+			out.push({ ...item, label: "assistant (aborted)" });
+			continue;
+		}
+		out.push(item);
+	}
+	if (!finalReply) {
+		const at = items.at(-1)?.at ?? 0;
+		out.push({ kind: "note", at, text: noFinalReplyMarker(failure), keep: true });
+	}
+	return { number, items: out };
+}
+
+/** The marker a run without a final assistant reply leaves. */
+function noFinalReplyMarker(failure: "aborted" | "error" | undefined): string {
+	if (failure === "aborted") return "[no final reply — aborted]";
+	if (failure === "error") return "[no final reply — error]";
+	return "[no final reply — aborted/interrupted]";
+}
+
 /** `all` rendered per `options`: the most detailed rung that fits, else the tersest with the middle dropped. */
 function renderTurns(all: readonly Turn[], options: TranscriptViewOptions): TranscriptView {
+	const source = options.only ? onlyItems(all, options.only) : all;
 	const prompts = all.at(-1)?.number ?? 0;
-	const turns = selectTurns(all, prompts, options);
-	const ladder = ladderOf(options.detail);
+	const turns = selectTurns(source, prompts, options);
+	const ladder = ladderOf(options.detail, options.only);
 	let records = 0;
 	for (const turn of turns) for (const item of turn.items) records += itemRecords(item);
 	const view: TranscriptView = { turns: prompts, records, omitted: 0, detail: ladder[0], text: "" };
@@ -336,7 +575,9 @@ function renderTurns(all: readonly Turn[], options: TranscriptViewOptions): Tran
 		view.text =
 			all.length === 0
 				? `${options.title}: no messages.`
-				: `${options.title}: no turn selected of ${formatCount("turn", prompts)}.`;
+				: options.only && source.length === 0
+					? `${options.title}: no ${options.only} prompts.`
+					: `${options.title}: no turn selected of ${formatCount("turn", prompts)}.`;
 		return view;
 	}
 
@@ -359,6 +600,16 @@ function renderTurns(all: readonly Turn[], options: TranscriptViewOptions): Tran
 	return view;
 }
 
+/** `turns` reduced to items of `only`, keeping each turn's original number. */
+function onlyItems(turns: readonly Turn[], only: "user"): Turn[] {
+	const selected: Turn[] = [];
+	for (const turn of turns) {
+		const items = turn.items.filter(item => item.kind === only);
+		if (items.length > 0) selected.push({ number: turn.number, items });
+	}
+	return selected;
+}
+
 /** The turns `options.turns` names, of those active in `options.window`. */
 function selectTurns(turns: readonly Turn[], prompts: number, options: TranscriptViewOptions): Turn[] {
 	const pick = options.turns;
@@ -375,10 +626,14 @@ function selectTurns(turns: readonly Turn[], prompts: number, options: Transcrip
 }
 
 /** Rungs to try, most detailed first: {@link AUTO_LADDER} under the pinned kinds, repeats dropped. */
-function ladderOf(request: TranscriptDetailRequest): TranscriptDetails[] {
+function ladderOf(request: TranscriptDetailRequest, only?: "user"): TranscriptDetails[] {
 	const pinned: Partial<TranscriptDetails> = {};
 	const fallback = typeof request === "string" ? request : "default" in request ? request.default : undefined;
 	for (const kind of TRANSCRIPT_KINDS) {
+		if (only && kind !== only) {
+			pinned[kind] = "omit";
+			continue;
+		}
 		const level = typeof request === "string" ? request : (request[kind] ?? fallback);
 		if (level !== undefined && level !== "auto") pinned[kind] = level;
 	}
@@ -416,6 +671,7 @@ function* blocksOf(turns: readonly Turn[], detail: TranscriptDetails, clock: Clo
 	for (const turn of turns) {
 		let run: CallItem[] = [];
 		for (const item of turn.items) {
+			if (item.kind === "step") continue;
 			if (item.kind === "call") {
 				if (gather) run.push(item);
 				else if (!hidden) yield callBlock(item, detail);
@@ -428,10 +684,16 @@ function* blocksOf(turns: readonly Turn[], detail: TranscriptDetails, clock: Clo
 				yield* runBlocks(run, detail.call);
 				run = [];
 			}
-			if (item.kind === "note") yield { text: cut(item.text, "brief"), records: 1, prompt: undefined };
+			if (item.kind === "note")
+				yield {
+					text: cut(item.text, "brief"),
+					records: 1,
+					prompt: undefined,
+					...(item.keep ? { keep: true } : {}),
+				};
 			else if (item.kind === "user") yield promptBlock(turn, item, detail.user, clock);
 			else if (level !== undefined)
-				yield { text: `${item.kind}: ${textBody(item, level)}`, records: 1, prompt: undefined };
+				yield { text: `${item.label ?? item.kind}: ${textBody(item, level)}`, records: 1, prompt: undefined };
 		}
 		if (run.length > 0) yield* runBlocks(run, detail.call);
 	}
@@ -440,8 +702,9 @@ function* blocksOf(turns: readonly Turn[], detail: TranscriptDetails, clock: Clo
 /** `#3 · 10:31 · user: …`; the header alone when prompts are omitted. */
 function promptBlock(turn: Turn, item: TextItem, level: TranscriptDetail, clock: Clock): Block {
 	const head = `#${turn.number}${clock(item.at)}`;
+	const label = item.label ?? "user";
 	return {
-		text: level === "omit" ? head : `${head} · user: ${textBody(item, level)}`,
+		text: level === "omit" ? head : `${head} · ${label}: ${textBody(item, level)}`,
 		records: 1,
 		prompt: turn.number,
 	};
@@ -632,7 +895,9 @@ function dropToFit(blocks: readonly Block[], room: number, markerChars: number):
 	if (size > room) {
 		const middle = (count - 1) / 2;
 		const distance = (index: number) =>
-			Math.abs(index - middle) / count + (blocks[index].prompt === undefined ? 0 : PROMPT_KEEP_BIAS);
+			blocks[index].keep === true
+				? Number.MAX_SAFE_INTEGER
+				: Math.abs(index - middle) / count + (blocks[index].prompt === undefined ? 0 : PROMPT_KEEP_BIAS);
 		const order = Array.from(blocks.keys()).sort((a, b) => distance(a) - distance(b));
 		let gaps = 0;
 		for (const index of order) {
@@ -728,6 +993,7 @@ function clockOf(span: [number, number] | undefined): Clock {
 }
 
 function itemRecords(item: Item): number {
+	if (item.kind === "step") return 0;
 	return item.kind === "call" ? Number(item.args !== undefined) + Number(item.result !== undefined) : 1;
 }
 

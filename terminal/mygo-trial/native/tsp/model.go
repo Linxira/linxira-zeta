@@ -59,6 +59,10 @@ type Node struct {
 	Children []*Node        `json:"children,omitempty"`
 	Reveal   string         `json:"reveal,omitempty"`
 	Scroll   string         `json:"scroll,omitempty"`
+
+	// host is the immutable host node this value was built from. buildDocument
+	// compares it by pointer to reuse unchanged subtrees across revisions.
+	host *hostNode
 }
 
 // Document is a complete surface tree with an index of reachable nodes.

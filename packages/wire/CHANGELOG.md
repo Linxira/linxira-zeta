@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- TSP props gain absolute `since` timestamps for elapsed timers, `took` on sections, live tool timing/change fields, and expanded waiting-sequence fields (`jobId`, `description`, `artifact`, `expanded`, `project`).
+
 ## [1.5.45] - 2026-12-28
 
 - No user-visible changes.

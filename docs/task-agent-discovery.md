@@ -27,7 +27,7 @@ It covers runtime behavior as implemented today, including precedence, invalid-d
 Task agents normalize into `AgentDefinition` (`src/task/types.ts`):
 
 - required `name`, `description`, and `systemPrompt`
-- optional `displayName`, `groups`, `ownsTodo`, `tools`, `spawns`, prioritized `model` list, `thinkingLevel`, `output`, `blocking`, `structured`, `autoloadSkills`, `readSummarize`, `prewalk`, `advisor`
+- optional `displayName`, `promptMode`, `longTerm`, `groups`, `ownsTodo`, `tools`, `spawns`, prioritized `model` list, `thinkingLevel`, `output`, `blocking`, `structured`, `autoloadSkills`, `readSummarize`, `prewalk`, `advisor`
 - `source`: `"bundled" | "user" | "project"` (extension agents are tagged with their extension root's project/user level)
 - optional `filePath`
 
@@ -36,6 +36,8 @@ Parsing comes from frontmatter via `parseAgentFields()` (`src/discovery/helpers.
 - missing/non-string `name` or `description` => invalid (`null`), caller treats as parse failure
 - `main` and `sub` are reserved names (checked after trimming and lowercasing); definitions using them are invalid
 - `tools` accepts CSV or array; legacy tool aliases are normalized and mixed arrays retain their string entries. Omitted or YAML-null `tools` selects the default built-in toolset. Any other declaration with no tool names (including `tools: []`, empty CSV, or malformed scalar/array values) selects no built-ins. Structured children still receive the required `yield` tool; MCP, extension, and custom tools remain additive.
+- `long-term` / `longTerm` boolean marks a direct long-term child subagent (ADR-0233); Team resident workers set the same marker through Vibe. Only main agents and direct long-term children are valid IM binding targets; ordinary subagents remain rejected server-side. The marker persists in `session_init` and survives cold revival.
+- `prompt-mode` / `promptMode` accepts `inherit` (default) or `clean`. `clean` replaces the coding base prompt with a minimal runtime + explicit tool-name prompt and disables ambient context discovery (AGENTS/context files, skills, rules, memory, workspace persona, append prompts, MCP/extension/custom tools, LSP). Clean children receive only their explicit `tools` list (or no ambient tools when `tools` is omitted), plus the required `yield` tool when structured. If a clean child explicitly lists `eval`, its configured eval preludes (such as the computer prelude used by operation tools) remain available; explicitly supplied custom tools (for example eval-defined `@tool`/`tool()` script tools exposed through `task`'s `tools`) are also admitted only when named in `tools`. No other ambient tool is added. This is the contract for main-agent-created operation subagents that must not carry coding system/tool prompts.
 - `spawns` accepts `*`, CSV, or array
 - backward-compat behavior: if `spawns` missing but `tools` includes `task`, `spawns` becomes `*`
 - `output` is passed through as opaque schema data
@@ -150,6 +152,7 @@ Bundled agents are embedded at build time (`src/task/agents.ts`) using text impo
 `EMBEDDED_AGENT_DEFS` defines:
 
 - `scout`, `reviewer`, and `security-reviewer` from prompt files
+- `teacher` from its prompt file: read-only knowledge specialist, tools `read, find, grep, glob, ast_grep, web_search`, no spawning, model `["@advisor", "@smol"]`; usable in ordinary mode as `task` `agent: "teacher"` and reused by the Team `teacher` role preset
 - `task` and `sonic` from the shared `task.md` body plus injected frontmatter; no bundled agent sets `prewalk` — the generic `task` agent's hand-off is armed by the `task.prewalk` setting (default off), or per agent via `/agents` / `task.agentPrewalk` / user agent frontmatter, or judged per assignment via `task.agentPrewalkAuto`
 - opt-in capability presets in the enhanced Vibe/Team groups: `product-manager`, `designer`, `modeler`, `architect`, `engineer`, `qa-engineer`, `release-manager`, `technical-writer`, `data-analyst`, and `external-liaison`; their prompts are English task contracts rather than identity/persona claims
 - `modeler` targets Sculta CLI/MCP (`sculta`/`sculta-mcp`), including the opt-in built-in `mcp.presets.sculta` MCP preset (enabled by the user or top-level agent via `mcp_manage`/`/mcp preset`/settings; upstream `npx -y -p sculta-3d@0.4.7 sculta-mcp` fetched at runtime, GPL-3.0/GPL-3.0-or-later, not distributed by Zeta); its task contract forbids modeler workers from installing tools themselves, fabricating outputs when the engine is missing, and copying Sculta's code or assets into Zeta

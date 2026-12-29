@@ -197,7 +197,7 @@ function conversationRow(conversation: RuntimeConversation): RuntimeRowSpec {
 	return {
 		id: `conversation:${conversation.id}`,
 		label: conversation.name,
-		hint: `${conversation.targetDisplay} · ${conversation.attached ? "attached" : "not attached"} · ${conversation.available ? "available" : "unavailable"} · ${conversation.entrances} entrances${conversation.reason ? ` · ${conversation.reason}` : ""}`,
+		hint: `${conversation.targetDisplay} · ${conversation.attached ? "attached" : "not attached"} · ${conversation.available ? "available" : "unavailable"} · ${conversation.entrances} entrances${conversation.longTerm ? " · long-term child" : conversation.agentKind === "main" ? " · main" : ""}${conversation.reason ? ` · ${conversation.reason}` : ""}`,
 		control: { k: "action", label: M.settingsRuntimeView, act: "open" },
 	};
 }

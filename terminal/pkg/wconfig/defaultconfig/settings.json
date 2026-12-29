@@ -1,5 +1,10 @@
 {
     "app:defaultnewblock": "term",
+    "app:addmenuhoverdelay": 800,
+    "app:tabresourcehoverdelay": 2000,
+    "app:tabresourceprocesslimit": 0,
+    "app:tabresourcecpualert": 0,
+    "app:tabresourcememalertmb": 0,
     "app:tabbar": "top",
     "window:layout": "tiled",
     "app:confirmquit": true,

@@ -67,12 +67,14 @@ describe("tracking presenter", () => {
 					message:
 						'Status updated: now="Wiring", next=[Tests], phase="implementation", progress="half", blockers=[]',
 					status: {
+						schemaVersion: 2 as const,
 						phase: "implementation",
 						progress: "half",
 						now: "Wiring",
 						next: ["Tests", "Docs"],
 						blockers: ["waiting on review"],
 						decisions: ["keep structured details"],
+						requirements: [],
 						lastUpdated: "2026-12-18T00:00:00.000Z",
 					},
 				},
@@ -110,7 +112,13 @@ describe("tracking presenter", () => {
 				op: "log_action" as const,
 				path: "/tmp/.zeta/tracking",
 				message: "Action logged: read files",
-				action: { timestamp: "2026-12-18T00:00:01.000Z", action: "read files", detail: "baseline" },
+				action: {
+					schemaVersion: 2 as const,
+					timestamp: "2026-12-18T00:00:01.000Z",
+					action: "read files",
+					detail: "baseline",
+					refs: [],
+				},
 			}),
 			STATE,
 			{ op: "log_action", action: "read files", detail: "baseline" },
@@ -169,6 +177,40 @@ describe("tracking presenter", () => {
 		);
 	});
 
+	it("renders upsert_requirement details with source binding", () => {
+		const view = trackingPresenter.result!(
+			result({
+				op: "upsert_requirement" as const,
+				path: "/tmp/.zeta/tracking",
+				message: "Requirement added: treq_abc123 [inbox] Wire the schema",
+				requirement: {
+					id: "treq_abc123",
+					text: "Wire the schema",
+					status: "inbox" as const,
+					priority: "P1",
+					source: {
+						kind: "user",
+						sessionId: "session-1",
+						entryId: "entry-1",
+						binding: "exact" as const,
+						fingerprint: "a".repeat(64),
+						aliases: [],
+					},
+					createdAt: "2026-12-18T00:00:00.000Z",
+					updatedAt: "2026-12-18T00:00:00.000Z",
+					refs: ["REQ-293"],
+				},
+			}),
+			STATE,
+			{ op: "upsert_requirement", text: "Wire the schema" },
+		)!;
+		expect(view.head).toMatchObject({ title: "Tracking Update", target: "requirement" });
+		const body = renderBody(view.body);
+		expect(body.texts).toEqual(
+			expect.arrayContaining(["treq_abc123 · inbox · P1", "Wire the schema", "source: user · exact · entry-1"]),
+		);
+	});
+
 	it("localizes tracking labels under zh and clears the raw error text on failure", () => {
 		setLanguage("zh");
 		const view = trackingPresenter.result!(
@@ -178,12 +220,14 @@ describe("tracking presenter", () => {
 					path: "/tmp/.zeta/tracking",
 					message: "Status updated",
 					status: {
+						schemaVersion: 2 as const,
 						phase: "实现",
 						progress: "一半",
 						now: "接线",
 						next: ["测试"],
 						blockers: [],
 						decisions: [],
+						requirements: [],
 						lastUpdated: "2026-12-18T00:00:00.000Z",
 					},
 				},

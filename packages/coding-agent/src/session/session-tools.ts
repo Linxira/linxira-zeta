@@ -2923,7 +2923,17 @@ export class SessionTools {
 
 	/** Update the in-memory Personal Harness prompt overlay (surface and/or role persona). */
 	setPersonalHarnessPrompt(update: PersonalHarnessPromptUpdate): void {
-		if (update.surface !== undefined) this.#personalHarnessSurface = update.surface;
+		if (update.surface !== undefined) {
+			this.#personalHarnessSurface = update.surface;
+			// The chat/roleplay surface owns a strict tool whitelist. A brand-new
+			// main session may still be in the progressive `core` phase with the
+			// coding roster queued for its first escalation; switching surface
+			// must cancel that roster restore or it would re-enable coding tools.
+			if (update.surface === "chat" && this.#promptPhase === "core") {
+				this.#progressivePrompt = undefined;
+				this.#promptPhase = "full";
+			}
+		}
 		if (update.rolePersona !== undefined) {
 			this.#personalHarnessRolePersona = update.rolePersona ?? undefined;
 		}

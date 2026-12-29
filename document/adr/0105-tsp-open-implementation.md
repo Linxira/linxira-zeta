@@ -62,6 +62,16 @@ invites another sync attempt.
 - **Fork Studio again for a browser UI:** rejected; it reintroduces the two-API
   sync problem this decision removes.
 
+## Amendment (2026-12-29)
+
+The owner corrected the TSP positioning: TSP is **not unique to Zeta**.
+Upstream Tern is an open-source TSP implementation, and Zeta forked upstream
+TSP and maintains its own host/renderer improvements for Zeta's needs. Decision
+item 1's phrase “the open-source TSP implementation” and its “closed-source
+Tern/Studio surface” premise are corrected accordingly: Zeta Terminal is an
+open-source TSP implementation/fork, not the only one. OMP Studio remains not an
+upstream, and the rest of this ADR stands.
+
 ## Links
 
 - [README — Built on](../../README.md)

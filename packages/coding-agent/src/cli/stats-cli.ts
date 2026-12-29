@@ -6,6 +6,7 @@
 
 import { formatKeyHint } from "../ui/keys/hints";
 import { truncateToWidth } from "../utils/text-width";
+import { hostPortsFromEnv } from "../backend/ports";
 import { postmortem } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
 import { openStandaloneJudge } from "../judgment/standalone";
@@ -73,15 +74,16 @@ export async function runStatsCommand(cmd: StatsCommandArgs): Promise<void> {
 	// Lazy import to avoid loading stats module when not needed
 	const {
 		closeDb,
-		formatStatsDashboardUrl,
 		getDashboardStats,
 		getTotalMessageCount,
 		printStatsSummary,
 		refreshRollups,
 		setStatsCloseHandler,
-		startServer,
 		syncAllSessions,
 	} = await import("@linxiraos/pi-stats");
+	// Lazy alongside the stats graph: this command path must not load it at CLI startup.
+	const { ensureSharedStatsHost } = await import("../server/stats-host");
+	const defaultHostPorts = hostPortsFromEnv();
 
 	// One-shot reports need fully ingested, fully rolled-up data before printing.
 	if (cmd.json || cmd.summary) {
@@ -107,10 +109,17 @@ export async function runStatsCommand(cmd: StatsCommandArgs): Promise<void> {
 	// it (its Close, Esc, Ctrl+C, or Tern's Close block), which stops the
 	// dashboard; elsewhere the system browser shows it.
 	const cwd = process.cwd();
-	const { hostname, port, reused } = await startServer(cmd.port, cmd.host, {
+	const reuseServe = cmd.host === "127.0.0.1" && cmd.port === defaultHostPorts.statsPort;
+	const {
+		url,
+		reused,
+		stop: stopHost,
+	} = await ensureSharedStatsHost({
+		port: cmd.port,
+		hostname: cmd.host,
+		reuseServe,
 		judge: async () => (await openStandaloneJudge(cwd, "stats_frustration")).judge,
 	});
-	const url = formatStatsDashboardUrl(hostname, port);
 	console.log(chalk.green(`Dashboard available at: ${url}`));
 
 	// Another process owns a reused dashboard: show it, never stop it.
@@ -141,6 +150,7 @@ export async function runStatsCommand(cmd: StatsCommandArgs): Promise<void> {
 	// page away with the dashboard.
 	postmortem.register("stats-dashboard", async () => {
 		await page?.close();
+		stopHost();
 		closeDb();
 	});
 	if (page) {

@@ -9,6 +9,7 @@
  * - An unknown id fails with an error listing the known ids.
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -26,6 +27,7 @@ import type { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { CURRENT_SESSION_VERSION, type SessionEntry } from "@linxiraos/zeta/session/session-entries";
 import { closeSessionIndex } from "@linxiraos/zeta/session/session-index";
 import { loadEntriesFromFile } from "@linxiraos/zeta/session/session-loader";
+import { sessionDirForCwd } from "@linxiraos/zeta/session/session-paths";
 import type { ToolSession } from "@linxiraos/zeta/tools";
 import { ReadTool } from "@linxiraos/zeta/tools/read";
 import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@linxiraos/pi-utils";
@@ -101,6 +103,61 @@ function sessionFixtureJsonl(userText = "parked hello", headerId = "fixture-sess
 		},
 	};
 	return `${JSON.stringify(header)}\n${JSON.stringify(userEntry)}\n${JSON.stringify(assistantEntry)}\n`;
+}
+
+interface HistoryEntrySpec {
+	id: string;
+	role: "user" | "assistant";
+	text: string;
+	timestamp?: number;
+}
+
+function multiEntrySessionJsonl(
+	entries: readonly HistoryEntrySpec[],
+	headerId = "fixture-session",
+	cwd = "/tmp",
+): string {
+	const timestamp = new Date().toISOString();
+	const header = {
+		type: "session",
+		version: CURRENT_SESSION_VERSION,
+		id: headerId,
+		conversationId: headerId,
+		segmentId: headerId,
+		timestamp,
+		cwd,
+	};
+	const records: unknown[] = [header];
+	let parentId: string | null = null;
+	for (const spec of entries) {
+		const at = spec.timestamp ?? 1;
+		const message =
+			spec.role === "user"
+				? { role: "user", content: spec.text, timestamp: at }
+				: {
+						role: "assistant",
+						content: [{ type: "text", text: spec.text }],
+						api: "anthropic-messages",
+						provider: "anthropic",
+						model: "test-model",
+						usage: {},
+						stopReason: "stop",
+						timestamp: at,
+					};
+		records.push({
+			type: "message",
+			id: spec.id,
+			parentId,
+			timestamp: new Date(at).toISOString(),
+			message,
+		});
+		parentId = spec.id;
+	}
+	return `${records.map(record => JSON.stringify(record)).join("\n")}\n`;
+}
+
+function historyFingerprintOf(text: string): string {
+	return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
 function currentBranchFixture(): SessionEntry[] {
@@ -223,6 +280,164 @@ describe("history:// protocol", () => {
 		await expect(InternalUrlRouter.instance().resolve("history://HubAgent?detail=loud")).rejects.toThrow(
 			"history:// detail takes",
 		);
+	});
+
+	it("groups logical turns with ?group=turn and rejects unknown groups", async () => {
+		AgentRegistry.global().register({
+			id: "GroupedAgent",
+			displayName: "task",
+			kind: "sub",
+			session: fakeLiveSession([
+				{ role: "user", content: "initial ask", timestamp: 1 },
+				{
+					role: "assistant",
+					content: [{ type: "text", text: "checking details" }],
+					api: "anthropic-messages",
+					provider: "anthropic",
+					model: "test-model",
+					usage: {},
+					stopReason: "stop",
+					timestamp: 2,
+				},
+				{
+					role: "assistant",
+					content: [{ type: "text", text: "final answer" }],
+					api: "anthropic-messages",
+					provider: "anthropic",
+					model: "test-model",
+					usage: {},
+					stopReason: "stop",
+					timestamp: 3,
+				},
+			]),
+			status: "idle",
+		});
+		const resource = await InternalUrlRouter.instance().resolve("history://GroupedAgent?group=turn");
+		expect(resource.content).toContain("user: initial ask");
+		expect(resource.content).toContain("assistant: final answer");
+		expect(resource.content).toContain("[1 earlier assistant message folded]");
+		await expect(InternalUrlRouter.instance().resolve("history://GroupedAgent?group=bogus")).rejects.toThrow(
+			'history:// group must be "turn"',
+		);
+	});
+
+	it("history://<id>?only=user renders only user prompts with turn and time context", async () => {
+		const base = Date.now() - 60_000;
+		AgentRegistry.global().register({
+			id: "PromptAudit",
+			displayName: "task",
+			kind: "sub",
+			session: fakeLiveSession([
+				{ role: "user", content: "first ask", timestamp: base },
+				{
+					role: "assistant",
+					content: [
+						{ type: "thinking", thinking: "pondering" },
+						{ type: "text", text: "first reply" },
+						{ type: "toolCall", id: "call-1", name: "read", arguments: { path: "x.ts" } },
+					],
+					timestamp: base + 1000,
+				},
+				{
+					role: "toolResult",
+					toolName: "read",
+					toolCallId: "call-1",
+					content: [{ type: "text", text: "tool output" }],
+					isError: false,
+					timestamp: base + 2000,
+				},
+				{ role: "user", content: "second ask", timestamp: base + 3000 },
+				{ role: "assistant", content: [{ type: "text", text: "second reply" }], timestamp: base + 4000 },
+			]),
+			status: "idle",
+		});
+
+		const content = (await InternalUrlRouter.instance().resolve("history://PromptAudit?only=user")).content;
+		expect(content).toContain("Detail: user full, assistant omit, thinking omit, call omit, result omit");
+		expect(content).toMatch(/#1 · .+ · user: first ask/);
+		expect(content).toMatch(/#2 · .+ · user: second ask/);
+		for (const hidden of ["pondering", "first reply", "second reply", "call read", "tool output"]) {
+			expect(content).not.toContain(hidden);
+		}
+
+		const last = (await InternalUrlRouter.instance().resolve("history://PromptAudit?only=user&turns=-1")).content;
+		expect(last).toContain("user: second ask");
+		expect(last).not.toContain("first ask");
+		expect(last).not.toContain("first reply");
+	});
+
+	it("history://<id>?only=user composes with budget and keeps detail per-kind filtering", async () => {
+		const long = "a".repeat(1200);
+		AgentRegistry.global().register({
+			id: "PromptBudget",
+			displayName: "task",
+			kind: "sub",
+			session: fakeLiveSession([
+				{ role: "user", content: `first audit ${long}`, timestamp: 1 },
+				{ role: "assistant", content: [{ type: "text", text: "secret assistant reply" }], timestamp: 2 },
+				{ role: "user", content: `second audit ${long}`, timestamp: 3 },
+				{ role: "assistant", content: [{ type: "text", text: "another secret reply" }], timestamp: 4 },
+			]),
+			status: "idle",
+		});
+
+		const budgeted = await InternalUrlRouter.instance().resolve("history://PromptBudget?only=user&budget=500");
+		expect(budgeted.content.length).toBeLessThanOrEqual(500);
+		expect(budgeted.content).toContain("assistant omit");
+		expect(budgeted.content).toMatch(/user: (?:first|second) audit/);
+		expect(budgeted.content).not.toContain("secret assistant reply");
+		expect(budgeted.content).not.toContain("another secret reply");
+
+		const brief = await InternalUrlRouter.instance().resolve("history://PromptBudget?only=user&turns=1&detail=brief");
+		expect(brief.content).toContain("Detail: user brief, assistant omit, thinking omit, call omit, result omit");
+		expect(brief.content).toContain("first audit");
+		expect(brief.content).not.toContain("second audit");
+		expect(brief.content).not.toContain("secret assistant reply");
+
+		const assistantFull = await InternalUrlRouter.instance().resolve(
+			"history://PromptBudget?detail=assistant:full&turns=1",
+		);
+		expect(assistantFull.content).toContain("secret assistant reply");
+		expect(assistantFull.content).toContain("first audit");
+
+		const onlyWins = await InternalUrlRouter.instance().resolve(
+			"history://PromptBudget?only=user&detail=assistant:full&turns=1",
+		);
+		expect(onlyWins.content).toContain("first audit");
+		expect(onlyWins.content).not.toContain("secret assistant reply");
+
+		await expect(InternalUrlRouter.instance().resolve("history://PromptBudget?only=assistant")).rejects.toThrow(
+			'Expected "user"',
+		);
+	});
+
+	it("history://<id> narrows turns by since and until", async () => {
+		const now = Date.now();
+		const day = 24 * 60 * 60 * 1000;
+		AgentRegistry.global().register({
+			id: "WindowAgent",
+			displayName: "task",
+			kind: "sub",
+			session: fakeLiveSession([
+				{ role: "user", content: "old ask", timestamp: now - 10 * day },
+				{ role: "assistant", content: [{ type: "text", text: "old reply" }], timestamp: now - 10 * day + 1000 },
+				{ role: "user", content: "recent ask", timestamp: now - 60 * 60 * 1000 },
+				{
+					role: "assistant",
+					content: [{ type: "text", text: "recent reply" }],
+					timestamp: now - 60 * 60 * 1000 + 1000,
+				},
+			]),
+			status: "idle",
+		});
+
+		const since = await InternalUrlRouter.instance().resolve("history://WindowAgent?since=1d&only=user");
+		expect(since.content).toContain("recent ask");
+		expect(since.content).not.toContain("old ask");
+
+		const until = await InternalUrlRouter.instance().resolve("history://WindowAgent?until=1d&only=user");
+		expect(until.content).toContain("old ask");
+		expect(until.content).not.toContain("recent ask");
 	});
 
 	it("preserves the existing bare history://current named-agent route", async () => {
@@ -949,5 +1164,192 @@ describe("history:// compaction segments", () => {
 		expect(resource.content).toContain(SEGMENT_PROMPTS[0]);
 		expect(resource.content).toContain(`Conversation ${segmented.conversationId} segments (oldest → newest):`);
 		expect(resource.content).toContain("extended with the conversation's earlier on-disk segments");
+	});
+});
+
+describe("history:// exact user-message lookup", () => {
+	let root: string;
+	let transcriptDir: string;
+
+	beforeEach(async () => {
+		AgentRegistry.resetGlobalForTests();
+		InternalUrlRouter.resetForTests();
+		resetRegisteredArtifactDirsForTests();
+		root = await fs.mkdtemp(path.join(os.tmpdir(), "history-lookup-"));
+		__resetDirsFromEnvForTests();
+		setAgentDir(path.join(root, "agent"));
+		transcriptDir = path.join(root, "transcripts");
+		await fs.mkdir(transcriptDir, { recursive: true });
+	});
+
+	afterEach(async () => {
+		__resetDirsFromEnvForTests();
+		closeSessionIndex();
+		await removeWithRetries(root);
+		InternalUrlRouter.resetForTests();
+		AgentRegistry.resetGlobalForTests();
+		resetRegisteredArtifactDirsForTests();
+	});
+
+	async function registerParked(id: string, jsonl: string): Promise<string> {
+		const file = path.join(transcriptDir, `${id}.jsonl`);
+		await Bun.write(file, jsonl);
+		AgentRegistry.global().register({
+			id,
+			displayName: "task",
+			kind: "sub",
+			session: null,
+			sessionFile: file,
+			status: "parked",
+		});
+		return file;
+	}
+
+	it("returns the full original user text for the exact entry id", async () => {
+		const longPrompt = `history-prefix ${"z".repeat(3500)} history-suffix`;
+		await registerParked(
+			"LookupAgent",
+			multiEntrySessionJsonl([
+				{ id: "u1", role: "user", text: longPrompt },
+				{ id: "a1", role: "assistant", text: "assistant secret reply" },
+			]),
+		);
+
+		const resource = await InternalUrlRouter.instance().resolve("history://LookupAgent?entry=u1");
+
+		expect(resource.content).toContain("# History LookupAgent · entry u1");
+		expect(resource.content).toContain("- History: LookupAgent");
+		expect(resource.content).toContain("- Entry: u1 (user message)");
+		expect(resource.content).toContain(longPrompt);
+		expect(resource.content).toContain("history-suffix");
+		expect(resource.content).not.toContain("assistant secret reply");
+		expect(resource.content).not.toContain("Detail:");
+	});
+
+	it("selects one of multiple and mid-run user messages", async () => {
+		await registerParked(
+			"MultiAgent",
+			multiEntrySessionJsonl([
+				{ id: "u1", role: "user", text: "history first ask" },
+				{ id: "a1", role: "assistant", text: "history first reply" },
+				{ id: "u2", role: "user", text: "history mid-run ask" },
+				{ id: "a2", role: "assistant", text: "history second reply" },
+			]),
+		);
+
+		const first = await InternalUrlRouter.instance().resolve("history://MultiAgent?entry=u1");
+		expect(first.content).toContain("history first ask");
+		expect(first.content).toContain("- Turn: 1 of 2");
+		expect(first.content).not.toContain("history mid-run ask");
+
+		const second = await InternalUrlRouter.instance().resolve("history://MultiAgent?entry=u2");
+		expect(second.content).toContain("history mid-run ask");
+		expect(second.content).toContain("- Turn: 2 of 2");
+		expect(second.content).toContain("## User message\n\nhistory mid-run ask");
+		expect(second.content).not.toContain("history first reply");
+	});
+
+	it("compacts explicitly with budget", async () => {
+		const longPrompt = `history-budget-prefix ${"q".repeat(3000)} history-budget-suffix`;
+		await registerParked("BudgetAgent", multiEntrySessionJsonl([{ id: "u1", role: "user", text: longPrompt }]));
+
+		const full = await InternalUrlRouter.instance().resolve("history://BudgetAgent?entry=u1");
+		expect(full.content).toContain(longPrompt);
+
+		const budgeted = await InternalUrlRouter.instance().resolve("history://BudgetAgent?entry=u1&budget=500");
+		expect(budgeted.content.length).toBeLessThanOrEqual(500);
+		expect(budgeted.content).toContain("history-budget-prefix");
+		expect(budgeted.content).not.toContain(longPrompt);
+		expect(budgeted.content).not.toContain("q".repeat(500));
+	});
+
+	it("returns structured unavailable notices for missing history ids, deleted transcripts, missing entries, and non-user entries", async () => {
+		const missingHistory = await InternalUrlRouter.instance().resolve("history://missing-agent?entry=u1");
+		expect(missingHistory.contentType).toBe("text/markdown");
+		expect(missingHistory.content).toContain("# User message lookup unavailable");
+		expect(missingHistory.content).toContain('History id "missing-agent" was not found');
+		expect(missingHistory.content).toContain("source.fallback.excerpt");
+		expect(missingHistory.content).toContain("source.fallback.text");
+
+		const deletedFile = await registerParked(
+			"DeletedAgent",
+			multiEntrySessionJsonl([{ id: "u1", role: "user", text: "deleted history prompt" }]),
+		);
+		await fs.rm(deletedFile);
+		const deleted = await InternalUrlRouter.instance().resolve("history://DeletedAgent?entry=u1");
+		expect(deleted.content).toContain("# User message lookup unavailable");
+		expect(deleted.content).toContain("could not be read");
+		expect(deleted.content).toContain("source.fallback.excerpt");
+
+		await registerParked(
+			"LookupAgent",
+			multiEntrySessionJsonl([
+				{ id: "u1", role: "user", text: "present history prompt" },
+				{ id: "a1", role: "assistant", text: "assistant reply" },
+			]),
+		);
+		const missingEntry = await InternalUrlRouter.instance().resolve("history://LookupAgent?entry=no-such-entry");
+		expect(missingEntry.content).toContain("# User message lookup unavailable");
+		expect(missingEntry.content).toContain('Entry "no-such-entry" was not found in history "LookupAgent"');
+
+		const nonUser = await InternalUrlRouter.instance().resolve("history://LookupAgent?entry=a1");
+		expect(nonUser.content).toContain("# User message lookup unavailable");
+		expect(nonUser.content).toContain("not a persisted user message");
+		expect(nonUser.content).toContain("source.fallback.excerpt");
+		expect(nonUser.content).not.toContain("assistant reply");
+	});
+
+	it("finds a message by fingerprint in a named transcript and lists ambiguous hostless matches", async () => {
+		const prompt = "history duplicate fingerprint wording";
+		await registerParked(
+			"FingerprintA",
+			multiEntrySessionJsonl([{ id: "u1", role: "user", text: prompt }], "fixture-a"),
+		);
+		await registerParked(
+			"FingerprintB",
+			multiEntrySessionJsonl([{ id: "u1", role: "user", text: prompt }], "fixture-b"),
+		);
+		const hex = historyFingerprintOf(prompt);
+
+		const named = await InternalUrlRouter.instance().resolve(`history://FingerprintA?fingerprint=${hex}`);
+		expect(named.content).toContain("# History FingerprintA · entry u1");
+		expect(named.content).toContain(prompt);
+		expect(named.content).toContain("- Match: fingerprint search");
+		expect(named.content).not.toContain("FingerprintB");
+
+		const hostless = await InternalUrlRouter.instance().resolve(`history://?fingerprint=sha256:${hex}`);
+		expect(hostless.content).toContain("# Ambiguous user message lookup (2 candidates)");
+		expect(hostless.content).toContain("FingerprintA");
+		expect(hostless.content).toContain("FingerprintB");
+		expect(hostless.content).toContain(prompt);
+	});
+
+	it("falls back to global session entry search when the history id is unknown", async () => {
+		const cwd = path.join(root, "project");
+		const sessionDir = sessionDirForCwd(cwd);
+		await fs.mkdir(sessionDir, { recursive: true });
+		await Bun.write(
+			path.join(sessionDir, "lookup-session.jsonl"),
+			multiEntrySessionJsonl(
+				[{ id: "session-entry", role: "user", text: "global session fallback text" }],
+				"lookup-session",
+				cwd,
+			),
+		);
+
+		const resource = await InternalUrlRouter.instance().resolve("history://missing-history?entry=session-entry", {
+			cwd,
+		});
+		expect(resource.content).toContain("global session fallback text");
+		expect(resource.content).toContain("- Session: lookup-session");
+		expect(resource.content).toContain("Matched by global entry search instead");
+	});
+
+	it("throws only for malformed lookup query syntax", async () => {
+		await expect(InternalUrlRouter.instance().resolve("history://?entry=")).rejects.toThrow("entry");
+		await expect(InternalUrlRouter.instance().resolve("history://?fingerprint=bad")).rejects.toThrow("fingerprint");
+		await expect(InternalUrlRouter.instance().resolve("history://LookupAgent?entry=u1&budget=1")).rejects.toThrow(
+			"budget",
+		);
 	});
 });

@@ -2,6 +2,16 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.46
+
+- Standalone `/pages` 与共享 Stats owner（ADR-0237）：standalone 会话在临时 loopback listener 上挂载现有 PagesHost 与进程内 gateway，不启动 serve/daemon/IM；Stats 复用 live serve `statsUrl`，单库单写者 lease，按请求范围判断 rollup 精确性，消除 DB lock 与 24h 用量为 0。
+- Clean 子代理提示词模式（ADR-0234）：`prompt-mode: clean` / `manage_agent` `promptMode` 只移除 coding 基础提示词、项目上下文、skills/rules/memory/MCP/extension/LSP 与 ambient coding tools，保留 300+ 词通用基础提示词、显式工具列表与子代理任务契约；`/chat` 与 `/roleplay` 使用 540 词通用对话基础提示词，并在 progressive 首轮升级时保持工具白名单，压缩/重建后不重新注入 coding 工具提示词。
+- `/macro` 协商草稿（ADR-0236）：`record|stop|status|list|show|delete` 记录项目内 `.zeta/macros/<name>.json`；主代理通过现有 Python/TypeScript 创建模式把草稿编排为可复用脚本工具，不做原始回放。
+- Personal Agent 基础（ADR-0232/0233）：新增 `personal-agent.db` 归一化 ingress store（去重/游标/WAL/0600）、source/operation 适配器边界、IM 绑定目标只允许主代理或显式长期子代理；新增 teacher task preset、Team main 工具授权、calendar gateway 路由、thinking effects 与 session exit summary。
+- Tracking v2（ADR-0231）：版本化记录、需求 inbox、`upsert_requirement`、`?entry=`/`?fingerprint=` 精确查找、缺失会话非报错回退与 resume/ID 重建后的 fingerprint/alias 重绑。
+- TSP/TUI 时间修复：elapsed 优先使用绝对 `since`，负数 age 按倒计时并在 0 截止；TSP 新增 `since`/`took`/live tool timing 与 waiting 字段，Terminal React/Go renderer 同步支持。
+- Terminal 后续打磨：tab 生命周期稳定化、Agent catalog 扩展、更新通知与合成提示音、post-release TSP 渲染/交互修复。
+
 ### Zeta 1.5.45
 
 - 任务级主代理委派（ADR-0226）：新增 `delegate_main` 与用户授权的 `control_main`；支持同步/异步关联结果、结构化字段与 artifact 引用、超时/取消/忙/离线拒绝、委派链防循环，以及经目标自身 mode controller 执行的 Vibe/Team/退出命令与审计；传统 `task`/`agent://` 工件与普通 `mode` 限制保持不变。
@@ -503,7 +513,7 @@
 - **TUI `/channels` 与安全配对锁（#283）**：列出已配置 IM 渠道及其实时健康（状态、详情、最后错误、起始时间、最后入站），执行 `login`/`status`/`logout`/`unbind`，并按渠道加配对锁，避免两个进程同时配对同一账号；后端 attach 的客户端会拒绝该命令，把配对留给持有进程。
 - **`/cd` 目录切换（#287）**：TUI 内新增高频 `/cd` 命令；无参数打开只列目录的文件夹选择器（Windows 显示真实卷、驱动器类型与卷标，A:/B: 仅在系统存在时出现；POSIX 读 `/proc/mounts`），支持固定目录、输入过滤、键鼠选择，`Ctrl+P` 固定、`Ctrl+R` 在该目录上打开 `/resume`；`/cd <path>` 等价 `/move`。切换会把会话文件与产物迁到目标桶并重绑项目设置/记忆/插件/技能/命令，失败整体回滚；主目录启动仍保留 `~/tmp` 工作区并在启动提示中说明。
 - **Work Studio IM 渠道设置（#286）**：一个面板统一 WeChat、Feishu、Telegram、Discord、QQ：实时状态、微信扫码登录、token 类适配器的凭据录入、聊天绑定（`remote.sessionMappings`）与工作区/机器人会话选择；读写与 CLI 相同的 `web.yml`。
-- **Discord 与 QQ OneBot v11 适配器（#288）**：Discord 走官方 Bot API（Gateway v10、`MESSAGE_CONTENT` intent、服务器频道/私信、@提及与回复触发、附件大小上限、2000 字分块、429 处理、断线重连、健康状态）；QQ 为通用 OneBot v11 客户端（正向/反向 WebSocket、Bearer token、`echo` 关联、群/私聊、图片、重连、`get_status` 探活）。两者默认拒绝启动，必须先配置 `channels.discord.allowedChannels` / `channels.qq.allowedGroups|allowedUsers`；`zetacode channels login discord|qq` 先验证后落盘。**QQ 桥全部 BYO**：不打包、不下载、不安装任何桥；NapCat、LLOneBot 由用户自行运行，SnowLuma 标注为实验性并指向社区镜像；桥的许可证与账号风险自负。
+- **Discord 与 QQ OneBot v11 适配器（#288）**：Discord 走官方 Bot API（Gateway v10、`MESSAGE_CONTENT` intent、服务器频道/私信、@提及与回复触发、附件大小上限、2000 字分块、429 处理、断线重连、健康状态）；QQ 为通用 OneBot v11 客户端（正向/反向 WebSocket、Bearer token、`echo` 关联、群/私聊、图片、重连、`get_status` 探活）。两者默认拒绝启动，必须先配置 `channels.discord.allowedChannels` / `channels.qq.allowedGroups|allowedUsers`；`zetacode channels login discord|qq` 先验证后落盘。**QQ 桥全部 BYO**：不打包、不下载、不安装任何桥；社区 QQ 协议桥由用户自行运行，具体桥的许可证与账号风险由用户承担。
 - **按设备令牌的远端鉴权（#285）**：配对为每台设备签发独立的 `zdt_…` 令牌与注册表行（标签、平台、scope、创建/最后活跃），可单独列出与吊销；轮换机器级 `remote.token` 不再让所有已配对设备掉线。令牌仅以哈希落盘，注册表损坏时设备令牌 fail-closed，loopback 与机器令牌仍可用。
 - **设备 2FA / TOTP（#292）**：RFC 6238 注册、十个一次性恢复码、`/2fa` 命令面、可配置 `required` 策略，以及按设备校验（远端写 12 小时、吊销设备/轮换 token 等敏感操作 10 分钟）；注册仅限本地或最近验证过的写设备，避免被盗 token 装上攻击者的第二因子。密钥位于 `<agentDir>/auth/totp.json`，权限 `0600`。
 - **大会话回放窗口（#284）**：resume 时只水合有界窗口，数千条转写不再在首帧前整份加载；滚动时再分页补入。
@@ -517,7 +527,7 @@
 
 ### 1.5.0
 
-- **IM 渠道扩展**：新增 **Discord**（官方 Bot API：Gateway v10 + `MESSAGE_CONTENT` intent、服务器频道/私信、@提及与回复触发、附件下载、2000 字分块、429/断线重连、健康状态）与 **QQ**（通用 OneBot v11 客户端：正向/反向 WebSocket、Bearer token、群/私聊、图片、`echo` 关联、重连与 `get_status` 探活）。两个新平台**默认拒绝启动**，必须先配置 `channels.discord.allowedChannels` / `channels.qq.allowedGroups|allowedUsers`；`zetacode channels login discord|qq` 先验证后落盘。QQ 不打包、不自动安装任何桥（NapCat / LLBot / SnowLuma 由用户自行运行，许可证与账号风险自负）。
+- **IM 渠道扩展**：新增 **Discord**（官方 Bot API：Gateway v10 + `MESSAGE_CONTENT` intent、服务器频道/私信、@提及与回复触发、附件下载、2000 字分块、429/断线重连、健康状态）与 **QQ**（通用 OneBot v11 客户端：正向/反向 WebSocket、Bearer token、群/私聊、图片、`echo` 关联、重连与 `get_status` 探活）。两个新平台**默认拒绝启动**，必须先配置 `channels.discord.allowedChannels` / `channels.qq.allowedGroups|allowedUsers`；`zetacode channels login discord|qq` 先验证后落盘。QQ 不打包、不自动安装任何桥（社区 QQ 协议桥由用户自行运行，许可证与账号风险自负）。
 - **Zeta Team 落地（无主 Team 根）**：`zetacode team` 新增无主 Team 根（`<root>/.zeta/team.json`；不是 Agent、没有 `AGENTS.md`/Git/Team 根会话）、PM 工作区（`pms/<pm>/`）、规范基础仓库（`repos/<repo>/`，也可用 `repo link` 就地登记）、PM↔仓库绑定、工程师与真实链接工作树（`home` + 每任务）位于 `worktrees/<repo>/<pm>/<engineer>/`；一个 SQLite Team 数据库（默认 `~/.zeta/data/zeta.db`，`ZETA_TEAM_DB` 可覆盖）记录 teams/PM/repos/bindings/engineers/worktrees/rooms/agents，`team doctor` 报告磁盘标记与数据库漂移。没有 team-wide Agent。
 - **Team Hub**：在 Team 根或 PM 工作区直接启动 `zetacode` 打开数据库驱动的 Hub（房间、PM、工程师；房间显示类型/归属/成员数/最新 `seq`，工程师显示记录的 execution 与工作树），`r` 重载、`s` 以真实成员身份发帖、`/` 过滤；Hub 不创建会话或转写，也不伪造 Agent。显式会话启动（`--continue`/`--resume`/提示词等）仍进入普通编码。
 - **DB-only 房间**：PM 房间、共享 coordination 房间与自定义房间只是数据库行（`rooms`/`room_members`/append-only `room_events`），带主机分配的单调 `seq`、`@提及` 与回复链；`room_read`/`room_post` 与 Hub 发帖都不会写入会话 JSONL。

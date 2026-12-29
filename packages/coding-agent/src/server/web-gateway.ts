@@ -56,6 +56,7 @@ import {
 	handleBoardMove,
 	handleBoardUpdate,
 } from "./web-gateway/board";
+import { handleCalendarList } from "./web-gateway/calendar";
 import {
 	authenticateRemote,
 	credentialScopes,
@@ -416,6 +417,7 @@ const CHANNELS_CREDENTIALS_RE = /^\/api\/channels\/credentials$/;
 // contain `/`, `.`-leading or `..`, so a request cannot leave the directory.
 const BOARD_ID_PART = "[A-Za-z0-9_-][A-Za-z0-9._-]*";
 const BOARD_RE = /^\/api\/board$/;
+const CALENDAR_RE = /^\/api\/calendar$/;
 const BOARD_MOVE_RE = new RegExp(`^/api/board/(${BOARD_ID_PART})/move$`);
 const BOARD_HANDOFF_RE = new RegExp(`^/api/board/(${BOARD_ID_PART})/handoff$`);
 const BOARD_ID_RE = new RegExp(`^/api/board/(${BOARD_ID_PART})$`);
@@ -1562,6 +1564,11 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 	if (BOARD_RE.test(pathname)) {
 		if (req.method === "GET") return handleBoardList(req);
 		if (req.method === "POST") return handleBoardCreate(req);
+		return json({ error: "Method not allowed" }, 405);
+	}
+
+	if (CALENDAR_RE.test(pathname)) {
+		if (req.method === "GET") return handleCalendarList(req);
 		return json({ error: "Method not allowed" }, 405);
 	}
 

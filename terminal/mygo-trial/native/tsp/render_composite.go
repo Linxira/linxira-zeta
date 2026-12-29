@@ -11,6 +11,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 )
 
 // ── suggestions / questions ─────────────────────────────────────────────────
@@ -132,6 +134,7 @@ type pickerScopeData struct {
 	dot      string
 	markText string
 	markIcon string
+	group    string
 }
 
 type pickerColumnData struct {
@@ -270,6 +273,7 @@ func parsePickerScopes(props map[string]any) []*pickerScopeData {
 			label: textProp(rec, "label", "text", "title"),
 			icon:  asString(rec["icon"]),
 			dot:   asString(rec["dot"]),
+			group: asString(rec["group"]),
 		}
 		if sc.label == nil {
 			sc.label = sc.id
@@ -498,7 +502,10 @@ func (rc *renderContext) pickerItemClicked(n *Node, item *pickerItemData, select
 	if item.disabled {
 		return
 	}
-	if selected || item.role == "zeta.resume.more" {
+	role := asString(n.Props["role"])
+	// Resume rows open the conversation directly: a single click on a real
+	// session is the user's whole intent, not a preview selection step.
+	if selected || item.role == "zeta.resume.more" || role == "zeta.resume" || role == "zeta.resume.projects" {
 		rc.emitActivate(n, item.id)
 	} else {
 		rc.emitSelect(n, item.id)
@@ -517,10 +524,11 @@ func (rc *renderContext) renderPickerItemRow(n *Node, item *pickerItemData, colu
 	rowStyle := s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM),
 		s.Padding(spaceXS, spaceSM), s.Radius(radiusSM), s.Width(s.Fill),
-		s.Background(s.Palette.Background), s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)),
+		controlMotion,
 	)
 	if selected {
-		rowStyle = s.Of(rowStyle, s.Background(s.Palette.SurfacePressed), s.BorderWidth(1), s.BorderColor(s.Palette.Accent))
+		rowStyle = s.Of(rowStyle, s.Background(theme.RowActiveBg), s.BorderWidth(1), s.BorderColor(theme.AccentMark))
 	}
 	if item.disabled {
 		rowStyle = s.Of(rowStyle, s.Opacity(0.55))
@@ -635,11 +643,11 @@ func (rc *renderContext) pickerCard(n *Node, item *pickerItemData, columns []*pi
 	cardStyle := s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceXS),
 		s.Padding(spaceSM), s.Width(180), s.Radius(radiusMD),
-		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Background(theme.OverlayBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Cursor(s.CursorPointer),
 	)
 	if selected {
-		cardStyle = s.Of(cardStyle, s.BorderColor(s.Palette.Accent), s.Background(s.Palette.SurfacePressed))
+		cardStyle = s.Of(cardStyle, s.BorderColor(theme.AccentMark), s.Background(s.Palette.SurfacePressed))
 	}
 	if item.disabled {
 		cardStyle = s.Of(cardStyle, s.Opacity(0.55))
@@ -794,11 +802,15 @@ func (rc *renderContext) pickerView(n *Node, depth int) {
 		return inp
 	}
 
+	anchored := asString(props["anchor"]) == "composer"
 	base := rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM),
-		s.Padding(spaceMD), s.Radius(radiusLG), s.Background(s.Palette.Background),
+		s.Padding(spaceMD), s.Radius(radiusLG), s.Background(theme.OverlayBg),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	))
+	if anchored {
+		base = s.Of(base, s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(s.Px(0)))
+	}
 	if asString(props["size"]) == "lg" {
 		base = s.Of(base, s.MinWidth(560))
 	}
@@ -870,7 +882,11 @@ func (rc *renderContext) pickerView(n *Node, depth int) {
 		}
 
 		// Body.
-		ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Start), s.Gap(spaceMD), s.Width(s.Fill)).Children(func() {
+		bodyStyle := s.Of(s.Direction(s.Horizontal), s.Align(s.Start), s.Gap(spaceMD), s.Width(s.Fill))
+		if anchored {
+			bodyStyle = s.Of(bodyStyle, s.Grow(1), s.MinHeight(s.Px(0)))
+		}
+		ui.Row().Style(bodyStyle).Children(func() {
 			if len(scopes) > 0 && search != "bar" {
 				ui.Column().Style(
 					s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(2),
@@ -912,7 +928,7 @@ func (rc *renderContext) pickerView(n *Node, depth int) {
 				})
 			}
 			// Main column.
-			ui.Column().Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM), s.Grow(1), s.MinWidth(s.Px(0))).Children(func() {
+			ui.Column().Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM), s.Grow(1), s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0))).Children(func() {
 				if showSearch && search == "list" {
 					buildSearch()
 				}
@@ -990,7 +1006,11 @@ func (rc *renderContext) pickerView(n *Node, depth int) {
 						if layout == "tiles" || layout == "cards" {
 							ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Start), s.Gap(spaceSM), s.Wrap(true)).Children(renderEntries)
 						} else {
-							ui.ScrollView().Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(2), s.MaxHeight(320), s.Overflow(s.Scroll)).Children(renderEntries)
+							listStyle := s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(2), s.MaxHeight(320), s.Overflow(s.Scroll))
+							if anchored {
+								listStyle = s.Of(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(2), s.Grow(1), s.MinHeight(s.Px(0)), s.Overflow(s.Scroll))
+							}
+							ui.ScrollView().Style(listStyle).Children(renderEntries)
 						}
 					}
 				}
@@ -1394,7 +1414,7 @@ func (rc *renderContext) prefsView(n *Node) {
 	}
 	el := ui.Column().Style(rc.styleFor(n, s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceMD),
-		s.Padding(spaceMD), s.Radius(radiusLG), s.Background(s.Palette.Background),
+		s.Padding(spaceMD), s.Radius(radiusLG), s.Background(theme.OverlayBg),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	)))
 	el = rc.applyNodeMeta(n, el, firstString(asString(props["title"]), props["aria"], "preferences"), false)
@@ -1426,7 +1446,7 @@ func (rc *renderContext) prefsView(n *Node) {
 					btn := ui.Button("").Label(plabel).Style(
 						s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Start), s.Gap(spaceXS),
 						s.Padding(spaceXS, spaceSM), s.Radius(radiusSM), s.Width(s.Fill),
-						s.Background(s.Palette.Background), s.BorderWidth(0), s.TextColor(s.Palette.Text),
+						s.Background(theme.CardBg), s.BorderWidth(0), s.TextColor(s.Palette.Text),
 						s.Hover(s.Background(s.Palette.SurfaceHover)),
 					)
 					if pid == activePage {
@@ -1475,11 +1495,11 @@ func (rc *renderContext) prefsView(n *Node) {
 							rowStyle := s.Of(
 								s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM),
 								s.Padding(spaceXS, spaceSM), s.Radius(radiusMD),
-								s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Transparent),
+								s.Background(theme.CardBg), s.BorderWidth(1), s.BorderColor(s.Transparent),
 								s.Hover(s.Background(s.Palette.SurfaceHover)),
 							)
 							if focus == rowID {
-								rowStyle = s.Of(rowStyle, s.BorderColor(s.Palette.Focus), s.Background(s.Palette.Surface))
+								rowStyle = s.Of(rowStyle, s.BorderColor(s.Palette.Focus), s.Background(theme.OverlayBg))
 							}
 							if disabled {
 								rowStyle = s.Of(rowStyle, s.Opacity(0.65))

@@ -4,7 +4,12 @@
  * the native scanner's records.
  */
 import type { TimeWindow } from "../session/time-window";
-import { renderTranscriptRecords, type TranscriptDetailRequest, type TranscriptView } from "../session/transcript-view";
+import {
+	renderTranscriptRecords,
+	type TranscriptDetailRequest,
+	type TranscriptGroup,
+	type TranscriptView,
+} from "../session/transcript-view";
 import { readTranscript } from "./activity";
 import type { ArchiveView } from "./archive";
 
@@ -21,6 +26,8 @@ export interface ArchiveTranscriptOptions {
 	detail: TranscriptDetailRequest;
 	/** One turn or an inclusive range; negative turns count back from the last (`-1`). Every turn when omitted. */
 	turns: number | readonly [number, number] | undefined;
+	/** Group each logical assistant run into one turn (`"turn"`). */
+	group?: TranscriptGroup;
 	/** Keeps the turns active in it. */
 	window: TimeWindow | undefined;
 	signal?: AbortSignal;

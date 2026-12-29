@@ -571,6 +571,13 @@ export class ActiveTeamHubModel {
 		const entry = this.#entries.find(row => row.id === this.#selected);
 		return entry?.agentId ? this.#snapshot?.agents.find(row => row.id === entry.agentId) : undefined;
 	}
+	/** Events in the current room involving the selected agent (private chat view). */
+	get privateEvents(): readonly ActiveTeamEventRow[] {
+		const agent = this.selectedAgent;
+		const room = this.timeline;
+		if (!agent || !room) return [];
+		return room.events.filter(event => event.senderId === agent.id || event.targets?.includes(agent.id));
+	}
 	/** The Team base/worktree row the selection names. */
 	get selectedRepo(): ActiveTeamRepoRow | undefined {
 		const entry = this.#entries.find(row => row.id === this.#selected);
@@ -856,8 +863,17 @@ export class ActiveTeamHubModel {
 	/** The live room row the selection offers for composing, if any. */
 	#composeRoom(): "team" | "mains" | "leader" | undefined {
 		const entry = this.#entries.find(row => row.id === this.#selected);
-		if (!entry?.room) return undefined;
-		return this.#snapshot?.rooms.some(row => row.room === entry.room) ? entry.room : undefined;
+		if (entry?.room) {
+			return this.#snapshot?.rooms.some(row => row.room === entry.room) ? entry.room : undefined;
+		}
+		// A direct chat with an agent posts into the room currently in view (or
+		// the first room) with that agent as the explicit @ recipient.
+		if (entry?.agentId) {
+			const rooms = this.#snapshot?.rooms ?? [];
+			if (rooms.some(row => row.room === this.#room)) return this.#room;
+			return rooms[0]?.room;
+		}
+		return undefined;
 	}
 
 	/** Why Post cannot start composing now; undefined exactly when a room row is selected and no composer is open. */
@@ -878,6 +894,8 @@ export class ActiveTeamHubModel {
 		this.#composerOpen = true;
 		this.#error = undefined;
 		this.#mention = undefined;
+		const agent = this.selectedAgent;
+		if (agent) this.#mentionTargets.set(room, [agent.id]);
 		this.#draftCursors.set(room, this.draftCursor(room));
 		this.#requestRender();
 		return true;
@@ -957,7 +975,10 @@ export class ActiveTeamHubModel {
 	async post(value: string): Promise<boolean> {
 		const body = value.trim();
 		if (!body || this.#posting) return false;
+		const privateAgent = this.selectedAgent;
 		const targets = this.mentionTargets.map(member => member.agentId);
+		if (privateAgent && !targets.includes(privateAgent.id)) targets.push(privateAgent.id);
+		const keepSelected = privateAgent ? this.#selected : undefined;
 		const room = this.#room;
 		this.#posting = true;
 		try {
@@ -967,7 +988,7 @@ export class ActiveTeamHubModel {
 			this.#mentionTargets.delete(room);
 			this.#mention = undefined;
 			this.#composerOpen = false;
-			this.#selected = `room:${room}`;
+			this.#selected = keepSelected ?? `room:${room}`;
 			this.#scroll = 0;
 			await this.refresh();
 			return true;

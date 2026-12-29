@@ -752,6 +752,11 @@ const activeServers = new Map<string, StatsServerHandle>();
 /** Dashboards bound by this process (any port); background ingest stops when the last one does. */
 let liveServers = 0;
 
+/** True when this process owns at least one stats server and may run the shared ingest writer. */
+export function statsServerOwnedByThisProcess(): boolean {
+	return liveServers > 0;
+}
+
 export interface StartServerOptions {
 	/** Host judge for the Frustration dashboard's judge runs; replaces any previously registered one. */
 	judge?: StatsJudgeProvider;

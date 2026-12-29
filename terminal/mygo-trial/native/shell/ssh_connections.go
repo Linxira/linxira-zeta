@@ -925,13 +925,23 @@ func (a *App) renderSSHConnectionsDialog() {
 				ui.Button(a.t(i18n.SSHConnRetry)).OnClick(a.loadSSHConnections)
 				return
 			}
-			_ = a.sshConnBusy.Get()
-			profiles := a.sshConnProfiles.Get()
-			if len(profiles) == 0 {
+			if len(a.sshConnProfiles.Get()) == 0 {
 				ui.Text(a.t(i18n.SSHConnEmpty)).Style(s.FontSize(theme.FontSM), muted)
-				return
 			}
-			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(s.Px(0))).Children(func() {
+		})
+		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(s.Px(0))).Children(func() {
+			ui.Dynamic(func() {
+				if a.sshConnLoading != nil && a.sshConnLoading.Get() {
+					return
+				}
+				if strings.TrimSpace(a.sshConnError.Get()) != "" {
+					return
+				}
+				_ = a.sshConnBusy.Get()
+				profiles := a.sshConnProfiles.Get()
+				if len(profiles) == 0 {
+					return
+				}
 				ui.Column().Style(s.Width(s.Fill), s.Gap(theme.SpaceXS), s.Align(s.Stretch)).Children(func() {
 					for _, entry := range profiles {
 						profile := entry

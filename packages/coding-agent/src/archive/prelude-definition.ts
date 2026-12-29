@@ -108,6 +108,7 @@ const paramsSchema = type({ action: "'projects'", "limit?": limit, ...window, "+
 		"budget?": "500 <= number.integer <= 1000000",
 		"detail?": transcriptDetail,
 		"turns?": transcriptTurns,
+		"group?": "'turn'",
 		...window,
 		"+": "reject",
 	})
@@ -217,6 +218,7 @@ async function archiveView(params: ArchiveParams, cwd: string, signal?: AbortSig
 			budget: params.budget ?? DEFAULT_TRANSCRIPT_BUDGET,
 			detail: params.detail ?? "auto",
 			turns: params.turns,
+			group: params.group,
 			window: resolveWindow(params),
 			signal,
 		});

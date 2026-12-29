@@ -15,12 +15,10 @@
 | # | 路线 | 能力 | 风险 | 代表项目（已核实） |
 |---|---|---|---|---|
 | A | 官方机器人 API | 私聊为主；群聊/空间受限 | 合规 | QQ 官方 botpy（私聊）；飞书/微信客服 |
-| B | 真号协议/注入 | 群聊、私聊、成员列表；空间动态通常不在协议面内 | **封号**；协议版本与风控随时变 | QQ：NapCat（NTQQ 协议）、Lagrange（OneBot 11）；微信：WeChatFerry（Hook）、wxauto（UIAutomation）、macOS `wechat_chatter` |
+| B | 真号协议/注入 | 群聊、私聊、成员列表；空间动态通常不在协议面内 | **封号**；协议版本与风控随时变 | QQ：社区逆向协议桥 / OneBot 11 兼容桥（用户自备）；微信：社区 Hook/UIAutomation 桥（用户自备） |
 | C | **computer-use 驱动官方客户端**（保底） | 与人眼一致：看到什么就能点什么；群聊/私聊/空间都能进 | 不碰协议、不注入进程；慢；依赖窗口可后台输入 | 我们的 `computer` 工具（本仓） |
 
-用户本地项目 `G:\CODE\MINECRAFT\clones\MaiBot`（`982e832a`）属于 **A/B 之上的"人格层"**：README:194 明说它依赖
-**NapCat**，本质是"给真号协议接一个 LLM 人格"，不是真号驱动本身。它可以借鉴对话风格/记忆式人格，
-但不能替代路线 B 的协议层。
+用户本地项目 `G:\CODE\MINECRAFT\clones\MaiBot`（`982e832a`）属于 **A/B 之上的"人格层"**：README:194 明说它依赖外部 QQ 协议桥，本质是"给真号协议接一个 LLM 人格"，不是真号驱动本身。它可以借鉴对话风格/记忆式人格，但不能替代路线 B 的协议层。
 
 ## 2. 保底方案：我们自己的 computer-use 到底能控制到什么程度
 
@@ -59,7 +57,7 @@
 
 | 目标 | 可行手段 | 状态 |
 |---|---|---|
-| QQ | OneBot 11 桥：Lagrange（纯协议，Linux 原生无界面）或 NapCat（`NapNeko/NapCat-Docker` 镜像） | **可做，先做这个** |
+| QQ | OneBot 11 兼容桥（社区逆向协议桥，用户自备） | **可做，先做这个** |
 | 微信 | 官方 Linux 客户端是 Qt 应用，无协议面、无可用 hook；`wangrongding/wechat-bot` 依赖 wechaty 的 Web/pad 协议（Web 已基本不可登录，padlocal 付费且停更） | 只有 computer-use |
 | 空间/朋友圈动态 | 协议面都没有发动态接口 | 只有 computer-use |
 

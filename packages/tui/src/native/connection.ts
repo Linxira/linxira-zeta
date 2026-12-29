@@ -60,7 +60,7 @@ export function assumedHello(driver: TerminalDriver): TspHelloReply {
 		v: TSP_VERSION,
 		term: "zeta",
 		kinds: TSP_KINDS,
-		features: ["blobs"],
+		features: ["blobs", "zeta-input"],
 		apc: TSP_DEFAULT_APC_LIMIT,
 		credits: TSP_DEFAULT_CREDITS,
 		cols: driver.columns,

@@ -319,6 +319,7 @@ import {
 	loadProjectContextFiles as loadContextFilesInternal,
 	projectSystemPromptToolMetadata,
 	resolvePromptInput,
+	type SystemPromptSurface,
 	withoutAgentsMd,
 } from "./system-prompt";
 import type { AgentDefinition } from "./task/types";
@@ -823,6 +824,14 @@ export interface CreateAgentSessionOptions {
 
 	/** Provider-facing system prompt override. Replaces the fully rendered default blocks. */
 	systemPrompt?: string | string[] | ((defaultPrompt: string[]) => string | string[]);
+	/** Prompt surface override (`coding` default, `chat`, or `clean` for prompt-isolated subagents). */
+	systemPromptSurface?: SystemPromptSurface;
+	/**
+	 * Clean subagents may explicitly request `eval`; when true, that restricted session still
+	 * exposes its configured eval preludes (for example the computer prelude used by operation
+	 * tools) instead of suppressing them with `restrictToolNames`.
+	 */
+	allowRestrictedEvalPreludes?: boolean;
 	/** Raw Handlebars template replacing the bundled default system prompt rendering. */
 	systemPromptTemplate?: string;
 	/** Already-loaded custom prompt text rendered through the bundled custom system prompt template. */
@@ -1076,6 +1085,8 @@ export interface CreateAgentSessionOptions {
 	 * "main" for a top-level session / "sub" for a subagent.
 	 */
 	agentName?: string;
+	/** Direct long-term child subagent marker (ADR-0233). */
+	longTerm?: boolean;
 	/** Explicit Host-granted capabilities for this session; omitted means none. */
 	hostGrants?: readonly string[];
 	/** Host capabilities the active preset declares it may use. */
@@ -3396,7 +3407,12 @@ async function createAgentSessionScoped(
 		let mcpNamespaces: MCPEvalNamespaceCatalog | undefined;
 		let initialEvalBoundToolNames: readonly string[] = [];
 		const getEvalPreludes = (): readonly EvalPreludeDefinition[] => {
-			if (restrictToolNames || !toolRegistry.has("eval") || !activeToolNames.has("eval")) return [];
+			if (
+				(restrictToolNames && options.allowRestrictedEvalPreludes !== true) ||
+				!toolRegistry.has("eval") ||
+				!activeToolNames.has("eval")
+			)
+				return [];
 			const builtins: EvalPreludeDefinition[] = [];
 			if (cfgBrowserEnabled.get(settings)) {
 				browserPrelude ??= createBrowserPrelude(toolSession);
@@ -4537,6 +4553,7 @@ async function createAgentSessionScoped(
 			displayName: resolvedAgentDisplayName,
 			kind: agentKind,
 			parentId: options.parentAgentId,
+			longTerm: options.longTerm === true || undefined,
 			workspaceId: options.parentAgentId
 				? agentRegistry.get(options.parentAgentId)?.workspaceId
 				: resolveSessionWorkspaceId(cwd),
@@ -5206,6 +5223,8 @@ async function createAgentSessionScoped(
 			// blocks (skills, AGENTS files, rules, tree, memory, MCP guidance) that
 			// every later request carries. The escalation rebuilds in `full`.
 			const core = phase === "core";
+			const promptSurface: SystemPromptSurface = personalHarness?.surface ?? options.systemPromptSurface ?? "coding";
+			const cleanSurface = promptSurface === "clean";
 			if (profileSystemPrompt !== undefined) {
 				const append = [profileAppendPrompt, options.appendSystemPrompt]
 					.filter((value): value is string => value !== undefined && value.trim().length > 0)
@@ -5225,7 +5244,7 @@ async function createAgentSessionScoped(
 			// injection state is retained only for rule names that remain registered.
 			// Sessions handed an explicit rule set (subagents inherit the parent's) keep it
 			// but still re-bucket, so live `ttsr.*` filter changes apply to them too.
-			if (hasSession && !core) {
+			if (hasSession && !core && !cleanSurface) {
 				// These reads share only the cwd and discovery scope. Start them together:
 				// a slow repository lookup must not delay context files or rules, including
 				// the first refresh after session_start hooks have edited those files.
@@ -5274,7 +5293,8 @@ async function createAgentSessionScoped(
 					setActiveRules(nextActiveRules);
 				}
 			}
-			const memoryBackend = restrictToolNames || core ? undefined : await resolveMemoryBackend(settings);
+			const memoryBackend =
+				restrictToolNames || core || cleanSurface ? undefined : await resolveMemoryBackend(settings);
 			const memoryInstructions = memoryBackend
 				? await memoryBackend.buildDeveloperInstructions(
 						agentDir,
@@ -5307,7 +5327,7 @@ async function createAgentSessionScoped(
 			// `getServerInstructions()` are empty until the background connect
 			// completes; the rebuild that `refreshMCPTools` triggers post-discovery
 			// then picks up the mounted routes and any connected-server instructions.
-			const serverInstructions = core ? undefined : readMcpServerInstructions();
+			const serverInstructions = core || cleanSurface ? undefined : readMcpServerInstructions();
 			// Drive guidance off the auto-learn BUILTINS currently registered (provenance,
 			// not just an active name): a custom/extension tool that merely shares the
 			// name is not built-in, and the settings reconcile adds/removes the built-ins
@@ -5323,8 +5343,8 @@ async function createAgentSessionScoped(
 							learn: hasSession ? session.hasBuiltInTool("learn") : builtInRegistryToolNames.has("learn"),
 						});
 			const appendParts: string[] = [];
-			if (teamPersonaRecord) appendParts.push(personaPromptSection(teamPersonaRecord));
-			if (memoryInstructions) appendParts.push(memoryInstructions);
+			if (!cleanSurface && teamPersonaRecord) appendParts.push(personaPromptSection(teamPersonaRecord));
+			if (!cleanSurface && memoryInstructions) appendParts.push(memoryInstructions);
 			// The taste block follows the memory block and precedes auto-learn: it is
 			// a refinement of memory, and it carries its own precedence line.
 			const tasteInstructions =
@@ -5342,7 +5362,7 @@ async function createAgentSessionScoped(
 			// would list carries its catalog summary on the route line and gets no
 			// catalog line; a tool the route bound omits keeps its catalog line.
 			const toolCommandPromptDocs =
-				!core && toolCommands
+				!core && !cleanSurface && toolCommands
 					? planToolCommandPromptDocs(
 							toolCommands,
 							cfgToolsCommandDocs.get(settings),
@@ -5350,7 +5370,7 @@ async function createAgentSessionScoped(
 						)
 					: undefined;
 			const projection = projectMountedMCPToolCommandGuidance(
-				core || !toolCommands ? [] : collectMountedMCPToolRoutes(listToolCommands(toolCommands)),
+				core || cleanSurface || !toolCommands ? [] : collectMountedMCPToolRoutes(listToolCommands(toolCommands)),
 			);
 			const routedCatalogNames = new Set(
 				projection.mappings
@@ -5384,26 +5404,31 @@ async function createAgentSessionScoped(
 					appendParts.push(`### ${srvName}\n${truncated}`);
 				}
 			}
-			const explicitAppend = [options.appendSystemPrompt, profileAppendPrompt]
-				.filter((value): value is string => value !== undefined && value.trim().length > 0)
-				.join("\n\n");
-			const hasExplicitAppend = options.appendSystemPrompt !== undefined || profileAppendPrompt !== undefined;
-			const appendSource =
-				options.appendSystemPromptSource ?? (hasExplicitAppend ? undefined : discoverAppendSystemPromptPath());
-			const appendText = core
+			const explicitAppend = cleanSurface
+				? ""
+				: [options.appendSystemPrompt, profileAppendPrompt]
+						.filter((value): value is string => value !== undefined && value.trim().length > 0)
+						.join("\n\n");
+			const hasExplicitAppend =
+				!cleanSurface && (options.appendSystemPrompt !== undefined || profileAppendPrompt !== undefined);
+			const appendSource = cleanSurface
 				? undefined
-				: explicitAppend.length > 0
-					? explicitAppend
-					: hasExplicitAppend
-						? undefined
-						: appendSource === undefined
+				: (options.appendSystemPromptSource ?? (hasExplicitAppend ? undefined : discoverAppendSystemPromptPath()));
+			const appendText =
+				cleanSurface || core
+					? undefined
+					: explicitAppend.length > 0
+						? explicitAppend
+						: hasExplicitAppend
 							? undefined
-							: await resolvePromptInput(appendSource, "append system prompt");
-			const appendPrompt = core ? undefined : composeAppendPrompt(appendParts, appendText);
+							: appendSource === undefined
+								? undefined
+								: await resolvePromptInput(appendSource, "append system prompt");
+			const appendPrompt = cleanSurface || core ? undefined : composeAppendPrompt(appendParts, appendText);
 			// Owned/in-band tool dialects (non-native) require the full functions-
 			// namespace catalog; native tool calling lets the compact name list suffice.
 			const nativeTools = resolveDialect(cfgToolsFormat.get(settings), agent?.state.model ?? model) === undefined;
-			const includeWorkspaceTree = !core && cfgIncludeWorkspaceTree.get(settings);
+			const includeWorkspaceTree = !core && !cleanSurface && cfgIncludeWorkspaceTree.get(settings);
 			if (includeWorkspaceTree && !options.workspaceTree) {
 				const treeRoot = path.resolve(promptCwd);
 				const treeEpoch = hasSession ? session.transcriptEpoch : 0;
@@ -5452,24 +5477,24 @@ async function createAgentSessionScoped(
 				additionalWorkspaceRoots: sessionManager.getAdditionalDirectories(),
 				noContextFiles: options.noContextFiles,
 				excludeAgentsMd,
-				mountedCommands: core || !toolCommands ? [] : toolCommandEntries(toolCommands),
+				mountedCommands: cleanSurface || core || !toolCommands ? [] : toolCommandEntries(toolCommands),
 				toolCommandDocs:
-					!core && toolCommandPromptDocs
+					!cleanSurface && !core && toolCommandPromptDocs
 						? renderToolCommandPromptDocs(toolCommandPromptDocs, routedCatalogNames)
 						: "",
-				resolvedCustomPrompt: options.customSystemPrompt,
-				systemPromptTemplate: options.systemPromptTemplate,
-				surface: personalHarness?.surface ?? "coding",
-				...(personalHarness?.rolePersona ? { rolePersona: personalHarness.rolePersona } : {}),
-				modelSystemPromptTemplates: systemPromptTemplatePatterns.get(settings),
-				skills: !core && cfgSkillful.get(settings) ? (session?.promptSkills ?? skills) : [],
+				resolvedCustomPrompt: cleanSurface ? undefined : options.customSystemPrompt,
+				systemPromptTemplate: cleanSurface ? undefined : options.systemPromptTemplate,
+				surface: promptSurface,
+				...(personalHarness?.rolePersona && !cleanSurface ? { rolePersona: personalHarness.rolePersona } : {}),
+				modelSystemPromptTemplates: cleanSurface ? [] : systemPromptTemplatePatterns.get(settings),
+				skills: cleanSurface || core || !cfgSkillful.get(settings) ? [] : (session?.promptSkills ?? skills),
 				skillDescriptions,
-				contextFiles: core ? [] : contextFiles,
+				contextFiles: cleanSurface || core ? [] : contextFiles,
 				tools: promptTools,
 				toolNames,
-				rules: core ? [] : rulebookRules,
-				alwaysApplyRules: core ? [] : alwaysApplyRules,
-				resolvedAppendSystemPrompt: appendPrompt,
+				rules: cleanSurface || core ? [] : rulebookRules,
+				alwaysApplyRules: cleanSurface || core ? [] : alwaysApplyRules,
+				resolvedAppendSystemPrompt: cleanSurface ? undefined : appendPrompt,
 				skillsSettings: cfgSkills.get(settings),
 				inlineToolDescriptors,
 				nativeTools,
@@ -5487,9 +5512,9 @@ async function createAgentSessionScoped(
 				ovnfs: ovnfsCommand(settings),
 				secretsEnabled: obfuscator?.obfuscates() === true,
 				resultShaping: spotlightExperiment ? SHAPE_RULE : undefined,
-				workspaceTree: core ? emptyWorkspaceTree : (workspaceTreePromise ?? emptyWorkspaceTree),
+				workspaceTree: cleanSurface || core ? emptyWorkspaceTree : (workspaceTreePromise ?? emptyWorkspaceTree),
 				includeWorkspaceTree,
-				excludeWorkspacePersona: suppressWorkspacePersona,
+				excludeWorkspacePersona: cleanSurface || suppressWorkspacePersona,
 				memoryBackend: memoryBackend?.id,
 				securityEnabled: cfgSecurityEnabled.get(settings),
 				settingsApproval: toolSession.settingsApproval === true,
@@ -5498,15 +5523,15 @@ async function createAgentSessionScoped(
 				evalPreludes: core ? [] : toolSession.getAdvertisedEvalPreludes?.(),
 				model: getActiveModelString(),
 				includeModelInPrompt: cfgIncludeModelInPrompt.get(settings),
-				personality: agentKind === "sub" ? "none" : cfgPersonality.get(settings),
+				personality: agentKind === "sub" || cleanSurface ? "none" : cfgPersonality.get(settings),
 				subagent: agentKind === "sub",
 				renderMermaid: tuiTranscript && cfgTuiRenderMermaid.get(settings),
 				renderSvg: (tuiTranscript || chatSvgRendering) && cfgTuiRenderSvg.get(settings),
 				renderEmbeds: tuiTranscript && cfgTuiRenderEmbeds.get(settings),
 				autoGraph: tuiTranscript && cfgTuiAutoGraph.get(settings) !== "off",
-				reactions: agentKind === "main" && options.hasUI === true && cfgTuiReactions.get(settings),
+				reactions: agentKind === "main" && !cleanSurface && options.hasUI === true && cfgTuiReactions.get(settings),
 				encourageEdits: cfgEncourageEdits.get(settings),
-				activeRepoContext: core ? null : activeRepoContext,
+				activeRepoContext: cleanSurface || core ? null : activeRepoContext,
 			});
 
 			if (typeof options.systemPrompt !== "function") {

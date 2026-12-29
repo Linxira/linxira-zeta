@@ -359,9 +359,13 @@ func (a *App) renderAgentPanelError(panel *agentPanelState) {
 }
 
 func (a *App) renderAgentPanelTranscript(panel *agentPanelState) {
-	ui.ScrollView().Style(
+	scroll := ui.ScrollView().Style(
 		s.Grow(1), s.Width(s.Fill), s.MinHeight(s.Px(0)), s.MinWidth(s.Px(0)),
-	).Children(func() {
+	)
+	if panel.transcriptScroll != nil {
+		scroll = scroll.TrackScroll(panel.transcriptScroll)
+	}
+	scroll.Children(func() {
 		ui.Column().Style(
 			s.Width(s.Fill), s.MinWidth(s.Px(0)), s.Padding(theme.SpaceSM, theme.SpaceMD),
 			s.Gap(theme.SpaceSM), s.Direction(s.Vertical), s.Align(s.Stretch),

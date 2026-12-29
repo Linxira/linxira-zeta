@@ -11,10 +11,21 @@
  * single-file read-only loader uses. No new session parser lives here.
  */
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
+import { getSessionsDir } from "@linxiraos/pi-utils/dirs";
 import * as path from "node:path";
 import { findConversationSegments, readSegmentHeader } from "../archive/replay";
 import { resolveSessionLeafId, type SessionEntry, type SessionHeader } from "./session-entries";
-import { loadSessionMessagesReadOnly, loadTranscriptEntries, transcriptMessagesFromEntries } from "./session-loader";
+import { listAllSessionsReadOnly, collapseSessionContinuations, type SessionInfo } from "./session-listing";
+import {
+	loadSessionMessagesReadOnly,
+	loadTranscriptEntries,
+	transcriptMessagesFromEntries,
+	normalizeSha256Fingerprint,
+	userMessageFingerprint,
+	userMessageMatchesFingerprint,
+	userMessageText,
+} from "./session-loader";
+import { FileSessionStorage } from "./session-storage";
 
 /** One file of a conversation that rotated into sibling segments. */
 export interface ConversationSegment {
@@ -37,6 +48,371 @@ export interface ConversationDescription {
 /** A conversation's stitched display transcript. */
 export interface ConversationTranscript extends ConversationDescription {
 	messages: AgentMessage[];
+}
+
+/** One persisted entry plus the segment file it was read from. */
+export interface ConversationEntryRef {
+	entry: SessionEntry;
+	segment: ConversationSegment;
+	/** Zero-based segment order (oldest → newest). */
+	segmentIndex: number;
+	segmentCount: number;
+	/** 1-based user-message ordinal in merged conversation order, when the entry is a user message. */
+	userTurn?: number;
+	/** Total user messages in the merged conversation. */
+	userTurns: number;
+}
+
+/** Every persisted entry of a conversation across all its segments, oldest → newest. */
+export interface ConversationEntries extends ConversationDescription {
+	/** Header of the start file, when readable. */
+	header?: SessionHeader;
+	entries: ConversationEntryRef[];
+}
+
+/** A place that can hold persisted session entries: a conversation file, a live session, or both. */
+export interface SessionEntrySource {
+	/** Session or history id used in labels (conversation id for sessions, agent id for history). */
+	id: string;
+	/** Canonical conversation id when known. */
+	session: string;
+	/** Whether this source is a session conversation or a history/agent transcript. */
+	kind?: "session" | "history";
+	title?: string;
+	cwd?: string;
+	/** Start/newest file of the conversation; all continuation segments are loaded through it. */
+	filePath?: string;
+	/** In-memory entries merged over the file entries (newest copy of an id wins). */
+	liveEntries?: readonly SessionEntry[];
+	/** Segment id reported for live entries when no file exists. */
+	liveSegmentId?: string;
+}
+
+/** A persisted user message found by exact-entry or fingerprint lookup. */
+export interface UserMessageMatch {
+	/** Source id: session conversation id for `session://`, agent/history id for `history://`. */
+	sourceId: string;
+	/** Whether the match came from a session conversation or a history/agent transcript. */
+	kind?: "session" | "history";
+	conversationId?: string;
+	title?: string;
+	cwd?: string;
+	sessionFile?: string;
+	segmentId: string;
+	segmentIndex: number;
+	segmentCount: number;
+	entryId: string;
+	entryTimestamp: string;
+	/** Full original user-authored text. */
+	text: string;
+	/** `sha256:<hex>` of {@link text}. */
+	fingerprint: string;
+	turnIndex?: number;
+	userTurns?: number;
+	entry: SessionEntry;
+}
+
+/** An entry id found in a transcript that is not a persisted user message. */
+export interface NonUserEntryMatch {
+	sourceId: string;
+	conversationId?: string;
+	sessionFile?: string;
+	segmentId?: string;
+	entryId: string;
+	entryType: string;
+	role?: string;
+	timestamp?: string;
+}
+
+/** Result of scanning one or more sources for a user message. */
+export interface UserMessageSearchResult {
+	matches: UserMessageMatch[];
+	nonUserMatches: NonUserEntryMatch[];
+	/** Sources whose file or live entries were readable (0 means the target conversation was missing/deleted). */
+	readableSources: number;
+}
+
+/**
+ * Every persisted entry of a conversation, stitched across its compaction
+ * segments (newest copy of a copied entry wins), with each entry's segment and
+ * user-turn ordinal. Returns `undefined` when the start file is not a readable
+ * session; a deleted segment is skipped.
+ */
+export async function loadConversationEntriesReadOnly(filePath: string): Promise<ConversationEntries | undefined> {
+	const start = path.resolve(filePath);
+	const description = await describeConversation(start);
+	if (!description) return undefined;
+	const header = await readSegmentHeader(start);
+	const merged = new Map<string, ConversationEntryRef>();
+	const segmentCount = description.segments.length;
+	for (const [segmentIndex, segment] of description.segments.entries()) {
+		let entries: SessionEntry[];
+		try {
+			entries = await loadTranscriptEntries(segment.path);
+		} catch {
+			continue;
+		}
+		for (const entry of entries) {
+			merged.set(entry.id, { entry, segment, segmentIndex, segmentCount, userTurns: 0 });
+		}
+	}
+	const entries = [...merged.values()];
+	let userTurns = 0;
+	for (const ref of entries) {
+		if (ref.entry.type === "message" && ref.entry.message.role === "user") {
+			userTurns++;
+			ref.userTurn = userTurns;
+		}
+	}
+	for (const ref of entries) ref.userTurns = userTurns;
+	return { ...description, header, entries };
+}
+
+function isUserMessageEntry(entry: SessionEntry): boolean {
+	return entry.type === "message" && entry.message.role === "user";
+}
+
+function matchFromRef(
+	source: SessionEntrySource,
+	conversation: ConversationDescription,
+	header: SessionHeader | undefined,
+	ref: ConversationEntryRef,
+): UserMessageMatch | undefined {
+	const text = userMessageText(ref.entry);
+	if (text === undefined) return undefined;
+	return {
+		sourceId: source.id,
+		...(source.kind ? { kind: source.kind } : {}),
+		conversationId: header?.conversationId ?? conversation.session,
+		...((source.title ?? header?.title) ? { title: source.title ?? header?.title } : {}),
+		...((source.cwd ?? header?.cwd) ? { cwd: source.cwd ?? header?.cwd } : {}),
+		...(source.filePath || ref.segment.path ? { sessionFile: source.filePath ?? ref.segment.path } : {}),
+		segmentId: ref.segment.id,
+		segmentIndex: ref.segmentIndex,
+		segmentCount: ref.segmentCount,
+		entryId: ref.entry.id,
+		entryTimestamp: ref.entry.timestamp,
+		text,
+		fingerprint: userMessageFingerprint(text),
+		...(ref.userTurn !== undefined ? { turnIndex: ref.userTurn } : {}),
+		userTurns: ref.userTurns,
+		entry: ref.entry,
+	};
+}
+
+function nonUserFromRef(
+	source: SessionEntrySource,
+	conversation: ConversationDescription,
+	header: SessionHeader | undefined,
+	ref: ConversationEntryRef,
+): NonUserEntryMatch {
+	const role = ref.entry.type === "message" ? ref.entry.message.role : undefined;
+	return {
+		sourceId: source.id,
+		conversationId: header?.conversationId ?? conversation.session,
+		...(source.filePath ? { sessionFile: source.filePath } : {}),
+		segmentId: ref.segment.id,
+		entryId: ref.entry.id,
+		entryType: ref.entry.type,
+		...(role ? { role } : {}),
+		timestamp: ref.entry.timestamp,
+	};
+}
+
+interface LoadedSource {
+	entries: ConversationEntryRef[];
+	conversation: ConversationDescription;
+	header?: SessionHeader;
+}
+
+async function loadEntrySource(source: SessionEntrySource): Promise<LoadedSource | undefined> {
+	let loaded: ConversationEntries | undefined;
+	if (source.filePath) {
+		try {
+			loaded = await loadConversationEntriesReadOnly(source.filePath);
+		} catch {
+			loaded = undefined;
+		}
+	}
+	let entries = loaded ? [...loaded.entries] : [];
+	let conversation: ConversationDescription | undefined = loaded
+		? { session: loaded.session, segments: loaded.segments }
+		: undefined;
+	const header = loaded?.header;
+	if (source.liveEntries && source.liveEntries.length > 0) {
+		const segments = conversation?.segments ?? [];
+		const liveSegment: ConversationSegment = segments.at(-1) ?? {
+			id: source.liveSegmentId ?? source.session,
+			path: source.filePath ?? "",
+		};
+		const liveSegmentIndex = Math.max(0, segments.length - 1);
+		const byId = new Map(entries.map(ref => [ref.entry.id, ref]));
+		for (const entry of source.liveEntries) {
+			const existing = byId.get(entry.id);
+			if (existing) byId.set(entry.id, { ...existing, entry });
+			else
+				byId.set(entry.id, {
+					entry,
+					segment: liveSegment,
+					segmentIndex: liveSegmentIndex,
+					segmentCount: Math.max(1, segments.length),
+					userTurns: 0,
+				});
+		}
+		entries = [...byId.values()];
+	}
+	if (!loaded && entries.length === 0) return undefined;
+	if (!conversation) {
+		const segment = entries[0]?.segment ?? {
+			id: source.liveSegmentId ?? source.session,
+			path: source.filePath ?? "",
+		};
+		conversation = { session: source.session, segments: [segment] };
+	}
+	const segmentCount = Math.max(1, conversation.segments.length);
+	for (const ref of entries) {
+		ref.segmentIndex = Math.min(Math.max(0, ref.segmentIndex), segmentCount - 1);
+		ref.segmentCount = segmentCount;
+	}
+	let userTurns = 0;
+	for (const ref of entries) {
+		if (isUserMessageEntry(ref.entry)) {
+			userTurns++;
+			ref.userTurn = userTurns;
+		} else {
+			delete ref.userTurn;
+		}
+	}
+	for (const ref of entries) ref.userTurns = userTurns;
+	return { entries, conversation, header };
+}
+
+function matchKey(match: UserMessageMatch): string {
+	return `${match.sourceId}\0${match.sessionFile ?? ""}\0${match.entryId}\0${match.segmentId}`;
+}
+
+function nonUserKey(match: NonUserEntryMatch): string {
+	return `${match.sourceId}\0${match.sessionFile ?? ""}\0${match.entryId}\0${match.segmentId ?? ""}`;
+}
+
+/**
+ * Find persisted user messages with exactly `entryId` across `sources`.
+ * Non-user entries with that id are reported separately so callers can name
+ * the mismatch instead of throwing.
+ */
+export async function findUserMessagesByEntryId(
+	sources: readonly SessionEntrySource[],
+	entryId: string,
+): Promise<UserMessageSearchResult> {
+	const matches: UserMessageMatch[] = [];
+	const nonUserMatches: NonUserEntryMatch[] = [];
+	const seenMatches = new Set<string>();
+	const seenNonUser = new Set<string>();
+	let readableSources = 0;
+	for (const source of sources) {
+		const loaded = await loadEntrySource(source);
+		if (!loaded) continue;
+		readableSources++;
+		for (const ref of loaded.entries) {
+			if (ref.entry.id !== entryId) continue;
+			if (isUserMessageEntry(ref.entry)) {
+				const match = matchFromRef(source, loaded.conversation, loaded.header, ref);
+				if (!match) continue;
+				const key = matchKey(match);
+				if (!seenMatches.has(key)) {
+					seenMatches.add(key);
+					matches.push(match);
+				}
+			} else {
+				const nonUser = nonUserFromRef(source, loaded.conversation, loaded.header, ref);
+				const key = nonUserKey(nonUser);
+				if (!seenNonUser.has(key)) {
+					seenNonUser.add(key);
+					nonUserMatches.push(nonUser);
+				}
+			}
+		}
+	}
+	return { matches, nonUserMatches, readableSources };
+}
+
+/**
+ * Find persisted user messages whose exact text hashes to `fingerprint`
+ * (`sha256:<hex>` or bare hex) across `sources`.
+ */
+export async function findUserMessagesByFingerprint(
+	sources: readonly SessionEntrySource[],
+	fingerprint: string,
+): Promise<UserMessageSearchResult> {
+	const normalized = normalizeSha256Fingerprint(fingerprint);
+	if (!normalized) return { matches: [], nonUserMatches: [], readableSources: 0 };
+	const matches: UserMessageMatch[] = [];
+	const seen = new Set<string>();
+	let readableSources = 0;
+	for (const source of sources) {
+		const loaded = await loadEntrySource(source);
+		if (!loaded) continue;
+		readableSources++;
+		for (const ref of loaded.entries) {
+			if (!userMessageMatchesFingerprint(ref.entry, normalized)) continue;
+			const match = matchFromRef(source, loaded.conversation, loaded.header, ref);
+			if (!match) continue;
+			const key = matchKey(match);
+			if (!seen.has(key)) {
+				seen.add(key);
+				matches.push(match);
+			}
+		}
+	}
+	return { matches, nonUserMatches: [], readableSources };
+}
+
+/**
+ * Prefer the caller's project, then the newest entry timestamp, while keeping
+ * every candidate so ambiguity is never resolved by guessing.
+ */
+export function sortUserMessageMatches(
+	matches: readonly UserMessageMatch[],
+	preferredCwd?: string,
+): UserMessageMatch[] {
+	const normalized = (value: string): string => {
+		const resolved = path.resolve(value);
+		return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+	};
+	const preferred = preferredCwd ? normalized(preferredCwd) : undefined;
+	const sameProject = (match: UserMessageMatch): number =>
+		preferred !== undefined && match.cwd !== undefined && normalized(match.cwd) === preferred ? 0 : 1;
+	const timestamp = (match: UserMessageMatch): number => {
+		const at = Date.parse(match.entryTimestamp);
+		return Number.isNaN(at) ? 0 : at;
+	};
+	return [...matches].sort(
+		(a, b) =>
+			sameProject(a) - sameProject(b) ||
+			timestamp(b) - timestamp(a) ||
+			a.sourceId.localeCompare(b.sourceId) ||
+			a.entryId.localeCompare(b.entryId),
+	);
+}
+
+/** All persisted sessions under the sessions root, as entry-lookup sources (newest first). */
+export async function listAllSessionEntrySources(
+	sessionsRoot: string = getSessionsDir(),
+): Promise<SessionEntrySource[]> {
+	let sessions: SessionInfo[];
+	try {
+		sessions = collapseSessionContinuations(await listAllSessionsReadOnly(new FileSessionStorage(), sessionsRoot));
+	} catch {
+		return [];
+	}
+	return sessions.map(info => ({
+		id: info.id,
+		session: info.id,
+		kind: "session" as const,
+		...(info.title ? { title: info.title } : {}),
+		...(info.cwd ? { cwd: info.cwd } : {}),
+		filePath: info.path,
+	}));
 }
 
 /**

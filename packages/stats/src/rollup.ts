@@ -508,12 +508,24 @@ interface Source {
 	params: number[];
 }
 
-function dirtyIsSmall(database: Database): boolean {
-	const row = database
-		.query(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM rollup_dirty LIMIT ${EXACT_DIRTY_LIMIT + 1})`)
-		.get() as {
-		n: number;
-	};
+/**
+ * Whether the dirty-hour backlog relevant to a range is small enough to scan
+ * raw. A global backlog (for example an initial rollup build over months of
+ * history) must not force a 24h read onto empty/stale rollup rows: only dirty
+ * hours inside the requested range matter for exactness.
+ */
+function dirtyIsSmall(database: Database, cutoff: number | null = null): boolean {
+	const from = cutoff === null ? null : Math.ceil(cutoff / HOUR_MS) * HOUR_MS;
+	const row =
+		from === null
+			? (database
+					.query(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM rollup_dirty LIMIT ${EXACT_DIRTY_LIMIT + 1})`)
+					.get() as { n: number })
+			: (database
+					.query(
+						`SELECT COUNT(*) AS n FROM (SELECT 1 FROM rollup_dirty WHERE bucket >= ? LIMIT ${EXACT_DIRTY_LIMIT + 1})`,
+					)
+					.get(from) as { n: number });
 	return row.n <= EXACT_DIRTY_LIMIT;
 }
 
@@ -530,7 +542,7 @@ function messageSource(database: Database, cutoff: number | null, fine: boolean)
 		};
 	}
 	const hi = cutoff === null ? null : Math.ceil(cutoff / HOUR_MS) * HOUR_MS;
-	const exact = dirtyIsSmall(database);
+	const exact = dirtyIsSmall(database, cutoff);
 	const parts: string[] = [];
 	const params: number[] = [];
 	parts.push(
@@ -568,7 +580,7 @@ function toolSource(database: Database, cutoff: number | null, fine: boolean): S
 		};
 	}
 	const hi = cutoff === null ? null : Math.ceil(cutoff / HOUR_MS) * HOUR_MS;
-	const exact = dirtyIsSmall(database);
+	const exact = dirtyIsSmall(database, cutoff);
 	const parts: string[] = [];
 	const params: number[] = [];
 	parts.push(
@@ -1061,7 +1073,7 @@ export function getDailyActivityFromRollup(
 	database: Database | null = currentDb(),
 ): DailyActivityPoint[] | null {
 	if (new Date().getTimezoneOffset() % 60 !== 0 || new Date(cutoff).getTimezoneOffset() % 60 !== 0) return null;
-	if (!database || !rollupIsCurrent(database) || !dirtyIsSmall(database)) return null;
+	if (!database || !rollupIsCurrent(database) || !dirtyIsSmall(database, cutoff)) return null;
 	return queryMessages<{ day: string; cost: number; requests: number; total_tokens: number | null }>(
 		{ cutoff },
 		`date(f.bucket / 1000, 'unixepoch', 'localtime') AS day, TOTAL(f.cost_total) AS cost,

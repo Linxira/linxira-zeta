@@ -186,7 +186,13 @@ export interface SegmentContext {
 	brandFgAnsi?: string;
 	git: {
 		branch: string | null;
-		status: { staged: number; unstaged: number; untracked: number } | null;
+		status: {
+			staged: number;
+			unstaged: number;
+			untracked: number;
+			insertions?: number;
+			deletions?: number;
+		} | null;
 		pr: { number: number; url: string } | null;
 	};
 	/**

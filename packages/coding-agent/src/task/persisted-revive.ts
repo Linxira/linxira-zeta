@@ -456,6 +456,7 @@ export async function revivePersistedSubagent(spec: PersistedReviveSpec, expecte
 				: {}),
 			expectedAgentRef: expectedRef,
 			taskDepth,
+			longTerm: init.longTerm === true || undefined,
 			...(init.teamPersona ? { teamPersona: init.teamPersona } : {}),
 			...(init.teamWriteScope ? { teamWriteScope: init.teamWriteScope } : {}),
 			toolNames: init.tools,

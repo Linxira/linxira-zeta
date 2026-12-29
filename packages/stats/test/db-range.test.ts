@@ -76,6 +76,22 @@ describe("getDashboardStats time range", () => {
 		expect((await getDashboardStats("3d")).overall.totalRequests).toBe(3);
 	});
 
+	it("does not return zero for 24h while an unrelated historical rollup backlog is dirty", async () => {
+		await initDb();
+		const now = Date.now();
+		const hour = 60 * 60 * 1000;
+		// 100 old hours exceed the global exact-read threshold; the recent 24h
+		// window still has only one dirty hour and must read raw rows.
+		const old = Array.from({ length: 100 }, (_, index) =>
+			makeMessage(now - (30 * 24 + index) * hour, `old-${index}`),
+		);
+		insertMessageStats([...old, makeMessage(now - 60_000, "recent")]);
+
+		const dayStats = await getDashboardStats("24h");
+		expect(dayStats.overall.totalRequests).toBe(1);
+		expect(dayStats.byModel[0]).toMatchObject({ totalRequests: 1, model: "gpt-5.4" });
+	});
+
 	it("falls back to 24h for unknown range", async () => {
 		await initDb();
 

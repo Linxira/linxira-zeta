@@ -509,6 +509,8 @@ export interface SessionInitEntry extends SessionEntryBase {
 	mountedTools?: string[];
 	/** Agent definition name (for example `scout` or `reviewer`). */
 	agent?: string;
+	/** Direct long-term child subagent marker (ADR-0233); restored on revival and used by the IM selector. */
+	longTerm?: boolean;
 	/** Semantic model role declared by the agent, retained even after concrete model resolution. */
 	modelRole?: string;
 	/** Initially resolved provider/model selector for historical display. */

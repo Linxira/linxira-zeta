@@ -20,6 +20,13 @@ const (
 	ConfigKey_AppFocusFollowsCursor          = "app:focusfollowscursor"
 	ConfigKey_AppTabBar                      = "app:tabbar"
 	ConfigKey_AppLanguage                    = "app:language"
+	ConfigKey_AppAddMenuHoverDelay           = "app:addmenuhoverdelay"
+	ConfigKey_AppTabResourceHoverDelay       = "app:tabresourcehoverdelay"
+	ConfigKey_AppTabResourceProcessLimit     = "app:tabresourceprocesslimit"
+	ConfigKey_AppTabResourceCPUAlert         = "app:tabresourcecpualert"
+	ConfigKey_AppTabResourceMemAlertMB       = "app:tabresourcememalertmb"
+
+	ConfigKey_AgentRenderer                  = "agent:renderer"
 
 	ConfigKey_FeatureWaveAppBuilder          = "feature:waveappbuilder"
 

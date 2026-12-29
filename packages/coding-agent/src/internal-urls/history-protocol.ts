@@ -15,7 +15,8 @@
  * URL forms:
  * - history:// - Index of all registry + on-disk agents (id, status, kind, last activity)
  * - history://<agentId> - Transcript of that agent (`session/transcript-view.ts`):
- *   complete by default; `?detail=`, `?budget=`, `?turns=` compact or narrow it
+ *   complete by default; `?detail=`, `?budget=`, `?turns=`, `?only=user`,
+ *   `?group=turn`, and `?since=`/`?until=` compact or narrow it
  * - history://current/full - Full, caller-bound current branch history (experimental);
  *   bare history://current reads the same unless an agent is named `current`
  */
@@ -29,10 +30,12 @@ import { AgentRegistry } from "../registry/agent-registry";
 import { ensurePersistedRoster } from "../registry/persisted-agents";
 import {
 	renderTranscriptMessages,
+	TRANSCRIPT_GROUPS,
 	TRANSCRIPT_KINDS,
 	TRANSCRIPT_LEVELS,
 	type TranscriptDetailRequest,
 	type TranscriptDetails,
+	type TranscriptGroup,
 	type TranscriptViewOptions,
 } from "../session/transcript-view";
 import {
@@ -50,12 +53,29 @@ import {
 	conversationProvenance,
 	describeConversation,
 	extendBranchWithPriorSegments,
+	findUserMessagesByEntryId,
+	findUserMessagesByFingerprint,
+	listAllSessionEntrySources,
 	loadConversationMessagesReadOnly,
+	sortUserMessageMatches,
 	withProvenanceAfterHeading,
+	type NonUserEntryMatch,
+	type SessionEntrySource,
 } from "../session/conversation-loader";
 import type { SessionEntry } from "../session/session-entries";
+import { parseTimeWindowQuery } from "../session/time-window";
 import historyPromptDoc from "../prompts/internal-urls/history.md" with { type: "text" };
 import { artifactsDirsFromRegistry, sessionFilesFromDisk } from "./registry-helpers";
+import {
+	nonUserEntryReason,
+	parseEntryQuery,
+	parseFingerprintQuery,
+	renderAmbiguousUserMatches,
+	renderUnavailableUserLookup,
+	renderUserMessageMatch,
+	userLookupCompaction,
+	type UserLookupRenderOptions,
+} from "./session-protocol";
 import type {
 	InternalResource,
 	InternalUrl,
@@ -100,8 +120,9 @@ const MIN_BUDGET = 500;
  * Transcript view options of a `history://<id>` URL. Bare, the view is
  * {@link COMPLETE_DETAIL} without a budget, so `grep` and line selectors see
  * every turn. `?detail=` (`brief`, or `user:full,call:brief`), `?budget=`
- * (characters; kinds left to `auto` compact until it fits), and `?turns=`
- * (`-1`, `3,5`) work as in `archive.transcript`.
+ * (characters; kinds left to `auto` compact until it fits), `?turns=`
+ * (`-1`, `3,5`), `?only=user`, and `?since=`/`?until=` work as in
+ * `archive.transcript`.
  *
  * @throws {Error} when a parameter is malformed.
  */
@@ -109,13 +130,31 @@ function historyViewOptions(url: InternalUrl, title: string): TranscriptViewOpti
 	const detail = url.searchParams.get("detail");
 	const budget = url.searchParams.get("budget");
 	const turns = url.searchParams.get("turns");
+	const only = url.searchParams.get("only");
+	const group = url.searchParams.get("group");
 	return {
 		budget: budget === null ? Number.POSITIVE_INFINITY : parseBudget(budget),
 		detail: detail !== null ? parseDetail(detail) : budget !== null ? "auto" : COMPLETE_DETAIL,
 		turns: turns === null ? undefined : parseTurns(turns),
-		window: undefined,
+		only: only !== null ? parseOnly(only) : undefined,
+		group: group !== null ? parseGroup(group) : undefined,
+		window: parseTimeWindowQuery("history", {
+			since: url.searchParams.get("since"),
+			until: url.searchParams.get("until"),
+		}),
 		title,
 	};
+}
+
+function parseGroup(text: string): TranscriptGroup {
+	const group = TRANSCRIPT_GROUPS.find(candidate => candidate === text.trim().toLowerCase());
+	if (!group) throw new Error(`history:// group must be "turn"; got "${text}"`);
+	return group;
+}
+
+function parseOnly(text: string): "user" {
+	if (text.trim().toLowerCase() === "user") return "user";
+	throw new Error(`Invalid history:// only "${text}". Expected "user".`);
 }
 
 /** `brief`, `brief,user:full`, or per-kind `user:full,call:brief`. */
@@ -166,6 +205,91 @@ interface RefLookup {
 	visible: AgentRef[];
 	/** Caller root's artifact dir, scanned first by on-disk fallbacks. */
 	preferredArtifactDir?: string;
+}
+
+/** In-memory persisted entries of a live agent session, when its manager exposes them. */
+function liveEntriesOfRef(ref: AgentRef): SessionEntry[] | undefined {
+	const manager = ref.session?.sessionManager as { getEntries?: () => SessionEntry[] } | undefined;
+	if (!manager || typeof manager.getEntries !== "function") return undefined;
+	try {
+		return manager.getEntries();
+	} catch {
+		return undefined;
+	}
+}
+
+/** One entry-lookup source for a registered ref: its retained file and/or live entries. */
+function historySourceForRef(ref: AgentRef): SessionEntrySource | undefined {
+	const liveEntries = liveEntriesOfRef(ref);
+	const filePath = ref.sessionFile ?? ref.session?.sessionFile ?? undefined;
+	if (!filePath && (!liveEntries || liveEntries.length === 0)) return undefined;
+	let sessionId = ref.id;
+	try {
+		sessionId = ref.session?.sessionManager?.getSessionId?.() ?? ref.id;
+	} catch {
+		// A proxy handle without a readable session id still resolves by its agent id.
+	}
+	return {
+		id: ref.id,
+		session: sessionId,
+		kind: "history" as const,
+		...(filePath ? { filePath } : {}),
+		...(liveEntries ? { liveEntries } : {}),
+		liveSegmentId: sessionId,
+	};
+}
+
+/** Every registered and on-disk history transcript as entry-lookup sources. */
+async function historySourcesFromRoster(roster: RefLookup): Promise<SessionEntrySource[]> {
+	const sources: SessionEntrySource[] = [];
+	const seenFiles = new Set<string>();
+	for (const ref of roster.visible) {
+		const source = historySourceForRef(ref);
+		if (!source) continue;
+		if (source.filePath) seenFiles.add(path.resolve(source.filePath));
+		sources.push(source);
+	}
+	let disk: Map<string, string> = new Map();
+	try {
+		disk = await sessionFilesFromDisk(roster.preferredArtifactDir);
+	} catch {
+		disk = new Map();
+	}
+	for (const [id, file] of disk) {
+		const resolved = path.resolve(file);
+		if (seenFiles.has(resolved)) continue;
+		seenFiles.add(resolved);
+		sources.push({ id, session: id, kind: "history", filePath: file });
+	}
+	return sources;
+}
+
+function historyLookupFailureReason(
+	targetId: string,
+	targetError: string | undefined,
+	entryId: string | undefined,
+	fingerprint: string | undefined,
+	primaryResolved: boolean,
+): string {
+	const parts: string[] = [];
+	if (targetError) parts.push(targetError);
+	if (entryId !== undefined) {
+		if (targetId && primaryResolved && !targetError) {
+			parts.push(`Entry "${entryId}" was not found in history "${targetId}" or in any other transcript.`);
+		} else {
+			parts.push(`No transcript contains entry "${entryId}".`);
+		}
+	}
+	if (fingerprint !== undefined) {
+		if (targetId && primaryResolved && !targetError) {
+			parts.push(
+				`No persisted user message in history "${targetId}" or any other transcript matched fingerprint ${fingerprint}.`,
+			);
+		} else {
+			parts.push(`No persisted user message matched fingerprint ${fingerprint}.`);
+		}
+	}
+	return parts.length > 0 ? parts.join(" ") : "No persisted user message matched the query.";
 }
 
 /**
@@ -536,10 +660,191 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 			],
 		};
 	}
+	async #resolveEntryLookup(
+		url: InternalUrl,
+		context: ResolveContext | undefined,
+		agentId: string,
+		current: "full" | "bare" | undefined,
+		entryId: string | undefined,
+		fingerprint: string | undefined,
+		viewOptions: TranscriptViewOptions,
+	): Promise<InternalResource> {
+		const cwd = context?.cwd ?? process.cwd();
+		const compaction = userLookupCompaction(url, viewOptions);
+		const renderOptions = (matchLabel: string, note?: string): UserLookupRenderOptions => ({
+			url: url.href,
+			scheme: "history",
+			...(agentId ? { targetId: agentId } : {}),
+			matchLabel,
+			...(note ? { note } : {}),
+			...compaction,
+			preferredCwd: cwd,
+		});
+
+		let primarySource: SessionEntrySource | undefined;
+		let targetError: string | undefined;
+		if (agentId) {
+			const { ref, preferredArtifactDir } = await this.#lookup(agentId, context);
+			if (ref) {
+				primarySource = historySourceForRef(ref);
+				if (!primarySource) {
+					let disk: { id: string; file: string } | undefined;
+					try {
+						disk = await this.#findOnDisk(ref.id, preferredArtifactDir);
+					} catch {
+						disk = undefined;
+					}
+					if (disk) {
+						primarySource = { id: disk.id, session: disk.id, kind: "history", filePath: disk.file };
+					} else {
+						targetError = `Agent ${ref.id} has no transcript: session is gone and no session file was retained.`;
+					}
+				}
+			} else if (current === "bare" && agentId.toLowerCase() === "current") {
+				const branch = context?.getSessionBranch?.();
+				if (branch && branch.length > 0) {
+					const sessionId = context?.sessionId ?? "current";
+					primarySource = {
+						id: "current",
+						session: sessionId,
+						kind: "history",
+						...(context?.sessionFile ? { filePath: context.sessionFile } : {}),
+						liveEntries: branch,
+						liveSegmentId: sessionId,
+					};
+				} else {
+					targetError = "Current session branch is unavailable (no bound live session).";
+				}
+			} else {
+				let disk: { id: string; file: string } | undefined;
+				try {
+					disk = await this.#findOnDisk(agentId, preferredArtifactDir);
+				} catch {
+					disk = undefined;
+				}
+				if (disk) {
+					primarySource = { id: disk.id, session: disk.id, kind: "history", filePath: disk.file };
+				} else {
+					targetError = `History id "${agentId}" was not found (the agent or its transcript may have been deleted, moved, or renamed).`;
+				}
+			}
+		}
+
+		let primaryNonUser: NonUserEntryMatch[] = [];
+		if (entryId !== undefined) {
+			if (primarySource) {
+				const result = await findUserMessagesByEntryId([primarySource], entryId);
+				if (result.readableSources === 0) {
+					targetError = `History transcript "${agentId}" could not be read (it may have been deleted or moved).`;
+				} else if (result.matches.length > 0) {
+					return result.matches.length === 1
+						? renderUserMessageMatch(result.matches[0]!, renderOptions("history + entry"))
+						: renderAmbiguousUserMatches(result.matches, renderOptions("history + entry"));
+				} else {
+					primaryNonUser = result.nonUserMatches;
+				}
+			}
+
+			const roster = await this.#roster(context);
+			const historySources = await historySourcesFromRoster(roster);
+			const sessionSources = await listAllSessionEntrySources();
+			const globalResult = await findUserMessagesByEntryId([...sessionSources, ...historySources], entryId);
+			if (globalResult.matches.length > 0) {
+				const note = targetError
+					? `${targetError} Matched by global entry search instead.`
+					: agentId && primarySource
+						? `Entry "${entryId}" was not found in history "${agentId}"; matched by global entry search.`
+						: undefined;
+				const label = targetError ? "global entry search (history id unavailable)" : "global entry search";
+				return globalResult.matches.length === 1
+					? renderUserMessageMatch(globalResult.matches[0]!, renderOptions(label, note))
+					: renderAmbiguousUserMatches(globalResult.matches, renderOptions(label, note));
+			}
+
+			const nonUser = primaryNonUser.length > 0 ? primaryNonUser : globalResult.nonUserMatches;
+			if (fingerprint === undefined) {
+				if (nonUser.length > 0) {
+					const first = nonUser[0]!;
+					return renderUnavailableUserLookup({
+						url: url.href,
+						scheme: "history",
+						...(agentId ? { targetId: agentId } : {}),
+						entryId,
+						reason: `${nonUserEntryReason(first, "history")}${nonUser.length > 1 ? ` (${nonUser.length} matching entries were not user messages.)` : ""}`,
+					});
+				}
+				return renderUnavailableUserLookup({
+					url: url.href,
+					scheme: "history",
+					...(agentId ? { targetId: agentId } : {}),
+					entryId,
+					reason: historyLookupFailureReason(
+						agentId,
+						targetError,
+						entryId,
+						undefined,
+						primarySource !== undefined,
+					),
+				});
+			}
+		}
+
+		if (fingerprint !== undefined) {
+			if (primarySource) {
+				const result = await findUserMessagesByFingerprint([primarySource], fingerprint);
+				if (result.matches.length > 0) {
+					return result.matches.length === 1
+						? renderUserMessageMatch(result.matches[0]!, renderOptions("fingerprint search"))
+						: renderAmbiguousUserMatches(result.matches, renderOptions("fingerprint search"));
+				}
+			}
+			const roster = await this.#roster(context);
+			const historySources = await historySourcesFromRoster(roster);
+			const sessionSources = await listAllSessionEntrySources();
+			const globalResult = await findUserMessagesByFingerprint([...sessionSources, ...historySources], fingerprint);
+			if (globalResult.matches.length > 0) {
+				const note = targetError
+					? `${targetError} Matched by global fingerprint search instead.`
+					: agentId && primarySource
+						? `No user message in history "${agentId}" matched fingerprint ${fingerprint}; matched by global fingerprint search.`
+						: undefined;
+				const label = targetError
+					? "global fingerprint search (history id unavailable)"
+					: "global fingerprint search";
+				const ordered = sortUserMessageMatches(globalResult.matches, cwd);
+				return ordered.length === 1
+					? renderUserMessageMatch(ordered[0]!, renderOptions(label, note))
+					: renderAmbiguousUserMatches(ordered, renderOptions(label, note));
+			}
+			return renderUnavailableUserLookup({
+				url: url.href,
+				scheme: "history",
+				...(agentId ? { targetId: agentId } : {}),
+				...(entryId !== undefined ? { entryId } : {}),
+				fingerprint,
+				reason: historyLookupFailureReason(agentId, targetError, entryId, fingerprint, primarySource !== undefined),
+			});
+		}
+
+		return renderUnavailableUserLookup({
+			url: url.href,
+			scheme: "history",
+			...(agentId ? { targetId: agentId } : {}),
+			...(entryId !== undefined ? { entryId } : {}),
+			reason: historyLookupFailureReason(agentId, targetError, entryId, undefined, primarySource !== undefined),
+		});
+	}
+
 	async resolve(url: InternalUrl, context?: ResolveContext): Promise<InternalResource> {
 		const current = currentRoute(url);
 		if (current === "full") return this.#resolveCurrentFull(url, context);
 		const agentId = url.rawHost || url.hostname;
+		const entryId = parseEntryQuery(url, "history");
+		const fingerprint = parseFingerprintQuery(url, "history");
+		if (entryId !== undefined || fingerprint !== undefined) {
+			const viewOptions = historyViewOptions(url, "");
+			return this.#resolveEntryLookup(url, context, agentId, current, entryId, fingerprint, viewOptions);
+		}
 		if (!agentId) {
 			const { visible, preferredArtifactDir } = await this.#roster(context);
 			const content = await this.#renderIndex(visible, preferredArtifactDir);

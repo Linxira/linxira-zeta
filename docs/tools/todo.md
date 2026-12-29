@@ -165,6 +165,7 @@ The same file also exposes non-tool helpers used by `/todo`:
 
 ## Notes
 
+- Mid-turn user additions are formal requirements, not noise. Tracking is opt-in, so when `tracking_update` is unavailable the model-facing prompt requires merging each mid-run addition into the existing todo conservatively: keep every existing item, `append` it or rewrite with `init` (preserving all phases/items) to fold it into a related item, avoid duplicate or conflicting entries, and move stale waiting items to a later task/phase rather than dropping them. NEVER rely on chat memory; independent additions still go to subagents. No second requirement store or extra tool exists for this.
 - Task lookup is exact string equality inside the tool. The model-facing prompt says task content and phase names are identifiers and should stay unique; `append` enforces task uniqueness globally, and `init` rejects duplicate phase names and duplicate task contents in its payload.
 - `findTaskByContent(...)` returns the first matching task across phases. Duplicate task contents make later targeted ops ambiguous.
 - `normalizeInProgressTask(...)` runs once after the op, not mid-op. A single op (e.g. `init`) can build an intermediate invalid state and rely on final normalization.

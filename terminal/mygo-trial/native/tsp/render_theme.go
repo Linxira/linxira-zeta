@@ -3,7 +3,10 @@
 package tsp
 
 import (
+	"time"
+
 	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
 )
@@ -117,21 +120,25 @@ var (
 	)
 	rowCenterStyle   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM))
 	rowWrapStyle     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(spaceSM), s.Wrap(true))
+	controlMotion    = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut}, Colors: true})
 	buttonQuietStyle = s.Of(
 		s.Background(s.Palette.Background), s.BorderWidth(0),
 		s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
 		s.Pressed(s.Background(s.Palette.SurfacePressed)),
+		controlMotion,
 	)
 	buttonDangerStyle = s.Of(
 		s.Background(s.Palette.Danger), s.BorderWidth(0), s.TextColor(s.Palette.AccentText),
 		s.Hover(s.Background(s.Palette.Danger)),
 		s.Pressed(s.Background(s.Palette.Danger)),
+		controlMotion,
 	)
 	buttonPrimaryStyle = s.Of(
 		s.Background(s.Palette.Accent), s.BorderWidth(0), s.TextColor(s.Palette.AccentText),
 		s.Hover(s.Background(s.Palette.AccentHover)),
 		s.Pressed(s.Background(s.Palette.AccentPressed)),
+		controlMotion,
 	)
 	buttonSmallStyle = s.Of(s.Padding(3, 8), s.FontSize(fontSM), s.Radius(radiusSM))
 	badgeBaseStyle   = s.Of(
@@ -153,6 +160,7 @@ var (
 	animateHoverAttr = s.Of(
 		s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		controlMotion,
 	)
 )
 

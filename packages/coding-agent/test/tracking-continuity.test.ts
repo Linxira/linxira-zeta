@@ -8,9 +8,11 @@ import { Settings } from "@linxiraos/zeta/config/settings";
 import { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import type { CustomMessage } from "@linxiraos/zeta/session/messages";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
+import { FileSessionStorage } from "@linxiraos/zeta/session/session-storage";
 import { TempDir } from "@linxiraos/pi-utils";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 import { TrackingTool } from "../src/tools/tracking";
+import { trackingTextFingerprint } from "../src/tools/tracking-schema";
 import type { ToolSession } from "../src/tools/registry";
 
 const sharedAuthStorage = createInMemoryAuthStorage();
@@ -120,6 +122,8 @@ describe("AgentSession tracking continuity", () => {
 		expect(text).toContain("1. Finish runtime hook");
 		expect(text).toContain("read tracking files");
 		expect(text).toContain("Keep earlier unfinished Now/Next items in scope");
+		expect(text).toContain("agent failure mode");
+		expect(text).toContain("tracking_update");
 		expect(await drainTracking("work")).toEqual([]);
 	});
 
@@ -131,5 +135,101 @@ describe("AgentSession tracking continuity", () => {
 		const messages = await drainTracking("stop");
 		expect(messages).toHaveLength(1);
 		expect(await drainTracking("stop")).toEqual([]);
+	});
+
+	it("rebinds tracking requirements when a resumed session loads", async () => {
+		const workspace = tempDir.path();
+		const userText = "Please normalize tracking records";
+		const targetManager = SessionManager.create(workspace, path.join(workspace, "sessions"));
+		const persistedEntryId = targetManager.appendMessage({
+			role: "user",
+			content: userText,
+			timestamp: Date.now(),
+		});
+		await targetManager.ensureOnDisk();
+		await targetManager.flush();
+		const targetFile = targetManager.getSessionFile();
+		if (!targetFile) throw new Error("Expected the target session to have a file");
+		await targetManager.close();
+
+		const statusPath = path.join(workspace, ".zeta", "tracking", "status.json");
+		fs.writeFileSync(
+			statusPath,
+			JSON.stringify({
+				schemaVersion: 2,
+				phase: "implementation",
+				progress: "rebind hook",
+				blockers: [],
+				decisions: [],
+				requirements: [
+					{
+						id: "treq_hook",
+						text: "Normalize tracking records",
+						status: "inbox",
+						source: {
+							kind: "user",
+							sessionId: "old-session",
+							entryId: "old-entry",
+							binding: "exact",
+							fingerprint: trackingTextFingerprint(userText),
+							aliases: [],
+							fallback: {
+								excerpt: userText,
+								originalLength: userText.length,
+								truncated: false,
+							},
+						},
+						createdAt: "2026-12-29T10:00:00.000Z",
+						updatedAt: "2026-12-29T10:00:00.000Z",
+						refs: [],
+					},
+				],
+				lastUpdated: "2026-12-29T10:00:00.000Z",
+			}),
+		);
+
+		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		if (!model) throw new Error("Expected built-in anthropic model to exist");
+		const settings = Settings.isolated({
+			"compaction.enabled": false,
+			"tracking.enabled": true,
+		});
+		const switchingManager = SessionManager.inMemory(workspace, new FileSessionStorage());
+		const switchingToolSession = {
+			cwd: workspace,
+			hasUI: false,
+			settings,
+			getSessionId: () => switchingManager.getSessionId(),
+		} as unknown as ToolSession;
+		const switchingAgent = new Agent({
+			initialState: {
+				model,
+				systemPrompt: ["Test"],
+				tools: [new TrackingTool(switchingToolSession) as unknown as AgentTool],
+				messages: [],
+			},
+		});
+		const switching = new AgentSession({
+			agent: switchingAgent,
+			sessionManager: switchingManager,
+			settings,
+			modelRegistry: sharedModelRegistry,
+		});
+		try {
+			const switched = await switching.switchSession(targetFile);
+			expect(switched).toBe(true);
+
+			const rawStatus = JSON.parse(fs.readFileSync(statusPath, "utf8")) as {
+				requirements: Array<{ source?: { binding?: string; entryId?: string; aliases?: unknown[] } }>;
+			};
+			expect(rawStatus.requirements[0]?.source?.binding).toBe("rebound");
+			expect(rawStatus.requirements[0]?.source?.entryId).toBe(persistedEntryId);
+			expect(rawStatus.requirements[0]?.source?.aliases).toContainEqual({
+				sessionId: "old-session",
+				entryId: "old-entry",
+			});
+		} finally {
+			await switching.dispose();
+		}
 	});
 });

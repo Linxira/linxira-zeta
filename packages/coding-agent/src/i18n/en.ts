@@ -2232,8 +2232,9 @@ export const en = {
 	cmdTeamStatus: "Report Team workers, scopes, leases and resident-cap pressure",
 	cmdTeamSpawn: "Spawn a first-level Team worker from the role catalog",
 	cmdTeamTeacher: "Install the bundled read-only teacher role and persona template",
+	cmdTeamMain: "Grant extra built-in tools to the Team main (tools [add|remove|set|reset] [tool ...])",
 	teamHubUsage:
-		"Usage: /team [on|off|attach <key> [--takeover]|hub|spawn <role> [flags]|teacher [--model ...] [--thinking ...]|project list|put <json>|role list|put <json>|upgrade|status] — Team mode, live rooms/workers, first-level worker spawn, teacher template, project/module/role catalog, and status.",
+		"Usage: /team [on|off|attach <key> [--takeover]|hub|spawn <role> [flags]|teacher [--model ...] [--thinking ...]|main tools [add|remove|set|reset] [tool ...]|project list|put <json>|role list|put <json>|upgrade|status] — Team mode, live rooms/workers, first-level worker spawn, teacher template, main tool policy, project/module/role catalog, and status.",
 	cmdPages:
 		"Open a Resume/Team/Rooms/IM/Models/Board/Plugins/Settings HTML page from the local zetacode serve in your browser",
 	cmdPagesHome: "Open the Team Home HTML page",
@@ -3624,7 +3625,7 @@ export const en = {
 	btwQueueInject: "Add to draft",
 	btwQueueOpen: "Open",
 	teamHubTitle: "Team Hub",
-	activeTeamHubAgentsLabel: "MAIN & WORKERS",
+	activeTeamHubAgentsLabel: "DIRECT",
 	activeTeamHubRoomAnnotationFmt: (members, lastSeq) => `${members} member${members === 1 ? "" : "s"} · #${lastSeq}`,
 	activeTeamHubQueuedFmt: count => `${count} queued`,
 	activeTeamHubLastActivityFmt: time => `last activity ${time}`,
@@ -3684,7 +3685,7 @@ export const en = {
 	teamHubEngineersFmt: count => `${count} engineer${count === 1 ? "" : "s"}`,
 	teamHubNoMembers: "no members",
 	teamHubFilterPrefix: "filter: ",
-	teamHubComposerPlaceholder: "Write a message…",
+	teamHubComposerPlaceholder: "Message · @ an agent…",
 	teamHubComposerTargetFmt: (room, sender) => `to #${room} · from ${sender}`,
 	teamHubKeyHint:
 		"j/k select · Enter open · g shared · m peer mains · l leader · s post · / filter · r refresh · Esc back/close",
@@ -3692,7 +3693,7 @@ export const en = {
 	teamHubRefresh: "Refresh",
 	teamHubPost: "Post",
 	teamHubTaskKeyHint: "c claim · n renew · L release · u submit · C complete · X reject · x cancel",
-	teamHubRoomsLabel: "ROOMS",
+	teamHubRoomsLabel: "GROUPS",
 	teamHubTasksLabel: "TASKS",
 	teamModeEnterFailedFmt: (reason: string) => `Could not enter Team mode: ${reason}`,
 	teamModeExitFailedFmt: (reason: string) => `Could not exit Team mode: ${reason}`,

@@ -55,6 +55,7 @@ import { isSingleGrapheme } from "@linxiraos/pi-utils/graphemes";
 import type { TspEditorDecoration, TspEffect, TspPickerLevel, TspSpan, TspText } from "@linxiraos/pi-wire";
 import { terminalIdentity } from "@linxiraos/pi-tui/driver/session";
 import "../styles/composer";
+import { thinkingFxProp } from "../thinking-fx";
 import type { UnifiedMentionSnapshot } from "../../autocomplete/mentions/engine";
 import { mentionTypedPart } from "../../autocomplete/mentions/parse";
 import { mentionScopeToken } from "../../autocomplete/mentions/scopes";
@@ -2609,6 +2610,7 @@ export class Composer {
 				const hasExplicitEffort =
 					selectedItem?.modelEffort !== undefined &&
 					(typedEffortColon || (activeEffort !== undefined && activeEffort !== AUTO_THINKING));
+				const fx = thinkingFxProp();
 				const level: TspPickerLevel | null =
 					hasExplicitEffort && selectedItem?.modelEffort
 						? {
@@ -2620,6 +2622,7 @@ export class Composer {
 								],
 								value: activeEffort ?? AUTO_THINKING,
 								keys: ["shift", "left", "right"],
+								...(fx ? { fx } : {}),
 							}
 						: null;
 

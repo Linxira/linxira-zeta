@@ -1,4 +1,5 @@
 use std::{
+	ffi::OsStr,
 	fs,
 	path::{Path, PathBuf},
 	sync::LazyLock,
@@ -8,6 +9,7 @@ use std::{
 use ashpd::desktop::remote_desktop::RemoteDesktop;
 use tokio::runtime::{Builder, Runtime};
 
+use super::capture::SCREENCAST_TOKEN;
 use crate::desktop::{
 	control,
 	error::{CoreResult, DesktopError},
@@ -65,30 +67,61 @@ pub(super) async fn until_deadline<T>(
 /// #7884 dropped the restore-token path.
 const ORPHANED_REMOTE_DESKTOP_TOKEN: &str = "remote-desktop-token";
 
-/// Resolves the `zetacode` state directory (`$XDG_STATE_HOME/omp` or
-/// `~/.local/state/omp`) that holds portal tokens.
-fn omp_state_dir() -> Option<PathBuf> {
-	let base = std::env::var_os("XDG_STATE_HOME")
+/// Portal token directory under the XDG state home.
+const STATE_DIR_NAME: &str = "zeta";
+/// Legacy OMP-branded portal token directory whose tokens are retired without
+/// being read.
+const LEGACY_STATE_DIR_NAME: &str = "omp";
+
+/// Resolves the Zeta state directory (`$XDG_STATE_HOME/zeta` or
+/// `~/.local/state/zeta`) from the environment inputs, falling back to
+/// `~/.local/state` when `$XDG_STATE_HOME` is unset or empty.
+fn state_dir_from(xdg_state_home: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
+	let base = xdg_state_home
+		.filter(|value| !value.is_empty())
 		.map(PathBuf::from)
-		.or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))?;
-	Some(base.join("omp"))
+		.or_else(|| home.map(|home| PathBuf::from(home).join(".local/state")))?;
+	Some(base.join(STATE_DIR_NAME))
 }
 
-fn remove_token_in(dir: &Path) {
-	let _ = fs::remove_file(dir.join(ORPHANED_REMOTE_DESKTOP_TOKEN));
+/// Resolves the Zeta state directory (`$XDG_STATE_HOME/zeta` or
+/// `~/.local/state/zeta`) that holds portal tokens.
+fn state_dir() -> Option<PathBuf> {
+	let xdg_state_home = std::env::var_os("XDG_STATE_HOME");
+	let home = std::env::var_os("HOME");
+	state_dir_from(xdg_state_home.as_deref(), home.as_deref())
 }
 
-/// Best-effort removal of the orphaned `RemoteDesktop` restore token left
-/// behind by pre-#7884 builds. Runs on Wayland backend construction; a missing
-/// file is success, so it is safe to call on every session.
-pub(super) fn remove_orphaned_remote_desktop_token() {
-	if let Some(dir) = omp_state_dir() {
-		remove_token_in(&dir);
+fn remove_token_in(dir: &Path, name: &str) {
+	let _ = fs::remove_file(dir.join(name));
+}
+
+/// Best-effort removal of portal tokens this build no longer uses or reads:
+/// the orphaned `RemoteDesktop` restore token in the current state directory
+/// and both portal tokens left in the legacy OMP state directory. The legacy
+/// files are removed without being read, per the brand rule that old `omp`
+/// state is never consumed.
+fn remove_legacy_tokens_in(state_dir: &Path, legacy_dir: &Path) {
+	remove_token_in(state_dir, ORPHANED_REMOTE_DESKTOP_TOKEN);
+	for name in [SCREENCAST_TOKEN, ORPHANED_REMOTE_DESKTOP_TOKEN] {
+		remove_token_in(legacy_dir, name);
 	}
 }
 
+/// Best-effort removal of the orphaned `RemoteDesktop` restore token left
+/// behind by pre-#7884 builds and of portal tokens in the legacy OMP state
+/// directory. Runs on Wayland backend construction; a missing file is success,
+/// so it is safe to call on every session.
+pub(super) fn remove_legacy_tokens() {
+	let Some(dir) = state_dir() else {
+		return;
+	};
+	let legacy_dir = dir.with_file_name(LEGACY_STATE_DIR_NAME);
+	remove_legacy_tokens_in(&dir, &legacy_dir);
+}
+
 fn token_path(name: &str) -> Option<PathBuf> {
-	Some(omp_state_dir()?.join(name))
+	Some(state_dir()?.join(name))
 }
 
 pub(super) fn read_token(name: &str) -> Option<String> {
@@ -201,18 +234,58 @@ mod tests {
 		);
 	}
 
-	/// The orphaned RemoteDesktop token written by pre-#7884 builds must be
-	/// removed, and a second removal on the now-missing file must stay a no-op.
+	/// Portal tokens live under the Zeta state directory, and `$XDG_STATE_HOME`
+	/// wins over the `~/.local/state` fallback.
 	#[test]
-	fn removes_orphaned_remote_desktop_token() {
-		let dir = std::env::temp_dir().join(format!("omp-token-test-{}", std::process::id()));
-		fs::create_dir_all(&dir).expect("create token test dir");
-		let token = dir.join(ORPHANED_REMOTE_DESKTOP_TOKEN);
-		fs::write(&token, "cafef00d").expect("plant orphaned token");
-		remove_token_in(&dir);
-		assert!(!token.exists(), "orphaned token must be removed");
-		remove_token_in(&dir);
-		let _ = fs::remove_dir_all(&dir);
+	fn portal_state_dir_resolves_zeta_under_xdg_state_home() {
+		assert_eq!(
+			state_dir_from(Some(OsStr::new("/var/state")), Some(OsStr::new("/home/u"))),
+			Some(PathBuf::from("/var/state/zeta"))
+		);
+	}
+
+	/// Without `$XDG_STATE_HOME` (unset or empty), portal tokens fall back to
+	/// `~/.local/state/zeta`, never the legacy OMP directory.
+	#[test]
+	fn portal_state_dir_falls_back_to_home_when_xdg_state_home_is_unset_or_empty() {
+		let expected = Some(PathBuf::from("/home/u/.local/state/zeta"));
+		for xdg in [None, Some(OsStr::new(""))] {
+			assert_eq!(state_dir_from(xdg, Some(OsStr::new("/home/u"))), expected);
+		}
+		assert_eq!(state_dir_from(None, None), None);
+	}
+
+	/// The orphaned RemoteDesktop token in the Zeta state directory and both
+	/// portal tokens left in the legacy OMP state directory are removed; the
+	/// current screencast token and unrelated files are kept. A second removal
+	/// on the now-missing files stays a no-op.
+	#[test]
+	fn retires_orphaned_and_legacy_omp_tokens() {
+		let root =
+			std::env::temp_dir().join(format!("zeta-portal-token-test-{}", std::process::id()));
+		let zeta = root.join(STATE_DIR_NAME);
+		let legacy = root.join(LEGACY_STATE_DIR_NAME);
+		fs::create_dir_all(&zeta).expect("create zeta token test dir");
+		fs::create_dir_all(&legacy).expect("create legacy token test dir");
+		let current_screencast = zeta.join(SCREENCAST_TOKEN);
+		let orphaned = zeta.join(ORPHANED_REMOTE_DESKTOP_TOKEN);
+		let legacy_screencast = legacy.join(SCREENCAST_TOKEN);
+		let legacy_orphaned = legacy.join(ORPHANED_REMOTE_DESKTOP_TOKEN);
+		let unrelated = legacy.join("unrelated");
+		fs::write(&current_screencast, "current").expect("plant current screencast token");
+		fs::write(&orphaned, "cafef00d").expect("plant orphaned token");
+		fs::write(&legacy_screencast, "legacy").expect("plant legacy screencast token");
+		fs::write(&legacy_orphaned, "legacy").expect("plant legacy orphaned token");
+		fs::write(&unrelated, "keep").expect("plant unrelated file");
+
+		remove_legacy_tokens_in(&zeta, &legacy);
+		assert!(!orphaned.exists(), "orphaned token must be removed");
+		assert!(!legacy_screencast.exists(), "legacy screencast token must be removed");
+		assert!(!legacy_orphaned.exists(), "legacy RemoteDesktop token must be removed");
+		assert!(current_screencast.exists(), "current screencast token must be kept");
+		assert!(unrelated.exists(), "unrelated files must be kept");
+		remove_legacy_tokens_in(&zeta, &legacy);
+		let _ = fs::remove_dir_all(&root);
 	}
 
 	fn portal_not_found() -> ashpd::Error {

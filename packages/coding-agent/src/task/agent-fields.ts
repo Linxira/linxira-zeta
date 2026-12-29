@@ -21,6 +21,8 @@ export const AGENT_FIELD_SPECS: readonly AgentFieldSpec[] = [
 	{ field: "name", key: "name" },
 	{ field: "displayName", key: "display-name" },
 	{ field: "description", key: "description" },
+	{ field: "promptMode", key: "prompt-mode", aliases: ["promptMode"] },
+	{ field: "longTerm", key: "long-term", aliases: ["longTerm"] },
 	{ field: "groups", key: "groups" },
 	{ field: "ownsTodo", key: "owns-todo" },
 	{ field: "tools", key: "tools" },

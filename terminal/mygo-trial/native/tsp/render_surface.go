@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/theme"
+	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/thinkfx"
 )
 
 // Surface regions. A guest document describes its screen as region columns
@@ -30,6 +31,10 @@ const (
 	// dockMaxWidth is the chat column width of the pinned dock, matching the
 	// frontend conversation measure while staying safe on narrow panes.
 	dockMaxWidth = 736
+	// conversationMaxWidth is the transcript column measure used by the web
+	// TSP renderer (`--tsp-conversation-width`), keeping wide panes readable
+	// instead of stretching messages edge to edge.
+	conversationMaxWidth = 760
 )
 
 // nodeHidden reports whether n is absent from the rendered tree.
@@ -148,9 +153,30 @@ func splitRegions(n *Node) (main, dock, side, layer *Node, ok bool) {
 // renderRegionRoot lays out a surface root that holds regions: the scrollable
 // main region above the pinned dock, an optional fixed side rail, and the
 // layer floating over them. The surface fills its parent and clips, so no
-// region can grow it or scroll the outer shell.
+// region can grow it or scroll the outer shell. A new conversation centers the
+// welcome hero and composer together instead of pinning the composer to the
+// bottom edge.
 func (rc *renderContext) renderRegionRoot(n *Node, depth int, main, dock, side, layer *Node) {
-	ui.Column().Style(regionRootStyle()).Children(func() {
+	start := isWelcomeOnlyMain(main) && hasVisibleChildren(dock)
+	if rc.shared != nil {
+		rc.shared.startScreen = start
+		rc.prepareLayer(layer)
+	}
+	style := regionRootStyle()
+	var border *thinkfx.Border
+	if rc.shared != nil && rc.shared.fxEnabled.Peek() {
+		border = rc.shared.borderForRoot(true)
+		if border != nil {
+			style = s.Of(style, s.Padding(thinkfx.BorderPadTop, thinkfx.BorderPadSide, thinkfx.BorderPadBottom, thinkfx.BorderPadSide))
+		}
+	}
+	root := ui.Column().Style(style)
+	if border != nil {
+		root = root.DrawOver(func(p *ui.Painter, rect ui.Rect) {
+			border.Draw(p, rect, p.Now(), rc.opts.ReduceMotion || p.ReduceMotion())
+		})
+	}
+	root.Children(func() {
 		ui.Row().Style(
 			s.Direction(s.Horizontal), s.Align(s.Stretch),
 			s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1),
@@ -161,6 +187,10 @@ func (rc *renderContext) renderRegionRoot(n *Node, depth int, main, dock, side, 
 				s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Shrink(1),
 				s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Overflow(s.Clip),
 			).Children(func() {
+				if start {
+					rc.renderStartScreen(main, dock, depth)
+					return
+				}
 				rc.renderMainRegion(main, depth)
 				rc.renderDockRegion(dock, depth)
 			})
@@ -169,6 +199,73 @@ func (rc *renderContext) renderRegionRoot(n *Node, depth int, main, dock, side, 
 		// The layer is built last so it paints above the content it floats over.
 		rc.renderLayerRegion(layer, depth)
 	})
+}
+
+// renderStartScreen centers the new-conversation hero and composer as one
+// stack, matching the TUI first screen and upstream's TSP start surface.
+func (rc *renderContext) renderStartScreen(main, dock *Node, depth int) {
+	rc.startScreenView(func() {
+		rc.startMainColumn(main, depth)
+		rc.startDockColumn(dock, depth)
+	})
+}
+
+// startScreenView builds the centered scroll frame. build runs inside the
+// centered column, so the reactive renderer can give the welcome hero and the
+// composer independent dynamic boundaries (typing does not rebuild the hero).
+func (rc *renderContext) startScreenView(build func()) ui.Element {
+	state := rc.loc.scroll("surface:main")
+	view := ui.ScrollView().Style(
+		s.Direction(s.Vertical), s.Align(s.Stretch),
+		s.Grow(1), s.Basis(s.Px(0)), s.Shrink(1), s.Width(s.Fill),
+		s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)),
+	)
+	if state != nil {
+		view = view.TrackScroll(state)
+	}
+	view.Children(func() {
+		ui.Column().Style(
+			s.Direction(s.Vertical), s.Align(s.Center), s.Justify(s.Center),
+			s.Width(s.Fill), s.MinWidth(s.Px(0)), s.MinHeight(s.Fill),
+			s.Padding(spaceMD), s.Gap(spaceLG),
+		).Children(build)
+	})
+	return view
+}
+
+func (rc *renderContext) startMainColumn(main *Node, depth int) {
+	if main == nil {
+		return
+	}
+	gap := gapValue(nodeGapProps(main), spaceSM)
+	ui.Column().Style(
+		s.Direction(s.Vertical), s.Align(s.Center),
+		s.Width(s.Fill), s.MaxWidth(s.Px(welcomeMaxWidth)), s.MinWidth(s.Px(0)),
+		s.Gap(gap),
+	).Children(func() {
+		rc.regionChildren(main, depth+1)
+	})
+}
+
+func (rc *renderContext) startDockColumn(dock *Node, depth int) {
+	if dock == nil {
+		return
+	}
+	gap := gapValue(nodeGapProps(dock), spaceNone)
+	ui.Column().Style(
+		s.Direction(s.Vertical), s.Align(s.Stretch),
+		s.Width(s.Fill), s.MaxWidth(s.Px(dockMaxWidth)), s.MinWidth(s.Px(0)),
+		s.Gap(gap),
+	).Children(func() {
+		rc.regionChildren(dock, depth+1)
+	})
+}
+
+func nodeGapProps(n *Node) map[string]any {
+	if n == nil {
+		return nil
+	}
+	return n.Props
 }
 
 // renderMainRegion scrolls the transcript in the room the dock leaves. The
@@ -212,11 +309,18 @@ func (rc *renderContext) renderMainRegion(main *Node, depth int) {
 		}
 		// The inner column takes no grow: inside a scroll view it would
 		// stretch to the scrollport and hide the overflow it must show.
+		// Center it at the same readable measure as the web renderer so a
+		// wide pane does not stretch messages edge to edge.
 		ui.Column().Style(
-			s.Direction(s.Vertical), s.Align(s.Stretch), s.Width(s.Fill), s.MinWidth(s.Px(0)),
-			s.Gap(gap),
+			s.Direction(s.Vertical), s.Align(s.Center), s.Width(s.Fill), s.MinWidth(s.Px(0)),
 		).Children(func() {
-			rc.regionChildren(main, depth+1)
+			ui.Column().Style(
+				s.Direction(s.Vertical), s.Align(s.Stretch), s.Width(s.Fill),
+				s.MaxWidth(s.Px(conversationMaxWidth)), s.MinWidth(s.Px(0)),
+				s.Gap(gap),
+			).Children(func() {
+				rc.regionChildren(main, depth+1)
+			})
 		})
 	})
 	if state != nil && !centered {
@@ -246,7 +350,7 @@ func (rc *renderContext) renderDockRegion(dock *Node, depth int) {
 	}
 	ui.Column().Style(
 		s.Direction(s.Vertical), s.Align(s.Center), s.Width(s.Fill),
-		s.NoShrink(true), s.MinWidth(s.Px(0)), s.Overflow(s.Clip),
+		s.NoShrink(true), s.MinWidth(s.Px(0)),
 	).Children(func() {
 		ui.Column().Style(
 			s.Direction(s.Vertical), s.Align(s.Stretch),
@@ -311,15 +415,32 @@ func sideRailCells(n *Node) int {
 }
 
 // renderLayerRegion floats the layer's children above the surface: a modal
-// child centres over a backdrop, an anchored child holds the surface edge it
-// names, and everything else centres, so a picker or the working-directory
-// dialog never lands at the window's bottom edge.
+// child centres over a backdrop, an anchored child attaches to its target
+// (composer, caret or named node), and everything else centres.
 func (rc *renderContext) renderLayerRegion(layer *Node, depth int) {
 	if layer == nil || len(layer.Children) == 0 {
 		return
 	}
-	ui.Overlay(func() {
-		for _, child := range layer.Children {
+	visible := make([]*Node, 0, len(layer.Children))
+	for _, child := range layer.Children {
+		if nodeHidden(child) || isComposerPopup(child) {
+			continue
+		}
+		visible = append(visible, child)
+	}
+	if len(visible) == 0 {
+		return
+	}
+	// The layer is a local absolute child of the surface root, clipped by the
+	// root's Overflow(Clip). MyGo's ui.Overlay/Dialog layers attach to the
+	// window root and would cover the Terminal tab bar and right rail. The
+	// container itself passes the pointer through so hidden or empty layer
+	// space never swallows clicks meant for the main surface.
+	ui.Column().Style(
+		s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+		s.Direction(s.Vertical), s.Align(s.Stretch),
+	).PassThrough(true).Children(func() {
+		for _, child := range visible {
 			rc.layerChild(child, depth+1)
 		}
 	})
@@ -342,6 +463,7 @@ func (rc *renderContext) regionChildren(n *Node, depth int) {
 func regionRootStyle() s.Attr {
 	return s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch),
+		s.Position(s.Relative),
 		s.Width(s.Fill), s.Height(s.Percent(100)), s.MaxHeight(s.Fill),
 		s.Grow(1), s.Shrink(1),
 		s.MinWidth(s.Px(0)), s.MinHeight(s.Px(0)), s.Overflow(s.Clip),
@@ -372,24 +494,22 @@ func (rc *renderContext) regionExtentPx(v any) (float32, bool) {
 	return 0, false
 }
 
-// layerChild floats one layer child over the surface. A modal child centres
-// behind a dimming backdrop, an anchored child holds the named surface edge,
-// and every other child centres.
+// layerChild floats one non-composer layer child inside the local layer.
+// Pickers own their full sheet (modal/screen); overlays use the local modal
+// panel; any other child centres as a quiet panel.
 func (rc *renderContext) layerChild(n *Node, depth int) {
-	if n == nil {
+	if n == nil || nodeHidden(n) || isComposerPopup(n) {
+		return
+	}
+	switch n.Kind {
+	case "picker":
+		rc.pickerModalView(n, depth)
+		return
+	case "overlay":
+		rc.overlayLayerView(n, depth)
 		return
 	}
 	width := rc.layerPanelWidth(n)
-	if asBoolOr(n.Props["modal"], false) {
-		ui.Column().Style(
-			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
-			s.Align(s.Center), s.Justify(s.Center), s.Padding(spaceLG),
-			s.Background(scrimColor),
-		).Children(func() {
-			rc.layerPanel(n, depth, width)
-		})
-		return
-	}
 	anchor := layerAnchorName(n.Props["anchor"])
 	align := s.Center
 	switch anchor {
@@ -398,20 +518,122 @@ func (rc *renderContext) layerChild(n *Node, depth int) {
 	case "bottom":
 		align = s.End
 	}
-	ui.Column().Style(
+	modal := asBoolOr(n.Props["modal"], false)
+	style := s.Of(
 		s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
 		s.Direction(s.Vertical), s.Align(align), s.Justify(s.Center),
 		s.Padding(spaceMD),
-	).Children(func() {
+	)
+	if modal {
+		style = s.Of(style, s.Background(scrimColor))
+	}
+	container := ui.Column().Style(style)
+	if !modal {
+		container = container.PassThrough(true)
+	}
+	container.Children(func() {
 		rc.layerPanel(n, depth, width)
 	})
 }
 
-// layerPanel draws one floating layer child in the surface's own panel look.
+// popoverAnchor resolves the element a non-modal layer child attaches to.
+// The composer is the default target for completion popups and explicit
+// `anchor: "composer"` sheets (the model switcher); caret/node anchors follow
+// the rendered element with that wire id when it exists.
+func (rc *renderContext) popoverAnchor(n *Node) (ui.Element, ui.Placement, bool) {
+	role := asString(n.Props["role"])
+	anchor := n.Props["anchor"]
+	if anchor == "composer" || role == "zeta.autocomplete" || role == "zetacode.mention-picker" {
+		if rc.shared != nil && rc.shared.hasComposer {
+			match := anchor == "composer"
+			return rc.shared.composer, ui.Placement{
+				Side: ui.SideTop, Align: s.Start, Offset: 4, EdgeMargin: 8, MatchWidth: match,
+			}, true
+		}
+	}
+	rec := asRecord(anchor)
+	if rec == nil || rc.shared == nil {
+		return ui.Element{}, ui.Placement{}, false
+	}
+	id := firstString(asString(rec["caret"]), asString(rec["node"]))
+	if id == "" || rc.shared.anchors == nil || !rc.shared.nodeIDs[id] {
+		return ui.Element{}, ui.Placement{}, false
+	}
+	el, ok := rc.shared.anchors[id]
+	if !ok {
+		return ui.Element{}, ui.Placement{}, false
+	}
+	side := ui.SideBottom
+	switch asString(rec["side"]) {
+	case "above", "top":
+		side = ui.SideTop
+	case "left":
+		side = ui.SideLeft
+	case "right":
+		side = ui.SideRight
+	}
+	if rec["caret"] != nil {
+		side = ui.SideTop
+	}
+	return el, ui.Placement{Side: side, Align: s.Start, Offset: 6, EdgeMargin: 8}, true
+}
+
+// popoverLayerChild renders a layer child as a MyGo popover anchored to its
+// composer or node target. The model switcher and completion popup rise above
+// the composer left-aligned instead of appearing as a centered sheet.
+func (rc *renderContext) popoverLayerChild(n *Node, depth int, anchor ui.Element, placement ui.Placement) {
+	openSig := rc.loc.Bool("popover-open:"+n.ID, true)
+	first := true
+	ui.Watch(openSig.Get, func(open, _ bool) {
+		if first {
+			first = false
+			return
+		}
+		if !open && rc.opts.SurfaceKey != nil {
+			// Outside-click/Escape dismissal is local to MyGo; tell the guest
+			// so its completion/picker state closes with the visible sheet.
+			rc.opts.SurfaceKey(ui.KeyEvent{Key: ui.KeyEscape})
+		}
+	})
+	ui.PopoverBase(anchor, openSig, func(panel ui.Element) {
+		if n.Kind == "picker" {
+			// The picker paints its own panel; keep the popover wrapper
+			// transparent and give composer-anchored pickers a stable height
+			// so switching providers does not resize the sheet.
+			panel.Style(
+				s.Direction(s.Vertical), s.Align(s.Stretch),
+				s.Height(s.Px(420)), s.MaxHeight(s.Percent(80)),
+				s.Background(s.Transparent), s.BorderWidth(0), s.Padding(0),
+			)
+			rc.pickerView(n, depth)
+			return
+		}
+		width := rc.layerPanelWidth(n)
+		if asString(n.Props["role"]) == "zeta.autocomplete" {
+			width = s.Of(s.Width(s.Px(520)), s.MaxWidth(s.Percent(92)))
+		}
+		panel.Style(s.Of(
+			s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(spaceSM),
+			s.Padding(spaceSM), s.Background(theme.OverlayBg),
+			s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Radius(radiusLG), s.Shadow(theme.OverlayShadow),
+			s.MaxHeight(s.Percent(80)), width,
+		))
+		if head := textProp(n.Props, "head", "title"); head != nil && plainText(head) != "" {
+			ui.Row().Style(rowCenterStyle, s.Width(s.Fill)).Children(func() {
+				rc.richText(head, s.Of(strongTextStyle, s.Grow(1)))
+			})
+		}
+		rc.children(n, depth)
+	}, placement)
+}
+
+// layerPanel draws one floating layer child in the surface's raised overlay
+// surface.
 func (rc *renderContext) layerPanel(n *Node, depth int, width s.Attr) {
 	ui.Column().Style(s.Of(
 		s.Direction(s.Vertical), s.Align(s.Stretch),
-		s.Background(s.Palette.Background),
+		s.Background(theme.OverlayBg),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Radius(radiusLG), s.Shadow(theme.OverlayShadow),
 		s.MaxHeight(s.Percent(90)), width,

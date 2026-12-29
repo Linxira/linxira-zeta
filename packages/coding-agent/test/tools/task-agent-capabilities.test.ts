@@ -10,10 +10,11 @@ function agentByName(agents: AgentDefinition[], name: string): AgentDefinition {
 }
 
 describe("task agent capability descriptions", () => {
-	it("classifies bundled scout as the only read-only delegated agent", () => {
+	it("classifies bundled scout and teacher as read-only delegated agents", () => {
 		const agents = loadBundledAgents();
 
 		expect(isReadOnlyAgent(agentByName(agents, "scout"))).toBe(true);
+		expect(isReadOnlyAgent(agentByName(agents, "teacher"))).toBe(true);
 		for (const name of ["task", "sonic", "reviewer"]) {
 			expect(isReadOnlyAgent(agentByName(agents, name))).toBe(false);
 		}

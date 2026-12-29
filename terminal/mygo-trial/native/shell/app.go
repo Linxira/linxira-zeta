@@ -1046,6 +1046,10 @@ func (a *App) Close() {
 		perfCancel()
 	}
 	a.closeResourcePanels()
+	cleanupServeStates(a)
+	cleanupCalendarStates(a)
+	cleanupBoardViews(a)
+	cleanupCalendarViews(a)
 	if cancel != nil {
 		cancel()
 	}
@@ -1210,6 +1214,7 @@ func (a *App) applyFullConfig(settings map[string]any, version, buildTime string
 	a.setLocale(i18n.Resolve(lang))
 	a.applyWindowLayout(configStringValue(copied, layoutSettingKey))
 	a.onUpdateNotificationsConfigApplied()
+	a.syncSettingsStatesFromConfig(copied)
 }
 
 func (a *App) configString(key string) string {
@@ -1277,6 +1282,10 @@ func defaultNewBlockViewFor(raw string) string {
 		return NotebookViewID
 	case KanbanView:
 		return KanbanView
+	case BoardView:
+		return BoardView
+	case CalendarView:
+		return CalendarView
 	case CanvasView:
 		return CanvasView
 	case DatabaseViewName:

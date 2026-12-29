@@ -35,6 +35,7 @@ interface PersistedAgentMetadata {
 	createdAt?: number;
 	lastActivity?: number;
 	history?: AgentHistorySummary;
+	longTerm?: boolean;
 	/** True when the file is only a SessionManager header (no session_init, no messages). */
 	incomplete?: boolean;
 }
@@ -357,6 +358,7 @@ async function readPersistedAgentMetadata(
 	let history: AgentHistorySummary = {};
 	let hasSessionInit = false;
 	let hasConversation = false;
+	let longTerm: boolean | undefined;
 	try {
 		await visitEntriesFromFileStream(
 			sessionFile,
@@ -384,6 +386,7 @@ async function readPersistedAgentMetadata(
 				hasSessionInit = true;
 				createdAt ??= timestampOf(record.timestamp);
 				if (typeof record.task === "string") activity = summarizePersistedTask(record.task);
+				if (record.longTerm === true) longTerm = true;
 				const systemPrompt = Array.isArray(record.systemPrompt)
 					? record.systemPrompt.join("\n\n")
 					: record.systemPrompt;
@@ -419,6 +422,7 @@ async function readPersistedAgentMetadata(
 		activity,
 		createdAt: createdAt ?? file?.birthtimeMs,
 		lastActivity: file?.mtimeMs,
+		...(longTerm ? { longTerm: true } : {}),
 		incomplete: !hasSessionInit && !hasConversation,
 		history: {
 			...history,
@@ -706,6 +710,7 @@ async function registerPersistedSubagentsFromDir(
 					displayName: id,
 					kind: "sub" as const,
 					parentId: parentId ?? MAIN_AGENT_ID,
+					...(metadata.longTerm ? { longTerm: true } : {}),
 					session: null,
 					sessionFile,
 					activity: metadata.activity,

@@ -1115,7 +1115,7 @@ func (h *Host) onCloseLocked(body string) []emitRecord {
 		}
 		updated := *surface
 		updated.nodes = nodes
-		updated.document = buildDocument(nodes, updated.rootID)
+		updated.document = buildDocumentFrom(nodes, updated.rootID, surface.document)
 		updated.focusedID = ""
 		updated.suspended = false
 		updated.kept = true
@@ -1234,7 +1234,7 @@ func (h *Host) onFrameLocked(body string) []emitRecord {
 	updated.focusedID = focusedID
 	updated.suspended = suspended
 	updated.nodes = nodes
-	updated.document = buildDocument(nodes, updated.rootID)
+	updated.document = buildDocumentFrom(nodes, updated.rootID, surface.document)
 	updated.revision = surface.revision + 1
 	h.setSurfaceLocked(sf, &updated)
 	emits := h.emitLocked()

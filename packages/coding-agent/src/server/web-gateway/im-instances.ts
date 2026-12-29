@@ -25,6 +25,8 @@ import { runCredentialLogin } from "../../channels/credential-login";
 import { runSlackOAuthLogin } from "../../channels/slack-oauth";
 import { WebConfig } from "../../config/web-config";
 import { defaultCoordinatorWorkspace } from "../../default-workspace";
+import { AgentRegistry, isRootAgentRef } from "../../registry/agent-registry";
+import { imBindingTargetError, isEligibleImBindingTarget } from "../../channels/im-binding-target";
 import { FileSessionStorage } from "../../session/session-storage";
 import { imAgentRuntimeId } from "../../agent-profile";
 import { readImSessionCandidates, readImSwitchGateway } from "../../channels/session-router";
@@ -216,7 +218,7 @@ function conversationName(
 interface ConversationView {
 	id: string;
 	name: string;
-	kind: "relay" | "bot" | "draft" | "native";
+	kind: "relay" | "bot" | "draft" | "native" | "agent";
 	attached: boolean;
 	shared: boolean;
 	entrances: number;
@@ -229,6 +231,9 @@ interface ConversationView {
 	agentProfileId?: string;
 	agentProfileLabel?: string;
 	model?: { provider: string; model: string };
+	agentKind?: "main" | "sub";
+	longTerm?: boolean;
+	parentId?: string;
 	source?: string;
 	lastActiveAt?: string;
 	available: boolean;
@@ -305,6 +310,8 @@ function conversationViews(webConfig: WebConfig, sessions: readonly GatewaySessi
 	for (const session of sessions) {
 		const fileKey = normalizeFilePath(session.path);
 		if (registeredPaths.has(fileKey)) continue;
+		const registered = AgentRegistry.global().get(session.id);
+		if (registered && !isEligibleImBindingTarget(registered)) continue;
 		const workspace = workspaceForCwd(webConfig, session.cwd);
 		const running = getRunningSessionIds().includes(session.id);
 		const alreadyIm = session.origin?.kind === "im";
@@ -334,6 +341,37 @@ function conversationViews(webConfig: WebConfig, sessions: readonly GatewaySessi
 			targetAvailable: workspace?.available === true,
 			source: session.client ?? "native",
 			...(session.modified ? { lastActiveAt: session.modified } : {}),
+			available: reason === undefined,
+			...(reason ? { reason } : {}),
+		});
+	}
+	const seenRowIds = new Set(rows.map(row => row.id));
+	const seenSessionFiles = new Set(botEntries.map(entry => normalizeFilePath(entry.sessionFile)));
+	for (const ref of AgentRegistry.global().list()) {
+		if (!isEligibleImBindingTarget(ref)) continue;
+		if (seenRowIds.has(ref.id)) continue;
+		if (ref.sessionFile && seenSessionFiles.has(normalizeFilePath(ref.sessionFile))) continue;
+		const cwd = ref.session?.sessionManager?.getCwd?.();
+		const workspace = cwd ? workspaceForCwd(webConfig, cwd) : undefined;
+		const reason = workspace === undefined ? "workspace-not-registered" : workspace.reason;
+		rows.push({
+			id: ref.id,
+			name: ref.displayName,
+			kind: "agent",
+			attached: ref.session !== null,
+			shared: false,
+			entrances: 0,
+			nativeSessionId: ref.session?.sessionManager?.getSessionId?.() ?? ref.id,
+			...(workspace?.alias ? { workspaceAlias: workspace.alias } : {}),
+			workspaceDisplay: workspace?.display ?? "未注册工作区",
+			...(workspace ? { targetKey: targetKey(workspace.target) } : {}),
+			targetDisplay: workspace?.display ?? "未注册工作区",
+			targetAvailable: workspace?.available === true,
+			agentKind: isRootAgentRef(ref) ? "main" : "sub",
+			...(ref.longTerm === true ? { longTerm: true } : {}),
+			...(ref.parentId ? { parentId: ref.parentId } : {}),
+			source: "agent",
+			lastActiveAt: new Date(ref.lastActivity).toISOString(),
 			available: reason === undefined,
 			...(reason ? { reason } : {}),
 		});
@@ -481,6 +519,15 @@ export async function handleImBindingsGet(req: Request): Promise<Response> {
 export async function handleImBindingsPut(req: Request): Promise<Response> {
 	const body = await readBody(req);
 	if (!body || !Array.isArray(body.bindings)) return json({ ok: false, error: "Missing bindings array" }, 400);
+	const registry = AgentRegistry.global();
+	for (const raw of body.bindings) {
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+		const sessionId =
+			typeof (raw as { sessionId?: unknown }).sessionId === "string" ? (raw as { sessionId: string }).sessionId : "";
+		if (!sessionId) continue;
+		const error = imBindingTargetError(sessionId, registry.get(sessionId), registry);
+		if (error) return json({ ok: false, error }, 400);
+	}
 	const webConfig = await WebConfig.shared();
 	try {
 		await webConfig.setImBindings(body.bindings as ImBinding[]);

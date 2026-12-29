@@ -79,7 +79,7 @@ modelAgents:
    worker: anthropic/claude-sonnet-4-5
 ```
 
-For a `task` subagent the precedence is request/per-call `model` → `modelAgents.<agent>` → legacy `task.agentModelOverrides` → agent definition frontmatter → role/parent fallback. Vibe/Team workers use the same resolver below their explicit spawn arguments, persona, and role model. `fallbackScopes` provides scoped fallback chains (`agent`, `role`, `mode`, `retry`, `resume`, and model kinds); a scoped chain is independent and absent scopes do not inherit another scope.
+For a `task` subagent the precedence is request/per-call `model` → `modelAgents.<agent>` → legacy `task.agentModelOverrides` → agent definition frontmatter → role/parent fallback. Vibe/Team workers use the same resolver below their explicit spawn arguments, persona, and role model. `fallbackScopes` provides scoped fallback chains (`agent`, `role`, `mode`, `retry`, `resume`, and model kinds); a scoped chain is independent and absent scopes do not inherit another scope. The bundled read-only `teacher` agent defaults to `["@advisor", "@smol"]`, so configuring `modelRoles.advisor` also sets its default model; `modelAgents.teacher` overrides it per agent.
 
 For one-shot searches, `omp search`, `omp q`, and `omp web-search` accept a catalog selector through `--model`, for example `omp web-search --model web/duckduckgo "current Bun release"`. The in-session `web_search` tool has no per-call model override: it follows `modelRoles.web` and `retry.fallbackChains.web`.
 

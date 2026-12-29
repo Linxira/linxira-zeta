@@ -238,8 +238,13 @@ device controls through the registered local `zetacode serve` of the same versio
 Mouse actions and configured selection/confirm/cancel keys share the same pages;
 Back, close and expiry clear temporary QR, secret and recovery-code content.
 Only `zetacode` (and an attached client) may auto-start a missing host; standalone
-`zeta` or `zetacode --standalone` shows the missing-serve error and never binds
-host/IM ports (ADR-0139). When the standalone `zeta` launcher opens an existing
+`zeta` or `zetacode --standalone` never starts a serve/daemon or binds IM ports
+(ADR-0139). Standalone `/pages <name>` instead mounts the same scoped Pages host
+in-process on an ephemeral loopback listener: Team/Rooms/IM/Models/Board/Plugins/
+Settings/Remote pages read this process's state through the existing in-process
+gateway bridge, and the listener dies with the process. A preferred
+`ZETA_PAGE_HOST_PORT` occupied by another listener falls back to ephemeral; no
+foreign listener is stopped (ADR-0237). When the standalone `zeta` launcher opens an existing
 session file whose ownership lease is held, it probes running same-version hosts
 on `GET /api/sessions/live` and attaches when exactly one owns that session
 (matched by conversation id, segment id, or normalized file path); ambiguity or a

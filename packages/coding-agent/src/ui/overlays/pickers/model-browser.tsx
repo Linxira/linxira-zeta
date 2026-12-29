@@ -21,6 +21,7 @@ import {
 	heldRoles,
 	isFreeModel,
 	type ModelBrowserItem,
+	modelPricePerMillion,
 	nextCreditRateNote,
 	previewPrice,
 	type RoleAssignment,
@@ -190,6 +191,57 @@ function roleBadge(browser: ModelBrowserState, role: string, assignment: RoleAss
 					: `${info.name}: not assigned`
 			}
 		/>
+	);
+}
+
+/** The price/intelligence Frontier scatter for the current scope. */
+export function frontierSection(browser: ModelBrowserState, selected?: ModelBrowserItem): JSXNode | null {
+	const rows: { entry: ModelBrowserItem; x: number; y: number }[] = [];
+	const selectedSelector = selected?.selector;
+	for (const entry of browser.frontierItems()) {
+		const y = intelligenceOf(entry.model);
+		const x = modelPricePerMillion(entry.model);
+		if (y === undefined || x === undefined || !Number.isFinite(x) || !Number.isFinite(y) || x <= 0) continue;
+		rows.push({ entry, x, y });
+	}
+	if (rows.length < 3) return null;
+	const frontier = new Set<number>();
+	for (let i = 0; i < rows.length; i++) {
+		const point = rows[i]!;
+		let dominated = false;
+		for (let j = 0; j < rows.length; j++) {
+			if (i === j) continue;
+			const rival = rows[j]!;
+			if (rival.x <= point.x && rival.y >= point.y && (rival.x < point.x || rival.y > point.y)) {
+				dominated = true;
+				break;
+			}
+		}
+		if (!dominated) frontier.add(i);
+	}
+	const points = rows.map((row, index) => ({
+		id: row.entry.selector,
+		x: row.x,
+		y: row.y,
+		group: row.entry.provider,
+		size: row.entry.selector === selectedSelector ? 4 : frontier.has(index) ? 2 : 1,
+		...(row.entry.selector === selectedSelector || frontier.has(index) ? { label: row.entry.model.name } : {}),
+		...(row.entry.selector === selectedSelector ? { tone: "accent" as const } : {}),
+	}));
+	return (
+		<section head="Frontier">
+			<chart
+				kind="scatter"
+				points={points}
+				frontier="up-left"
+				xLog
+				xUnit="$/M"
+				xLabel="$/M"
+				yLabel="Int"
+				selected={selectedSelector}
+				size="md"
+			/>
+		</section>
 	);
 }
 

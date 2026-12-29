@@ -189,14 +189,14 @@ describe("active Team hub", () => {
 		model.dispose();
 	});
 
-	test("applies ranged draft edits with the caret and blocks agent rows from posting", async () => {
+	test("applies ranged draft edits with the caret and supports direct agent chats", async () => {
 		const model = new ActiveTeamHubModel({ source: source(), refreshMs: 1_000_000 });
 		await model.ready;
 
 		model.select("agent:Worker");
-		expect(model.composeBlockedReason()).toBe(M.activeTeamHubSelectRoom);
-		expect(model.beginCompose()).toBe(false);
-		expect(model.error).toBe(M.activeTeamHubSelectRoom);
+		expect(model.composeBlockedReason()).toBeUndefined();
+		expect(model.beginCompose()).toBe(true);
+		model.cancelCompose();
 
 		model.select("room:team");
 		expect(model.beginCompose()).toBe(true);
@@ -303,7 +303,8 @@ describe("active Team hub", () => {
 			expect(screen).toContain("Linxira");
 			expect(screen).toContain("#team");
 			expect(screen).toContain("Worker");
-			expect(screen).toContain("INSPECTOR");
+			expect(screen).toContain("GROUPS");
+			expect(screen).toContain("DIRECT");
 			expect(findNode(layerRoot(term), node => propsOf(node).role === "zeta.team.workspace.active")).toBeDefined();
 			expect(
 				findNode(layerRoot(term), node => node.kind === "col" && propsOf(node).role === "zeta.team.workspace"),
@@ -313,13 +314,14 @@ describe("active Team hub", () => {
 			expect(propsOf(postButton(term)).disabled).toBeUndefined();
 			model.select("agent:Worker");
 			term.render();
-			expect(model.composeBlockedReason()).toBe(M.activeTeamHubSelectRoom);
-			expect(propsOf(postButton(term)).disabled).toBe(M.activeTeamHubSelectRoom);
+			expect(model.composeBlockedReason()).toBeUndefined();
+			expect(propsOf(postButton(term)).disabled).toBeUndefined();
 			term.press("s");
 			term.render();
+			expect(model.composerOpen).toBe(true);
+			term.press("escape");
 			expect(model.composerOpen).toBe(false);
-			expect(model.error).toBe(M.activeTeamHubSelectRoom);
-			expect(term.screen().join("\n")).toContain(M.activeTeamHubSelectRoom);
+			term.render();
 
 			// Post on a room row opens the composer; it disables while composing.
 			model.select("room:team");
@@ -678,6 +680,21 @@ describe("active Team composer mentions", () => {
 		model.setDraft(`${model.draft()}hello`);
 		await model.post(model.draft());
 		expect(team.posted).toEqual([{ body: "@Worker A @Main hello", room: "team", targets: ["WorkerA", "Main"] }]);
+		model.dispose();
+	});
+
+	test("direct agent chat posts with the selected agent as target and keeps the chat selected", async () => {
+		const team = mentionSource();
+		const model = new ActiveTeamHubModel({ source: team, refreshMs: 1_000_000 });
+		await model.ready;
+		model.select("agent:WorkerA");
+		expect(model.composeBlockedReason()).toBeUndefined();
+		expect(model.beginCompose()).toBe(true);
+		expect(model.mentionTargets.map(member => member.agentId)).toEqual(["WorkerA"]);
+		model.setDraft("hello private");
+		await model.post(model.draft());
+		expect(team.posted).toEqual([{ body: "hello private", room: "team", targets: ["WorkerA"] }]);
+		expect(model.selectedId).toBe("agent:WorkerA");
 		model.dispose();
 	});
 
