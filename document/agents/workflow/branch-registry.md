@@ -49,22 +49,29 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 |---|---|---|---|---|---|
 | `fix/chat-column-ci` | fix | Chat column CI fix；worktree `temp/chat-column-fix` | parent | 2026-12-25 | 合入 main 后删 |
 | `fix/history-segment-scans` | fix | Session/history segment scans；worktree `temp/history-segments-fix` | parent | 2026-12-25 | 合入 main 后删 |
-| `feat/answer-artifact-core` | feat | answer:// core artifact slice；worktree `temp/answer-artifact-core`（待整合） | answer subagent | 2026-12-27 | 合入 main 后删 |
-| `feat/answer-tui-pin` | feat | TUI pinned answers and async activity；worktree `temp/answer-tui-pin`（已完成待整合） | AnswerTuiPin | 2026-12-27 | 合入 main 后删 |
-| `feat/html-skill-slash` | feat | HTML report skill/slash copy；worktree `temp/html-skill-slash`（待整合） | subagent | 2026-12-27 | 合入 main 后删 |
+| `feat/answer-artifact-core` | feat | answer:// core artifact slice；worktree `temp/answer-artifact-core`；内容已并入 main（299bc4dbb08），worktree 仍有未提交副本 | answer subagent | 2026-12-27 | worktree 核对后回收 |
+| `feat/answer-tui-pin` | feat | TUI pinned answers and async activity；worktree `temp/answer-tui-pin`；内容已并入 main（299bc4dbb08），worktree 仍有未提交副本 | AnswerTuiPin | 2026-12-27 | worktree 核对后回收 |
+| `feat/html-skill-slash` | feat | HTML report skill/slash copy；worktree `temp/html-skill-slash`；内容已并入 main（299bc4dbb08），worktree 仍有未提交副本 | subagent | 2026-12-27 | worktree 核对后回收 |
 | `fix/composer-dup-tui` | fix | TUI composer/status cleanup；worktree `temp/fix-composer-dup-tui`（待 review） | parent | 2026-12-27 | 合入或确认放弃后删 |
 | `docs/plugin-shape-disambiguation` | docs | Clarify plugin shapes vs layers, root plugin.json overload, marketplace source/default catalog docs；worktree `temp/plugin-docs-shape` | PluginDocsShape | 2026-12-28 | 合入 main 后删 |
-| `feat/im-quick-bind` | feat | TUI/Personal Harness `/im bind` quick IM-binding shortcut over `RuntimeSettingsClient.saveBinding`; worktree `temp/im-quick-bind` | QuickImBindEngineer | 2026-12-30 | 合入 main 后删 |
-| `feat/terminal-core-settings` | feat | Terminal native Zeta Code Core settings (Server/2FA/IM) over existing serve APIs; worktree `temp/terminal-core-settings` | TerminalCoreSettingsEngineer | 2026-12-30 | 合入 main 后删 |
-| `temp/answer-integration` | feat | Answer core `answer://` + TUI pin/async activity + html-report skill integrated onto current main; worktree `temp/answer-integration` | AnswerCoreTuiEngineer | 2026-12-30 | 合入 main 后删 |
-| `feat/external-agent-session` | feat | Host-owned persistent external ACP session manager + Vibe/Team resident worker integration; worktree `temp/external-agent-session` | ExternalHostEngineer | 2026-12-30 | 合入 main 后删 |
+| `feat/im-quick-bind` | feat | TUI/Personal Harness `/im bind` quick IM-binding shortcut over `RuntimeSettingsClient.saveBinding`; worktree `temp/im-quick-bind`；内容已并入 main（672aa24f71e） | QuickImBindEngineer | 2026-12-30 | worktree 待回收 |
+| `feat/terminal-core-settings` | feat | Terminal native Zeta Code Core settings (Server/2FA/IM) over existing serve APIs; worktree `temp/terminal-core-settings`；内容已并入 main（25ec8fc9230） | TerminalCoreSettingsEngineer | 2026-12-30 | worktree 待回收 |
+| `temp/answer-integration` | feat | Answer core `answer://` + TUI pin/async activity + html-report skill; worktree `temp/answer-integration`；内容已并入 main（299bc4dbb08） | AnswerCoreTuiEngineer | 2026-12-30 | worktree 待回收 |
+| `feat/external-agent-session` | feat | Host-owned persistent external ACP session manager + Vibe/Team resident worker integration; worktree `temp/external-agent-session`；内容已并入 main（672aa24f71e） | ExternalHostEngineer | 2026-12-30 | worktree 待回收 |
 | `feat/progressive-tool-exposure` | feat | Progressive default core tool set + discoverable/on-demand tools + tool_manage; worktree `temp/tool-exposure` | ProgressiveToolExposureEngineer | 2026-12-30 | 合入 main 后删 |
-| `feat/simple-ux-layer` | feat | Simple/Advanced two-layer slash commands and settings UX (`ui.mode`); worktree `temp/simple-ux` | SimpleUxLayerEngineer | 2026-12-30 | 合入 main 后删 |
-| `feat/team-default-chat` | feat | Default Team entry onboarding/bootstrap + multi-team chat context; worktree `temp/team-entry-chat` | TeamDefaultChatEngineer | 2026-12-30 | 合入 main 后删 |
-| `feat/team-recursion-multirepo` | feat | Team recursion policy/visibility + multi-repo workers + peer interaction; worktree `temp/team-recursion-multirepo` | TeamRecursionMultirepoEngineer | 2026-12-30 | 合入 main 后删 |
-| `feat/tsp-answer-icons` | fix | TSP renderer IconView/SpinnerView action/role/tone fix; worktree `temp/tsp-answer-icons`（完成待整合） | TspAnswerIconsEngineer | 2026-12-30 | 合入 main 后删 |
-| `feat/terminal-host-actions` | feat | Terminal TSP host-action bridge (`page.open` allowlist); worktree `temp/terminal-host-actions`（完成待整合） | TerminalHostActionsEngineer | 2026-12-30 | 合入 main 后删 |
-| `feat/terminal-split-ide` | feat | Terminal host-ide split IDE query; worktree `temp/terminal-split-ide`（完成待整合） | TerminalSplitIdeEngineer | 2026-12-30 | 合入 main 后删 |
+| `feat/simple-ux-layer` | feat | Simple/Advanced two-layer slash commands and settings UX (`ui.mode`); worktree `temp/simple-ux`；已并入 main（merge 4309a2be23d） | SimpleUxLayerEngineer | 2026-12-30 | worktree 待回收 |
+| `feat/team-default-chat` | feat | Default Team entry onboarding/bootstrap + multi-team chat context; worktree `temp/team-entry-chat`；已并入 main（merge af2df012ad3） | TeamDefaultChatEngineer | 2026-12-30 | worktree 待回收 |
+| `feat/team-recursion-multirepo` | feat | Team recursion policy/visibility + multi-repo workers + peer interaction; worktree `temp/team-recursion-multirepo`；已并入 main（merge f3bf9428eb7；ADR 重编号为 0244） | TeamRecursionMultirepoEngineer | 2026-12-30 | worktree 待回收 |
+| `feat/tsp-answer-icons` | fix | TSP renderer IconView/SpinnerView action/role/tone fix; worktree `temp/tsp-answer-icons`；内容已并入 main（25ec8fc9230） | TspAnswerIconsEngineer | 2026-12-30 | worktree 待回收 |
+| `feat/terminal-host-actions` | feat | Terminal TSP host-action bridge (`page.open` allowlist); worktree `temp/terminal-host-actions`；内容已并入 main（25ec8fc9230） | TerminalHostActionsEngineer | 2026-12-30 | worktree 待回收 |
+| `feat/terminal-split-ide` | feat | Terminal host-ide split IDE query; worktree `temp/terminal-split-ide`；已并入 main（merge 24ebf46564e） | TerminalSplitIdeEngineer | 2026-12-30 | worktree 待回收 |
+| `feat/install-scope-ui` | feat | Install-scope UI 收尾；指向已合入 main 的 `720156525bb`，worktree `temp/install-scope-ui` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
+| `feat/robzeta-core` | feat | Robzeta core 收尾；指向已合入 main 的 `720156525bb`，worktree `temp/robzeta-core` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
+| `feat/team-forge-schema` | feat | Team forge schema 实验；worktree `temp/team-forge-schema` 有未提交 ADR/代码 | parent | 2026-12-29 | worktree 核对后回收 |
+| `fix/irc-subagent-ui` | fix | IRC subagent UI 收尾；指向已合入 main 的 `720156525bb`，worktree 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
+| `fix/mcp-sidebar-toggle` | fix | MCP sidebar toggle 收尾；worktree `temp/mcp-sidebar-toggle` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
+| `fix/page-host-ports` | fix | Page host ports 收尾；worktree `temp/page-host-ports` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
+| `fix/stats-serve-unify` | fix | Stats/serve 统一收尾；worktree `temp/stats-serve-unify` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
 
 
 
