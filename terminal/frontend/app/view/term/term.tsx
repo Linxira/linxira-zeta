@@ -299,6 +299,16 @@ const TerminalView = ({ blockId, model }: ViewComponentProps<TermViewModel>) => 
         const termMacOptionIsMeta = globalStore.get(termMacOptionIsMetaAtom) ?? false;
         const termCursorStyle = normalizeCursorStyle(globalStore.get(getOverrideConfigAtom(blockId, "term:cursor")));
         const termCursorBlink = globalStore.get(getOverrideConfigAtom(blockId, "term:cursorblink")) ?? false;
+        const rawFontWeight = termSettings?.["term:fontweight"];
+        const termFontWeight =
+            typeof rawFontWeight === "number" && Number.isFinite(rawFontWeight)
+                ? Math.min(900, Math.max(100, Math.round(rawFontWeight)))
+                : 400;
+        const rawLineHeight = termSettings?.["term:lineheight"];
+        const termLineHeight =
+            typeof rawLineHeight === "number" && Number.isFinite(rawLineHeight)
+                ? Math.min(2, Math.max(1, rawLineHeight))
+                : 1;
         const wasFocused = model.termRef.current != null && globalStore.get(model.nodeModel.isFocused);
         const termWrap = new TermWrap(
             tabModel.tabId,
@@ -309,8 +319,9 @@ const TerminalView = ({ blockId, model }: ViewComponentProps<TermViewModel>) => 
                 fontSize: termFontSize,
                 fontFamily: resolveTermFontFamily(termSettings?.["term:fontfamily"], connFontFamily),
                 drawBoldTextInBrightColors: false,
-                fontWeight: "normal",
-                fontWeightBold: "bold",
+                fontWeight: termFontWeight,
+                fontWeightBold: Math.min(900, Math.max(700, termFontWeight + 300)),
+                lineHeight: termLineHeight,
                 allowTransparency: true,
                 scrollback: termScrollback,
                 allowProposedApi: true, // Required by @xterm/addon-search to enable search functionality and decorations

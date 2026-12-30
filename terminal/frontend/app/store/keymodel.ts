@@ -503,6 +503,14 @@ function registerGlobalKeys() {
         handleCmdN();
         return true;
     });
+    const openSettingsModal = () => {
+        if (!modalsModel.isModalOpen("SettingsModal")) {
+            modalsModel.pushModal("SettingsModal");
+        }
+        return true;
+    };
+    globalKeyMap.set("Cmd:,", openSettingsModal);
+    globalKeyMap.set("Ctrl:,", openSettingsModal);
     globalKeyMap.set("Cmd:d", () => {
         handleSplitHorizontal("after");
         return true;

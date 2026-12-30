@@ -431,6 +431,46 @@ func TestNewSettingValidationClampingAndExplicitFalse(t *testing.T) {
 	}
 }
 
+func TestTermFontWeightAndLineHeightClamp(t *testing.T) {
+	configDir := t.TempDir()
+	oldConfigHome := wavebase.ConfigHome_VarCache
+	wavebase.ConfigHome_VarCache = configDir
+	t.Cleanup(func() {
+		wavebase.ConfigHome_VarCache = oldConfigHome
+	})
+
+	fullConfig := ReadFullConfig()
+	if fullConfig.Settings.TermFontWeight == nil || *fullConfig.Settings.TermFontWeight != 400 {
+		t.Fatalf("default term:fontweight = %v, want 400", fullConfig.Settings.TermFontWeight)
+	}
+	if fullConfig.Settings.TermLineHeight == nil || *fullConfig.Settings.TermLineHeight != 1 {
+		t.Fatalf("default term:lineheight = %v, want 1", fullConfig.Settings.TermLineHeight)
+	}
+	if err := SetBaseConfigValue(waveobj.MetaMapType{
+		ConfigKey_TermFontWeight: int64(950),
+		ConfigKey_TermLineHeight: 3.5,
+	}); err != nil {
+		t.Fatalf("set font weight/line height: %v", err)
+	}
+	fullConfig = ReadFullConfig()
+	if fullConfig.Settings.TermFontWeight == nil || *fullConfig.Settings.TermFontWeight != 900 {
+		t.Fatalf("clamped term:fontweight = %v, want 900", fullConfig.Settings.TermFontWeight)
+	}
+	if fullConfig.Settings.TermLineHeight == nil || *fullConfig.Settings.TermLineHeight != 2 {
+		t.Fatalf("clamped term:lineheight = %v, want 2", fullConfig.Settings.TermLineHeight)
+	}
+	if err := SetBaseConfigValue(waveobj.MetaMapType{ConfigKey_TermFontWeight: nil, ConfigKey_TermLineHeight: nil}); err != nil {
+		t.Fatalf("reset font weight/line height: %v", err)
+	}
+	fullConfig = ReadFullConfig()
+	if fullConfig.Settings.TermFontWeight == nil || *fullConfig.Settings.TermFontWeight != 400 {
+		t.Fatalf("reset term:fontweight = %v, want default 400", fullConfig.Settings.TermFontWeight)
+	}
+	if fullConfig.Settings.TermLineHeight == nil || *fullConfig.Settings.TermLineHeight != 1 {
+		t.Fatalf("reset term:lineheight = %v, want default 1", fullConfig.Settings.TermLineHeight)
+	}
+}
+
 func TestSettingsSchemaCoversNewKeysAndConstraints(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "schema", "settings.json"))
 	if err != nil {

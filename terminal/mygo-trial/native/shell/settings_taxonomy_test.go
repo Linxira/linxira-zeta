@@ -38,7 +38,7 @@ func TestNativeSettingsTaxonomyCoversNewCategoriesAndFields(t *testing.T) {
 		{"window:glass", "appearance", settingKindString, "off"},
 		{"window:transparent", "appearance", settingKindBool, "false"},
 		{"window:opacity", "appearance", settingKindNumber, "0.8"},
-		{"term:theme", "appearance", settingKindString, "default-dark"},
+		{"term:theme", "appearance", settingKindString, "default"},
 		{"term:transparency", "appearance", settingKindNumber, "0.5"},
 		{"tsp:native", "tsp", settingKindBool, "true"},
 		{"tsp:foldwork", "tsp", settingKindBool, "true"},
@@ -141,6 +141,117 @@ func TestNativeSettingsApplyNewFieldsAndLists(t *testing.T) {
 	}
 }
 
+func TestNativeSettingsHostOnlyAndPerFieldReset(t *testing.T) {
+	for _, key := range []string{
+		"window:transparent", "window:opacity", "tsp:wrap", "tsp:foldwork",
+		"plugins:enabled", "debug:webglstatus", "term:osc52", "autoupdate:enabled",
+	} {
+		spec, ok := settingsSpecByKey[key]
+		if !ok {
+			t.Fatalf("%s missing from native settings catalog", key)
+		}
+		if !spec.HostOnly {
+			t.Fatalf("%s should be marked HostOnly", key)
+		}
+	}
+	for _, key := range []string{
+		"window:theme", "window:glass", "term:theme", "term:fontsize",
+		"app:language", "web:defaulturl", "window:reducedmotion",
+	} {
+		spec, ok := settingsSpecByKey[key]
+		if !ok {
+			t.Fatalf("%s missing from native settings catalog", key)
+		}
+		if spec.HostOnly {
+			t.Fatalf("%s is native-effective and must not be marked HostOnly", key)
+		}
+	}
+
+	fake, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
+		switch cmd {
+		case "getfullconfig":
+			return map[string]any{"settings": map[string]any{
+				"window:glass": "regular",
+				"term:theme":   "dracula",
+			}}, nil
+		case "setconfig":
+			return nil, nil
+		}
+		return nil, nil
+	})
+	app := NewApp(client)
+	defer app.Close()
+	attachShellRPC(app, client, rpc)
+
+	st := newSettingsState()
+	st.loading = false
+	st.settings = map[string]any{
+		"window:glass": "regular",
+		"term:theme":   "dracula",
+	}
+	st.initSignals()
+	glass := settingsSpecByKey["window:glass"]
+	if st.isDefaultField(glass) {
+		t.Fatal("overridden window:glass reported as default")
+	}
+	st.resetField(glass)
+	if got := st.currentValue(glass); got != "off" {
+		t.Fatalf("reset window:glass display = %q, want off", got)
+	}
+	if st.isDefaultField(glass) != true {
+		t.Fatal("reset window:glass is not at its default")
+	}
+	app.saveSettings(st)
+	waitForShellTest(t, "per-field reset setconfig", func() bool {
+		return len(fake.callsOf("setconfig")) > 0
+	})
+	calls := fake.callsOf("setconfig")
+	var updates map[string]any
+	if err := json.Unmarshal(calls[0].Data, &updates); err != nil {
+		t.Fatalf("decode setconfig: %v (%s)", err, calls[0].Data)
+	}
+	value, present := updates["window:glass"]
+	if !present || value != nil {
+		t.Fatalf("window:glass reset update = %#v (present=%v), want null", value, present)
+	}
+	if _, ok := updates["term:theme"]; ok {
+		t.Fatalf("unchanged term:theme was included in reset update: %v", updates)
+	}
+	waitForShellTest(t, "per-field reset saved", func() bool {
+		return !st.dirty.Get() && st.saveNotice != ""
+	})
+	if _, exists := st.settings["window:glass"]; exists {
+		t.Fatalf("reset field stayed in local settings cache: %v", st.settings)
+	}
+}
+
+func TestNativeSettingsPerFieldResetButton(t *testing.T) {
+	app := NewApp(nil)
+	defer app.Close()
+	st := newSettingsState()
+	st.loading = false
+	st.settings = map[string]any{"window:glass": "regular"}
+	st.initSignals()
+	glass := settingsSpecByKey["window:glass"]
+	tt := ui.NewTester(func() {
+		app.renderSettingsField(st, glass)
+	}, 900, 500)
+	defer tt.Close()
+	if !tt.HasText("Reset to default") {
+		t.Fatalf("overridden field missing reset control: %v", tt.Texts())
+	}
+	if err := tt.Click("Reset to default"); err != nil {
+		t.Fatalf("click per-field reset: %v", err)
+	}
+	tt.Frame()
+	if got := st.currentValue(glass); got != "off" {
+		t.Fatalf("window:glass after per-field reset = %q, want off", got)
+	}
+	if !st.resetKeys["window:glass"] {
+		t.Fatal("per-field reset did not record a pending null reset")
+	}
+}
+
 func TestNativeSettingsSearchMatchesKeysAndNewSectionsRender(t *testing.T) {
 	_, client, rpc := newShellRPCFake(t, func(cmd string, raw json.RawMessage) (any, error) {
 		switch cmd {
@@ -170,11 +281,11 @@ func TestNativeSettingsSearchMatchesKeysAndNewSectionsRender(t *testing.T) {
 		section string
 		want    []string
 	}{
-		{"appearance", []string{"Application theme", "Window glass", "Window opacity", "Terminal theme"}},
+		{"appearance", []string{"Appearance preview", "Application theme", "Window glass", "Window opacity", "Terminal theme", "Follow appearance"}},
 		{"tsp", []string{"Native TSP renderer", "Fold agent work", "Fold finished work", "Fold thoughts", "Chat style", "Diff layout", "Show context bar"}},
 		{"extensions", []string{"Enable extensions", "Check for plugin updates", "Disabled plugin IDs", "Plugin permission grants"}},
-		{"keyboard", []string{"Global hotkey", "Disable Ctrl+Shift+Arrow shortcuts", "Option as Meta"}},
-		{"advanced", []string{"Disable hardware acceleration", "Tab cache size", "Pane gap size", "Log WebGL status"}},
+		{"keyboard", []string{"Global hotkey", "Disable Ctrl+Shift+Arrow shortcuts", "Option as Meta", "Keyboard shortcuts", "Open settings"}},
+		{"advanced", []string{"Disable hardware acceleration", "Tab cache size", "Pane gap size", "Log WebGL status", "Host-only setting"}},
 	} {
 		app.selectSettingsSection(st, "terminal-"+tc.section)
 		tt.Frame()

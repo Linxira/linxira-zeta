@@ -1396,6 +1396,8 @@ declare global {
         "term:*"?: boolean;
         "term:fontsize"?: number;
         "term:fontfamily"?: string;
+        "term:fontweight"?: number;
+        "term:lineheight"?: number;
         "term:theme"?: string;
         "term:disablewebgl"?: boolean;
         "term:disableinlineimages"?: boolean;

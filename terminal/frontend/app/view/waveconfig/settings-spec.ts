@@ -32,6 +32,8 @@ export interface SettingsFieldSpec {
     placeholder?: string;
     /** The control stays disabled unless another setting holds this raw value. */
     disabledWhen?: { key: keyof SettingsType & string; value: unknown };
+    /** Optional visual group heading inside a page. */
+    sectionKey?: MessageKey;
 }
 
 export interface SettingsPageSpec {
@@ -269,6 +271,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.windowTheme",
         descriptionKey: "settings.field.windowThemeDesc",
+        sectionKey: "settings.section.theme",
         kind: "select",
         options: [
             { value: "system", labelKey: "settings.opt.system" },
@@ -281,6 +284,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.windowGlass",
         descriptionKey: "settings.field.windowGlassDesc",
+        sectionKey: "settings.section.theme",
         kind: "select",
         options: [
             { value: "off", labelKey: "settings.opt.off" },
@@ -293,6 +297,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.windowTransparent",
         descriptionKey: "settings.field.windowTransparentDesc",
+        sectionKey: "settings.section.window",
         kind: "boolean",
     },
     {
@@ -300,6 +305,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.windowBlur",
         descriptionKey: "settings.field.windowBlurDesc",
+        sectionKey: "settings.section.window",
         kind: "boolean",
     },
     {
@@ -307,6 +313,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.windowOpacity",
         descriptionKey: "settings.field.windowOpacityDesc",
+        sectionKey: "settings.section.window",
         kind: "number",
         min: 0,
         max: 1,
@@ -317,6 +324,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.windowBgColor",
         descriptionKey: "settings.field.windowBgColorDesc",
+        sectionKey: "settings.section.window",
         kind: "string",
         placeholder: "#121216",
     },
@@ -325,6 +333,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.termTheme",
         descriptionKey: "settings.field.termThemeDesc",
+        sectionKey: "settings.section.theme",
         kind: "select",
         dynamicOptions: "termthemes",
     },
@@ -333,6 +342,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.termFontFamily",
         descriptionKey: "settings.field.termFontFamilyDesc",
+        sectionKey: "settings.section.terminal",
         kind: "string",
         placeholder: "monospace",
     },
@@ -341,16 +351,40 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.termFontSize",
         descriptionKey: "settings.field.termFontSizeDesc",
+        sectionKey: "settings.section.terminal",
         kind: "number",
         min: 4,
         max: 64,
         step: 1,
     },
     {
+        key: "term:fontweight",
+        page: "appearance",
+        labelKey: "settings.field.termFontWeight",
+        descriptionKey: "settings.field.termFontWeightDesc",
+        sectionKey: "settings.section.terminal",
+        kind: "number",
+        min: 100,
+        max: 900,
+        step: 100,
+    },
+    {
+        key: "term:lineheight",
+        page: "appearance",
+        labelKey: "settings.field.termLineHeight",
+        descriptionKey: "settings.field.termLineHeightDesc",
+        sectionKey: "settings.section.terminal",
+        kind: "number",
+        min: 1,
+        max: 2,
+        step: 0.05,
+    },
+    {
         key: "term:cursor",
         page: "appearance",
         labelKey: "settings.field.termCursor",
         descriptionKey: "settings.field.termCursorDesc",
+        sectionKey: "settings.section.terminal",
         kind: "select",
         options: [
             { value: "block", labelKey: "settings.opt.block" },
@@ -363,6 +397,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.termCursorBlink",
         descriptionKey: "settings.field.termCursorBlinkDesc",
+        sectionKey: "settings.section.terminal",
         kind: "boolean",
     },
     {
@@ -370,6 +405,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.editorMinimap",
         descriptionKey: "settings.field.editorMinimapDesc",
+        sectionKey: "settings.section.editor",
         kind: "boolean",
     },
     {
@@ -377,6 +413,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.editorStickyScroll",
         descriptionKey: "settings.field.editorStickyScrollDesc",
+        sectionKey: "settings.section.editor",
         kind: "boolean",
     },
     {
@@ -384,6 +421,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.editorWordWrap",
         descriptionKey: "settings.field.editorWordWrapDesc",
+        sectionKey: "settings.section.editor",
         kind: "boolean",
     },
     {
@@ -391,6 +429,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.editorFontSize",
         descriptionKey: "settings.field.editorFontSizeDesc",
+        sectionKey: "settings.section.editor",
         kind: "number",
         min: 6,
         max: 64,
@@ -401,6 +440,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.editorInlineDiff",
         descriptionKey: "settings.field.editorInlineDiffDesc",
+        sectionKey: "settings.section.editor",
         kind: "boolean",
     },
     {
@@ -408,6 +448,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.markdownFontSize",
         descriptionKey: "settings.field.markdownFontSizeDesc",
+        sectionKey: "settings.section.editor",
         kind: "number",
         min: 6,
         max: 64,
@@ -418,6 +459,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         page: "appearance",
         labelKey: "settings.field.markdownFixedFontSize",
         descriptionKey: "settings.field.markdownFixedFontSizeDesc",
+        sectionKey: "settings.section.editor",
         kind: "number",
         min: 6,
         max: 64,

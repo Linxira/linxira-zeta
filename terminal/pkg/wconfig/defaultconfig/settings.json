@@ -46,6 +46,8 @@
     "term:disablewebgl": true,
     "term:durable": false,
     "term:fontsize": 12,
+    "term:fontweight": 400,
+    "term:lineheight": 1,
     "term:macoptionismeta": false,
     "term:notificationsound": "zeta",
     "term:osc52": "always",
