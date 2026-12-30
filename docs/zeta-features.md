@@ -49,9 +49,8 @@ backend.
   built-in guide, and `/skills` install/update forwards to the backend so the
   agent installs in the workspace it is actually running in. `/status` no
   longer exists: the extension panel is `/extensions` only. There is no
-  top-level `/theme` or `/help` builtin in the full TUI: change themes in
-  `/settings` and open the shortcut sheet with `/hotkeys` (the lightweight
-  `zetacode attach` client does answer `/help` with its own command list). `/queue` and the
+  top-level `/theme` builtin: change themes in `/settings`; `/help` prints the
+  starter command card and `/hotkeys` opens the shortcut sheet. `/queue` and the
   `->`/`=>` shorthands fill the backend's follow-up queue; `/btw` uses the
   backend side context. Session lifecycle is backend-owned
   and re-attaches the client: `/new`, `/resume <id>`, `/fork`, `/branch` (`/rewind`),
@@ -74,6 +73,23 @@ backend.
   backend.
 - **Dialogs** (`select`/`confirm`/`input`/`editor`/`ask`) fan out to every
   attached surface; the first answer wins.
+
+## Simple and Advanced interface modes
+
+`ui.mode` (`simple` | `advanced`, default `advanced`) is a shared preference for
+beginners who find the default command and settings surface overwhelming.
+Simple mode narrows the TUI slash-command palette and the `/settings` panel
+(Appearance → General → Interface Mode switches it; the web Pages Settings
+panel has a header toggle) to curated starter commands and core settings:
+settings, model, plan, goal, team, compact, new, resume, fork, tree, branch,
+history, session, context, todo, copy, review, commit, usage, login, logout,
+and the new `/help` starter card. Non-simple commands, settings, tabs, and
+groups are hidden from those pickers only; all names remain dispatchable and
+reserved, and ACP/RPC listings remain full. Simple settings search reports how
+many additional advanced rows match. Zeta Terminal's structured settings
+sheet has its own `app:uimode` key with the same Simple/Advanced filtering and
+page/field tiers. See [settings](./settings.md#interface-mode-uimode) and
+[slash command internals](./slash-command-internals.md#simpleadvanced-tiers-and-help).
 
 ## Session history page
 

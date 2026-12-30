@@ -620,6 +620,7 @@ function buildCustomReviewPrompt(instructions: string, repository: string | unde
 
 export class ReviewCommand implements CustomCommand {
 	name = "review";
+	readonly tier = "simple" as const;
 	description = () => M.cmdReview;
 
 	constructor(private readonly api: CustomCommandAPI) {}

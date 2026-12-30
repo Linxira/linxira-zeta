@@ -1996,6 +1996,11 @@ export interface Messages {
 	cmdSetupProviders: string;
 	cmdStrategy: string;
 	cmdPlan: string;
+	cmdHelp: string;
+	helpTitle: string;
+	helpLead: string;
+	helpFooter: string;
+	helpAllHint: string;
 	cmdPlanUltra: string;
 	toolTrackingLabel: string;
 	toolTrackingSummary: string;
@@ -3685,6 +3690,7 @@ export interface Messages {
 	settingsLoadingPlugins: string;
 	settingsPreviewUnavailable: string;
 	settingsFooterSearch: string;
+	settingsSimpleAdvancedMatchesFmt: string;
 	settingsFooterBody: string;
 	settingsFooterSections: string;
 	settingsFooterDefault: string;

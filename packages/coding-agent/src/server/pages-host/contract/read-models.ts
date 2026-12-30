@@ -297,6 +297,9 @@ export interface SessionTabsView {
 /** Language requested for the localized settings panel. */
 export type SettingsPanelLanguage = "en" | "zh";
 
+/** Interface density carried by the settings panel; omitted means advanced. */
+export type SettingsPanelTier = "simple" | "advanced";
+
 /** Control types the Settings panel renders (mirrors the gateway schema DTO). */
 export type SettingsPanelControlType =
 	| "boolean"
@@ -334,6 +337,8 @@ export interface SettingsPanelEntry {
 	readonly type: SettingsPanelControlType;
 	readonly tab: string;
 	readonly group?: string;
+	/** Discovery tier; omitted means advanced. */
+	readonly tier?: SettingsPanelTier;
 	readonly value: unknown;
 	readonly default?: unknown;
 	readonly options?: ReadonlyArray<SettingsPanelOption>;
@@ -352,6 +357,8 @@ export interface SettingsPanelEntry {
 /** Full normalized web Settings panel (tabs, section groups, ordered rows). */
 export interface SettingsPanelReadModel {
 	readonly lang: SettingsPanelLanguage;
+	/** Effective interface mode the panel was filtered for; omitted means advanced. */
+	readonly mode?: SettingsPanelTier;
 	readonly tabs: ReadonlyArray<SettingsPanelTab>;
 	readonly groups: Readonly<Record<string, ReadonlyArray<string>>>;
 	readonly settings: ReadonlyArray<SettingsPanelEntry>;

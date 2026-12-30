@@ -16,6 +16,7 @@ import type {
 	SettingsPanelReadModel,
 	SettingsPanelSetInput,
 	SettingsPanelSetResult,
+	SettingsPanelTier,
 } from "@linxiraos/pages-contract";
 import { hostErrorMessage, waitReceipt } from "./hostError";
 import { useHostInvalidation } from "./hostEvents";
@@ -164,12 +165,21 @@ export interface SettingsGroupView {
 	readonly entries: readonly SettingsPanelEntry[];
 }
 
+/** Whether a row is shown for the panel's interface mode. */
+export function settingsEntryVisible(
+	entry: SettingsPanelEntry,
+	mode: SettingsPanelTier = "advanced",
+): boolean {
+	return entry.visible && (mode === "advanced" || (entry.tier ?? "advanced") === "simple");
+}
+
 /** Visible rows of one tab, ordered by the panel's declared group headings. */
 export function settingsGroupsForTab(
 	panel: SettingsPanelReadModel,
 	tabId: string,
 ): readonly SettingsGroupView[] {
-	const entries = panel.settings.filter(entry => entry.visible && entry.tab === tabId);
+	const mode = panel.mode ?? "advanced";
+	const entries = panel.settings.filter(entry => entry.tab === tabId && settingsEntryVisible(entry, mode));
 	const declared = panel.groups[tabId] ?? [];
 	const buckets = new Map<string | undefined, SettingsPanelEntry[]>();
 	buckets.set(undefined, []);
@@ -220,8 +230,9 @@ function multiselectOptionsForEntry(entry: SettingsPanelEntry): readonly Setting
 function derivedTabs(panel: SettingsPanelReadModel): ReadonlyArray<{ readonly id: string; readonly label: string }> {
 	const seen = new Set<string>();
 	const tabs: Array<{ id: string; label: string }> = [];
+	const mode = panel.mode ?? "advanced";
 	for (const entry of panel.settings) {
-		if (!entry.visible || seen.has(entry.tab)) continue;
+		if (seen.has(entry.tab) || !settingsEntryVisible(entry, mode)) continue;
 		seen.add(entry.tab);
 		tabs.push({ id: entry.tab, label: entry.tab });
 	}
@@ -437,6 +448,7 @@ export interface SettingsPanelViewProps {
 	readonly onSelectTab?: (tabId: string) => void;
 	readonly onRefresh?: () => void;
 	readonly onRetry?: () => void;
+	readonly onModeChange?: (mode: SettingsPanelTier) => void | Promise<void>;
 	readonly busyPath?: string | null;
 	readonly rowErrors?: Readonly<Record<string, string>>;
 	readonly onSave?: (entry: SettingsPanelEntry, value: unknown) => void | Promise<void>;
@@ -454,6 +466,7 @@ export function SettingsPanelView({
 	onSelectTab,
 	onRefresh,
 	onRetry,
+	onModeChange,
 	busyPath = null,
 	rowErrors = {},
 	onSave,
@@ -479,7 +492,11 @@ export function SettingsPanelView({
 		);
 	}
 
-	const tabs = panel.tabs.length > 0 ? panel.tabs : derivedTabs(panel);
+	const mode = panel.mode ?? "advanced";
+	const allTabs = panel.tabs.length > 0 ? panel.tabs : derivedTabs(panel);
+	const tabs = allTabs.filter(tab =>
+		panel.settings.some(entry => entry.tab === tab.id && settingsEntryVisible(entry, mode)),
+	);
 	const activeTabId = tabs.some(tab => tab.id === selectedTabId) ? selectedTabId : (tabs[0]?.id ?? "");
 	const groups = settingsGroupsForTab(panel, activeTabId);
 
@@ -491,6 +508,19 @@ export function SettingsPanelView({
 					<p className="settings-subtitle">{t("settingsPage.subtitle")}</p>
 				</div>
 				<div className="settings-actions">
+					<div className="settings-mode-toggle" role="group" aria-label={t("settingsPage.modeLabel")}>
+						{(["simple", "advanced"] as const).map(option => (
+							<button
+								key={option}
+								type="button"
+								aria-pressed={mode === option}
+								disabled={onModeChange === undefined || busyPath !== null}
+								onClick={() => void onModeChange?.(option)}
+							>
+								{option === "simple" ? t("settingsPage.modeSimple") : t("settingsPage.modeAdvanced")}
+							</button>
+						))}
+					</div>
 					{onRefresh !== undefined ? (
 						<button type="button" className="btn outline" disabled={refreshing || loading} onClick={onRefresh}>
 							{refreshing ? t("settingsPage.refreshing") : t("settingsPage.refresh")}
@@ -652,6 +682,34 @@ export function SettingsPage({ client }: { client: PagesClient }) {
 		[client, lang, t],
 	);
 
+	const changeMode = useCallback(
+		async (mode: SettingsPanelTier) => {
+			setBusyPath("ui.mode");
+			setError("");
+			setNotice("");
+			setWarning("");
+			try {
+				const result = await saveSettingsPanel(client, { path: "ui.mode", value: mode, lang });
+				setPanel(result.panel);
+				setSelectedTabId(previous =>
+					result.panel.tabs.some(tab => tab.id === previous)
+						? previous
+						: (result.panel.tabs[0]?.id ?? ""),
+				);
+				setNotice(
+					t("settingsPage.modeChanged", {
+						mode: mode === "simple" ? t("settingsPage.modeSimple") : t("settingsPage.modeAdvanced"),
+					}),
+				);
+			} catch (cause) {
+				setError(hostErrorMessage(cause, t("settingsPage.saveError")));
+			} finally {
+				setBusyPath(null);
+			}
+		},
+		[client, lang, t],
+	);
+
 	return (
 		<SettingsPanelView
 			panel={panel}
@@ -664,6 +722,7 @@ export function SettingsPage({ client }: { client: PagesClient }) {
 			onSelectTab={setSelectedTabId}
 			onRefresh={() => void load(true)}
 			onRetry={() => void load()}
+			onModeChange={changeMode}
 			busyPath={busyPath}
 			rowErrors={rowErrors}
 			onSave={save}

@@ -53,6 +53,7 @@ type SettingsType struct {
 	AppFocusFollowsCursor         string   `json:"app:focusfollowscursor,omitempty" jsonschema:"enum=off,enum=on,enum=term"`
 	AppTabBar                     string   `json:"app:tabbar,omitempty" jsonschema:"enum=top,enum=left"`
 	AppLanguage                   string   `json:"app:language,omitempty" jsonschema:"enum=en,enum=zh-CN"`
+	AppUiMode                     string   `json:"app:uimode,omitempty" jsonschema:"enum=simple,enum=advanced"`
 	AppAddMenuHoverDelay          *int64   `json:"app:addmenuhoverdelay,omitempty" jsonschema:"minimum=0,maximum=5000"`
 	AppTabResourceHoverDelay      *int64   `json:"app:tabresourcehoverdelay,omitempty"`
 	AppTabResourceProcessLimit    *int64   `json:"app:tabresourceprocesslimit,omitempty"`

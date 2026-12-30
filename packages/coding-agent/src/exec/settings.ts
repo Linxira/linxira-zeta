@@ -129,6 +129,7 @@ export const cfgBashEnabled = register({
 	ui: {
 		tab: "shell",
 		group: "Bash",
+		tier: "simple",
 		label: "Bash",
 		description: "Enable the bash tool for shell command execution",
 	},

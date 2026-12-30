@@ -8,6 +8,7 @@
     "app:focusfollowscursor": "off",
     "app:hideaibutton": true,
     "app:tabbar": "top",
+    "app:uimode": "advanced",
     "app:tabresourcecpualert": 0,
     "app:tabresourcehoverdelay": 2000,
     "app:tabresourcememalertmb": 0,

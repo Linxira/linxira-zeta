@@ -227,6 +227,38 @@ describe("pages settings panel", () => {
 		}
 	});
 
+	test("simple mode hides advanced rows/tabs and ui.mode switches back to advanced", async () => {
+		fs.writeFileSync(path.join(agentDir, "config.yml"), "ui:\n  mode: simple\n", "utf8");
+
+		const panel = await getPanel({ lang: "en" });
+		expect(panel.mode).toBe("simple");
+		expect(panel.tabs.map(tab => tab.id)).toContain("appearance");
+		expect(panel.tabs.map(tab => tab.id)).not.toContain("memory");
+		expect(panel.tabs.map(tab => tab.id)).not.toContain("providers");
+		expect(panel.groups["appearance"]).not.toContain("Turn Footer");
+		expect(panel.settings.find(entry => entry.path === "ui.mode")).toMatchObject({
+			tier: "simple",
+			visible: true,
+			value: "simple",
+		});
+		expect(panel.settings.find(entry => entry.path === "tools.approvalMode")).toMatchObject({
+			tier: "simple",
+			visible: true,
+		});
+		expect(panel.settings.find(entry => entry.path === "theme.thinkingFx")).toMatchObject({
+			tier: "advanced",
+			visible: false,
+		});
+		// Advanced rows stay addressable in the payload for host operations.
+		expect(panel.settings.find(entry => entry.path === "modelRoles")).toBeDefined();
+
+		const switched = await setPanel({ path: "ui.mode", value: "advanced", lang: "en" });
+		expect(switched.panel.mode).toBe("advanced");
+		expect(switched.panel.tabs.map(tab => tab.id)).toContain("memory");
+		expect(switched.panel.tabs.map(tab => tab.id)).toContain("providers");
+		expect(switched.panel.settings.find(entry => entry.path === "theme.thinkingFx")?.visible).toBe(true);
+	});
+
 	test("settings.panel.set reports a shadowing project override while persisting the global write", async () => {
 		fs.mkdirSync(path.join(workspace, ".zeta"), { recursive: true });
 		fs.writeFileSync(path.join(workspace, ".zeta", "config.yml"), "tools:\n  approvalMode: yolo\n", "utf8");

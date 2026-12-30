@@ -51,6 +51,7 @@ export const cfgEditMode = register({
 	ui: {
 		tab: "files",
 		group: "Editing",
+		tier: "simple",
 		label: "Edit Mode",
 		description:
 			"Select the edit tool variant (replace, patch, hashline, or apply_patch); magic takes described changes that a fast model writes; none removes the edit tool and keeps bash enabled",

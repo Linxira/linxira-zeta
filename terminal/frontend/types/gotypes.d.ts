@@ -1371,6 +1371,7 @@ declare global {
         "app:focusfollowscursor"?: string;
         "app:tabbar"?: string;
         "app:language"?: string;
+        "app:uimode"?: string;
         "app:addmenuhoverdelay"?: number;
         "app:tabresourcehoverdelay"?: number;
         "app:tabresourceprocesslimit"?: number;

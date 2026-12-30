@@ -27,6 +27,10 @@ the active terminal theme (`default-dark` / `default-light`, selected by
 `window:theme: system|light|dark` unless `term:theme` names a specific theme)
 and guest `zeta-theme` sheets.
 
+The Terminal settings sheet also reads `app:uimode` (`simple|advanced`, default
+`advanced`): Simple hides advanced-only pages/fields and offers a search hint
+when advanced rows match; switching modes applies live.
+
 `window:glass` (`off|subtle|regular`, default `off`) enables frosted glass only
 on floating chrome (tab pills, menus, popovers, pickers, modals, find bar) and
 never on terminal content, TSP cards, or the active composer; reduced

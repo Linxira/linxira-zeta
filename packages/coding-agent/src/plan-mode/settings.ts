@@ -16,6 +16,7 @@ export const cfgPlanEnabled = register({
 	ui: {
 		tab: "tasks",
 		group: "Modes",
+		tier: "simple",
 		label: "Plan Mode",
 		description: "Enable plan mode for read-only exploration and planning before execution",
 	},

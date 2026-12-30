@@ -20,6 +20,7 @@ const (
 	ConfigKey_AppFocusFollowsCursor         = "app:focusfollowscursor"
 	ConfigKey_AppTabBar                     = "app:tabbar"
 	ConfigKey_AppLanguage                   = "app:language"
+	ConfigKey_AppUiMode                     = "app:uimode"
 	ConfigKey_AppAddMenuHoverDelay          = "app:addmenuhoverdelay"
 	ConfigKey_AppTabResourceHoverDelay      = "app:tabresourcehoverdelay"
 	ConfigKey_AppTabResourceProcessLimit    = "app:tabresourceprocesslimit"

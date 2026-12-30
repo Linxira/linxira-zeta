@@ -9,6 +9,10 @@ export type SettingsPageId =
 
 export type SettingsFieldKind = "boolean" | "string" | "number" | "select" | "stringlist";
 
+/** Interface density shared with Zeta Code: simple shows curated starter surfaces. */
+export type SettingsTier = "simple" | "advanced";
+export type SettingsMode = SettingsTier;
+
 export interface SettingsOptionSpec {
     value: string;
     labelKey?: MessageKey;
@@ -21,6 +25,8 @@ export interface SettingsFieldSpec {
     labelKey: MessageKey;
     descriptionKey: MessageKey;
     kind: SettingsFieldKind;
+    /** Discovery tier; omitted means advanced. */
+    tier?: SettingsTier;
     options?: SettingsOptionSpec[];
     /** Options filled from runtime data (installed terminal themes or locales). */
     dynamicOptions?: "termthemes" | "locales";
@@ -41,6 +47,8 @@ export interface SettingsPageSpec {
     labelKey: MessageKey;
     descriptionKey: MessageKey;
     icon: string;
+    /** Discovery tier; omitted means advanced and hidden in Simple mode. */
+    tier?: SettingsTier;
 }
 
 export const SETTINGS_PAGES: readonly SettingsPageSpec[] = [
@@ -49,24 +57,28 @@ export const SETTINGS_PAGES: readonly SettingsPageSpec[] = [
         labelKey: "settings.page.general",
         descriptionKey: "settings.page.generalDesc",
         icon: "fa-sliders",
+        tier: "simple",
     },
     {
         id: "appearance",
         labelKey: "settings.page.appearance",
         descriptionKey: "settings.page.appearanceDesc",
         icon: "fa-palette",
+        tier: "simple",
     },
     {
         id: "terminal",
         labelKey: "settings.page.terminal",
         descriptionKey: "settings.page.terminalDesc",
         icon: "fa-terminal",
+        tier: "simple",
     },
     {
         id: "notifications",
         labelKey: "settings.page.notifications",
         descriptionKey: "settings.page.notificationsDesc",
         icon: "fa-bell",
+        tier: "simple",
     },
     { id: "agents", labelKey: "settings.page.agents", descriptionKey: "settings.page.agentsDesc", icon: "fa-robot" },
     {
@@ -81,7 +93,13 @@ export const SETTINGS_PAGES: readonly SettingsPageSpec[] = [
         descriptionKey: "settings.page.extensionsDesc",
         icon: "fa-puzzle-piece",
     },
-    { id: "tsp", labelKey: "settings.page.tsp", descriptionKey: "settings.page.tspDesc", icon: "fa-comments" },
+    {
+        id: "tsp",
+        labelKey: "settings.page.tsp",
+        descriptionKey: "settings.page.tspDesc",
+        icon: "fa-comments",
+        tier: "simple",
+    },
     {
         id: "advanced",
         labelKey: "settings.page.advanced",
@@ -98,7 +116,20 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "terminal.language",
         descriptionKey: "settings.languageDescription",
         kind: "select",
+        tier: "simple",
         dynamicOptions: "locales",
+    },
+    {
+        key: "app:uimode",
+        page: "general",
+        labelKey: "settings.field.interfaceMode",
+        descriptionKey: "settings.field.interfaceModeDesc",
+        kind: "select",
+        tier: "simple",
+        options: [
+            { value: "simple", labelKey: "settings.opt.simple" },
+            { value: "advanced", labelKey: "settings.opt.advanced" },
+        ],
     },
     {
         key: "app:defaultnewblock",
@@ -106,6 +137,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.defaultNewBlock",
         descriptionKey: "settings.field.defaultNewBlockDesc",
         kind: "select",
+        tier: "simple",
         options: [
             { value: "term", labelKey: "settings.opt.term" },
             { value: "web", labelKey: "settings.opt.web" },
@@ -118,6 +150,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.tabBar",
         descriptionKey: "settings.field.tabBarDesc",
         kind: "select",
+        tier: "simple",
         options: [
             { value: "top", labelKey: "settings.opt.top" },
             { value: "left", labelKey: "settings.opt.left" },
@@ -129,6 +162,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.focusFollowsCursor",
         descriptionKey: "settings.field.focusFollowsCursorDesc",
         kind: "select",
+        tier: "simple",
         options: [
             { value: "off", labelKey: "common.off" },
             { value: "on", labelKey: "settings.opt.focusOn" },
@@ -141,6 +175,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.confirmQuit",
         descriptionKey: "settings.field.confirmQuitDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "app:hideaibutton",
@@ -148,6 +183,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.hideAiButton",
         descriptionKey: "settings.field.hideAiButtonDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "window:layout",
@@ -155,6 +191,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.windowLayout",
         descriptionKey: "settings.field.windowLayoutDesc",
         kind: "select",
+        tier: "simple",
         options: [
             { value: "tiled", labelKey: "settings.opt.tiled" },
             { value: "sidebar", labelKey: "settings.opt.sidebar" },
@@ -169,6 +206,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.reducedMotion",
         descriptionKey: "settings.field.reducedMotionDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "window:confirmclose",
@@ -176,6 +214,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.confirmWindowClose",
         descriptionKey: "settings.field.confirmWindowCloseDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "window:savelastwindow",
@@ -190,6 +229,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.confirmTabClose",
         descriptionKey: "settings.field.confirmTabCloseDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "preview:defaultsort",
@@ -248,6 +288,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.autoUpdate",
         descriptionKey: "settings.field.autoUpdateDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "autoupdate:channel",
@@ -255,6 +296,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.autoUpdateChannel",
         descriptionKey: "settings.field.autoUpdateChannelDesc",
         kind: "string",
+        tier: "simple",
         placeholder: "latest",
     },
     {
@@ -273,6 +315,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.windowThemeDesc",
         sectionKey: "settings.section.theme",
         kind: "select",
+        tier: "simple",
         options: [
             { value: "system", labelKey: "settings.opt.system" },
             { value: "light", labelKey: "settings.opt.light" },
@@ -286,6 +329,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.windowGlassDesc",
         sectionKey: "settings.section.theme",
         kind: "select",
+        tier: "simple",
         options: [
             { value: "off", labelKey: "settings.opt.off" },
             { value: "subtle", labelKey: "settings.opt.subtle" },
@@ -299,6 +343,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.windowTransparentDesc",
         sectionKey: "settings.section.window",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "window:blur",
@@ -307,6 +352,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.windowBlurDesc",
         sectionKey: "settings.section.window",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "window:opacity",
@@ -315,6 +361,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.windowOpacityDesc",
         sectionKey: "settings.section.window",
         kind: "number",
+        tier: "simple",
         min: 0,
         max: 1,
         step: 0.05,
@@ -335,6 +382,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.termThemeDesc",
         sectionKey: "settings.section.theme",
         kind: "select",
+        tier: "simple",
         dynamicOptions: "termthemes",
     },
     {
@@ -344,6 +392,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.termFontFamilyDesc",
         sectionKey: "settings.section.terminal",
         kind: "string",
+        tier: "simple",
         placeholder: "monospace",
     },
     {
@@ -353,6 +402,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.termFontSizeDesc",
         sectionKey: "settings.section.terminal",
         kind: "number",
+        tier: "simple",
         min: 4,
         max: 64,
         step: 1,
@@ -375,6 +425,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.termLineHeightDesc",
         sectionKey: "settings.section.terminal",
         kind: "number",
+        tier: "simple",
         min: 1,
         max: 2,
         step: 0.05,
@@ -386,6 +437,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.termCursorDesc",
         sectionKey: "settings.section.terminal",
         kind: "select",
+        tier: "simple",
         options: [
             { value: "block", labelKey: "settings.opt.block" },
             { value: "bar", labelKey: "settings.opt.bar" },
@@ -399,6 +451,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.termCursorBlinkDesc",
         sectionKey: "settings.section.terminal",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "editor:minimapenabled",
@@ -407,6 +460,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.editorMinimapDesc",
         sectionKey: "settings.section.editor",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "editor:stickyscrollenabled",
@@ -423,6 +477,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.editorWordWrapDesc",
         sectionKey: "settings.section.editor",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "editor:fontsize",
@@ -431,6 +486,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.editorFontSizeDesc",
         sectionKey: "settings.section.editor",
         kind: "number",
+        tier: "simple",
         min: 6,
         max: 64,
         step: 1,
@@ -442,6 +498,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.editorInlineDiffDesc",
         sectionKey: "settings.section.editor",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "markdown:fontsize",
@@ -450,6 +507,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.markdownFontSizeDesc",
         sectionKey: "settings.section.editor",
         kind: "number",
+        tier: "simple",
         min: 6,
         max: 64,
         step: 1,
@@ -461,6 +519,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         descriptionKey: "settings.field.markdownFixedFontSizeDesc",
         sectionKey: "settings.section.editor",
         kind: "number",
+        tier: "simple",
         min: 6,
         max: 64,
         step: 1,
@@ -473,6 +532,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.shellPath",
         descriptionKey: "settings.shellHint",
         kind: "string",
+        tier: "simple",
         placeholder: "nu",
     },
     {
@@ -496,6 +556,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.scrollback",
         descriptionKey: "settings.field.scrollbackDesc",
         kind: "number",
+        tier: "simple",
         min: 0,
         max: 50000,
         step: 100,
@@ -506,6 +567,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.copyOnSelect",
         descriptionKey: "settings.field.copyOnSelectDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "term:trimtrailingwhitespace",
@@ -513,6 +575,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.trimWhitespace",
         descriptionKey: "settings.field.trimWhitespaceDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "term:durable",
@@ -535,6 +598,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.inlineImages",
         descriptionKey: "settings.field.inlineImagesDesc",
         kind: "boolean",
+        tier: "simple",
         invert: true,
     },
     {
@@ -554,6 +618,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.splitButtons",
         descriptionKey: "settings.field.splitButtonsDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "term:transparency",
@@ -571,6 +636,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.allowBracketedPaste",
         descriptionKey: "settings.field.allowBracketedPasteDesc",
         kind: "boolean",
+        tier: "simple",
     },
 
     // Notifications
@@ -580,6 +646,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.bellSound",
         descriptionKey: "settings.field.bellSoundDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "term:bellindicator",
@@ -587,6 +654,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.bellIndicator",
         descriptionKey: "settings.field.bellIndicatorDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "term:desktopnotifications",
@@ -594,6 +662,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.desktopNotifications",
         descriptionKey: "settings.field.desktopNotificationsDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "term:updatenotifications",
@@ -601,6 +670,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.updateNotifications",
         descriptionKey: "settings.field.updateNotificationsDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "term:notificationsound",
@@ -608,6 +678,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.notificationSound",
         descriptionKey: "settings.field.notificationSoundDesc",
         kind: "select",
+        tier: "simple",
         options: [
             { value: "zeta", labelKey: "settings.opt.zeta" },
             { value: "none", labelKey: "settings.opt.none" },
@@ -714,6 +785,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.tspNative",
         descriptionKey: "settings.field.tspNativeDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "tsp:foldwork",
@@ -721,6 +793,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.tspFoldWork",
         descriptionKey: "settings.field.tspFoldWorkDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "tsp:foldfinished",
@@ -728,6 +801,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.tspFoldFinished",
         descriptionKey: "settings.field.tspFoldFinishedDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "tsp:foldthinking",
@@ -735,6 +809,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.tspFoldThinking",
         descriptionKey: "settings.field.tspFoldThinkingDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "tsp:wrap",
@@ -742,6 +817,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.tspWrap",
         descriptionKey: "settings.field.tspWrapDesc",
         kind: "select",
+        tier: "simple",
         options: [
             { value: "word", labelKey: "settings.opt.word" },
             { value: "char", labelKey: "settings.opt.char" },
@@ -754,6 +830,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.tspChatStyle",
         descriptionKey: "settings.field.tspChatStyleDesc",
         kind: "select",
+        tier: "simple",
         options: [
             { value: "reader", labelKey: "settings.opt.reader" },
             { value: "spine", labelKey: "settings.opt.spine" },
@@ -766,6 +843,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.tspDiffStyle",
         descriptionKey: "settings.field.tspDiffStyleDesc",
         kind: "select",
+        tier: "simple",
         options: [
             { value: "inline", labelKey: "settings.opt.inline" },
             { value: "split", labelKey: "settings.opt.split" },
@@ -777,6 +855,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.tspThoughtLines",
         descriptionKey: "settings.field.tspThoughtLinesDesc",
         kind: "boolean",
+        tier: "simple",
     },
     {
         key: "tsp:contextbar",
@@ -784,6 +863,7 @@ export const SETTINGS_FIELDS: readonly SettingsFieldSpec[] = [
         labelKey: "settings.field.tspContextBar",
         descriptionKey: "settings.field.tspContextBarDesc",
         kind: "boolean",
+        tier: "simple",
     },
 
     // Advanced
@@ -898,6 +978,9 @@ export function getSettingDefault(field: SettingsFieldSpec): unknown {
     if (field.key === "app:language") {
         return "en";
     }
+    if (field.key === "app:uimode") {
+        return "advanced";
+    }
     switch (field.kind) {
         case "boolean":
             return false;
@@ -910,20 +993,58 @@ export function getSettingDefault(field: SettingsFieldSpec): unknown {
     }
 }
 
-/** Search fields by key, translated label and translated description. */
-export function searchSettings(query: string, translate: (key: MessageKey) => string): SettingsFieldSpec[] {
-    const needle = query.trim().toLowerCase();
-    if (!needle) {
-        return [...SETTINGS_FIELDS];
-    }
-    return SETTINGS_FIELDS.filter((field) => {
-        const haystack = [field.key, translate(field.labelKey), translate(field.descriptionKey)]
-            .join(" ")
-            .toLowerCase();
-        return haystack.includes(needle);
-    });
+/** Discovery tier for a field or page; omitted means advanced. */
+export function settingsTierOf(spec: { tier?: SettingsTier }): SettingsTier {
+    return spec.tier ?? "advanced";
 }
 
-export function getSettingsForPage(page: SettingsPageId): SettingsFieldSpec[] {
-    return SETTINGS_FIELDS.filter((field) => field.page === page);
+/** Whether a tiered entry is visible in the given interface mode. */
+export function settingsVisibleInMode(tier: SettingsTier | undefined, mode: SettingsMode): boolean {
+    return mode === "advanced" || tier === "simple";
+}
+
+/** Pages shown for a mode; Simple hides pages with no simple tier. */
+export function getSettingsPagesForMode(mode: SettingsMode = "advanced"): SettingsPageSpec[] {
+    return SETTINGS_PAGES.filter((page) => settingsVisibleInMode(page.tier, mode));
+}
+
+function matchesSetting(field: SettingsFieldSpec, needle: string, translate: (key: MessageKey) => string): boolean {
+    const haystack = [field.key, translate(field.labelKey), translate(field.descriptionKey)]
+        .join(" ")
+        .toLowerCase();
+    return haystack.includes(needle);
+}
+
+/** Search fields by key, translated label and translated description, narrowed to a mode. */
+export function searchSettings(
+    query: string,
+    translate: (key: MessageKey) => string,
+    mode: SettingsMode = "advanced"
+): SettingsFieldSpec[] {
+    const needle = query.trim().toLowerCase();
+    if (!needle) {
+        return SETTINGS_FIELDS.filter((field) => settingsVisibleInMode(field.tier, mode));
+    }
+    return SETTINGS_FIELDS.filter(
+        (field) => settingsVisibleInMode(field.tier, mode) && matchesSetting(field, needle, translate)
+    );
+}
+
+/** Count advanced-only fields matching the query, for the Simple search hint. */
+export function countAdvancedSettingsMatches(
+    query: string,
+    translate: (key: MessageKey) => string
+): number {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return 0;
+    return SETTINGS_FIELDS.filter(
+        (field) =>
+            !settingsVisibleInMode(field.tier, "simple") && matchesSetting(field, needle, translate)
+    ).length;
+}
+
+export function getSettingsForPage(page: SettingsPageId, mode: SettingsMode = "advanced"): SettingsFieldSpec[] {
+    return SETTINGS_FIELDS.filter(
+        (field) => field.page === page && settingsVisibleInMode(field.tier, mode)
+    );
 }

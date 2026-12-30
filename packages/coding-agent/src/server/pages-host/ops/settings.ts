@@ -405,6 +405,8 @@ function normalizeSettingsPanelEntry(raw: Readonly<Record<string, unknown>>): Se
 	const description = stringProperty(raw, "description");
 	const tab = stringProperty(raw, "tab") ?? "";
 	const group = stringProperty(raw, "group");
+	const rawTier = stringProperty(raw, "tier");
+	const tier: SettingsPanelEntry["tier"] = rawTier === "simple" ? "simple" : "advanced";
 	const secret = raw["secret"] === true || isCredential(path) || lookup(path)?.isCredential === true;
 	const value = secret ? "••••" : raw["value"];
 	const rawDefault = raw["default"];
@@ -425,6 +427,7 @@ function normalizeSettingsPanelEntry(raw: Readonly<Record<string, unknown>>): Se
 		type,
 		tab,
 		...(group === undefined ? {} : { group }),
+		tier,
 		value,
 		...(rawDefault === undefined || secret ? {} : { default: rawDefault }),
 		...(options === undefined ? {} : { options }),
@@ -461,7 +464,9 @@ function normalizeSettingsPanel(payload: unknown, lang: SettingsPanelLanguage): 
 		const normalized = normalizeSettingsPanelEntry(rawEntry);
 		if (normalized !== null) settings.push(normalized);
 	}
-	return { lang, tabs, groups, settings, updatedAt: new Date().toISOString() };
+	const rawMode = stringProperty(payload, "mode");
+	const mode: SettingsPanelReadModel["mode"] = rawMode === "simple" ? "simple" : "advanced";
+	return { lang, mode, tabs, groups, settings, updatedAt: new Date().toISOString() };
 }
 
 async function fetchSettingsPanel(lang: SettingsPanelLanguage, cwd: string): Promise<SettingsPanelReadModel> {

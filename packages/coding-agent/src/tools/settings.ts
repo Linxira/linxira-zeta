@@ -153,6 +153,7 @@ export const cfgReadLineNumbers = register({
 	ui: {
 		tab: "files",
 		group: "Reading",
+		tier: "simple",
 		label: "Line Numbers",
 		description: "Prepend line numbers to read tool output by default",
 	},
@@ -324,6 +325,7 @@ export const cfgToolsProfile = register({
 	ui: {
 		tab: "tools",
 		group: "Exposure",
+		tier: "simple",
 		label: "Tool Profile",
 		description:
 			"Which built-in tools this agent may use. Super minimal: read/write/edit/bash (4). Minimal adds web_search (5). Standard adds glob/grep/find/task/wait/todo/ask (12). Full exposes every enabled tool.",
@@ -363,6 +365,7 @@ export const cfgToolsApprovalMode = register({
 	ui: {
 		tab: "interaction",
 		group: "Approvals",
+		tier: "simple",
 		label: "Tool Approval",
 		description:
 			"Default approval behavior for tool calls. 'Always ask' auto-approves read-only tools only. 'Ask and remember' also asks before file reads, and can remember a file or folder. 'Write' auto-approves read and workspace-write tools. 'Yolo' auto-approves all tiers; user policy may still prompt or block.",
@@ -426,6 +429,7 @@ export const cfgTodoEnabled = register({
 	ui: {
 		tab: "tools",
 		group: "Available Tools",
+		tier: "simple",
 		label: "Todos",
 		description: "Enable the todo tool for task tracking",
 	},
@@ -1094,6 +1098,7 @@ export const cfgWebSearchEnabled = register({
 	ui: {
 		tab: "tools",
 		group: "Available Tools",
+		tier: "simple",
 		label: "Web Search",
 		description: "Enable the web_search tool for live web results",
 	},

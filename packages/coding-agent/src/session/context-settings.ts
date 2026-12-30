@@ -94,6 +94,7 @@ export const cfgExtendedContext = register({
 	ui: {
 		tab: "context",
 		group: "General",
+		tier: "simple",
 		label: "Extended Context",
 		description:
 			"Use larger context windows where supported; may incur premium pricing. Off keeps default or standard-pricing windows",
@@ -157,6 +158,7 @@ export const cfgCompactionEnabled = register({
 	ui: {
 		tab: "context",
 		group: "Compaction",
+		tier: "simple",
 		label: "Auto-Compact",
 		description: "Automatically compact context when it gets too large",
 	},
@@ -209,6 +211,7 @@ export const cfgCompactionThresholdPercent = register({
 	ui: {
 		tab: "context",
 		group: "Compaction",
+		tier: "simple",
 		label: "Compaction Threshold",
 		description: "Percent threshold for context maintenance; set to Default to use legacy reserve-based behavior",
 		options: [
@@ -695,6 +698,7 @@ export const cfgBranchSummaryEnabled = register({
 	ui: {
 		tab: "context",
 		group: "General",
+		tier: "simple",
 		label: "Branch Summaries",
 		description: "Prompt to summarize when leaving a branch",
 	},

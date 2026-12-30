@@ -12,6 +12,7 @@ export const cfgLspEnabled = register({
 	ui: {
 		tab: "files",
 		group: "LSP",
+		tier: "simple",
 		label: "LSP",
 		description:
 			"Language-server integration: the lsp tool, diagnostics on write/edit, and format on write (--no-lsp disables for the run)",

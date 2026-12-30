@@ -6,10 +6,36 @@
  * metadata.
  */
 import { effect, register } from "./config/registry";
+import { type Settings } from "./config/settings";
+import { UI_MODES, type UiMode } from "./config/settings-defs";
 import { LANGUAGE_TAGS, setLanguage } from "./i18n";
 
 /** The registry enum follows the catalogue tags so they cannot drift apart. */
 const LANGUAGE_VALUES = LANGUAGE_TAGS;
+
+/** Shared interface-density preference: simple shows curated starter surfaces, advanced shows everything. */
+export const cfgUiMode = register({
+	id: "ui.mode",
+	type: "enum",
+	values: UI_MODES,
+	default: "advanced",
+	ui: {
+		tab: "appearance",
+		group: "General",
+		tier: "simple",
+		label: "Interface Mode",
+		description: "Simple shows starter commands and core settings; Advanced shows every command and setting",
+		options: [
+			{ value: "simple", label: "Simple", description: "Starter commands and core settings" },
+			{ value: "advanced", label: "Advanced", description: "Every command and setting (default)" },
+		],
+	},
+});
+
+/** Effective interface mode; unknown values fall back to advanced. */
+export function uiModeOf(settings: Settings): UiMode {
+	return cfgUiMode.get(settings) === "simple" ? "simple" : "advanced";
+}
 
 /** Language for UI text, generated names and idle recaps. */
 export const cfgLanguage = register({
@@ -20,6 +46,7 @@ export const cfgLanguage = register({
 	ui: {
 		tab: "appearance",
 		group: "General",
+		tier: "simple",
 		label: "Language",
 		description: "Language for UI text, automatic session and task names, and idle recaps",
 		options: [
