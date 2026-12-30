@@ -36,6 +36,10 @@ export interface SetupHost {
 	/** Name of the theme in use when setup started. */
 	readonly themeName: string;
 	readonly autoUpdate: boolean;
+	/** Working mode saved for fresh interactive sessions (`startup.teamMode`). */
+	readonly teamMode: "off" | "on";
+	/** True when this profile has never completed setup (the working-mode scene recommends Team). */
+	readonly freshProfile?: boolean;
 	readonly disabledProviders: readonly string[];
 	readonly authStorage: AuthStorage;
 	/** Agent directory (custom themes live under it). */
@@ -46,6 +50,7 @@ export interface SetupHost {
 	saveSymbolPreset(preset: GlyphPreset): void;
 	saveComposerShape(shape: string): Promise<void> | void;
 	saveAutoUpdate(enabled: boolean): Promise<void> | void;
+	saveTeamMode(mode: "off" | "on"): Promise<void> | void;
 	/** Show a look across the whole UI without saving it (null: back to the one setup started with). */
 	previewTheme?(look: ThemeLook | null): Promise<void> | void;
 	/** Make a look the session's (after its settings were saved). */
@@ -96,5 +101,7 @@ export interface SetupScene {
 	readonly step: string;
 	/** Setup version that introduced the scene (re-run when it is newer than the user's). */
 	readonly minVersion: number;
+	/** Only ask a profile that has never completed setup (unless setup is forced). */
+	readonly freshOnly?: boolean;
 	mount(context: SceneContext): SceneView;
 }

@@ -2193,6 +2193,7 @@ export const zh = {
 	cmdAgents: "打开代理中心（每代理模型、prewalk 与顾问）",
 	cmdTeam: "Team 模式与实时 Team 中心",
 	cmdTeamHome: "打开活动 Team 工作区",
+	cmdTeamInit: "为新的项目仓库初始化 .zeta/team.json（--check 仅检查）",
 	cmdTeamOn: "进入 Team 模式（Vibe 承载的 worker、会话级追踪）",
 	cmdTeamOff: "退出 Team 模式并恢复原有工具集",
 	cmdTeamHub: "打开活动 Team 源会话的 worker 与房间历史",
@@ -2205,7 +2206,7 @@ export const zh = {
 	cmdTeamTeacher: "安装内置的只读 teacher 角色与人设模板",
 	cmdTeamMain: "给 Team 主代理追加内置工具（tools [add|remove|set|reset] [tool ...]）",
 	teamHubUsage:
-		"用法：/team [on|off|attach <键> [--takeover]|hub|spawn <role> [参数]|teacher [--model ...] [--thinking ...]|main tools [add|remove|set|reset] [tool ...]|project list|put <json>|role list|put <json>|upgrade|status] —— Team 模式、实时房间/worker、一级 worker 创建、teacher 模板、主代理工具策略、项目/模块/角色目录与状态。",
+		"用法：/team [on|off|attach <键> [--takeover]|hub|init [--check]|spawn <role> [参数]|teacher [--model ...] [--thinking ...]|main tools [add|remove|set|reset] [tool ...]|project list|put <json>|role list|put <json>|upgrade|status] —— Team 模式、实时房间/worker、新项目 Team 引导、一级 worker 创建、teacher 模板、主代理工具策略、项目/模块/角色目录与状态。",
 	cmdPages: "在浏览器中打开本机 zetacode serve 托管的 Resume/Team/Rooms/IM/Models/Board/Plugins/Settings HTML 页面",
 	cmdPagesHome: "打开 Team Home HTML 页面",
 	cmdPagesResume: "打开会话续接 HTML 页面（只读历史）",

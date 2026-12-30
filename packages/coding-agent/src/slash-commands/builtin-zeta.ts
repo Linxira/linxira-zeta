@@ -48,6 +48,7 @@ import type { ParsedSlashCommand, SlashCommandRuntime, SlashCommandSpec, TuiSlas
  */
 
 const TEAM_CATALOG_SUBCOMMANDS = new Set([
+	"init",
 	"project",
 	"project.list",
 	"project.put",
@@ -236,9 +237,10 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "team",
 		description: () => M.cmdTeam,
 		icon: "agents",
-		inlineHint: "[on|off|hub|attach <key>|spawn|teacher|main|project|role|upgrade|status]",
+		inlineHint: "[on|off|hub|init|attach <key>|spawn|teacher|main|project|role|upgrade|status]",
 		subcommands: [
 			{ name: "home", description: () => M.cmdTeamHome },
+			{ name: "init", description: () => M.cmdTeamInit, usage: "[--check]" },
 			{ name: "hub", description: () => M.cmdTeamHub },
 			{ name: "attach", description: () => M.cmdTeamAttach },
 			{ name: "on", description: () => M.cmdTeamOn },

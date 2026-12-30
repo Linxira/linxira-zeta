@@ -198,7 +198,10 @@ function normalizeNode(raw: unknown): TeamGraphNode | undefined {
         ? Math.max(0, Math.trunc(raw.lastSeq))
         : undefined;
     const roomKind =
-      raw.roomKind === "team" || raw.roomKind === "mains" || raw.roomKind === "leader"
+      raw.roomKind === "team" ||
+      raw.roomKind === "mains" ||
+      raw.roomKind === "leader" ||
+      raw.roomKind === "subroom"
         ? raw.roomKind
         : undefined;
     const room: TeamRoomNode = {

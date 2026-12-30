@@ -6,7 +6,11 @@
  * owns the Team. There is no local legacy Team fallback.
  */
 
-import type { ActiveTeamHubSnapshot, ActiveTeamHubSource } from "../modes/view-model/overlays/active-team-hub";
+import type {
+	ActiveTeamHubSnapshot,
+	ActiveTeamHubSource,
+	ActiveTeamRoomKey,
+} from "../modes/view-model/overlays/active-team-hub";
 import type { BackendTeamHubRead } from "../server/web-gateway/team-hub";
 
 export type { BackendTeamHubRead } from "../server/web-gateway/team-hub";
@@ -14,11 +18,7 @@ export type { BackendTeamHubRead } from "../server/web-gateway/team-hub";
 /** The backend calls an attached Team Hub needs; `BackendAttachLink` implements them. */
 export interface BackendTeamHubLink {
 	readTeamHub(): Promise<BackendTeamHubRead>;
-	postTeamRoom(
-		body: string,
-		room: "team" | "mains" | "leader",
-		targets?: readonly string[],
-	): Promise<{ readonly seq: number }>;
+	postTeamRoom(body: string, room: ActiveTeamRoomKey, targets?: readonly string[]): Promise<{ readonly seq: number }>;
 }
 
 /** The user-facing reason an attached session has no active Team Hub. */

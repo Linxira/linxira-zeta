@@ -1526,6 +1526,28 @@ export const cfgStartupSetupWizard = register({
 	},
 });
 
+export const cfgStartupTeamMode = register({
+	id: "startup.teamMode",
+	type: "enum",
+	values: ["off", "on"] as const,
+	default: "off",
+	ui: {
+		tab: "interaction",
+		group: "Startup & Updates",
+		label: "Start in Team Mode",
+		description:
+			"Start fresh interactive sessions in Team mode with the main agent dispatching a team. Simple mode stays the default; the first-run setup recommends Team for new profiles.",
+		options: [
+			{
+				value: "off",
+				label: "Simple mode",
+				description: "Start a plain coding session; enable Team later with /team on",
+			},
+			{ value: "on", label: "Team mode", description: "Start with the Team chat surface and Team Hub" },
+		],
+	},
+});
+
 export const cfgStartupCheckUpdate = register({
 	id: "startup.checkUpdate",
 	type: "boolean",

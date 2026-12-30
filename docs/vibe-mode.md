@@ -21,7 +21,11 @@ layer. Model routing for the bundled `sonic`/`task` workers follows
 ## Team mode
 
 `/team` (or `/team on`) enters Team mode; `/team off` exits it. `/team hub` opens the
-Team Hub; its headless projection prints the durable attach key. `/team attach <key>`
+Team Hub; its headless projection prints the durable attach key. `/team init [--check]`
+bootstraps `.zeta/team.json` for a fresh project repository (atomic, audited, refused in
+a base repository, the Personal Harness workspace or outside a git project); a fresh
+interactive launch honors `startup.teamMode` (`off` by default) and the first-run setup
+offers Team as the recommended choice for new profiles. `/team attach <key>`
 re-adopts that Team from another session in the same process: the stored owner scope is
 rebound to the current session, workers keep running, the room membership's owner binding
 moves over, and unread Team-room events are replayed. It refuses while another live owner

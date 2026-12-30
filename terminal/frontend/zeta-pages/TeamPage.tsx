@@ -19,6 +19,7 @@ import type {
   WorkspaceId,
 } from "@linxiraos/pages-contract";
 import { hostErrorMessage, waitReceipt } from "./hostError";
+import { teamHomeClusters } from "./teamHome";
 import { useHostInvalidation } from "./hostEvents";
 import { isRecord } from "./typeGuards";
 import { Icon } from "./icons";
@@ -694,6 +695,7 @@ export function TeamPage({ client }: { client: PagesClient }) {
   const [demoGraph, setDemoGraph] = useState<TeamGraphReadModel | undefined>(initialDemo.graph);
   const [graph, setGraph] = useState<TeamGraphReadModel | undefined>(initialDemo.graph);
   const [error, setError] = useState("");
+  const [cluster, setCluster] = useState("all");
   const [project, setProject] = useState("all");
   const [room, setRoom] = useState("all");
   const [lifetime, setLifetime] = useState<LifetimeFilter>("all");
@@ -725,6 +727,7 @@ export function TeamPage({ client }: { client: PagesClient }) {
       setGraph(sample);
       setPhase("ready");
       setError("");
+      setCluster("all");
       setProject("all");
       setRoom("all");
       setLifetime("all");
@@ -815,16 +818,29 @@ export function TeamPage({ client }: { client: PagesClient }) {
     loadGraphRef.current(false);
   });
 
+  const clusterGraph = useMemo(() => {
+    if (!graph) return undefined;
+    if (cluster === "all") return graph;
+    const nodes = graph.nodes.filter(node => node.clusterId === cluster);
+    const nodeIds = new Set(nodes.map(node => node.nodeId));
+    return {
+      ...graph,
+      nodes,
+      edges: graph.edges.filter(edge => nodeIds.has(edge.from) && nodeIds.has(edge.to)),
+      clusters: graph.clusters.filter(candidate => candidate.clusterId === cluster),
+    };
+  }, [graph, cluster]);
+  const clusterOptions = useMemo(() => (graph ? teamHomeClusters(graph) : []), [graph]);
   const filterOptions = useMemo(
-    () => (graph ? teamFilterOptions(graph) : { rooms: [] }),
-    [graph],
+    () => (clusterGraph ? teamFilterOptions(clusterGraph) : { rooms: [] }),
+    [clusterGraph],
   );
   const viewGraph = useMemo(
     () =>
-      graph
-        ? filterTeamGraph(graph, room === "all" ? {} : { roomId: room })
+      clusterGraph
+        ? filterTeamGraph(clusterGraph, room === "all" ? {} : { roomId: room })
         : undefined,
-    [graph, room],
+    [clusterGraph, room],
   );
   const lanes = useMemo(() => (viewGraph ? buildTeamLanes(viewGraph) : []), [viewGraph]);
   const hex = useMemo(() => {
@@ -841,14 +857,17 @@ export function TeamPage({ client }: { client: PagesClient }) {
   const hexLayout = hex.layout;
   const hexArcs = hex.arcs;
   const showLanes = viewMode === "lanes" || (viewMode === "hex" && hexLayout === undefined);
-  const projects = useMemo(() => (graph ? teamProjectOptions(graph) : []), [graph]);
+  const projects = useMemo(
+    () => (clusterGraph ? teamProjectOptions(clusterGraph) : []),
+    [clusterGraph],
+  );
   const edgeCounts = useMemo(() => teamEdgeCounts(viewGraph?.edges ?? []), [viewGraph]);
   const lifetimeCounts = useMemo(() => teamLifetimeCounts(viewGraph?.nodes ?? []), [viewGraph]);
   const kindCounts = useMemo(() => teamKindCounts(viewGraph?.nodes ?? []), [viewGraph]);
   const nodeById = useMemo(() => new Map((viewGraph?.nodes ?? []).map(node => [node.nodeId, node])), [viewGraph]);
   const selectedNode = selected === undefined ? undefined : nodeById.get(selected);
   const selectedAgentNode = selectedNode !== undefined && isAgentNode(selectedNode) ? selectedNode : undefined;
-  const filtered = project !== "all" || room !== "all" || lifetime !== "all";
+  const filtered = cluster !== "all" || project !== "all" || room !== "all" || lifetime !== "all";
   const selectedParentLabel =
     selectedNode?.parentNodeId === undefined ? undefined : nodeById.get(selectedNode.parentNodeId)?.displayName;
   const selectedRole = selectedNode === undefined ? undefined : nodeRole(selectedNode);
@@ -892,6 +911,28 @@ export function TeamPage({ client }: { client: PagesClient }) {
       </header>
 
       <div className="team-filters">
+        <div className="team-filter">
+          <span>{t("team.filters.team")}</span>
+          <select
+            className="team-select"
+            value={cluster}
+            disabled={demoMode}
+            title={demoMode ? t("team.demo.notice") : undefined}
+            onChange={event => {
+              setCluster(event.target.value);
+              setRoom("all");
+            }}
+          >
+            <option value="all">{t("team.filters.allTeams")}</option>
+            {clusterOptions.map(option => (
+              <option key={option.clusterId} value={option.clusterId}>
+                {option.kind === "team"
+                  ? option.label ?? t("team.nodeKind.team")
+                  : t("team.container.unassigned")}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="team-filter">
           <span>{t("team.filters.project")}</span>
           <select
@@ -1086,6 +1127,7 @@ export function TeamPage({ client }: { client: PagesClient }) {
               type="button"
               className="btn small outline"
               onClick={() => {
+                setCluster("all");
                 setProject("all");
                 setRoom("all");
                 setLifetime("all");

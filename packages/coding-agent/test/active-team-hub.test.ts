@@ -20,6 +20,7 @@ import {
 	type ActiveTeamHubSnapshot,
 	type ActiveTeamHubSource,
 	type ActiveTeamRepoRow,
+	type ActiveTeamRoomKey,
 	type ActiveTeamRepoSnapshot,
 } from "../src/modes/view-model/overlays/active-team-hub";
 
@@ -67,8 +68,8 @@ function snapshot(): ActiveTeamHubSnapshot {
 	};
 }
 
-function source(): ActiveTeamHubSource & { posted: Array<{ body: string; room: "team" | "mains" | "leader" }> } {
-	const posted: Array<{ body: string; room: "team" | "mains" | "leader" }> = [];
+function source(): ActiveTeamHubSource & { posted: Array<{ body: string; room: ActiveTeamRoomKey }> } {
+	const posted: Array<{ body: string; room: ActiveTeamRoomKey }> = [];
 	return {
 		posted,
 		load: async () => snapshot(),
@@ -628,9 +629,9 @@ describe("active Team composer mentions", () => {
 	}
 
 	function mentionSource(): ActiveTeamHubSource & {
-		posted: Array<{ body: string; room: "team" | "mains" | "leader"; targets?: readonly string[] }>;
+		posted: Array<{ body: string; room: ActiveTeamRoomKey; targets?: readonly string[] }>;
 	} {
-		const posted: Array<{ body: string; room: "team" | "mains" | "leader"; targets?: readonly string[] }> = [];
+		const posted: Array<{ body: string; room: ActiveTeamRoomKey; targets?: readonly string[] }> = [];
 		return {
 			posted,
 			load: async () => mentionSnapshot(),
@@ -1065,6 +1066,53 @@ describe("active Team Hub worker controls", () => {
 			expect(row?.annotation).toContain("thinking:high");
 		} finally {
 			term.dispose();
+			live.dispose();
+		}
+	});
+
+	test("lists Team subrooms, mentions their members and posts to subroom:<slug>", async () => {
+		const base = snapshot();
+		const withSubroom: ActiveTeamHubSnapshot = {
+			...base,
+			subrooms: [
+				{
+					id: "sub_team_api",
+					slug: "api",
+					name: "api",
+					lead: "Worker",
+					members: [
+						{ agentId: "Main", label: "Main" },
+						{ agentId: "Worker", label: "Worker" },
+					],
+					events: [],
+					lastSeq: 0,
+				},
+			],
+		};
+		const posted: Array<{ body: string; room: ActiveTeamRoomKey; targets?: readonly string[] }> = [];
+		const live = new ActiveTeamHubModel({
+			source: {
+				...source(),
+				load: async () => withSubroom,
+				post: async (body, room, targets) => {
+					posted.push({ body, room, ...(targets === undefined ? {} : { targets: [...targets] }) });
+					return { seq: 1 };
+				},
+			},
+			refreshMs: 1_000_000,
+		});
+		try {
+			await live.ready;
+			expect(live.entries.some(entry => entry.id === "room:subroom:api" && entry.kind === "room")).toBe(true);
+			live.select("room:subroom:api");
+			expect(live.room).toBe("subroom:api");
+			expect(live.timeline?.name).toBe("api");
+			expect(live.mentionMembers.map(member => member.agentId)).toEqual(["Main", "Worker"]);
+			expect(live.beginCompose()).toBe(true);
+			live.setDraft("hello subroom");
+			await live.post(live.draft());
+			expect(posted).toEqual([{ body: "hello subroom", room: "subroom:api" }]);
+		} finally {
 			live.dispose();
 		}
 	});

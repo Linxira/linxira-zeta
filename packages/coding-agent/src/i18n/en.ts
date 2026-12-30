@@ -2222,6 +2222,7 @@ export const en = {
 	cmdAgents: "Open the agents hub (per-agent model, prewalk, and advisor)",
 	cmdTeam: "Team mode and the live Team hub",
 	cmdTeamHome: "Open the active Team workspace",
+	cmdTeamInit: "Initialize .zeta/team.json for a fresh project repository (--check inspects only)",
 	cmdTeamOn: "Enter Team mode (Vibe-backed workers, session-scoped tracking)",
 	cmdTeamOff: "Exit Team mode and restore the previous toolset",
 	cmdTeamHub: "Open the active Team's source-bound workers and room history",
@@ -2234,7 +2235,7 @@ export const en = {
 	cmdTeamTeacher: "Install the bundled read-only teacher role and persona template",
 	cmdTeamMain: "Grant extra built-in tools to the Team main (tools [add|remove|set|reset] [tool ...])",
 	teamHubUsage:
-		"Usage: /team [on|off|attach <key> [--takeover]|hub|spawn <role> [flags]|teacher [--model ...] [--thinking ...]|main tools [add|remove|set|reset] [tool ...]|project list|put <json>|role list|put <json>|upgrade|status] — Team mode, live rooms/workers, first-level worker spawn, teacher template, main tool policy, project/module/role catalog, and status.",
+		"Usage: /team [on|off|attach <key> [--takeover]|hub|init [--check]|spawn <role> [flags]|teacher [--model ...] [--thinking ...]|main tools [add|remove|set|reset] [tool ...]|project list|put <json>|role list|put <json>|upgrade|status] — Team mode, live rooms/workers, fresh-project Team bootstrap, first-level worker spawn, teacher template, main tool policy, project/module/role catalog, and status.",
 	cmdPages:
 		"Open a Resume/Team/Rooms/IM/Models/Board/Plugins/Settings HTML page from the local zetacode serve in your browser",
 	cmdPagesHome: "Open the Team Home HTML page",

@@ -148,4 +148,75 @@ describe("Team graph room event projection", () => {
 		expect(room?.kind).toBe("db-room");
 		expect(room).not.toHaveProperty("status");
 	});
+
+	test("projects Team subrooms as db-room nodes with bounded events and membership edges", () => {
+		const subroomEvent = event(1);
+		const snapshot = {
+			teamKey: "team-1",
+			label: "Owner",
+			ownerId: "main",
+			agents: [
+				{ id: "main", label: "Main", kind: "main", status: "running", canObserve: true },
+				{
+					id: "worker-a",
+					label: "Worker A",
+					kind: "worker",
+					parentId: "main",
+					status: "idle",
+					canObserve: true,
+				},
+			],
+			rooms: [
+				{
+					id: "room-1",
+					room: "team",
+					name: "Team",
+					members: [
+						{ agentId: "main", label: "Main" },
+						{ agentId: "worker-a", label: "Worker A" },
+					],
+					events: [],
+					lastSeq: 0,
+				},
+			],
+			subrooms: [
+				{
+					id: "sub_team_1_api",
+					slug: "api",
+					name: "api",
+					lead: "worker-a",
+					members: [
+						{ agentId: "main", label: "Main" },
+						{ agentId: "worker-a", label: "Worker A" },
+					],
+					events: [subroomEvent],
+					lastSeq: 1,
+					createdAt: "2026-12-20T00:00:00Z",
+					updatedAt: "2026-12-20T00:00:01Z",
+				},
+			],
+		} as unknown as ActiveTeamHubSnapshot;
+		const graph = projectTeamGraph(
+			{
+				mains: [],
+				teams: [{ snapshot, sourceSessionId: "session-1" }],
+				workspaceNames: new Map(),
+				generatedAt: new Date("2026-12-20T00:00:00Z"),
+				version: "v1",
+			},
+			{},
+		);
+		const subroom = graph.nodes.find(node => node.kind === "db-room" && node.roomKind === "subroom");
+		expect(subroom).toMatchObject({
+			nodeId: "team:team-1:room:sub_team_1_api",
+			objectId: "sub_team_1_api",
+			displayName: "#api",
+			memberCount: 2,
+			lastSeq: 1,
+		});
+		if (subroom?.kind !== "db-room") throw new Error("missing subroom node");
+		expect(subroom.events?.[0]?.body).toBe("message 1");
+		const edges = graph.edges.filter(edge => edge.kind === "room" && edge.to === subroom.nodeId);
+		expect(edges.map(edge => edge.from).sort()).toEqual(["team:team-1:agent:main", "team:team-1:agent:worker-a"]);
+	});
 });

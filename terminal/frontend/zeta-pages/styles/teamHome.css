@@ -46,6 +46,13 @@
   display: flex;
   align-items: center;
   gap: var(--sp-10);
+  flex-wrap: wrap;
+}
+
+.team-home-cluster-select {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
 }
 
 .team-home-summary {

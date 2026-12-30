@@ -382,6 +382,12 @@ export interface InteractiveModeInitOptions {
 	startupBackgroundWork?: () => void;
 	/** Resolved `tui.screen` for this launch (fullscreen by default; inline opt-in). */
 	screen?: "inline" | "fullscreen";
+	/**
+	 * Whether this launch may apply `startup.teamMode`. Interactive startup passes
+	 * false for resumed sessions, backend attaches, `--goal`, join links and crash
+	 * restore; direct callers and fresh `/new` sessions leave it enabled.
+	 */
+	startupTeamMode?: boolean;
 }
 
 export type InteractiveSelectorDialogOptions = ExtensionUIDialogOptions &

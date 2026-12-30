@@ -45,6 +45,8 @@ export interface FakeHostOptions {
 	current?: Model;
 	composerShape?: string;
 	autoUpdate?: boolean;
+	teamMode?: "off" | "on";
+	freshProfile?: boolean;
 	refreshModels?: () => Promise<void>;
 	selectModel?: (model: Model, selector: string) => Promise<void>;
 	login?: (provider: string, callbacks: unknown) => Promise<void>;
@@ -79,6 +81,8 @@ export function fakeHost(options: FakeHostOptions = {}): FakeHost {
 		colorBlindMode: false,
 		themeName: "dark",
 		autoUpdate: options.autoUpdate ?? true,
+		teamMode: options.teamMode ?? "off",
+		...(options.freshProfile === undefined ? {} : { freshProfile: options.freshProfile }),
 		disabledProviders: [],
 		authStorage,
 		agentDir: "/corpus-home/.zeta/agent",
@@ -86,6 +90,7 @@ export function fakeHost(options: FakeHostOptions = {}): FakeHost {
 		saveSymbolPreset: preset => void events.push(`saveSymbolPreset ${preset}`),
 		saveComposerShape: async shape => void events.push(`saveComposerShape ${shape}`),
 		saveAutoUpdate: async enabled => void events.push(`saveAutoUpdate ${enabled}`),
+		saveTeamMode: async mode => void events.push(`saveTeamMode ${mode}`),
 		previewTheme: options.previewTheme,
 		saveTheme: (slot, name) => void events.push(`saveTheme ${slot} ${name}`),
 		applyTheme: options.previewTheme,

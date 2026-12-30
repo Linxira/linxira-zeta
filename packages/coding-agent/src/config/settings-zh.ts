@@ -1028,6 +1028,11 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "设置向导",
 		description: "每个设置版本展示一次新增的上手步骤",
 	},
+	"startup.teamMode": {
+		label: "启动时进入 Team 模式",
+		description:
+			"新的交互式会话默认以 Team 模式启动，由主代理调度团队。Simple 模式仍是默认值；首次设置向导会为新配置推荐 Team。",
+	},
 	"startup.checkUpdate": {
 		label: "检查更新",
 		description: "启动时检查 zeta 更新",
@@ -4060,6 +4065,14 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	},
 	"update.channel::canary": {
 		label: "金丝雀版",
+	},
+	"startup.teamMode::off": {
+		label: "Simple 模式",
+		description: "启动普通编码会话；之后可用 /team on 开启 Team",
+	},
+	"startup.teamMode::on": {
+		label: "Team 模式",
+		description: "启动时进入 Team 聊天界面并打开 Team Hub",
 	},
 	"startup.changelogMode::summary": {
 		label: "摘要",

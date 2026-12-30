@@ -54,6 +54,19 @@ export interface ActiveTeamEventRow {
 	readonly targets?: readonly string[];
 }
 
+/** A Team room the composer can address: the three core rooms or one Team subroom. */
+export type ActiveTeamRoomKey = "team" | "mains" | "leader" | `subroom:${string}`;
+
+/** The `@`-addressable key of one Team subroom slug. */
+export function activeTeamSubroomKey(slug: string): ActiveTeamRoomKey {
+	return `subroom:${slug}`;
+}
+
+/** The subroom slug behind an {@link ActiveTeamRoomKey}, when it names a subroom. */
+export function activeTeamSubroomSlug(room: ActiveTeamRoomKey): string | undefined {
+	return room.startsWith("subroom:") ? room.slice("subroom:".length) : undefined;
+}
+
 export interface ActiveTeamRoomRow {
 	readonly id: string;
 	readonly room: "team" | "mains" | "leader";
@@ -64,6 +77,22 @@ export interface ActiveTeamRoomRow {
 	readonly createdAt?: string;
 	readonly updatedAt?: string;
 }
+
+/** One durable Team subroom projected for the Hub timeline and composer. */
+export interface ActiveTeamSubroomRow {
+	readonly id: string;
+	readonly slug: string;
+	readonly name: string;
+	readonly lead?: string;
+	readonly members: readonly { readonly agentId: string; readonly label: string }[];
+	readonly events: readonly ActiveTeamEventRow[];
+	readonly lastSeq: number;
+	readonly createdAt?: string;
+	readonly updatedAt?: string;
+}
+
+/** The common timeline shape of a core room or a Team subroom. */
+export type ActiveTeamTimelineRow = ActiveTeamRoomRow | ActiveTeamSubroomRow;
 
 /** One first-level member the Team composer may address with `@`. */
 export interface ActiveTeamMentionMember {
@@ -81,11 +110,16 @@ export interface ActiveTeamMentionMember {
  */
 export function activeTeamMentionMembers(
 	snapshot: ActiveTeamHubSnapshot | undefined,
-	room: "team" | "mains" | "leader",
+	room: ActiveTeamRoomKey,
 ): readonly ActiveTeamMentionMember[] {
 	if (!snapshot) return [];
-	const row = snapshot.rooms.find(candidate => candidate.room === room);
+	const subroomSlug = activeTeamSubroomSlug(room);
+	const row =
+		subroomSlug === undefined
+			? snapshot.rooms.find(candidate => candidate.room === room)
+			: snapshot.subrooms?.find(candidate => candidate.slug === subroomSlug);
 	if (!row) return [];
+	const peersRoom = room === "mains" || room === "leader";
 	const agents = new Map(snapshot.agents.map(agent => [agent.id, agent]));
 	const seen = new Set<string>();
 	const mains: ActiveTeamMentionMember[] = [];
@@ -93,7 +127,7 @@ export function activeTeamMentionMembers(
 	for (const member of row.members) {
 		if (seen.has(member.agentId)) continue;
 		const agent = agents.get(member.agentId);
-		if (room === "mains" || room === "leader") {
+		if (peersRoom) {
 			if (agent && agent.kind !== "main") continue;
 			mains.push({ agentId: member.agentId, label: member.label, kind: "main" });
 			seen.add(member.agentId);
@@ -168,6 +202,8 @@ export interface ActiveTeamHubSnapshot {
 	readonly ownerId: string;
 	readonly agents: readonly ActiveTeamAgentRow[];
 	readonly rooms: readonly ActiveTeamRoomRow[];
+	/** Team-scoped subrooms; absent on older/attached snapshots that do not project them. */
+	readonly subrooms?: readonly ActiveTeamSubroomRow[];
 	readonly warning?: string;
 }
 
@@ -232,11 +268,7 @@ export interface ActiveTeamHubSource {
 	 * Posts only as the owner captured by this source; the UI cannot impersonate workers.
 	 * `targets` is an optional list of first-level member ids; undefined keeps the room default.
 	 */
-	post(
-		body: string,
-		room: "team" | "mains" | "leader",
-		targets?: readonly string[],
-	): Promise<{ readonly seq: number }>;
+	post(body: string, room: ActiveTeamRoomKey, targets?: readonly string[]): Promise<{ readonly seq: number }>;
 	/**
 	 * Optional user worker controls. Local Team owner sources provide the shared
 	 * spawn/configure service; attached read-only mirrors omit them.
@@ -269,7 +301,7 @@ export interface ActiveTeamHubEntry {
 	readonly label: string;
 	readonly annotation?: string;
 	readonly agentId?: string;
-	readonly room?: "team" | "mains" | "leader";
+	readonly room?: ActiveTeamRoomKey;
 	readonly repoPath?: string;
 }
 
@@ -365,6 +397,16 @@ export function activeTeamEntries(
 			annotation: M.activeTeamHubRoomAnnotationFmt(room.members.length, room.lastSeq),
 		});
 	}
+	for (const subroom of snapshot.subrooms ?? []) {
+		const key = activeTeamSubroomKey(subroom.slug);
+		rows.push({
+			id: `room:${key}`,
+			kind: "room",
+			label: `#${sanitizeText(subroom.name || subroom.slug).replace(/\s+/g, " ")}`,
+			room: key,
+			annotation: M.activeTeamHubRoomAnnotationFmt(subroom.members.length, subroom.lastSeq),
+		});
+	}
 	const agents = snapshot.agents.filter(agent =>
 		matches(
 			`${agent.id} ${agent.label} ${agent.role ?? ""} ${agent.activity ?? ""} ${agent.status} ${agent.personaId ?? ""} ${agent.model ?? ""} ${agent.thinking ?? ""}`,
@@ -421,7 +463,7 @@ export function moveActiveTeamSelection(
 /** What activating the selected row does. */
 export type ActiveTeamActivation =
 	| { readonly kind: "none" }
-	| { readonly kind: "room"; readonly room: "team" | "mains" | "leader" }
+	| { readonly kind: "room"; readonly room: ActiveTeamRoomKey }
 	| { readonly kind: "observe"; readonly agent: ActiveTeamAgentRow }
 	| { readonly kind: "unobservable"; readonly agent: ActiveTeamAgentRow }
 	| { readonly kind: "repo"; readonly repo: ActiveTeamRepoRow };
@@ -432,7 +474,7 @@ export class ActiveTeamHubModel {
 	#snapshot: ActiveTeamHubSnapshot | undefined;
 	#entries: ActiveTeamHubEntry[] = [];
 	#selected = "room:team";
-	#room: "team" | "mains" | "leader" = "team";
+	#room: ActiveTeamRoomKey = "team";
 	#query = "";
 	#bodyFocused = false;
 	#scroll = 0;
@@ -441,7 +483,7 @@ export class ActiveTeamHubModel {
 	/** Caret of each room's draft, a UTF-16 offset into the draft text. */
 	#draftCursors = new Map<string, number>();
 	/** Explicit first-level recipients selected per room; absent means the room default (main). */
-	#mentionTargets = new Map<"team" | "mains" | "leader", string[]>();
+	#mentionTargets = new Map<ActiveTeamRoomKey, string[]>();
 	/** The live `@query` completion popup, when open. */
 	#mention: { start: number; query: string; selected: number } | undefined;
 	#composerOpen = false;
@@ -495,7 +537,7 @@ export class ActiveTeamHubModel {
 	get selectedId(): string {
 		return this.#selected;
 	}
-	get room(): "team" | "mains" | "leader" {
+	get room(): ActiveTeamRoomKey {
 		return this.#room;
 	}
 	get query(): string {
@@ -562,9 +604,9 @@ export class ActiveTeamHubModel {
 		return this.#action?.kind === "configure" ? M.activeTeamHubConfigurePlaceholder : M.activeTeamHubSpawnPlaceholder;
 	}
 	/** The selected room's timeline. */
-	get timeline(): ActiveTeamRoomRow | undefined {
+	get timeline(): ActiveTeamTimelineRow | undefined {
 		const entry = this.#entries.find(row => row.id === this.#selected);
-		return this.#snapshot?.rooms.find(row => row.room === (entry?.room ?? this.#room));
+		return this.#timelineRow(entry?.room ?? this.#room);
 	}
 	/** The agent the selection names, with its projection. */
 	get selectedAgent(): ActiveTeamAgentRow | undefined {
@@ -590,11 +632,11 @@ export class ActiveTeamHubModel {
 		return this.#reposError;
 	}
 	/** The draft of the open composer for `room`. */
-	draft(room: "team" | "mains" | "leader" = this.#room): string {
+	draft(room: ActiveTeamRoomKey = this.#room): string {
 		return this.#drafts.get(room) ?? "";
 	}
 	/** The caret of `room`'s draft, clamped into the text. */
-	draftCursor(room: "team" | "mains" | "leader" = this.#room): number {
+	draftCursor(room: ActiveTeamRoomKey = this.#room): number {
 		const text = this.draft(room);
 		return Math.max(0, Math.min(this.#draftCursors.get(room) ?? text.length, text.length));
 	}
@@ -773,7 +815,7 @@ export class ActiveTeamHubModel {
 	}
 
 	/** Show `room`'s timeline at the top. */
-	showRoom(room: "team" | "mains" | "leader"): void {
+	showRoom(room: ActiveTeamRoomKey): void {
 		this.#room = room;
 		this.#selected = `room:${room}`;
 		this.#mention = undefined;
@@ -861,19 +903,37 @@ export class ActiveTeamHubModel {
 	}
 
 	/** The live room row the selection offers for composing, if any. */
-	#composeRoom(): "team" | "mains" | "leader" | undefined {
+	#composeRoom(): ActiveTeamRoomKey | undefined {
 		const entry = this.#entries.find(row => row.id === this.#selected);
 		if (entry?.room) {
-			return this.#snapshot?.rooms.some(row => row.room === entry.room) ? entry.room : undefined;
+			return this.#roomExists(entry.room) ? entry.room : undefined;
 		}
 		// A direct chat with an agent posts into the room currently in view (or
 		// the first room) with that agent as the explicit @ recipient.
 		if (entry?.agentId) {
-			const rooms = this.#snapshot?.rooms ?? [];
-			if (rooms.some(row => row.room === this.#room)) return this.#room;
-			return rooms[0]?.room;
+			if (this.#roomExists(this.#room)) return this.#room;
+			return this.#roomKeys()[0];
 		}
 		return undefined;
+	}
+
+	#roomKeys(): ActiveTeamRoomKey[] {
+		return [
+			...(this.#snapshot?.rooms.map(row => row.room) ?? []),
+			...(this.#snapshot?.subrooms?.map(row => activeTeamSubroomKey(row.slug)) ?? []),
+		];
+	}
+
+	#roomExists(room: ActiveTeamRoomKey): boolean {
+		return this.#timelineRow(room) !== undefined;
+	}
+
+	#timelineRow(room: ActiveTeamRoomKey): ActiveTeamTimelineRow | undefined {
+		const core = this.#snapshot?.rooms.find(row => row.room === room);
+		if (core) return core;
+		const slug = activeTeamSubroomSlug(room);
+		if (slug === undefined) return undefined;
+		return this.#snapshot?.subrooms?.find(row => row.slug === slug);
 	}
 
 	/** Why Post cannot start composing now; undefined exactly when a room row is selected and no composer is open. */
@@ -1210,7 +1270,7 @@ export class ActiveTeamHubModel {
 
 	/** Drop selected recipients that left the room or stopped being first-level. */
 	#pruneMentionTargets(): void {
-		for (const room of ["team", "mains", "leader"] as const) {
+		for (const room of this.#mentionTargets.keys()) {
 			const selected = this.#mentionTargets.get(room);
 			if (!selected?.length) continue;
 			const valid = new Set(activeTeamMentionMembers(this.#snapshot, room).map(member => member.agentId));

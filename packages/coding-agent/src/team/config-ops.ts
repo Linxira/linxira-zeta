@@ -26,6 +26,7 @@ import {
 	type TeamUpgradeWorker,
 } from "./catalog";
 import { appendTeamAudit, readTeamAudit } from "./audit";
+import { ensureTeamCatalog } from "./bootstrap";
 import { TeamError } from "./errors";
 import { resolveTeamLocation } from "./paths";
 import { presetForTeamRole } from "./role-presets";
@@ -351,6 +352,7 @@ function parseTeacherTemplateArgs(tokens: readonly string[]): { model?: string; 
 function usageText(): string {
 	return [
 		"Usage:",
+		"  /team init [--check]",
 		"  /team project list | /team project put <json>",
 		"  /team role list | /team role put <json>",
 		"  /team teacher [--model selector] [--thinking level]",
@@ -375,6 +377,34 @@ export async function handleTeamSubcommand(
 	if (lower === "status") {
 		const report = await buildTeamStatusReport({ cwd: context.cwd, workers: context.workers });
 		return { ok: true, text: report.text };
+	}
+	if (lower === "init") {
+		const check = rest.some(token => token.toLowerCase() === "--check" || token.toLowerCase() === "--dry-run");
+		try {
+			const result = await ensureTeamCatalog(context.cwd, {
+				source: "slash",
+				create: !check,
+				...(context.session?.getAgentId?.() ? { actor: context.session.getAgentId() } : {}),
+			});
+			if (result.status === "existing") {
+				return {
+					ok: true,
+					text: `Team "${result.name ?? result.teamId ?? "team"}" already initialized at ${result.teamRoot} (${result.markerFile}).`,
+				};
+			}
+			if (result.status === "missing") {
+				return {
+					ok: true,
+					text: `Team "${result.name ?? result.teamId ?? "team"}" is not initialized. Run /team init to create ${result.markerFile}.`,
+				};
+			}
+			return {
+				ok: true,
+				text: `Initialized Team "${result.name}" (${result.teamId}) at ${result.markerFile}: project "${result.catalog?.projects[0]?.id}" and role "worker" are ready.`,
+			};
+		} catch (error) {
+			return { ok: false, text: `Team init failed: ${error instanceof Error ? error.message : String(error)}` };
+		}
 	}
 	if (lower === "spawn") {
 		if (!context.session) {

@@ -225,6 +225,15 @@ export const GUI_SECOND_BATCH_SETTINGS = {
 		note: "仅对没有明确模式的新会话生效。",
 		noteEn: "Applies only to new sessions without an explicit mode.",
 	},
+	"startup.teamMode": {
+		type: "enum",
+		values: ["off", "on"],
+		default: "off",
+		zh: "启动时进入 Team 模式",
+		en: "Start in Team mode",
+		note: "新的交互式会话默认进入 Team；首次设置向导会为新配置推荐 Team。",
+		noteEn: "Start fresh interactive sessions in Team mode; the first-run setup recommends Team for new profiles.",
+	},
 	"goal.enabled": { type: "boolean", default: true, zh: "启用 Goal 模式", en: "Enable Goal mode" },
 	"loop.mode": {
 		type: "enum",
