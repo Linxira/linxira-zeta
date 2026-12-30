@@ -52,6 +52,41 @@ import {
 } from "./annotator";
 import { useImageSource } from "./image-source";
 import { TSP_EL_VOID_TAGS, elControl, sanitizeElAttrs, sanitizeElClass, sanitizeElTag } from "./el";
+import { avatarHue, avatarInitials, avatarSizeClass, avatarStackShown, avatarVariant } from "./kit/avatar";
+import { breadcrumbFold, breadcrumbSlots, foldedCrumbs } from "./kit/breadcrumb";
+import {
+	addMonths,
+	compareDays,
+	dayOff,
+	dayString,
+	daysInMonth,
+	firstOfMonth,
+	longDate,
+	monthGrid,
+	monthString,
+	monthYear,
+	parseDay,
+	parseMonth,
+	parseSelection,
+	sameDay,
+	selectionAnchor,
+	selectionEnds,
+	shortDate,
+	spanText,
+	todayDay,
+	weekday,
+	weekdayIndex,
+	weekdayLetter,
+	weekdayLetters,
+	weekdayName,
+	weekEnding,
+	type CalendarSelection,
+	type Day,
+} from "./kit/calendar";
+import { resolveIcon, roleIconName } from "./kit/icons";
+import { formatGroup, pagerClamp, pagerLast, pagerModel, pagerMore, pagerRangeText, pagerWindow } from "./kit/pager";
+import { pickerFitClasses } from "./kit/picker";
+import { fuzzyHits, parseSelectOptions, selectCursor, type SelectOption } from "./kit/select";
 import { encodeSurfaceKey, pasteClipboard, routablePaste, surfacePasteSelection } from "./surface-input";
 import { scopeStylesheets } from "./style-scope";
 import { TSP_SETTINGS_DEFAULTS, type TspSettings } from "./settings";
@@ -101,6 +136,23 @@ interface RenderContext {
 	readonly conversation: boolean;
 	readonly groupTools: boolean;
 	readonly settings: TspSettings;
+	/** The program's open role (`omp.session`, …) emitted on root and regions. */
+	readonly surfaceRole?: string;
+	/** The guest application id from hello, emitted on root and regions. */
+	readonly surfaceApp?: string;
+	/** The React scope token used by scoped sheets, emitted as `data-scope` on regions. */
+	readonly surfaceScope: string;
+	/** Whether the surface draws chat/conversation styling. */
+	readonly surfaceChat: boolean;
+	/** Sibling-keyed collapse state surviving node id rebuilds under the same parent. */
+	readonly localDisclosure: Map<string, DisclosureRecord>;
+}
+
+/** Sibling-keyed local disclosure state: last program prop and current open state. */
+export interface DisclosureRecord {
+	readonly prop: boolean | undefined;
+	readonly defaultCollapsed: boolean;
+	readonly open: boolean;
 }
 
 /**
@@ -109,6 +161,8 @@ interface RenderContext {
  * `basis: 36` for its 36-column rail).
  */
 const SideRegionContext = createContext(false);
+/** The immediate parent node id, so card/section collapse keys are sibling-scoped. */
+const ParentNodeContext = createContext("");
 
 interface NodeProps {
 	readonly node: TspNode;
@@ -238,7 +292,21 @@ function commonStyle(props: Props, cells = false): CSSProperties {
 		} else {
 			style.flexBasis = `${amount * 100}%`;
 		}
-	} else if (basis === "auto" || basis === "content") style.flexBasis = basis;
+	} else if (basis === "auto") {
+		style.flexBasis = "auto";
+	} else if (basis === "content") {
+		style.flexBasis = "auto";
+		style.flexShrink = 0;
+	} else if (typeof basis === "string") {
+		const lines = /^(\d+(?:\.\d+)?)lines$/.exec(basis);
+		const ch = /^(\d+(?:\.\d+)?)ch$/.exec(basis);
+		if (lines) style.flexBasis = `calc(${lines[1]} * var(--tsp-line-height, 1.5em))`;
+		else if (ch) style.flexBasis = `calc(${ch[1]} * var(--tsp-cw, 1ch))`;
+		else {
+			const other = extent(basis);
+			if (other) style.flexBasis = other;
+		}
+	}
 	const min = asRecord(props.min);
 	const minW = extent(min.w);
 	const minH = extent(min.h);
@@ -250,6 +318,23 @@ function commonStyle(props: Props, cells = false): CSSProperties {
 	if (maxW) style.maxWidth = maxW;
 	if (maxH) style.maxHeight = maxH;
 	return style;
+}
+
+/** The extent of a `max.h` bound, when the node clips to it. */
+function hasMaxHeight(props: Props): boolean {
+	const max = asRecord(props.max);
+	return extent(max.h) !== undefined;
+}
+
+/** True when a col/row shows nothing, so its parent leaves no gap around it. */
+function nodeIsVoid(node: TspNode): boolean {
+	if (node.props.hidden === true) return true;
+	if (node.kind !== "col" && node.kind !== "row") return false;
+	if (node.children.length === 0) {
+		const grow = asNumber(node.props.grow);
+		return !(grow !== undefined && grow > 0);
+	}
+	return node.children.every(nodeIsVoid);
 }
 
 function clickAction(props: Props): string | undefined {
@@ -823,6 +908,8 @@ interface DomAttrs {
 	"data-mark"?: string;
 	"data-actions-click"?: string;
 	"data-role"?: string;
+	"data-href"?: string;
+	"data-tsp-clip"?: string;
 	"data-hovercard"?: string;
 	"data-actions-menu"?: string;
 	"data-actions-hold"?: string;
@@ -870,11 +957,15 @@ function domAttrs(node: TspNode, ctx: RenderContext, options: DomOptions = {}): 
 	if (aria) attrs["aria-label"] = aria;
 	const role = asString(props.role);
 	if (role) {
-		// The wire `role` is a program semantic marker (`zeta.composer`). Keep
-		// it on `role` for existing selectors and mirror it on `data-role` so
-		// styles can anchor to a semantic role without guessing its ARIA shape.
+		// The wire `role` is a program semantic marker (`zeta.composer`); it is
+		// styling metadata on `data-role`, never an ARIA role.
 		attrs["data-role"] = role;
-		attrs.role = role;
+	}
+	const href = asString(props.href);
+	if (href) attrs["data-href"] = href;
+	if (hasMaxHeight(props)) {
+		attrs.className = "tsp-clip sf-clip";
+		attrs["data-tsp-clip"] = "true";
 	}
 	const actions = asRecord(props.actions);
 	if (Array.isArray(actions.menu) && actions.menu.length > 0) attrs["data-actions-menu"] = "true";
@@ -918,20 +1009,25 @@ function renderChildren(node: TspNode, ctx: RenderContext, depth: number): React
 	return node.children.map(child => <NodeView key={child.id} node={child} ctx={ctx} depth={depth + 1} />);
 }
 
+function classToken(value: unknown): string | undefined {
+	if (typeof value !== "string") return undefined;
+	const token = value.trim();
+	return token.length > 0 && /^[A-Za-z0-9_-]+$/.test(token) ? token : undefined;
+}
+
 function gapClass(gap: unknown): string | undefined {
-	return gap === "none" || gap === "xs" || gap === "sm" || gap === "md" || gap === "lg" ? `tsp-gap-${gap}` : undefined;
+	const token = classToken(gap);
+	return token ? `tsp-gap-${token}` : undefined;
 }
 
 function alignClass(align: unknown): string | undefined {
-	return align === "start" || align === "center" || align === "end" || align === "stretch" || align === "baseline"
-		? `tsp-align-${align}`
-		: undefined;
+	const token = classToken(align);
+	return token ? `tsp-align-${token}` : undefined;
 }
 
 function justifyClass(justify: unknown): string | undefined {
-	return justify === "start" || justify === "center" || justify === "between" || justify === "end"
-		? `tsp-justify-${justify}`
-		: undefined;
+	const token = classToken(justify);
+	return token ? `tsp-justify-${token}` : undefined;
 }
 
 function formatDuration(ms: number, format: "short" | "clock" = "short"): string {
@@ -1320,6 +1416,7 @@ function ColView({ node, ctx, depth }: NodeProps) {
 	const waiting = props.role === "zeta.waiting";
 	const waitingClick = waiting ? commonClickHandler(node, ctx) : undefined;
 	const folded = composer && props.folded === true;
+	const isVoid = nodeIsVoid(node);
 	// A folded composer keeps its compact line row. The context, chips, status
 	// bar and completion popup stay out. Without a line row it cannot be folded
 	// safely, so every child is kept.
@@ -1329,13 +1426,16 @@ function ColView({ node, ctx, depth }: NodeProps) {
 	});
 	const fieldRows = foldedRows.length > 0 ? foldedRows : node.children.filter(hasEditorField);
 	const kept = folded ? (fieldRows.length > 0 ? fieldRows : node.children) : node.children;
-	const children = region === "main" && ctx.conversation
+	const children = region === "main" && (ctx.conversation || ctx.groupTools)
 		? <TranscriptContent key={ctx.viewport} nodes={kept} ctx={ctx} depth={depth + 1} />
 		: kept.map(child => <NodeView key={child.id} node={child} ctx={ctx} depth={depth + 1} />);
 	return (
 		<div
 			{...dom}
 			data-tsp-region={region}
+			data-surface={region ? ctx.surfaceRole : undefined}
+			data-app={region ? ctx.surfaceApp : undefined}
+			data-scope={region ? ctx.surfaceScope : undefined}
 			data-folded={folded ? "true" : undefined}
 			data-dragging={drag.dragging || undefined}
 			data-waiting={waiting ? "true" : undefined}
@@ -1344,12 +1444,16 @@ function ColView({ node, ctx, depth }: NodeProps) {
 			className={clsx(
 				dom.className,
 				"tsp-col",
+				isVoid && "tsp-void sf-void",
 				composer && "tsp-composer",
 				waiting && "tsp-waiting",
 				folded && "tsp-composer-folded",
 				gapClass(props.gap),
 				ctx.foreground?.id === node.id && "tsp-dialog-panel",
 				alignClass(props.align),
+				"sf-col",
+				region && "sf-region",
+				region && `sf-${region}`,
 			)}
 		>
 			<DragGrip drag={drag} label={ctx.tt("tsp.movePanel")} hint={ctx.tt("tsp.movePanelHint")} />
@@ -1364,6 +1468,7 @@ function RowView({ node, ctx, depth }: NodeProps) {
 	const props = node.props;
 	const component = tspComponent(props.role);
 	const waitingItemClick = props.role === "zeta.waiting.item" ? commonClickHandler(node, ctx) : undefined;
+	const isVoid = nodeIsVoid(node);
 	if (component?.kind === "button") {
 		const act = clickAction(props);
 		return (
@@ -1376,6 +1481,8 @@ function RowView({ node, ctx, depth }: NodeProps) {
 					component.className !== "tsp-button" && component.className,
 					props.tone === "accent" && "tsp-button-primary",
 					props.tone === "error" && "tsp-button-danger",
+					isVoid && "tsp-void sf-void",
+					"sf-button",
 				)}
 				disabled={!act}
 				data-motion="press"
@@ -1391,10 +1498,12 @@ function RowView({ node, ctx, depth }: NodeProps) {
 			className={clsx(
 				dom.className,
 				"tsp-row",
+				isVoid && "tsp-void sf-void",
 				gapClass(props.gap),
 				alignClass(props.align),
 				justifyClass(props.justify),
 				props.wrap === true && "tsp-wrap",
+				"sf-row",
 			)}
 		>
 			{renderChildren(node, ctx, depth)}
@@ -1428,7 +1537,7 @@ function TextNodeView({ node, ctx }: NodeProps) {
 		<div
 			{...dom}
 			style={style}
-			className={clsx(dom.className, "tsp-text", wrap, truncate, props.measure === "prose" && "tsp-measure-prose")}
+			className={clsx(dom.className, "tsp-text", wrap, truncate, props.measure === "prose" && "tsp-measure-prose", "sf-text")}
 		>
 			<RichText text={text} fallbackHref={fallbackHref} />
 		</div>
@@ -1524,7 +1633,7 @@ function RuleView({ node, ctx, depth }: NodeProps) {
 	const endId = asString(props.end);
 	const endChild = endId ? node.children.find(child => child.id === endId) : undefined;
 	const variant = props.variant === "note" ? "note" : props.variant === "pin" ? "pin" : "line";
-	const icon = iconName && ICON_GLYPHS[iconName] ? <IconGlyph name={iconName} /> : null;
+	const icon = iconName ? <IconGlyph name={iconName} /> : null;
 	const hasContent = label !== undefined || icon !== null || time.length > 0 || endChild !== undefined;
 	const role = endChild ? "group" : "separator";
 	const endNode = endChild ? (
@@ -2502,25 +2611,45 @@ function TabsView({ node, ctx }: NodeProps) {
 // Containers
 // ═══════════════════════════════════════════════════════════════════════════
 
-function useDisclosure(node: TspNode, enabled = true) {
+/** Roles whose bodies `tsp:foldthinking` and `tsp:thoughtlines` apply to. */
+function isThinkingNode(node: TspNode): boolean {
+	const role = asString(node.props.role);
+	return role.startsWith("zeta.thinking") || role.startsWith("omp.thinking") || role.startsWith("omp.thought");
+}
+
+function useDisclosure(node: TspNode, ctx: RenderContext, enabled = true, defaultCollapsed = false) {
+	const parent = useContext(ParentNodeContext);
 	const collapsedProp = enabled ? asBoolean(node.props.collapsed) : undefined;
-	const [state, setState] = useState<{ prop: boolean | undefined; open: boolean }>(() => ({
-		prop: collapsedProp,
-		open: collapsedProp !== true,
-	}));
+	const localKey = `${parent}\u0000${asString(node.props.key) || node.id}`;
+	const initial = (): { prop: boolean | undefined; defaultCollapsed: boolean; open: boolean } => {
+		const saved = ctx.localDisclosure.get(localKey);
+		if (saved && saved.prop === collapsedProp && saved.defaultCollapsed === defaultCollapsed) {
+			return saved;
+		}
+		const open = collapsedProp !== undefined ? collapsedProp !== true : !defaultCollapsed;
+		const record = { prop: collapsedProp, defaultCollapsed, open };
+		ctx.localDisclosure.set(localKey, record);
+		return record;
+	};
+	const [state, setState] = useState(initial);
 	useEffect(() => {
-		if (collapsedProp === undefined) return;
-		setState(current =>
-			current.prop === collapsedProp ? current : { prop: collapsedProp, open: collapsedProp !== true },
-		);
-	}, [collapsedProp]);
-	const open = collapsedProp !== undefined && state.prop !== collapsedProp ? collapsedProp !== true : state.open;
-	const toggle = (ctx: RenderContext) => {
+		setState(current => {
+			if (current.prop === collapsedProp && current.defaultCollapsed === defaultCollapsed) return current;
+			const open = collapsedProp !== undefined ? collapsedProp !== true : !defaultCollapsed;
+			const record = { prop: collapsedProp, defaultCollapsed, open };
+			ctx.localDisclosure.set(localKey, record);
+			return record;
+		});
+	}, [collapsedProp, defaultCollapsed, localKey, ctx.localDisclosure]);
+	const open = state.open;
+	const toggle = (context: RenderContext) => {
 		if (!enabled) return;
 		const next = !open;
-		setState({ prop: collapsedProp, open: next });
+		const record = { prop: collapsedProp, defaultCollapsed, open: next };
+		ctx.localDisclosure.set(localKey, record);
+		setState(record);
 		const key = asString(node.props.key);
-		ctx.emit({ ev: "toggle", id: node.id, collapsed: !next, ...(key ? { key } : {}) });
+		context.emit({ ev: "toggle", id: node.id, collapsed: !next, ...(key ? { key } : {}) });
 	};
 	return { open, toggle };
 }
@@ -2533,31 +2662,13 @@ const CARD_STATUS_CHIP: Readonly<Record<string, { label: string; glyph?: string;
 	cancelled: { label: "Canceled", glyph: "■" },
 };
 
-const LENS_ICONS: Readonly<Record<string, string>> = {
-	git: "branch",
-	files: "folder",
-	file: "file",
-	search: "search",
-	bash: "terminal",
-	shell: "terminal",
-	diff: "file",
-	terminal: "terminal",
-};
-
 function cardRoleIcon(role: string): string | undefined {
 	if (!role) return undefined;
+	const mapped = roleIconName(role);
+	if (mapped) return mapped;
 	const parts = role.split(".");
-	if (role.startsWith("lens.")) {
-		const family = parts[1] ?? "";
-		const mapped = LENS_ICONS[family] ?? (family in ICON_GLYPHS ? family : "terminal");
-		return mapped in ICON_GLYPHS ? mapped : undefined;
-	}
-	if (role.startsWith("omp.tool.")) {
-		const tool = parts[2] ?? "";
-		return tool in ICON_GLYPHS ? tool : "terminal";
-	}
 	const second = parts[1];
-	return second && second in ICON_GLYPHS ? second : undefined;
+	return second && second.length > 0 ? second : undefined;
 }
 
 function estimateNodeLines(node: TspNode): number {
@@ -2578,8 +2689,9 @@ function estimateNodeLines(node: TspNode): number {
 function CardView({ node, ctx, depth }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { noClick: true });
-	const collapsible = props.collapsible === true;
-	const { open, toggle } = useDisclosure(node, collapsible);
+	const thinking = isThinkingNode(node);
+	const collapsible = props.collapsible === true || (ctx.settings.foldThinking && thinking);
+	const { open, toggle } = useDisclosure(node, ctx, collapsible, ctx.settings.foldThinking && thinking);
 	const headId = typeof props.head === "string" ? props.head : undefined;
 	const headChild = headId ? node.children.find(child => child.id === headId) : undefined;
 	const headText = headChild ? undefined : asText(props.head);
@@ -2587,7 +2699,7 @@ function CardView({ node, ctx, depth }: NodeProps) {
 	const endChild = endId ? node.children.find(child => child.id === endId) : undefined;
 	const bodyChildren = node.children.filter(child => child !== headChild && child !== endChild);
 	const iconProp = asString(props.icon);
-	const iconName = iconProp ? (iconProp in ICON_GLYPHS ? iconProp : undefined) : cardRoleIcon(asString(props.role));
+	const iconName = iconProp ? iconProp : cardRoleIcon(asString(props.role));
 	const meta = asText(props.meta);
 	const statusKey = typeof props.status === "string" && props.status in CARD_STATUS_CHIP ? props.status : undefined;
 	const statusChip = statusKey ? CARD_STATUS_CHIP[statusKey]! : undefined;
@@ -2663,6 +2775,7 @@ function CardView({ node, ctx, depth }: NodeProps) {
 				iconName === undefined && "tsp-card-noic",
 				clamped && "tsp-card-clamped",
 				collapsible && !open && previewLines === undefined && "tsp-card-nopreview",
+				"sf-card",
 			)}
 			data-status={statusKey}
 			data-selected={selected || undefined}
@@ -2756,8 +2869,9 @@ function CardView({ node, ctx, depth }: NodeProps) {
 function SectionView({ node, ctx, depth }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { noClick: true });
-	const collapsible = props.collapsible === true;
-	const { open, toggle } = useDisclosure(node, collapsible);
+	const thinking = isThinkingNode(node);
+	const collapsible = props.collapsible === true || (ctx.settings.foldThinking && thinking);
+	const { open, toggle } = useDisclosure(node, ctx, collapsible, ctx.settings.foldThinking && thinking);
 	const headId = typeof props.head === "string" ? props.head : undefined;
 	const headChild = headId ? node.children.find(child => child.id === headId) : undefined;
 	const headText = headChild ? undefined : asText(props.head);
@@ -2783,6 +2897,7 @@ function SectionView({ node, ctx, depth }: NodeProps) {
 				"tsp-section",
 				collapsible && "tsp-section-collapsible",
 				collapsible && !open && "tsp-section-collapsed",
+				"sf-section",
 			)}
 			onClick={commonClickHandler(node, ctx)}
 		>
@@ -2863,84 +2978,22 @@ function KbdView({ node, ctx }: NodeProps) {
 	);
 }
 
-const ICON_GLYPHS: Readonly<Record<string, string>> = {
-	check: "✓",
-	x: "✕",
-	plus: "+",
-	minus: "−",
-	"arrow-up": "↑",
-	"arrow-down": "↓",
-	"arrow-left": "←",
-	"arrow-right": "→",
-	"chevron-up": "⌃",
-	"chevron-down": "⌄",
-	"chevron-left": "‹",
-	"chevron-right": "›",
-	"chev-up": "⌃",
-	"chev-down": "⌄",
-	"chev-l": "‹",
-	"chev-r": "›",
-	chev: "⌄",
-	cpu: "▣",
-	users: "☰",
-	brain: "✦",
-	wand: "✦",
-	sparkles: "✦",
-	keyboard: "⌨",
-	type: "⌨",
-	"corner-down-right": "↳",
-	commit: "●",
-	retry: "↻",
-	reload: "↻",
-	refresh: "↻",
-	rewind: "↶",
-	fork: "⑂",
-	branch: "⑂",
-	open: "↗",
-	search: "⌕",
-	copy: "⧉",
-	warning: "⚠",
-	info: "ℹ",
-	error: "⊗",
-	success: "✓",
-	clock: "◷",
-	play: "▶",
-	pause: "❚❚",
-	stop: "■",
-	send: "➤",
-	settings: "⚙",
-	folder: "▤",
-	file: "▤",
-	terminal: ">_",
-	bash: ">_",
-	shell: ">_",
-	read: "▤",
-	edit: "✎",
-	web: "↗",
-	todo: "☰",
-	task: "☰",
-	user: "☺",
-	server: "▤",
-	history: "◷",
-	inbox: "▣",
-	plug: "⚡",
-	ci: "▣",
-	link: "↗",
-	lock: "⚿",
-};
-
 function IconGlyph({ name, label, decorative = true }: { name: string; label?: string; decorative?: boolean }) {
-	const glyph = ICON_GLYPHS[name];
+	const resolved = resolveIcon(name);
+	const glyph = resolved.glyph;
+	const text = glyph || (decorative ? "" : (label ?? name));
 	return (
 		<span
-			className="tsp-icon"
+			className={clsx("tsp-icon", "sf-icon", resolved.fallback && "tsp-icon-fallback", resolved.provider && "tsp-icon-provider")}
 			role={decorative ? undefined : "img"}
 			aria-label={decorative ? undefined : label || name}
 			aria-hidden={decorative ? "true" : undefined}
 			title={label ?? (name || undefined)}
 			data-icon={name}
+			data-provider={resolved.provider}
+			data-fallback={resolved.fallback || undefined}
 		>
-			{glyph ?? (decorative ? "" : (label ?? name))}
+			{text}
 		</span>
 	);
 }
@@ -4363,6 +4416,7 @@ function ButtonView({ node, ctx }: NodeProps) {
 				component !== undefined && component.className !== "tsp-button" && component.className,
 				`tsp-button-${props.variant ?? "default"}`,
 				props.size === "sm" && "tsp-button-sm",
+				"sf-button",
 			)}
 			disabled={disabled || busy}
 			title={disabledReason ?? dom.title}
@@ -4729,26 +4783,63 @@ export const PICKER_ROW_HEIGHT = {
 	group: 24,
 } as const;
 
-function avatarHue(seed: string): number {
-	let hash = 0;
-	for (let index = 0; index < seed.length; index++) hash = (hash * 31 + seed.charCodeAt(index)) % 360;
-	return hash;
+function AvatarFace({
+	text,
+	seed,
+	icon,
+	blob,
+}: {
+	text?: string;
+	seed?: string;
+	icon?: string;
+	blob?: TspBlobData;
+}) {
+	const source = useImageSource(blob);
+	const name = text ?? "";
+	const hue = avatarHue(seed || name || icon || "");
+	const style = { "--tsp-avatar-hue": hue } as CSSProperties;
+	if (source) {
+		return (
+			<span className="tsp-avatar-face av-face" style={style}>
+				<img src={source} alt="" />
+			</span>
+		);
+	}
+	if (icon) {
+		const resolved = resolveIcon(icon);
+		if (!resolved.fallback || resolved.provider) {
+			return (
+				<span className="tsp-avatar-face av-face" style={style}>
+					<IconGlyph name={icon} />
+				</span>
+			);
+		}
+	}
+	const initials = avatarInitials(name) || (icon ? avatarInitials(icon.replace(/^provider:/, "")) : "");
+	if (initials) {
+		return (
+			<span className="tsp-avatar-face av-face" style={style}>
+				{initials}
+			</span>
+		);
+	}
+	return (
+		<span className="tsp-avatar-face av-face" style={style}>
+			<IconGlyph name="user" />
+		</span>
+	);
 }
 
 function Avatar({ mark, icon, fallback }: { mark?: PickerItem["mark"]; icon?: string; fallback?: string }) {
 	const name = mark?.text ?? fallback ?? "";
 	const iconName = mark?.icon ?? (icon && !mark ? icon : undefined);
-	// `provider:<id>` marks have no icon in the table; their text is the provider initials.
-	if (iconName && !iconName.startsWith("provider:")) return <IconGlyph name={iconName} />;
-	const words = name.trim().split(/\s+/).filter(Boolean);
-	const label = words.length > 1 ? words.slice(0, 2).map(part => part[0] ?? "").join("") : (words[0]?.slice(0, 2) ?? "");
 	return (
 		<span
 			className="tsp-avatar"
 			style={{ "--tsp-avatar-hue": avatarHue(mark?.seed ?? name) } as CSSProperties}
 			aria-hidden="true"
 		>
-			{label.toUpperCase()}
+			<AvatarFace text={name} seed={mark?.seed} icon={iconName} />
 		</span>
 	);
 }
@@ -5104,7 +5195,23 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 	const [anchored, setAnchored] = useState(false);
 	const [queryDraft, setQueryDraft] = useState<string | null>(null);
 	const [asideWidth, setAsideWidth] = useState<number | undefined>(undefined);
+	const [pickerWidth, setPickerWidth] = useState<number | undefined>(undefined);
 	const pendingQueries = useRef<string[]>([]);
+	const flowUp = props.flow === "up";
+
+	useLayoutEffect(() => {
+		const picker = pickerRef.current;
+		if (!picker) return;
+		const measure = () => setPickerWidth(picker.clientWidth || undefined);
+		measure();
+		if (typeof ResizeObserver === "undefined") {
+			window.addEventListener("resize", measure);
+			return () => window.removeEventListener("resize", measure);
+		}
+		const observer = new ResizeObserver(measure);
+		observer.observe(picker);
+		return () => observer.disconnect();
+	}, []);
 
 	// `preview: "aside"` draws the children as a card of their own beside the
 	// sheet where the pane has the room; a narrow pane falls back to `side`.
@@ -5230,10 +5337,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 		| Readonly<Record<string, readonly (readonly [number, number])[]>>
 		| undefined;
 	const windowSpec = useMemo(
-		() =>
-			layout === "rows" || layout === "timeline" || layout === "tree"
-				? pickerWindowSpec(props)
-				: undefined,
+		() => (layout !== "tiles" ? pickerWindowSpec(props) : undefined),
 		[layout, props.window],
 	);
 	const entries = useMemo(() => {
@@ -5267,13 +5371,15 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 	}, [windowSpec, order, items, hitsMap]);
 	const itemCount = windowSpec ? windowSpec.size : entries.reduce((count, entry) => count + ("item" in entry ? 1 : 0), 0);
 	const listRef = useRef<HTMLDivElement | null>(null);
-	const virtualizable = layout === "rows" || layout === "timeline" || layout === "tree";
+	const virtualizable = layout !== "tiles";
 	const rowHeight =
 		layout === "timeline"
 			? PICKER_ROW_HEIGHT.timeline
 			: layout === "tree"
 				? PICKER_ROW_HEIGHT.tree
-				: PICKER_ROW_HEIGHT.rows;
+				: layout === "cards"
+					? PICKER_ROW_HEIGHT.cards
+					: PICKER_ROW_HEIGHT.rows;
 	const heights = useMemo(
 		() =>
 			!windowSpec && virtualizable
@@ -5332,15 +5438,29 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 		: virtual.virtualized
 			? entries.slice(virtual.start, virtual.end)
 			: entries;
+	const renderedEntries = flowUp ? [...visibleEntries].reverse() : visibleEntries;
 	let stickyGroup: PickerGroup | undefined;
-	if (!windowSpec && virtual.virtualized && virtual.start > 0) {
-		const firstVisible = entries[virtual.start];
-		if (firstVisible && !("group" in firstVisible) && !("pending" in firstVisible)) {
-			for (let index = virtual.start; index >= 0; index--) {
-				const candidate = entries[index];
-				if (candidate && "group" in candidate) {
-					stickyGroup = candidate.group;
-					break;
+	if (!windowSpec && virtual.virtualized) {
+		if (flowUp) {
+			const lastVisible = entries[virtual.end - 1];
+			if (lastVisible && !("group" in lastVisible) && !("pending" in lastVisible)) {
+				for (let index = virtual.end - 1; index >= 0; index--) {
+					const candidate = entries[index];
+					if (candidate && "group" in candidate) {
+						stickyGroup = candidate.group;
+						break;
+					}
+				}
+			}
+		} else if (virtual.start > 0) {
+			const firstVisible = entries[virtual.start];
+			if (firstVisible && !("group" in firstVisible) && !("pending" in firstVisible)) {
+				for (let index = virtual.start; index >= 0; index--) {
+					const candidate = entries[index];
+					if (candidate && "group" in candidate) {
+						stickyGroup = candidate.group;
+						break;
+					}
 				}
 			}
 		}
@@ -5353,6 +5473,7 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 				variant ? "tsp-picker-placeholder-variant" : "tsp-picker-item",
 				layout === "timeline" && "tsp-picker-placeholder-timeline",
 				layout === "tree" && "tsp-picker-placeholder-tree",
+				layout === "cards" && "tsp-picker-placeholder-card",
 			)}
 			role="presentation"
 			aria-hidden="true"
@@ -5412,11 +5533,14 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 				onHover={setHovered}
 			/>
 		);
-	const orderedRows = visibleEntries.map(rowNode);
-	const variantRows = visibleEntries.map(variantNode);
+	const orderedRows = renderedEntries.map(rowNode);
+	const variantRows = renderedEntries.map(variantNode);
 	const stickyHeader =
 		stickyGroup !== undefined ? (
-			<div className="tsp-picker-group tsp-picker-sticky-group" role="presentation">
+			<div
+				className={clsx("tsp-picker-group", "tsp-picker-sticky-group", flowUp && "tsp-picker-sticky-bottom")}
+				role="presentation"
+			>
 				<span title={projectList ? plainText(stickyGroup.label) : undefined}>
 					<RichText text={stickyGroup.label} />
 				</span>
@@ -5429,13 +5553,35 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 		height > 0 ? (
 			<div className="tsp-picker-spacer" style={{ height: `${height}px` }} aria-hidden="true" />
 		) : null;
-	const listFurniture = virtual.virtualized ? (
-		<>
-			{virtualSpacer(virtual.topPad)}
-			{stickyHeader}
-		</>
+	const listBefore = virtual.virtualized ? (
+		flowUp ? (
+			virtualSpacer(virtual.bottomPad)
+		) : (
+			<>
+				{virtualSpacer(virtual.topPad)}
+				{stickyHeader}
+			</>
+		)
 	) : null;
-	const listTail = virtual.virtualized ? virtualSpacer(virtual.bottomPad) : null;
+	const listTail = virtual.virtualized ? (
+		flowUp ? (
+			<>
+				{stickyHeader}
+				{virtualSpacer(virtual.topPad)}
+			</>
+		) : (
+			virtualSpacer(virtual.bottomPad)
+		)
+	) : null;
+	const fitClasses = pickerFitClasses({
+		width: pickerWidth,
+		preview: props.preview,
+		previewPlacement,
+		hasPreview,
+		anchorKind,
+		actions,
+		flowUp,
+	});
 	const detailItem = items.get(hovered ?? selected ?? "");
 	const tileDetail = layout === "tiles" && detailItem?.detail !== undefined;
 	const showEmpty = state === "ready" && itemCount === 0;
@@ -5473,16 +5619,20 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 			className={clsx(
 				dom.className,
 				"tsp-picker",
+				"sf-picker",
 				props.size === "lg" && "tsp-picker-lg",
 				props.size === "screen" && "tsp-picker-screen",
 				props.density === "snug" && "tsp-picker-snug",
 				anchored && "tsp-picker-anchored",
 				anchorKind === "composer" && "tsp-picker-composer",
 				anchorKind === "caret" && "tsp-picker-caret",
+				flowUp && "tsp-picker-flow-up",
+				...fitClasses,
 			)}
 			data-layout={layout}
 			data-search={search}
 			data-preview={previewPlacement}
+			data-flow={flowUp ? "up" : undefined}
 			data-anchor={anchorKind === "none" ? undefined : anchorKind}
 			data-anchor-node={anchorCaret}
 			data-focus={asString(props.focus) || undefined}
@@ -5657,21 +5807,25 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 								</>
 							) : layout === "rows" ? (
 								<>
-									{listFurniture}
+									{listBefore}
 									{orderedRows}
 									{listTail}
 								</>
 							) : layout === "cards" ? (
-								<div className="tsp-picker-cards">{variantRows}</div>
+								<div className="tsp-picker-cards">
+									{listBefore}
+									{variantRows}
+									{listTail}
+								</div>
 							) : layout === "timeline" ? (
 								<div className="tsp-picker-timeline">
-									{listFurniture}
+									{listBefore}
 									{variantRows}
 									{listTail}
 								</div>
 							) : layout === "tree" ? (
 								<div className="tsp-picker-tree">
-									{listFurniture}
+									{listBefore}
 									{variantRows}
 									{listTail}
 								</div>
@@ -6224,7 +6378,7 @@ function ToolView({ node, ctx, depth }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { noClick: true });
 	const collapsible = props.collapsible === true;
-	const { open, toggle } = useDisclosure(node);
+	const { open, toggle } = useDisclosure(node, ctx, collapsible, ctx.settings.foldThinking && isThinkingNode(node));
 	const status = asString(props.status, "done");
 	const changes = lineChanges(props);
 	const meta = asTextArray(props.meta).filter(item => !changes || !/^[+−]\d+(?: −\d+)?$/.test(plainText(item)));
@@ -6482,7 +6636,7 @@ function AgentView({ node, ctx, depth }: NodeProps) {
 	const props = node.props;
 	const dom = domAttrs(node, ctx, { noClick: true });
 	const collapsible = props.collapsible === true;
-	const { open, toggle } = useDisclosure(node);
+	const { open, toggle } = useDisclosure(node, ctx, collapsible, ctx.settings.foldThinking && isThinkingNode(node));
 	const status = asString(props.status, "idle");
 	const stats = (props.stats ?? {}) as AgentStats;
 	const tool = props.tool as AgentTool | null | undefined;
@@ -7286,11 +7440,43 @@ function MeterView({ node, ctx }: NodeProps) {
 				: warn !== undefined && value >= warn
 					? "warning"
 					: undefined;
+	const level = tone === "error" ? "bad" : tone === "warning" ? "warn" : undefined;
 	const label = asText(props.label);
 	const total = asText(props.total);
 	const size = props.size === "sm" || props.size === "lg" ? props.size : "md";
 	const steps = Math.max(1, asNumber(props.steps) ?? 10);
 	const percent = value === null ? undefined : Math.round(value * 100);
+	const waveRef = useRef<HTMLSpanElement | null>(null);
+	useEffect(() => {
+		if (style !== "wave") return;
+		const peaks = asArray<unknown>(props.peaks).filter(
+			(peak): peak is number => typeof peak === "number" && Number.isFinite(peak),
+		);
+		if (peaks.length > 0) return;
+		const host = waveRef.current;
+		if (!host || typeof requestAnimationFrame !== "function") return;
+		const surface = host.closest<HTMLElement>(".tsp-surface");
+		if (surface?.getAttribute("data-tsp-motion") === "reduce") return;
+		const barsEls = Array.from(host.querySelectorAll<HTMLElement>(":scope > i"));
+		if (barsEls.length === 0) return;
+		const target = value ?? 0;
+		let current = target;
+		let frame = 0;
+		let last = performance.now();
+		const tick = (now: number) => {
+			const dt = Math.min(120, Math.max(0, now - last));
+			last = now;
+			current += (target - current) * Math.min(1, dt / 180);
+			const seconds = now / 1000;
+			barsEls.forEach((bar, index) => {
+				const swing = 0.55 + 0.45 * Math.sin(index * 0.9 + seconds * 2.6);
+				bar.style.height = `${Math.max(4, Math.round(Math.max(0.06, current * swing) * 100))}%`;
+			});
+			frame = requestAnimationFrame(tick);
+		};
+		frame = requestAnimationFrame(tick);
+		return () => cancelAnimationFrame(frame);
+	}, [style, value, props.peaks]);
 
 	let graphic: ReactNode;
 	if (style === "wave") {
@@ -7313,7 +7499,7 @@ function MeterView({ node, ctx }: NodeProps) {
 		});
 		const still = rawPeaks.length === 0 && level <= 0.001;
 		graphic = (
-			<span className="tsp-meter-wave" data-empty={still || undefined} aria-hidden="true">
+			<span ref={waveRef} className="tsp-meter-wave" data-empty={still || undefined} aria-hidden="true">
 				{bars.map((height, index) => (
 					<i
 						key={index}
@@ -7356,15 +7542,27 @@ function MeterView({ node, ctx }: NodeProps) {
 		graphic = (
 			<div className="tsp-meter-track" aria-hidden="true">
 				{parts.length > 0 ? (
-					parts.map((part, index) => (
-						<span
-							key={index}
-							className="tsp-meter-part"
-							data-hatch={part.hatch || undefined}
-							title={part.label}
-							style={{ width: `${Math.max(0, Math.min(1, part.value)) * 100}%` }}
-						/>
-					))
+					parts.map((part, index) => {
+						const token = typeof part.token === "string" ? part.token : "";
+						const safeToken = token.replace(/[^A-Za-z0-9_-]/g, "");
+						const color =
+							safeToken && safeToken !== "track"
+								? `var(--tsp-tok-${safeToken}, var(--tsp-${safeToken}, var(--tsp-accent)))`
+								: undefined;
+						return (
+							<span
+								key={index}
+								className={clsx("tsp-meter-part", safeToken === "track" && "tsp-meter-part-gap")}
+								data-hatch={part.hatch || undefined}
+								data-token={token || undefined}
+								title={part.label}
+								style={{
+									width: `${Math.max(0, Math.min(1, part.value)) * 100}%`,
+									...(color ? { background: color } : {}),
+								}}
+							/>
+						);
+					})
 				) : (
 					<span className="tsp-meter-fill" data-tone={tone} style={{ width: `${(value ?? 0) * 100}%` }} />
 				)}
@@ -7411,6 +7609,7 @@ function MeterView({ node, ctx }: NodeProps) {
 			{...dom}
 			className={clsx(dom.className, "tsp-meter", `tsp-meter-${style}`, `tsp-meter-${size}`)}
 			role="meter"
+			data-level={level}
 			aria-valuemin={0}
 			aria-valuemax={100}
 			aria-valuenow={percent}
@@ -9886,14 +10085,6 @@ function SplitView({ node, ctx, depth }: NodeProps) {
 	);
 }
 
-interface SelectOption {
-	value: string;
-	label: TspText;
-	detail?: TspText;
-	disabled?: boolean | string;
-	group?: string;
-}
-
 function SelectView(props: NodeProps) {
 	// A `select` carrying a picker's catalogue props keeps the existing picker
 	// rendering; the standalone select shape uses `options`.
@@ -9901,38 +10092,24 @@ function SelectView(props: NodeProps) {
 	return <StandaloneSelectView {...props} />;
 }
 
-function selectHits(label: TspText, query: string): readonly (readonly [number, number])[] | undefined {
-	if (!query || typeof label !== "string") return undefined;
-	const haystack = label.toLowerCase();
-	const needle = query.toLowerCase();
-	if (!needle) return undefined;
-	const hits: [number, number][] = [];
-	let from = 0;
-	while (from <= haystack.length) {
-		const at = haystack.indexOf(needle, from);
-		if (at < 0) break;
-		hits.push([at, at + needle.length]);
-		from = at + Math.max(1, needle.length);
-	}
-	return hits.length > 0 ? hits : undefined;
+interface StandaloneOption extends SelectOption {
+	readonly label: TspText;
+	readonly detail?: TspText;
 }
 
 function StandaloneSelectView(props: NodeProps) {
 	const { node, ctx } = props;
 	const nodeProps = node.props;
 	const dom = domAttrs(node, ctx, { noClick: true, label: asString(nodeProps.label) || undefined });
-	const options: SelectOption[] = asArray<unknown>(nodeProps.options).map(option => {
-		if (typeof option === "string") return { value: option, label: option };
-		const record = asRecord(option);
-		const value = asString(record.value);
-		return {
-			value,
-			label: asText(record.label) ?? value,
-			detail: asText(record.detail),
-			disabled: record.disabled as boolean | string | undefined,
-			group: typeof record.group === "string" ? record.group : undefined,
-		};
-	});
+	const options = useMemo<StandaloneOption[]>(
+		() =>
+			parseSelectOptions(nodeProps.options).map(option => ({
+				...option,
+				label: asText(option.label) ?? option.value,
+				detail: asText(option.detail),
+			})),
+		[nodeProps.options],
+	);
 	const reason = typeof nodeProps.disabled === "string" ? nodeProps.disabled : undefined;
 	const disabled = nodeProps.disabled === true || reason !== undefined;
 	const variant = nodeProps.variant === "quiet" ? "quiet" : "field";
@@ -9943,17 +10120,14 @@ function StandaloneSelectView(props: NodeProps) {
 	const propValue = asString(nodeProps.value);
 	const [localValue, setLocalValue] = useState<{ prop: string; value: string } | null>(null);
 	const value = localValue && localValue.prop === propValue ? localValue.value : propValue;
-	const propQuery = typeof nodeProps.query === "string" ? nodeProps.query : "";
-	const [queryDraft, setQueryDraft] = useState<{ prop: string; query: string } | null>(null);
-	const query = queryDraft && queryDraft.prop === propQuery ? queryDraft.query : propQuery;
-	useEffect(() => {
-		if (queryDraft && queryDraft.prop !== propQuery) setQueryDraft(null);
-	}, [propQuery, queryDraft]);
+	const query = typeof nodeProps.query === "string" ? nodeProps.query : "";
+	const cursor = selectCursor(query, nodeProps.cursor);
 	const current = options.find(option => option.value === value);
 	const label = asText(nodeProps.label);
 	const placeholder = asString(nodeProps.placeholder) || (search ? "Search…" : "Select…");
 	const active = asString(nodeProps.active) || value;
 	const total = asNumber(nodeProps.total);
+	const emptyText = asString(nodeProps.empty) || "No options";
 	const menuRef = useRef<HTMLDivElement | null>(null);
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const setOpen = (next: boolean): void => {
@@ -9971,50 +10145,42 @@ function StandaloneSelectView(props: NodeProps) {
 		// `setOpen` closes over the current controlled props for this open state.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [open, disabled, propOpen]);
-	const choose = (option: SelectOption): void => {
+	const choose = (option: StandaloneOption): void => {
 		if (disabled || ctx.emit === NOOP_EMIT || option.disabled === true || typeof option.disabled === "string") return;
 		setLocalValue({ prop: propValue, value: option.value });
 		setLocalOpen({ prop: propOpen, open: false });
 		if (option.value !== value) ctx.emit({ ev: "change", id: node.id, value: option.value });
 		ctx.emit({ ev: "toggle", id: node.id, open: false });
 	};
-	const changeQuery = (next: string): void => {
-		if (disabled || ctx.emit === NOOP_EMIT) return;
-		setQueryDraft({ prop: propQuery, query: next });
-		ctx.emit({ ev: "change", id: node.id, item: "query", value: next });
-	};
 	useLayoutEffect(() => {
 		if (!open || !active || !menuRef.current) return;
 		const selected = menuRef.current.querySelector<HTMLElement>(".tsp-select-option.sel");
 		if (selected) revealElement(selected, "nearest");
 	}, [open, active, options.length]);
-	const activeOption = options.find(option => option.value === active);
-	const searchInput = (
-		<div className="tsp-select-search" onClick={event => event.stopPropagation()}>
+	// Keys stay with the program: the search line is drawn from `query` and
+	// `cursor` props, never a focus-stealing real input.
+	const searchLine = (
+		<div
+			className="tsp-select-search"
+			role="searchbox"
+			aria-label={asString(nodeProps.label) || asString(nodeProps.aria) || placeholder}
+			aria-disabled={disabled || undefined}
+			onClick={event => event.stopPropagation()}
+		>
 			<span className="tsp-select-search-ic" aria-hidden="true">
-				⌕
+				<IconGlyph name="search" />
 			</span>
-			<input
-				type="text"
-				className="tsp-select-input"
-				value={query}
-				placeholder={placeholder}
-				aria-label={asString(nodeProps.label) || asString(nodeProps.aria) || placeholder}
-				disabled={disabled}
-				onChange={event => changeQuery(event.currentTarget.value)}
-				onKeyDown={event => {
-					if (event.nativeEvent.isComposing) return;
-					if (event.key === "Enter" && activeOption) {
-						event.preventDefault();
-						event.stopPropagation();
-						choose(activeOption);
-					} else if (event.key === "Escape" && open) {
-						event.preventDefault();
-						event.stopPropagation();
-						setOpen(false);
-					}
-				}}
-			/>
+			<span className="tsp-select-q" aria-live="polite">
+				{query.length > 0 ? (
+					<>
+						{query.slice(0, cursor)}
+						<span className="tsp-select-caret" aria-hidden="true" />
+						{query.slice(cursor)}
+					</>
+				) : (
+					<span className="tsp-select-placeholder">{placeholder}</span>
+				)}
+			</span>
 			{search ? (
 				<span className="tsp-select-count">
 					{options.length}
@@ -10034,7 +10200,8 @@ function StandaloneSelectView(props: NodeProps) {
 				</div>
 			) : null;
 		lastGroup = option.group;
-		const hits = search ? selectHits(option.label, query) : undefined;
+		const hits =
+			search && typeof option.label === "string" ? fuzzyHits(option.label, query) : undefined;
 		return (
 			<Fragment key={`${option.group ?? ""}:${option.value}:${index}`}>
 				{header}
@@ -10054,7 +10221,12 @@ function StandaloneSelectView(props: NodeProps) {
 					<span className="tsp-select-option-check" aria-hidden="true">
 						{value === option.value ? "✓" : ""}
 					</span>
-					<span className="tsp-select-option-label">
+					{option.icon ? (
+						<span className="tsp-select-option-ic" aria-hidden="true">
+							<IconGlyph name={option.icon} />
+						</span>
+					) : null}
+					<span className={clsx("tsp-select-option-label", option.mono && "tsp-mono")}>
 						{hits ? <HighlightedLabel label={option.label} hits={hits} /> : <RichText text={option.label} />}
 					</span>
 					{option.detail !== undefined ? (
@@ -10082,6 +10254,13 @@ function StandaloneSelectView(props: NodeProps) {
 			data-motion="select"
 			aria-disabled={disabled || undefined}
 			title={reason ?? dom.title}
+			onKeyDown={event => {
+				if (event.key === "Escape" && open) {
+					event.preventDefault();
+					event.stopPropagation();
+					setOpen(false);
+				}
+			}}
 		>
 			{showSearchInTrigger ? (
 				<div className="tsp-select-trigger tsp-select-trigger-search">
@@ -10090,7 +10269,7 @@ function StandaloneSelectView(props: NodeProps) {
 							<RichText text={label} />
 						</span>
 					) : null}
-					{searchInput}
+					{searchLine}
 					<span className="tsp-select-chevron" aria-hidden="true">
 						⌄
 					</span>
@@ -10114,6 +10293,7 @@ function StandaloneSelectView(props: NodeProps) {
 							<RichText text={label} />
 						</span>
 					) : null}
+					{current?.icon ? <IconGlyph name={current.icon} /> : null}
 					<span className={clsx("tsp-select-value", !current && "tsp-select-placeholder")}>
 						{current ? <RichText text={current.label} /> : placeholder}
 					</span>
@@ -10129,10 +10309,1524 @@ function StandaloneSelectView(props: NodeProps) {
 					role="listbox"
 					aria-label={asString(nodeProps.label) || undefined}
 				>
-					{search && variant === "quiet" ? searchInput : null}
-					{optionNodes.length > 0 ? optionNodes : <div className="tsp-select-empty">No options</div>}
+					{search && variant === "quiet" ? searchLine : null}
+					{optionNodes.length > 0 ? optionNodes : <div className="tsp-select-empty">{emptyText}</div>}
 				</div>
 			) : null}
+		</div>
+	);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Missing / aliased kinds: otp, avatar(s), breadcrumb, pager, calendar/date,
+// menubar, nav, carousel
+// ═══════════════════════════════════════════════════════════════════════════
+
+function openExternalHref(href: string): void {
+	const safe = safeHref(href);
+	if (!safe || typeof window === "undefined") return;
+	window.open(safe, "_blank", "noopener,noreferrer");
+}
+
+function OtpView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { noClick: true, label: asString(props.aria) || "One-time code" });
+	const variant = props.variant === "joined" || props.variant === "underline" ? props.variant : "cells";
+	const length = Math.max(1, Math.min(12, Math.floor(asNumber(props.length) ?? 6)));
+	const rawGroup = Math.floor(asNumber(props.group) ?? 3);
+	const group = rawGroup > 0 && rawGroup < length ? rawGroup : 0;
+	const text = Array.from(asString(props.text)).slice(0, length);
+	const mask =
+		props.mask === true
+			? true
+			: typeof props.mask === "string" && props.mask.length > 0
+				? Array.from(props.mask)[0]
+				: undefined;
+	const reason = typeof props.disabled === "string" ? props.disabled : undefined;
+	const disabled = props.disabled === true || reason !== undefined;
+	const state = props.state === "error" || props.state === "success" ? props.state : undefined;
+	const propCursor = props.cursor;
+	const programActive = (): number | undefined => {
+		if (propCursor === false) return undefined;
+		if (typeof propCursor === "number" && Number.isFinite(propCursor)) {
+			if (propCursor < 0) return undefined;
+			const at = Math.min(Math.floor(propCursor), text.length);
+			return at < length ? at : undefined;
+		}
+		return text.length < length ? text.length : undefined;
+	};
+	const programKey = `${asString(props.text)}\u0000${typeof propCursor === "object" ? JSON.stringify(propCursor) : String(propCursor)}`;
+	const [local, setLocal] = useState<{ key: string; active?: number } | null>(null);
+	useEffect(() => {
+		if (local && local.key !== programKey) setLocal(null);
+	}, [programKey, local]);
+	const active = disabled ? undefined : local && local.key === programKey ? local.active : programActive();
+	const clickCell = (index: number): void => {
+		if (disabled || ctx.emit === NOOP_EMIT) return;
+		const at = Math.min(index, text.length, length - 1);
+		setLocal({ key: programKey, active: at });
+		ctx.emit({ ev: "action", id: node.id, act: "focus", value: String(at) });
+	};
+	const groupSize = group > 0 ? group : length;
+	const groups: number[][] = [];
+	for (let start = 0; start < length; start += groupSize) {
+		groups.push(Array.from({ length: Math.min(groupSize, length - start) }, (_, offset) => start + offset));
+	}
+	const hint = asString(props.hint);
+	return (
+		<div
+			{...dom}
+			className={clsx(
+				dom.className,
+				"tsp-otp",
+				"sf-otp",
+				`tsp-otp-${variant}`,
+				disabled && "disabled",
+				text.length === length && "full",
+			)}
+			data-variant={variant}
+			data-state={state}
+			role="group"
+			aria-invalid={state === "error"}
+			aria-disabled={disabled}
+			title={reason ?? dom.title}
+		>
+			<div className="tsp-otp-row">
+				{groups.map((indices, groupIndex) => (
+					<Fragment key={groupIndex}>
+						{group > 0 && groupIndex > 0 ? <span className="tsp-otp-sep" aria-hidden="true" /> : null}
+						<div className="tsp-otp-group">
+							{indices.map(index => {
+								const char = text[index];
+								const filled = char !== undefined;
+								const on = active === index;
+								const label = !filled
+									? `Character ${index + 1} of ${length}, empty`
+									: mask === undefined
+										? `Character ${index + 1} of ${length}, ${char}`
+										: `Character ${index + 1} of ${length}, filled`;
+								return (
+									<span
+										key={index}
+										className={clsx("tsp-otp-cell", filled && "filled", on && "on")}
+										role="button"
+										aria-label={label}
+										aria-current={on ? "true" : undefined}
+										data-index={index}
+										onClick={event => {
+											event.stopPropagation();
+											clickCell(index);
+										}}
+									>
+										{filled ? (
+											mask === true ? (
+												<i className="tsp-otp-dot" aria-hidden="true" />
+											) : (
+												<span className="tsp-otp-ch">{mask ?? char}</span>
+											)
+										) : null}
+										{on && !filled ? <i className="tsp-otp-caret" aria-hidden="true" /> : null}
+									</span>
+								);
+							})}
+						</div>
+					</Fragment>
+				))}
+			</div>
+			{hint ? <div className="tsp-otp-hint">{hint}</div> : null}
+		</div>
+	);
+}
+
+function AvatarView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { noClick: true });
+	const variant = avatarVariant(props.variant);
+	const size = avatarSizeClass(props.size);
+	const text = asString(props.text);
+	const seed = asString(props.seed) || text;
+	const icon = asString(props.icon) || undefined;
+	const title = asString(props.title) || text;
+	const status = toneOf(props.status);
+	const blobId = asString(props.blob);
+	const blob = blobId ? ctx.blobs.get(blobId) : undefined;
+	const blank = text.trim().length === 0 && !icon;
+	return (
+		<span
+			{...dom}
+			className={clsx(
+				dom.className,
+				"tsp-avatar",
+				"sf-avatar",
+				variant,
+				size,
+				blank && "blank",
+				icon && variant !== "square" && "logo",
+			)}
+			role="img"
+			aria-label={title || undefined}
+			title={title || undefined}
+		>
+			<AvatarFace text={text} seed={seed} icon={icon} blob={blob} />
+			{status ? <span className="tsp-avatar-dot av-dot" data-tone={status} aria-hidden="true" /> : null}
+		</span>
+	);
+}
+
+function AvatarsView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { noClick: true });
+	const size = avatarSizeClass(props.size);
+	const items = asArray<Record<string, unknown>>(props.items).filter(
+		item => item !== null && typeof item === "object",
+	);
+	const shown = avatarStackShown(items.length, props.max);
+	const rest = items.slice(shown);
+	const label = asString(props.label);
+	const names = items
+		.map(item => asString(item.title) || asString(item.text))
+		.filter(name => name.length > 0);
+	const moreNames = rest
+		.map(item => asString(item.title) || asString(item.text))
+		.filter(name => name.length > 0);
+	const moreTitle = moreNames.length > 0 ? moreNames.join("\n") : `${rest.length} more`;
+	return (
+		<div
+			{...dom}
+			className={clsx(dom.className, "tsp-avatars", "sf-avatars", size)}
+			role="group"
+			aria-label={label || names.join(", ") || undefined}
+		>
+			<div className="tsp-avatars-stack av-stack">
+				{items.slice(0, shown).map((item, index) => {
+					const variant = avatarVariant(item.variant);
+					const text = asString(item.text);
+					const icon = asString(item.icon) || undefined;
+					const seed = asString(item.seed) || text;
+					const status = toneOf(item.status);
+					const blobId = asString(item.blob);
+					const blob = blobId ? ctx.blobs.get(blobId) : undefined;
+					const name = asString(item.title) || text;
+					const key = asString(item.id) || `${index}`;
+					return (
+						<span
+							key={key}
+							className={clsx("tsp-avatar", "av", "stack-item", variant, size)}
+							role="img"
+							aria-label={name || undefined}
+							title={name || undefined}
+						>
+							<AvatarFace text={text} seed={seed} icon={icon} blob={blob} />
+							{status ? (
+								<span className="tsp-avatar-dot av-dot" data-tone={status} aria-hidden="true" />
+							) : null}
+						</span>
+					);
+				})}
+				{rest.length > 0 ? (
+					<span
+						className={clsx("tsp-avatar", "av", "more", size)}
+						title={moreTitle}
+						aria-label={`${rest.length} more: ${moreTitle.replace(/\n/g, ", ")}`}
+					>
+						<span className="tsp-avatar-face av-face">+{rest.length}</span>
+					</span>
+				) : null}
+			</div>
+			{label ? (
+				<span className="tsp-avatars-label av-label" aria-hidden="true">
+					{label}
+				</span>
+			) : null}
+		</div>
+	);
+}
+
+interface Crumb {
+	readonly id: string;
+	readonly label: string;
+	readonly icon?: string;
+	readonly href?: string;
+}
+
+function parseCrumbs(value: unknown): Crumb[] {
+	const crumbs: Crumb[] = [];
+	for (const raw of asArray<unknown>(value)) {
+		const record = asRecord(raw);
+		const id =
+			typeof record.id === "string" ? record.id : typeof record.id === "number" ? String(record.id) : "";
+		if (!id) continue;
+		const href = asString(record.href);
+		crumbs.push({
+			id,
+			label: asString(record.label) || id,
+			icon: asString(record.icon) || undefined,
+			href: href || undefined,
+		});
+	}
+	return crumbs;
+}
+
+function BreadcrumbView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { noClick: true, label: asString(props.aria) || "Breadcrumb" });
+	const crumbs = useMemo(() => parseCrumbs(props.items), [props.items]);
+	const variant = props.variant === "path" ? "path" : "chevron";
+	const fold = breadcrumbFold(crumbs.length, props.max);
+	const slots = breadcrumbSlots(crumbs.length, fold);
+	const hidden = foldedCrumbs(crumbs.length, fold).map(index => crumbs[index]!);
+	const active = asString(props.active) || undefined;
+	const propOpen = asBoolean(props.open);
+	const [localOpen, setLocalOpen] = useState<{ prop: boolean | undefined; open: boolean } | null>(null);
+	const open = localOpen && localOpen.prop === propOpen ? localOpen.open : propOpen === true;
+	const setOpen = (next: boolean): void => {
+		setLocalOpen({ prop: propOpen, open: next });
+	};
+	const containerRef = useRef<HTMLElement | null>(null);
+	useEffect(() => {
+		if (!open) return;
+		const onPointer = (event: globalThis.MouseEvent) => {
+			if (containerRef.current && !containerRef.current.contains(event.target as Node)) setOpen(false);
+		};
+		document.addEventListener("mousedown", onPointer);
+		return () => document.removeEventListener("mousedown", onPointer);
+	}, [open]);
+	const selectCrumb = (crumb: Crumb): void => {
+		if (ctx.emit === NOOP_EMIT) return;
+		ctx.emit({ ev: "select", id: node.id, item: crumb.id });
+	};
+	return (
+		<nav
+			{...dom}
+			ref={containerRef}
+			className={clsx(dom.className, "tsp-breadcrumb", "sf-breadcrumb", variant === "path" && "path")}
+			data-variant={variant}
+			aria-label={asString(props.aria) || "Breadcrumb"}
+		>
+			<ol className="tsp-bc-list">
+				{slots.map((slot, slotIndex) => {
+					const separator =
+						slotIndex > 0 ? (
+							<span className="tsp-bc-sep" aria-hidden="true">
+								{variant === "path" ? "/" : <IconGlyph name="chevron-right" />}
+							</span>
+						) : null;
+					if (slot.kind === "fold") {
+						const name = `${hidden.length} more ${hidden.length === 1 ? "crumb" : "crumbs"}`;
+						return (
+							<li key="fold" className={clsx("tsp-bc-it", "tsp-bc-fold", open && "open")}>
+								{separator}
+								<button
+									type="button"
+									className="tsp-bc-more"
+									aria-haspopup="menu"
+									aria-expanded={open}
+									aria-label={name}
+									title={name}
+									onClick={event => {
+										event.stopPropagation();
+										if (ctx.emit === NOOP_EMIT && !open) return;
+										setOpen(!open);
+									}}
+								>
+									<IconGlyph name="more" />
+								</button>
+								{open ? (
+									<div className="tsp-bc-menu tsp-menu-popup" role="menu">
+										{hidden.map(crumb => (
+											<button
+												key={crumb.id}
+												type="button"
+												role="menuitem"
+												className={clsx("tsp-menu-item", active === crumb.id && "tsp-menu-active")}
+												onClick={event => {
+													event.stopPropagation();
+													setOpen(false);
+													selectCrumb(crumb);
+												}}
+											>
+												{variant !== "path" && crumb.icon ? <IconGlyph name={crumb.icon} /> : null}
+												<span className="tsp-menu-label">{crumb.label}</span>
+											</button>
+										))}
+									</div>
+								) : null}
+							</li>
+						);
+					}
+					const crumb = crumbs[slot.index]!;
+					const cur = slot.index === crumbs.length - 1;
+					return (
+						<li key={crumb.id} className="tsp-bc-it">
+							{separator}
+							<button
+								type="button"
+								className={clsx(
+									"tsp-bc-crumb",
+									cur && "cur",
+									!cur && active === crumb.id && "active",
+								)}
+								data-item={crumb.id}
+								data-href={crumb.href}
+								aria-current={cur ? "page" : undefined}
+								title={crumb.label}
+								onClick={event => {
+									event.stopPropagation();
+									if (cur) return;
+									if ((event.metaKey || event.ctrlKey) && crumb.href) {
+										event.preventDefault();
+										openExternalHref(crumb.href);
+										return;
+									}
+									selectCrumb(crumb);
+								}}
+							>
+								{variant !== "path" && crumb.icon ? (
+									<span className="tsp-bc-ic" aria-hidden="true">
+										<IconGlyph name={crumb.icon} />
+									</span>
+								) : null}
+								<span className="tsp-bc-lbl">{crumb.label}</span>
+							</button>
+						</li>
+					);
+				})}
+			</ol>
+		</nav>
+	);
+}
+
+function PagerView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const model = useMemo(() => pagerModel(props), [props]);
+	const dom = domAttrs(node, ctx, { noClick: true, label: asString(props.aria) || undefined });
+	const [local, setLocal] = useState<{ prop: number; page: number } | null>(null);
+	const page = pagerClamp(model, local && local.prop === model.page ? local.page : model.page);
+	const last = pagerLast(model);
+	const go = (to: number): void => {
+		if (ctx.emit === NOOP_EMIT) return;
+		const next = pagerClamp(model, to);
+		if (next === page) return;
+		setLocal({ prop: model.page, page: next });
+		ctx.emit({ ev: "change", id: node.id, value: next });
+	};
+	const stepButton = (dir: "prev" | "next", disabled: boolean, target: number) => (
+		<button
+			type="button"
+			className={clsx("tsp-pager-step", dir)}
+			aria-label={dir === "prev" ? "Previous page" : "Next page"}
+			aria-disabled={disabled || undefined}
+			data-go={disabled ? undefined : target}
+			disabled={disabled}
+			onClick={event => {
+				event.stopPropagation();
+				go(target);
+			}}
+		>
+			<IconGlyph name={dir === "prev" ? "chevron-left" : "chevron-right"} />
+		</button>
+	);
+	const busy = model.loading ? (
+		<span className="tsp-pager-busy" aria-hidden="true">
+			<IconGlyph name="spinner" />
+		</span>
+	) : null;
+	let content: ReactNode;
+	if (model.variant === "more") {
+		const row = pagerMore(model, page);
+		content = row.done ? (
+			<span className="tsp-pager-done">{row.text}</span>
+		) : (
+			<>
+				<button
+					type="button"
+					className={clsx("tsp-pager-more", row.loading && "busy")}
+					disabled={row.loading}
+					data-act="more"
+					onClick={event => {
+						event.stopPropagation();
+						if (row.loading || ctx.emit === NOOP_EMIT) return;
+						ctx.emit({ ev: "action", id: node.id, act: "more" });
+					}}
+				>
+					<span className="tsp-pager-ic" aria-hidden="true">
+						<IconGlyph name="chevron-down" />
+					</span>
+					<span className="t">{row.text}</span>
+				</button>
+				{row.left ? <span className="tsp-pager-left">{row.left}</span> : null}
+			</>
+		);
+	} else if (model.variant === "pages") {
+		const slots = pagerWindow(page, last);
+		content = (
+			<>
+				{stepButton("prev", page <= 1, page - 1)}
+				<span className="tsp-pager-list" data-w={formatGroup(last).length}>
+					{slots.map((slot, index) =>
+						slot.kind === "gap" ? (
+							<span key={`gap-${index}`} className="tsp-pager-pg gap" aria-hidden="true">
+								…
+							</span>
+						) : (
+							<button
+								key={slot.page}
+								type="button"
+								className={clsx(
+									"tsp-pager-pg",
+									slot.page === page && "on",
+									slot.page === page && model.loading && "busy",
+								)}
+								aria-label={`Page ${slot.page}`}
+								aria-current={slot.page === page ? "page" : undefined}
+								data-go={slot.page}
+								onClick={event => {
+									event.stopPropagation();
+									go(slot.page);
+								}}
+							>
+								<span className="n">{formatGroup(slot.page)}</span>
+								{slot.page === page ? busy : null}
+							</button>
+						),
+					)}
+				</span>
+				{stepButton("next", page >= last, page + 1)}
+			</>
+		);
+	} else {
+		const text = pagerRangeText(model, page);
+		content = (
+			<>
+				<span className="tsp-pager-range">
+					{text.pre ? <span className="pre">{text.pre}</span> : null}
+					<span className="cur">{text.cur}</span>
+					{text.of ? <span className="of">{text.of}</span> : null}
+					{busy}
+				</span>
+				<span className="tsp-pager-steps">
+					{stepButton("prev", page <= 1, page - 1)}
+					<span className="tsp-pager-sep" aria-hidden="true" />
+					{stepButton("next", page >= last, page + 1)}
+				</span>
+			</>
+		);
+	}
+	return (
+		<div
+			{...dom}
+			className={clsx(dom.className, "tsp-pager", "sf-pager", `tsp-pager-${model.variant}`)}
+			data-variant={model.variant}
+			role={model.variant === "more" ? undefined : "navigation"}
+			aria-label={asString(props.aria) || (model.variant === "more" ? undefined : "Pagination")}
+			aria-busy={model.loading || undefined}
+		>
+			{content}
+		</div>
+	);
+}
+
+function CalendarView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const field = node.kind === "date";
+	const range = props.range === true;
+	const week = !field && props.variant === "week";
+	const today = parseDay(props.today) ?? todayDay();
+	const min = parseDay(props.min);
+	const max = parseDay(props.max);
+	const sunday = props.weekStart === "sun";
+	const cursor = parseDay(props.cursor);
+	const note = asString(props.note);
+	const placeholder = asString(props.placeholder) || (range ? "Pick dates" : "Pick a date");
+	const marks = useMemo(() => {
+		const map = new Map<string, string | undefined>();
+		for (const raw of asArray<unknown>(props.marks)) {
+			if (typeof raw === "string") {
+				const day = parseDay(raw);
+				if (day) map.set(dayString(day), undefined);
+			} else {
+				const record = asRecord(raw);
+				const day = parseDay(record.date);
+				if (day) map.set(dayString(day), toneOf(record.tone));
+			}
+		}
+		return map;
+	}, [props.marks]);
+	const presets = useMemo(
+		() =>
+			asArray<Record<string, unknown>>(props.presets)
+				.map(item => ({
+					id: asString(item.id),
+					label: asString(item.label) || asString(item.id),
+				}))
+				.filter(item => item.id.length > 0),
+		[props.presets],
+	);
+	const valueKey = JSON.stringify(props.value ?? null);
+	const propSel = useMemo(() => parseSelection(props.value, range), [props.value, range]);
+	const [localSel, setLocalSel] = useState<{ valueKey: string; sel: CalendarSelection } | null>(null);
+	const shown = localSel && localSel.valueKey === valueKey ? localSel.sel : propSel;
+	const monthProp = asString(props.month) || undefined;
+	const monthKey = `${monthProp ?? ""}|${valueKey}`;
+	const [nav, setNav] = useState<{ monthKey: string; first: Day } | null>(null);
+	const anchorFirst = firstOfMonth(selectionAnchor(propSel, today, false));
+	const displayedFirst = nav && nav.monthKey === monthKey ? nav.first : (parseMonth(monthProp) ?? anchorFirst);
+	const presetProp = asString(props.preset) || undefined;
+	const presetKey = presetProp ?? "";
+	const [chosen, setChosen] = useState<{ presetKey: string; id: string } | null>(null);
+	const activePreset = chosen && chosen.presetKey === presetKey ? chosen.id || undefined : presetProp;
+	const propOpen = asBoolean(props.open) ?? false;
+	const openKey = String(propOpen);
+	const [opened, setOpened] = useState<{ openKey: string; open: boolean } | null>(null);
+	const open = field && opened && opened.openKey === openKey ? opened.open : propOpen;
+	const [hover, setHover] = useState<Day | undefined>(undefined);
+	const containerRef = useRef<HTMLDivElement | null>(null);
+	const emitIf = ctx.emit !== NOOP_EMIT;
+	useEffect(() => {
+		if (!field || !open) return;
+		const onPointer = (event: globalThis.MouseEvent) => {
+			if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+				setOpened({ openKey, open: false });
+				if (emitIf) ctx.emit({ ev: "toggle", id: node.id, collapsed: true });
+			}
+		};
+		document.addEventListener("mousedown", onPointer);
+		return () => document.removeEventListener("mousedown", onPointer);
+	}, [field, open, openKey, emitIf, ctx, node.id]);
+	const closePopover = (): void => {
+		if (!field || !open) return;
+		setOpened({ openKey, open: false });
+		if (emitIf) ctx.emit({ ev: "toggle", id: node.id, collapsed: true });
+	};
+	const pickDay = (day: Day): void => {
+		if (!emitIf || dayOff(day, min, max)) return;
+		if (!range) {
+			setLocalSel({ valueKey, sel: { kind: "day", day } });
+			ctx.emit({ ev: "change", id: node.id, value: dayString(day) });
+			closePopover();
+			return;
+		}
+		if (shown?.kind === "from") {
+			const from = compareDays(shown.day, day) <= 0 ? shown.day : day;
+			const to = compareDays(shown.day, day) <= 0 ? day : shown.day;
+			setLocalSel({ valueKey, sel: { kind: "span", from, to } });
+			ctx.emit({ ev: "change", id: node.id, value: [dayString(from), dayString(to)] });
+			closePopover();
+			return;
+		}
+		setLocalSel({ valueKey, sel: { kind: "from", day } });
+		if (week) setChosen({ presetKey, id: "" });
+	};
+	const stepMonth = (delta: number): void => {
+		const first = displayedFirst;
+		const lastDay = { y: first.y, m: first.m, d: daysInMonth(first.y, first.m) };
+		if (delta < 0 && min && compareDays(min, first) >= 0) return;
+		if (delta > 0 && max && compareDays(max, lastDay) <= 0) return;
+		const to = firstOfMonth(addMonths(first, delta));
+		setNav({ monthKey, first: to });
+		setHover(undefined);
+		if (emitIf) ctx.emit({ ev: "action", id: node.id, act: "month", value: monthString(to) });
+	};
+	const pickPreset = (id: string): void => {
+		if (!emitIf) return;
+		setChosen({ presetKey, id });
+		ctx.emit({ ev: "select", id: node.id, item: id });
+	};
+	const toggleOpen = (): void => {
+		if (!emitIf) return;
+		const next = !open;
+		setOpened({ openKey, open: next });
+		if (next) {
+			setNav(null);
+			setHover(undefined);
+		}
+		ctx.emit({ ev: "toggle", id: node.id, collapsed: !next });
+	};
+	const bandInfo = ((): {
+		readonly band?: readonly [Day, Day];
+		readonly pre?: Day;
+	} => {
+		if (!shown) return {};
+		if (shown.kind === "day") return { band: [shown.day, shown.day] };
+		if (shown.kind === "span") return { band: [shown.from, shown.to] };
+		if (hover && !sameDay(hover, shown.day) && !dayOff(hover, min, max)) {
+			return {
+				band: compareDays(shown.day, hover) <= 0 ? [shown.day, hover] : [hover, shown.day],
+				pre: hover,
+			};
+		}
+		return { band: [shown.day, shown.day] };
+	})();
+	const days = week
+		? weekEnding(selectionAnchor(shown, today, true))
+		: monthGrid(displayedFirst, sunday).days;
+	const lead = week ? 0 : monthGrid(displayedFirst, sunday).lead;
+	const letters = week ? days.map(weekdayLetter) : weekdayLetters(sunday);
+	const weekRange = selectionEnds(shown, today);
+	const title = week ? spanText(weekRange.from, weekRange.to, false) : monthYear(displayedFirst);
+	const monthLastDay = { y: displayedFirst.y, m: displayedFirst.m, d: daysInMonth(displayedFirst.y, displayedFirst.m) };
+	const prevOff = min !== undefined && compareDays(min, displayedFirst) >= 0;
+	const nextOff = max !== undefined && compareDays(max, monthLastDay) <= 0;
+	const dayNodes = (
+		<>
+			{Array.from({ length: lead }, (_, index) => (
+				<span key={`pad-${index}`} className="tsp-cal-pad" aria-hidden="true" />
+			))}
+			{days.map((day, index) => {
+				const off = dayOff(day, min, max);
+				const isToday = sameDay(day, today);
+				const col = week ? index : weekdayIndex(day, sunday);
+				const wd = weekday(day);
+				const inBand = bandInfo.band;
+				const one = inBand ? sameDay(inBand[0], inBand[1]) : false;
+				const sel = inBand ? one && sameDay(day, inBand[0]) : false;
+				const from = inBand && !one ? sameDay(day, inBand[0]) : false;
+				const to = inBand && !one ? sameDay(day, inBand[1]) : false;
+				const inside = inBand ? compareDays(inBand[0], day) < 0 && compareDays(day, inBand[1]) < 0 : false;
+				const pre = bandInfo.pre ? sameDay(day, bandInfo.pre) : false;
+				const marked = marks.has(dayString(day));
+				const markTone = marks.get(dayString(day));
+				return (
+					<span
+						key={dayString(day)}
+						className={clsx(
+							"tsp-cal-day",
+							col === 0 && "l",
+							col === 6 && "r",
+							(wd === 0 || wd === 6) && "wkend",
+							isToday && "today",
+							off && "off",
+							cursor && sameDay(day, cursor) && "cur",
+							sel && "sel",
+							from && "from",
+							to && "to",
+							inside && "in",
+							pre && "pre",
+						)}
+						role="gridcell"
+						data-day={dayString(day)}
+						aria-label={`${weekdayName(day)}, ${longDate(day)}`}
+						aria-current={isToday ? "date" : undefined}
+						aria-disabled={off || undefined}
+						aria-selected={inBand && !pre ? sel || from || to || inside : undefined}
+						onClick={event => {
+							event.stopPropagation();
+							pickDay(day);
+						}}
+						onMouseEnter={() => {
+							if (emitIf && shown?.kind === "from") setHover(day);
+						}}
+					>
+						<span className="n">{day.d}</span>
+						{marked ? <i className="dot" data-tone={markTone} aria-hidden="true" /> : null}
+					</span>
+				);
+			})}
+		</>
+	);
+	const monthMarkup = (
+		<>
+			<div className="tsp-cal-head">
+				<span className="tsp-cal-title">{title}</span>
+				<span className="tsp-cal-nav">
+					<button
+						type="button"
+						className={clsx("tsp-cal-step", prevOff && "off")}
+						data-nav="-1"
+						aria-label="Previous month"
+						title="Previous month"
+						aria-disabled={prevOff || undefined}
+						disabled={prevOff}
+						onClick={event => {
+							event.stopPropagation();
+							stepMonth(-1);
+						}}
+					>
+						<IconGlyph name="chevron-left" />
+					</button>
+					<button
+						type="button"
+						className={clsx("tsp-cal-step", nextOff && "off")}
+						data-nav="1"
+						aria-label="Next month"
+						title="Next month"
+						aria-disabled={nextOff || undefined}
+						disabled={nextOff}
+						onClick={event => {
+							event.stopPropagation();
+							stepMonth(1);
+						}}
+					>
+						<IconGlyph name="chevron-right" />
+					</button>
+				</span>
+			</div>
+			<div className="tsp-cal-wds" aria-hidden="true">
+				{letters.map((letter, index) => (
+					<span key={`${letter}-${index}`} className="tsp-cal-wd">
+						{letter}
+					</span>
+				))}
+			</div>
+			<div className="tsp-cal-days" role="grid" aria-label={title}>
+				{dayNodes}
+			</div>
+			<div className="tsp-cal-note" hidden={!note}>
+				{note}
+			</div>
+		</>
+	);
+	const rootDom = domAttrs(node, ctx, { noClick: true });
+	if (field) {
+		const valueText = shown
+			? shown.kind === "day"
+				? longDate(shown.day)
+				: shown.kind === "span"
+					? spanText(shown.from, shown.to, true)
+					: `${shortDate(shown.day)} – …`
+			: undefined;
+		return (
+			<div
+				{...rootDom}
+				ref={containerRef}
+				className={clsx(rootDom.className, "tsp-date", "sf-date", open && "open")}
+				onMouseLeave={() => setHover(undefined)}
+			>
+				<button
+					type="button"
+					className="tsp-date-box"
+					data-box="1"
+					aria-haspopup="dialog"
+					aria-expanded={open}
+					onClick={event => {
+						event.stopPropagation();
+						toggleOpen();
+					}}
+				>
+					<span className={clsx("tsp-date-val", !valueText && "ph")}>{valueText ?? placeholder}</span>
+					<span className="tsp-date-ic" aria-hidden="true">
+						<IconGlyph name="calendar" />
+					</span>
+				</button>
+				{open ? (
+					<div className="tsp-date-pop" role="dialog" aria-label="Choose a date">
+						<div className="tsp-cal-month">{monthMarkup}</div>
+					</div>
+				) : null}
+			</div>
+		);
+	}
+	return (
+		<div
+			{...rootDom}
+			ref={containerRef}
+			className={clsx(
+				rootDom.className,
+				"tsp-calendar",
+				"sf-calendar",
+				week && presets.length === 0 && "bare",
+			)}
+			data-variant={week ? "week" : "month"}
+			onMouseLeave={() => setHover(undefined)}
+		>
+			{week ? (
+				<>
+					<div className="tsp-cal-presets" role="listbox" aria-label="Ranges">
+						{presets.map(preset => {
+							const on = activePreset === preset.id;
+							return (
+								<button
+									key={preset.id}
+									type="button"
+									role="option"
+									className={clsx("tsp-cal-preset", on && "on")}
+									data-preset={preset.id}
+									aria-selected={on}
+									onClick={event => {
+										event.stopPropagation();
+										pickPreset(preset.id);
+									}}
+								>
+									{preset.label}
+								</button>
+							);
+						})}
+					</div>
+					<div className="tsp-cal-week">
+						<div className="tsp-cal-title">{title}</div>
+						<div className="tsp-cal-wds" aria-hidden="true">
+							{letters.map((letter, index) => (
+								<span key={`${letter}-${index}`} className="tsp-cal-wd">
+									{letter}
+								</span>
+							))}
+						</div>
+						<div className="tsp-cal-days" role="grid" aria-label={title}>
+							{dayNodes}
+						</div>
+						<div className="tsp-cal-note" hidden={!note}>
+							{note}
+						</div>
+					</div>
+				</>
+			) : (
+				<div className="tsp-cal-month">{monthMarkup}</div>
+			)}
+		</div>
+	);
+}
+
+function DateView(props: NodeProps) {
+	return <CalendarView {...props} />;
+}
+
+function MenubarView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { noClick: true, label: asString(props.aria) || undefined });
+	const menus = useMemo(() => {
+		const out: { id: string; label: string; items: MenuRow[] }[] = [];
+		for (const raw of asArray<unknown>(props.menus)) {
+			const record = asRecord(raw);
+			const id = asString(record.id);
+			if (!id) continue;
+			out.push({ id, label: asString(record.label) || id, items: menuRows(record.items) });
+		}
+		return out;
+	}, [props.menus]);
+	const variant = props.variant === "pill" ? "pill" : "strip";
+	const active = asString(props.active) || undefined;
+	const propOpen = asString(props.open) || undefined;
+	const [openState, setOpenState] = useState<{ prop: string | undefined; shown: string | undefined }>({
+		prop: propOpen,
+		shown: propOpen,
+	});
+	const shownId =
+		openState.prop === propOpen ? openState.shown : propOpen;
+	const shown = menus.some(menu => menu.id === shownId) ? shownId : undefined;
+	const marksKey = menus
+		.map(menu =>
+			menu.items
+				.map(row => `${row.id ?? ""}:${row.checked === undefined ? "" : String(row.checked)}:${row.radio ?? ""}`)
+				.join(","),
+		)
+		.join("|");
+	const [flips, setFlips] = useState<{
+		marksKey: string;
+		checks: Record<string, boolean>;
+		radios: Record<string, string>;
+	}>({ marksKey, checks: {}, radios: {} });
+	const effectiveFlips = flips.marksKey === marksKey ? flips : { marksKey, checks: {}, radios: {} };
+	const containerRef = useRef<HTMLDivElement | null>(null);
+	const emitIf = ctx.emit !== NOOP_EMIT;
+	const setShown = (id: string | undefined): void => {
+		setOpenState({ prop: propOpen, shown: id });
+	};
+	const toggleMenu = (id: string): void => {
+		if (!emitIf) return;
+		const next = shown === id ? undefined : id;
+		setShown(next);
+		ctx.emit({ ev: "toggle", id: node.id, item: id, open: next !== undefined });
+	};
+	useEffect(() => {
+		if (!shown) return;
+		const onPointer = (event: globalThis.MouseEvent) => {
+			if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+				setOpenState({ prop: propOpen, shown: undefined });
+				if (emitIf) ctx.emit({ ev: "toggle", id: node.id, item: shown, open: false });
+			}
+		};
+		document.addEventListener("mousedown", onPointer);
+		return () => document.removeEventListener("mousedown", onPointer);
+	}, [shown, propOpen, emitIf, ctx, node.id]);
+	const applyMarks = (menuId: string, rows: readonly MenuRow[]): MenuRow[] =>
+		rows.map(row => {
+			if (row.checked === undefined) return row;
+			const act = row.id ?? "";
+			if (row.radio !== undefined) {
+				const picked = effectiveFlips.radios[`${menuId}:${row.radio}`];
+				return picked !== undefined ? { ...row, checked: picked === act } : row;
+			}
+			const flipped = effectiveFlips.checks[`${menuId}:${act}`];
+			return flipped !== undefined ? { ...row, checked: flipped } : row;
+		});
+	const pickRow = (menuId: string, row: MenuRow): void => {
+		if (!emitIf || !row.id) return;
+		let checked: boolean | undefined;
+		if (row.checked !== undefined) {
+			if (row.radio !== undefined) {
+				checked = true;
+				setFlips(current => {
+					const base = current.marksKey === marksKey ? current : { marksKey, checks: {}, radios: {} };
+					return {
+						marksKey,
+						checks: base.checks,
+						radios: { ...base.radios, [`${menuId}:${row.radio}`]: row.id! },
+					};
+				});
+			} else {
+				checked = !row.checked;
+				setFlips(current => {
+					const base = current.marksKey === marksKey ? current : { marksKey, checks: {}, radios: {} };
+					return {
+						marksKey,
+						checks: { ...base.checks, [`${menuId}:${row.id!}`]: checked! },
+						radios: base.radios,
+					};
+				});
+			}
+		}
+		const event: Extract<TspSurfaceEvent, { ev: "action" }> = {
+			ev: "action",
+			id: node.id,
+			act: row.id,
+			item: menuId,
+		};
+		if (checked !== undefined) event.checked = checked;
+		ctx.emit(event);
+		setShown(undefined);
+		ctx.emit({ ev: "toggle", id: node.id, item: menuId, open: false });
+	};
+	const iconName = asString(props.icon);
+	return (
+		<div
+			{...dom}
+			ref={containerRef}
+			className={clsx(
+				dom.className,
+				"tsp-menubar",
+				"sf-menubar",
+				`tsp-menubar-${variant}`,
+				shown !== undefined && "open",
+			)}
+			data-variant={variant}
+			role="menubar"
+			aria-label={asString(props.aria) || undefined}
+		>
+			{iconName ? (
+				<span className="tsp-mb-mark" aria-hidden="true">
+					<IconGlyph name={iconName} />
+				</span>
+			) : null}
+			{menus.map(menu => {
+				const isOpen = shown === menu.id;
+				const rows = applyMarks(menu.id, menu.items);
+				return (
+					<span key={menu.id} className={clsx("tsp-mb-menu", isOpen && "open")} data-menu={menu.id}>
+						<button
+							type="button"
+							className="tsp-mb-title"
+							role="menuitem"
+							aria-haspopup="menu"
+							aria-expanded={isOpen}
+							onClick={event => {
+								event.stopPropagation();
+								toggleMenu(menu.id);
+							}}
+							onPointerEnter={() => {
+								if (emitIf && shown !== undefined && shown !== menu.id) {
+									setShown(menu.id);
+									ctx.emit({ ev: "toggle", id: node.id, item: menu.id, open: true });
+								}
+							}}
+						>
+							{menu.label}
+						</button>
+						{isOpen ? (
+							<div className="tsp-mb-pop tsp-menu-popup" role="menu">
+								{rows.map((row, index) => {
+									const key = row.id ?? row.header ?? String(index);
+									return (
+										<div key={key} className={clsx(active === row.id && "tsp-menu-active")}>
+											<MenuRowView
+												row={row}
+												node={node}
+												ctx={ctx}
+												submenuOpen={false}
+												onToggleSubmenu={() => {}}
+												onPick={() => pickRow(menu.id, row)}
+											/>
+										</div>
+									);
+								})}
+							</div>
+						) : null}
+					</span>
+				);
+			})}
+		</div>
+	);
+}
+
+interface NavSub {
+	readonly id: string;
+	readonly label: string;
+	readonly detail?: string;
+	readonly icon?: string;
+}
+
+interface NavItem {
+	readonly id: string;
+	readonly label: string;
+	readonly icon?: string;
+	readonly count?: string;
+	readonly subs: readonly NavSub[];
+}
+
+function parseNavItems(value: unknown): NavItem[] {
+	const out: NavItem[] = [];
+	for (const raw of asArray<unknown>(value)) {
+		const record = asRecord(raw);
+		const id = asString(record.id);
+		if (!id) continue;
+		const subs: NavSub[] = [];
+		for (const rawSub of asArray<unknown>(record.items)) {
+			const sub = asRecord(rawSub);
+			const subId = asString(sub.id);
+			if (!subId) continue;
+			subs.push({
+				id: subId,
+				label: asString(sub.label) || subId,
+				detail:
+					typeof sub.detail === "string"
+						? sub.detail
+						: typeof sub.detail === "number"
+							? String(sub.detail)
+							: undefined,
+				icon: asString(sub.icon) || undefined,
+			});
+		}
+		const count =
+			typeof record.count === "string"
+				? record.count
+				: typeof record.count === "number"
+					? String(record.count)
+					: undefined;
+		out.push({
+			id,
+			label: asString(record.label) || id,
+			icon: asString(record.icon) || undefined,
+			count,
+			subs,
+		});
+	}
+	return out;
+}
+
+function NavView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { noClick: true, label: asString(props.aria) || undefined });
+	const items = useMemo(() => parseNavItems(props.items), [props.items]);
+	const links = props.variant === "links";
+	const propActive = asString(props.active) || undefined;
+	const propOpen = asString(props.open) || undefined;
+	const [pickedState, setPickedState] = useState<{ prop: string | undefined; picked: string | undefined }>({
+		prop: propActive,
+		picked: undefined,
+	});
+	const picked = pickedState.prop === propActive ? pickedState.picked : undefined;
+	const active = picked ?? propActive;
+	const [openState, setOpenState] = useState<{
+		prop: string | undefined;
+		open: string | null | undefined;
+	}>({ prop: propOpen, open: propOpen });
+	const opened = openState.prop === propOpen ? openState.open : propOpen;
+	const openId = opened === null ? undefined : opened;
+	const openItem = items.find(item => item.id === openId && item.subs.length > 0);
+	const barRef = useRef<HTMLDivElement | null>(null);
+	const itemRefs = useRef<Map<string, HTMLElement>>(new Map());
+	const popRef = useRef<HTMLDivElement | null>(null);
+	const activeItem = items.find(
+		item => item.id === active || item.subs.some(sub => sub.id === active),
+	);
+	const emitIf = ctx.emit !== NOOP_EMIT;
+	useLayoutEffect(() => {
+		const bar = barRef.current;
+		if (!bar) return;
+		const target = activeItem ? itemRefs.current.get(activeItem.id) : undefined;
+		if (target) {
+			const barRect = bar.getBoundingClientRect();
+			const rect = target.getBoundingClientRect();
+			bar.style.setProperty("--ink-x", `${rect.left - barRect.left}px`);
+			bar.style.setProperty("--ink-w", `${rect.width}px`);
+		} else {
+			bar.style.removeProperty("--ink-x");
+			bar.style.removeProperty("--ink-w");
+		}
+		const pop = popRef.current;
+		const item = openItem ? itemRefs.current.get(openItem.id) : undefined;
+		if (pop && item && barRef.current) {
+			const base = barRef.current.parentElement?.getBoundingClientRect();
+			const rect = item.getBoundingClientRect();
+			if (base) {
+				const popWidth = pop.getBoundingClientRect().width;
+				const left = Math.max(0, Math.min(base.width - popWidth, rect.left - base.left - 12));
+				pop.style.setProperty("--pop-x", `${left}px`);
+			}
+		}
+	}, [active, activeItem, openItem, items.length]);
+	const selectItem = (itemId: string): void => {
+		if (!emitIf) return;
+		setPickedState({ prop: propActive, picked: itemId });
+		setOpenState({ prop: propOpen, open: null });
+		ctx.emit({ ev: "select", id: node.id, item: itemId });
+	};
+	const clickItem = (item: NavItem): void => {
+		if (!emitIf) return;
+		if (item.subs.length > 0) {
+			const next = openItem?.id === item.id ? null : item.id;
+			setOpenState({ prop: propOpen, open: next });
+			return;
+		}
+		selectItem(item.id);
+	};
+	return (
+		<div
+			{...dom}
+			className={clsx(
+				dom.className,
+				"tsp-nav",
+				"sf-nav",
+				links ? "tsp-nav-links" : "tsp-nav-pills",
+				openItem && "has-pop",
+			)}
+			data-variant={links ? "links" : "pills"}
+		>
+			<div
+				ref={barRef}
+				className={clsx("tsp-nav-bar", activeItem && "inked")}
+				role="menubar"
+				aria-label={asString(props.aria) || undefined}
+			>
+				{items.map(item => {
+					const on =
+						active !== undefined &&
+						(item.id === active || item.subs.some(sub => sub.id === active));
+					const isOpen = openItem?.id === item.id;
+					return (
+						<div
+							key={item.id}
+							ref={element => {
+								if (element) itemRefs.current.set(item.id, element);
+								else itemRefs.current.delete(item.id);
+							}}
+							className={clsx("tsp-nav-item", on && "on", isOpen && "open")}
+							role="menuitem"
+							data-item={item.id}
+							aria-current={on ? "page" : undefined}
+							aria-haspopup={item.subs.length > 0 ? "menu" : undefined}
+							aria-expanded={item.subs.length > 0 ? isOpen : undefined}
+							onClick={event => {
+								event.stopPropagation();
+								clickItem(item);
+							}}
+						>
+							{item.icon ? (
+								<span className="tsp-nav-ico" aria-hidden="true">
+									<IconGlyph name={item.icon} />
+								</span>
+							) : null}
+							<span className="tsp-nav-label">{item.label}</span>
+							{item.count !== undefined ? <span className="tsp-nav-count">{item.count}</span> : null}
+							{item.subs.length > 0 ? (
+								<span className="tsp-nav-chev" aria-hidden="true">
+									<IconGlyph name="chev" />
+								</span>
+							) : null}
+							{!links && isOpen ? (
+								<div className="tsp-nav-menu tsp-menu-popup" role="menu">
+									{item.subs.map(sub => (
+										<button
+											key={sub.id}
+											type="button"
+											role="menuitem"
+											className={clsx("tsp-menu-item", active === sub.id && "tsp-menu-active")}
+											onClick={event => {
+												event.stopPropagation();
+												selectItem(sub.id);
+											}}
+										>
+											{sub.icon ? <IconGlyph name={sub.icon} /> : null}
+											<span className="tsp-menu-label">{sub.label}</span>
+											{sub.detail ? <span className="tsp-menu-detail">{sub.detail}</span> : null}
+										</button>
+									))}
+								</div>
+							) : null}
+						</div>
+					);
+				})}
+				<span className="tsp-nav-ink" aria-hidden="true" />
+			</div>
+			{links && openItem ? (
+				<div ref={popRef} className="tsp-nav-pop" role="menu" data-for={openItem.id}>
+					{openItem.subs.map(sub => (
+						<button
+							key={sub.id}
+							type="button"
+							role="menuitem"
+							className={clsx("tsp-nav-entry", active === sub.id && "on")}
+							data-sub={sub.id}
+							aria-current={active === sub.id ? "page" : undefined}
+							onClick={event => {
+								event.stopPropagation();
+								selectItem(sub.id);
+							}}
+						>
+							<span className="tsp-nav-tile" aria-hidden="true">
+								{sub.icon ? <IconGlyph name={sub.icon} /> : null}
+							</span>
+							<span className="tsp-nav-text">
+								<span className="tsp-nav-title">{sub.label}</span>
+								{sub.detail ? <span className="tsp-nav-detail">{sub.detail}</span> : null}
+							</span>
+						</button>
+					))}
+				</div>
+			) : null}
+		</div>
+	);
+}
+
+function carouselHeight(value: unknown): string | undefined {
+	if (typeof value === "number" && Number.isFinite(value) && value > 0) return `${value}px`;
+	if (typeof value !== "string") return undefined;
+	const lines = /^(\d+(?:\.\d+)?)lines$/.exec(value);
+	if (lines) return `calc(${lines[1]} * var(--tsp-line-height, 1.5em))`;
+	const ch = /^(\d+(?:\.\d+)?)ch$/.exec(value);
+	if (ch) return `calc(${ch[1]} * var(--tsp-cw, 1ch))`;
+	if (/^\d+(?:\.\d+)?(?:px|em|rem|%|vw|vh)$/.test(value)) return value;
+	return undefined;
+}
+
+function CarouselThumb({ slide, ctx }: { slide: TspNode; ctx: RenderContext }) {
+	const blobId = asString(slide.props.blob);
+	const blob = slide.kind === "image" && blobId ? ctx.blobs.get(blobId) : undefined;
+	const source = useImageSource(blob);
+	if (source) {
+		return (
+			<span className="tsp-carousel-ph" aria-hidden="true">
+				<img src={source} alt="" />
+			</span>
+		);
+	}
+	return (
+		<span className="tsp-carousel-ph" aria-hidden="true">
+			<IconGlyph name={slide.kind === "image" ? "image" : "doc"} />
+		</span>
+	);
+}
+
+function CarouselView({ node, ctx, depth }: NodeProps) {
+	const props = node.props;
+	const dom = domAttrs(node, ctx, { noClick: true, label: asString(props.aria) || undefined });
+	const slides = node.children;
+	const count = slides.length;
+	const variant = props.variant === "arrows" || props.variant === "strip" ? props.variant : "peek";
+	const loop = props.loop === true;
+	const propIndex = Math.max(0, Math.floor(asNumber(props.index) ?? 0));
+	const [local, setLocal] = useState<{ prop: number; index: number } | null>(null);
+	const rawIndex = local && local.prop === propIndex ? local.index : propIndex;
+	const shown = count > 0 ? Math.max(0, Math.min(count - 1, rawIndex)) : 0;
+	const canPrev = count > 1 && (loop || shown > 0);
+	const canNext = count > 1 && (loop || shown < count - 1);
+	const emitIf = ctx.emit !== NOOP_EMIT;
+	const goTo = (target: number): void => {
+		if (!emitIf || count === 0) return;
+		const next = loop ? ((target % count) + count) % count : Math.max(0, Math.min(count - 1, target));
+		if (next === shown) return;
+		setLocal({ prop: propIndex, index: next });
+		ctx.emit({ ev: "change", id: node.id, value: next });
+	};
+	const step = (delta: number): void => {
+		if (delta < 0 && !canPrev) return;
+		if (delta > 0 && !canNext) return;
+		goTo(shown + delta);
+	};
+	const swipeRef = useRef<{ x: number; y: number } | null>(null);
+	const height = carouselHeight(props.h);
+	const titles = slides.map(slide => asString(slide.props.title) || asString(slide.props.alt));
+	const shownTitle = titles[shown] ?? "";
+	const style = {
+		...dom.style,
+		...(height ? { "--tsp-carousel-h": height } : {}),
+	} as CSSProperties;
+	const atEnd = count > 1 && shown + 1 === count;
+	return (
+		<div
+			{...dom}
+			style={style}
+			className={clsx(
+				dom.className,
+				"tsp-carousel",
+				"sf-carousel",
+				`tsp-carousel-${variant}`,
+				atEnd && "at-end",
+			)}
+			data-variant={variant}
+			role="region"
+			aria-roledescription="carousel"
+			aria-label={asString(props.aria) || undefined}
+		>
+			<div
+				className="tsp-carousel-stage"
+				onPointerDown={event => {
+					swipeRef.current = { x: event.clientX, y: event.clientY };
+				}}
+				onPointerUp={event => {
+					const start = swipeRef.current;
+					swipeRef.current = null;
+					if (!start) return;
+					const dx = event.clientX - start.x;
+					const dy = event.clientY - start.y;
+					if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy)) return;
+					step(dx < 0 ? 1 : -1);
+				}}
+				onPointerCancel={() => {
+					swipeRef.current = null;
+				}}
+			>
+				<div className="tsp-carousel-view">
+					<div className="tsp-carousel-track" aria-live="polite" style={{ "--tsp-carousel-i": shown } as CSSProperties}>
+						{slides.map((slide, index) => {
+							const on = index === shown;
+							const peek = index === shown + 1 || (atEnd && index + 1 === shown);
+							return (
+								<div
+									key={slide.id}
+									className={clsx("tsp-carousel-slide", on && "on", peek && "peek")}
+									role="group"
+									aria-roledescription="slide"
+									aria-label={`${index + 1} of ${count}`}
+									aria-hidden={!on}
+									onClick={event => {
+										if (on) return;
+										event.stopPropagation();
+										goTo(index);
+									}}
+								>
+									<NodeView node={slide} ctx={ctx} depth={depth + 1} />
+								</div>
+							);
+						})}
+					</div>
+				</div>
+				<button
+					type="button"
+					className="tsp-carousel-arrow prev"
+					aria-label="Previous slide"
+					title="Previous slide"
+					disabled={!canPrev}
+					aria-disabled={!canPrev}
+					onClick={event => {
+						event.stopPropagation();
+						step(-1);
+					}}
+				>
+					<IconGlyph name="chevron-left" />
+				</button>
+				<button
+					type="button"
+					className="tsp-carousel-arrow next"
+					aria-label="Next slide"
+					title="Next slide"
+					disabled={!canNext}
+					aria-disabled={!canNext}
+					onClick={event => {
+						event.stopPropagation();
+						step(1);
+					}}
+				>
+					<IconGlyph name="chevron-right" />
+				</button>
+				<span className={clsx("tsp-carousel-count", count < 2 && "tsp-hidden")} aria-hidden="true">
+					{shown + 1} / {count}
+				</span>
+			</div>
+			<div className={clsx("tsp-carousel-foot", count < 2 && "solo")}>
+				<span className="tsp-carousel-cap">{shownTitle}</span>
+				<span className="tsp-carousel-nav">
+					<button
+						type="button"
+						className="tsp-carousel-step prev"
+						aria-label="Previous slide"
+						title="Previous slide"
+						disabled={!canPrev}
+						aria-disabled={!canPrev}
+						onClick={event => {
+							event.stopPropagation();
+							step(-1);
+						}}
+					>
+						<IconGlyph name="chevron-left" />
+					</button>
+					<button
+						type="button"
+						className="tsp-carousel-step next"
+						aria-label="Next slide"
+						title="Next slide"
+						disabled={!canNext}
+						aria-disabled={!canNext}
+						onClick={event => {
+							event.stopPropagation();
+							step(1);
+						}}
+					>
+						<IconGlyph name="chevron-right" />
+					</button>
+				</span>
+			</div>
+			<div
+				className={clsx("tsp-carousel-dots", count < 2 && "tsp-hidden")}
+				role="group"
+				aria-label="Slides"
+			>
+				{slides.map((slide, index) => {
+					const on = index === shown;
+					const title = titles[index];
+					const label = title ? `Slide ${index + 1}: ${title}` : `Slide ${index + 1}`;
+					return (
+						<button
+							key={slide.id}
+							type="button"
+							className={clsx("tsp-carousel-dot", on && "on")}
+							aria-label={label}
+							title={label}
+							aria-current={on ? "true" : undefined}
+							onClick={event => {
+								event.stopPropagation();
+								goTo(index);
+							}}
+						/>
+					);
+				})}
+			</div>
+			<div
+				className={clsx("tsp-carousel-strip", count < 2 && "tsp-hidden")}
+				role="group"
+				aria-label="Slides"
+			>
+				{slides.map((slide, index) => {
+					const on = index === shown;
+					const title = titles[index];
+					const label = title ? `Slide ${index + 1}: ${title}` : `Slide ${index + 1}`;
+					return (
+						<button
+							key={slide.id}
+							type="button"
+							className={clsx("tsp-carousel-thumb", on && "on")}
+							aria-label={label}
+							title={label}
+							aria-current={on ? "true" : undefined}
+							onClick={event => {
+								event.stopPropagation();
+								goTo(index);
+							}}
+						>
+							<CarouselThumb slide={slide} ctx={ctx} />
+						</button>
+					);
+				})}
+			</div>
 		</div>
 	);
 }
@@ -10303,20 +11997,20 @@ const KIND_VIEWS: Readonly<Record<string, ComponentType<NodeProps>>> = {
 	switch: SwitchView,
 	slider: SliderView,
 	field: FormFieldView,
-	otp: InputView,
-	avatar: BadgeView,
-	avatars: BadgeView,
-	breadcrumb: ButtonsView,
-	pager: ButtonsView,
+	otp: OtpView,
+	avatar: AvatarView,
+	avatars: AvatarsView,
+	breadcrumb: BreadcrumbView,
+	pager: PagerView,
 	empty: EmptyView,
 	skeleton: SkeletonView,
-	calendar: TextNodeView,
-	date: TextNodeView,
-	menubar: ButtonsView,
-	nav: ButtonsView,
+	calendar: CalendarView,
+	date: DateView,
+	menubar: MenubarView,
+	nav: NavView,
 	split: SplitView,
 	scroll: ScrollView,
-	carousel: ColView,
+	carousel: CarouselView,
 	message: MessageView,
 	attachment: AttachmentView,
 	trace: TraceView,
@@ -10345,7 +12039,13 @@ function NodeView({ node, ctx, depth }: NodeProps): ReactNode {
 		);
 	}
 	const View = KIND_VIEWS[node.kind];
-	if (View) return <View node={node} ctx={ctx} depth={depth} />;
+	if (View) {
+		return (
+			<ParentNodeContext.Provider value={node.id}>
+				<View node={node} ctx={ctx} depth={depth} />
+			</ParentNodeContext.Provider>
+		);
+	}
 	return <UnknownView node={node} ctx={ctx} depth={depth} />;
 }
 
@@ -10725,8 +12425,14 @@ export function TspSurface({
 	onClose,
 	settings = TSP_SETTINGS_DEFAULTS,
 	readOnly = false,
+	surfaceRole,
+	surfaceApp,
+	surfaceChat,
+	surfaceMode,
+	surfaceKept,
 }: TspSurfaceProps) {
 	const interactive = interactiveProp && !readOnly;
+	const chat = surfaceChat === true || conversation || surfaceRole === "omp.session" || surfaceRole === "zeta.session";
 	const { t: tt } = useI18n();
 	const [mediaReduceMotion, setMediaReduceMotion] = useState(() => {
 		if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
@@ -10757,7 +12463,7 @@ export function TspSurface({
 	const state = conversation ? doc.nodes.get("dock/ambient")?.props : undefined;
 	const pageDrag = usePanelDrag(closable === true && !conversation);
 	const viewport = asNumber(state?.viewport);
-	const groupTools = conversation && state?.toolCards !== "full" && settings.foldWork;
+	const groupTools = state?.toolCards !== "full" && settings.foldWork;
 	const { laidOut, foreground, foregroundNodes, covered, modal } = useMemo(() => {
 		const roots = doc.rootIds.map(id => doc.nodes.get(id)).filter((node): node is TspNode => node !== undefined);
 		const laidOut = surfaceRoots(roots);
@@ -10855,6 +12561,7 @@ export function TspSurface({
 		);
 	}, []);
 	const surfaceFeatures = features ?? EMPTY_FEATURES;
+	const localDisclosureRef = useRef<Map<string, DisclosureRecord>>(new Map());
 	const ctx = useMemo<RenderContext>(
 		() => ({
 			doc,
@@ -10877,13 +12584,50 @@ export function TspSurface({
 			viewport,
 			groupTools,
 			settings,
+			surfaceRole,
+			surfaceApp,
+			surfaceScope: scope,
+			surfaceChat: chat,
+			localDisclosure: localDisclosureRef.current,
 			openAnnotator,
 			openLightbox,
 			queryRanges,
 		}),
-		[doc, onEvent, tt, blobs, surfaceFeatures, focusedId, canFocus, interactive, visible, onKeySequence, foreground, foregroundNodes, modal, covered, conversation, viewport, groupTools, settings, openAnnotator, openLightbox, queryRanges],
+		[doc, onEvent, tt, blobs, surfaceFeatures, focusedId, canFocus, interactive, visible, onKeySequence, foreground, foregroundNodes, modal, covered, conversation, viewport, groupTools, settings, surfaceRole, surfaceApp, scope, chat, openAnnotator, openLightbox, queryRanges],
 	);
 	const rootRef = useRef<HTMLDivElement | null>(null);
+	// `max.h` bounds clip; a node whose content runs past its bound fades its
+	// last lines (`tsp-clipped`). Measure each clip box and update the class as
+	// content or width changes.
+	useEffect(() => {
+		const root = rootRef.current;
+		if (!root || typeof ResizeObserver === "undefined") return;
+		const update = (element: Element): void => {
+			const target = element as HTMLElement;
+			const cut = target.scrollHeight > target.clientHeight + 0.5;
+			target.classList.toggle("tsp-clipped", cut);
+			target.classList.toggle("sf-clipped", cut);
+		};
+		const observer = new ResizeObserver(entries => {
+			for (const entry of entries) update(entry.target);
+		});
+		const observeAll = (): void => {
+			for (const element of root.querySelectorAll<HTMLElement>("[data-tsp-clip]")) {
+				observer.observe(element);
+				update(element);
+			}
+		};
+		observeAll();
+		const mutation =
+			typeof MutationObserver === "undefined"
+				? undefined
+				: new MutationObserver(() => observeAll());
+		mutation?.observe(root, { childList: true, subtree: true });
+		return () => {
+			observer.disconnect();
+			mutation?.disconnect();
+		};
+	}, [doc, visible]);
 	const directivesRef = useRef<Map<string, string>>(new Map());
 	const scrollerRef = useRef<HTMLElement | null>(null);
 	const transcriptPosition = useRef({ pinned: true, top: 0, viewport });
@@ -11482,21 +13226,23 @@ export function TspSurface({
 			ref={rootRef}
 			className={clsx(
 				"tsp-surface",
+				"sf-surface",
 				font && `tsp-font-${font}`,
-				`tsp-surface-wrap-${settings.wrap}`,
-				`tsp-chatstyle-${settings.chatStyle}`,
-				`tsp-diffstyle-${settings.diffStyle}`,
-				!settings.thoughtLines && "tsp-thoughtlines-off",
-				!settings.contextBar && "tsp-contextbar-off",
-				!settings.foldWork && "tsp-foldwork-off",
-				settings.foldFinished && "tsp-foldfinished-on",
-				settings.foldThinking && "tsp-foldthinking-on",
+				font === "sans" && "tsp-sans sf-sans",
+				chat && "tsp-chat sf-chat",
+				surfaceKept && "tsp-kept",
 				readOnly && "tsp-readonly",
 				className,
 			)}
 			style={{ ...sideStyle, ...pageDrag.style }}
 			data-tsp-surface=""
 			data-tsp-scope={scope}
+			data-surface={surfaceRole}
+			data-app={surfaceApp}
+			data-scope={scope}
+			data-mode={surfaceMode}
+			data-kept={surfaceKept ? "true" : undefined}
+			data-tsp-chat={chat ? "true" : undefined}
 			data-tsp-foreground={foreground ? "true" : undefined}
 			data-tsp-appearance={dark === undefined ? undefined : dark ? "dark" : "light"}
 			data-tsp-motion={motionReduced ? "reduce" : "full"}

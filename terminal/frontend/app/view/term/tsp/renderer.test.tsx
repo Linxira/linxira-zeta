@@ -207,7 +207,7 @@ describe("TspSurface el", () => {
 			),
 		]);
 		expect(markup).toContain("<section");
-		expect(markup).toContain('class="tsp-el panel ok"');
+		expect(markup).toContain('class="tsp-el panel ok sf-x"');
 		expect(markup).toContain("Hello &lt;script&gt;alert(1)&lt;/script&gt;");
 		expect(markup).not.toContain("<script");
 		expect(markup).toContain(" child");
@@ -221,7 +221,6 @@ describe("TspSurface el", () => {
 		expect(markup).not.toContain("javascript:");
 		expect(markup).not.toContain('style="color:red"');
 		expect(markup).not.toContain("tsp-button");
-		expect(markup).not.toContain("sf-x");
 		expect(markup).not.toContain("data-tsp-id=\"spoof\"");
 		expect(markup).not.toContain("colspan");
 	});
@@ -322,7 +321,7 @@ describe("TspSurface el", () => {
 });
 
 describe("TspSurface guest styling", () => {
-	it("scopes selectors to the surface and preserves media, scope and data URLs", () => {
+	it("scopes selectors with :where and keeps private keyframes, layers and media", () => {
 		const markup = surfacedStyles(
 			new Map([
 				[
@@ -332,6 +331,7 @@ describe("TspSurface guest styling", () => {
 						":root{--tone:red}",
 						"@media (min-width: 1px){.card{padding:2px}}",
 						"@scope{:scope{--scoped:1}}",
+						"@layer guest{.card{color:blue}}",
 						".icon{background:url(data:image/png;base64,AA)}",
 						"@import url(https://evil.example/x.css);",
 						"@font-face{font-family:x;src:url(https://evil.example/x.woff2)}",
@@ -344,14 +344,17 @@ describe("TspSurface guest styling", () => {
 		);
 		const scope = surfaceScope(markup);
 		expect(scope).not.toBe("");
-		expect(markup).toContain(`[data-tsp-scope="${scope}"] .card{color:red}`);
-		expect(markup).toContain(`[data-tsp-scope="${scope}"]{--tone:red}`);
-		expect(markup).toContain(`@media (min-width: 1px){[data-tsp-scope="${scope}"] .card{padding:2px}}`);
-		expect(markup).toContain(`[data-tsp-scope="${scope}"]{--scoped:1}`);
-		expect(markup).toContain("url(data:image/png;base64,AA)");
+		expect(markup).toContain(`:where([data-tsp-scope="${scope}"]) .card{color:red}`);
+		expect(markup).toContain(`:where([data-tsp-scope="${scope}"]){--tone:red}`);
+		expect(markup).toContain(
+			`@media (min-width: 1px){:where([data-tsp-scope="${scope}"]) .card{padding:2px}}`,
+		);
+		expect(markup).toContain(`:where([data-tsp-scope="${scope}"]){--scoped:1}`);
+		expect(markup).toContain(`@layer tsp-l-`);
+		expect(markup).toContain(`@keyframes tsp-kf-`);
+		expect(markup).not.toContain("url(data:");
 		expect(markup).not.toContain("@import");
 		expect(markup).not.toContain("@font-face");
-		expect(markup).not.toContain("@keyframes");
 		expect(markup).not.toContain("https://evil.example");
 	});
 
@@ -371,9 +374,9 @@ describe("TspSurface guest styling", () => {
 		const split = markup.indexOf(`data-tsp-surface="" data-tsp-scope="${second}"`);
 		const before = markup.slice(0, split);
 		const after = markup.slice(split);
-		expect(before).toContain(`[data-tsp-scope="${first}"] .card{color:red}`);
+		expect(before).toContain(`:where([data-tsp-scope="${first}"]) .card{color:red}`);
 		expect(before).not.toContain(second);
-		expect(after).toContain(`[data-tsp-scope="${second}"] .card{color:blue}`);
+		expect(after).toContain(`:where([data-tsp-scope="${second}"]) .card{color:blue}`);
 		expect(after).not.toContain(first);
 	});
 });
@@ -1642,7 +1645,7 @@ describe("TspSurface dialogs, pickers and interaction props", () => {
 		expect(page).toContain('class="tsp-button tsp-surface-close"');
 	});
 
-	it("draws provider marks as initials instead of a fallback glyph", () => {
+	it("draws provider marks through the icon resolver", () => {
 		const markup = render([
 			node("picker", "picker", {
 				title: "Models",
@@ -1660,9 +1663,10 @@ describe("TspSurface dialogs, pickers and interaction props", () => {
 			}),
 		]);
 		expect(markup).toContain('class="tsp-avatar"');
-		expect(markup).toContain(">AN<");
+		expect(markup).toContain('data-icon="provider:anthropic"');
+		expect(markup).toContain('data-provider="anthropic"');
+		expect(markup).toContain(">✳<");
 		expect(markup).not.toContain("◦");
-		expect(markup).not.toContain('data-icon="provider:');
 	});
 
 	it("records the side an anchored overlay was asked to sit on", () => {

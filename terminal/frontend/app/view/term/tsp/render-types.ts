@@ -115,6 +115,7 @@ export type TspSurfaceEvent =
           ev: "action";
           id: string;
           act: string;
+          item?: string;
           value?: string;
           mods?: readonly string[];
           checked?: boolean;
@@ -248,4 +249,14 @@ export interface TspSurfaceProps {
     settings?: TspSettings;
     /** Kept scrollback: readable/selectable but non-interactive and never emits events. */
     readOnly?: boolean;
+    /** The program's open `role` (`omp.session`, `zeta.session`, …); emitted as `data-surface`. */
+    surfaceRole?: string;
+    /** The guest application id from hello (`app`); emitted as `data-app`. */
+    surfaceApp?: string;
+    /** Whether the surface is a chat/conversation, even without the host's `conversation` flag. */
+    surfaceChat?: boolean;
+    /** The open mode (`inline`, `flow`, `screen`, `block`); emitted as `data-mode`. */
+    surfaceMode?: string;
+    /** Kept scrollback after close; emitted as `data-kept`. */
+    surfaceKept?: boolean;
 }

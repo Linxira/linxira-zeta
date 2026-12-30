@@ -7,12 +7,13 @@ import {
 	TSP_MAX_STYLESHEET_TOTAL_BYTES,
 	isStylesheetName,
 	scopeStylesheet,
+	scopeStylesheetDetailed,
 	scopeStylesheets,
 	utf8ByteLength,
 } from "./style-scope";
 
 const SCOPE = ":r0:";
-const PREFIX = `[data-tsp-scope="${SCOPE}"]`;
+const PREFIX = `:where([data-tsp-scope="${SCOPE}"])`;
 
 /** A syntactically valid sheet of exactly `bytes` UTF-8 bytes. */
 function paddedSheet(bytes: number): string {
@@ -42,7 +43,7 @@ describe("stylesheet names", () => {
 });
 
 describe("scopeStylesheet", () => {
-	it("prefixes every selector and maps document roots onto the surface root", () => {
+	it("prefixes selectors with zero-specificity :where and maps document roots", () => {
 		const css = scopeStylesheet(
 			".card{color:red}:root{--tone:red}html body .x{padding:1px}body.dark>.y{margin:0}",
 			SCOPE,
@@ -51,18 +52,22 @@ describe("scopeStylesheet", () => {
 		expect(css).toContain(`${PREFIX}{--tone:red}`);
 		expect(css).not.toContain("html body");
 		expect(css).toContain(`${PREFIX}.dark>.y{margin:0}`);
+		expect(css).not.toContain(`[data-tsp-scope="${SCOPE}"] .card`);
 	});
 
 	it("lets a root rule theme the surface but not reposition the pane", () => {
-		const css = scopeStylesheet(
+		const result = scopeStylesheetDetailed(
 			":root{position:fixed;inset:0;z-index:99999;color:red;--tone:blue}.card{position:fixed;inset:0}",
 			SCOPE,
+			"theme",
 		);
-		expect(css).toContain(`${PREFIX}{color:red;--tone:blue}`);
-		expect(css).not.toContain(":root");
-		expect(css).not.toContain("position:fixed;inset:0;z-index");
-		// Descendants are contained by the surface's paint containment.
-		expect(css).toContain(`${PREFIX} .card{position:fixed;inset:0}`);
+		expect(result.css).toContain(`${PREFIX}{color:red;--tone:blue}`);
+		expect(result.css).not.toContain(":root");
+		expect(result.css).not.toContain("position:fixed");
+		expect(result.css).not.toContain("inset:0;z-index");
+		// Children are confined by paint containment; fixed is dropped and reported.
+		expect(result.css).toContain(`${PREFIX} .card{inset:0}`);
+		expect(result.errors.some(error => error.message.includes("position: fixed"))).toBe(true);
 	});
 
 	it("keeps nested conditional and scope blocks", () => {
@@ -76,10 +81,40 @@ describe("scopeStylesheet", () => {
 		expect(css).toContain(`${PREFIX} .c{color:blue}`);
 	});
 
-	it("unwraps cascade layers instead of registering a document-global name", () => {
-		const css = scopeStylesheet("@layer guest{.a{color:red}}", SCOPE);
-		expect(css).toContain(`${PREFIX} .a{color:red}`);
-		expect(css).not.toContain("@layer");
+	it("namespaces layer blocks and statements while preserving order", () => {
+		const css = scopeStylesheetDetailed(
+			"@layer reset, guest;@layer guest{.a{color:red}}@layer{.b{color:blue}}",
+			SCOPE,
+			"theme",
+		).css;
+		expect(css).toContain("@layer tsp-l-_r0_-theme-reset,tsp-l-_r0_-theme-guest;");
+		expect(css).toContain(`@layer tsp-l-_r0_-theme-guest{${PREFIX} .a{color:red}}`);
+		expect(css).toContain(`@layer{${PREFIX} .b{color:blue}}`);
+	});
+
+	it("keeps sheet-owned @keyframes private and rewrites animation references", () => {
+		const result = scopeStylesheetDetailed(
+			[
+				"@keyframes spin{from{opacity:0;background:url(https://x/a.png)}to{opacity:1}}",
+				".a{animation:spin 1s ease-in-out infinite}",
+				".b{animation-name:spin, global-pulse}",
+				".c{animation:global-pulse 2s, spin 200ms linear}",
+				".d{-webkit-animation:spin 1s}",
+			].join(""),
+			SCOPE,
+			"motion",
+		);
+		expect(result.css).toContain("@keyframes tsp-kf-_r0_-motion-spin{from{opacity:0}to{opacity:1}}");
+		expect(result.css).toContain(
+			`${PREFIX} .a{animation:tsp-kf-_r0_-motion-spin 1s ease-in-out infinite}`,
+		);
+		expect(result.css).toContain(`${PREFIX} .b{animation-name:tsp-kf-_r0_-motion-spin, global-pulse}`);
+		expect(result.css).toContain(
+			`${PREFIX} .c{animation:global-pulse 2s, tsp-kf-_r0_-motion-spin 200ms linear}`,
+		);
+		expect(result.css).toContain(`${PREFIX} .d{-webkit-animation:tsp-kf-_r0_-motion-spin 1s}`);
+		expect(result.errors.some(error => error.message.includes("url()"))).toBe(true);
+		expect(result.errors.every(error => error.sheet === "motion")).toBe(true);
 	});
 
 	it("keeps the native palette's @scope theme", () => {
@@ -92,16 +127,17 @@ describe("scopeStylesheet", () => {
 		expect(css).toContain(`${PREFIX} .tsp-tok-background{background-color:rgb(4,5,6)}`);
 	});
 
-	it("drops document-global at-rules and resource loads", () => {
-		const css = scopeStylesheet(
+	it("drops document-global at-rules, resource loads and fixed/var positions with errors", () => {
+		const result = scopeStylesheetDetailed(
 			[
 				"@import url(https://example.com/x.css);",
 				"@font-face{font-family:x;src:url(https://example.com/x.woff2)}",
-				"@keyframes spin{from{opacity:0}to{opacity:1}}",
 				"@page{margin:0}",
 				"@property --x{syntax:'<length>';inherits:false;initial-value:0}",
 				".remote{background:url(https://example.com/x.png)}",
 				".local{background:url('data:image/png;base64,AA')}",
+				".fixed{position:fixed;inset:0}",
+				".varpos{position:var(--where)}",
 				".escaped{background:\\75 rl(https://example.com/x.png)}",
 				".drag{-webkit-app-region:drag;app-region:drag;color:red}",
 				".fn{background:image('https://example.com/x.png');color:green}",
@@ -109,14 +145,18 @@ describe("scopeStylesheet", () => {
 				".script{background:javascript:alert(1);color:purple}",
 			].join(""),
 			SCOPE,
+			"limits",
 		);
+		const css = result.css;
 		expect(css).not.toContain("@import");
 		expect(css).not.toContain("@font-face");
-		expect(css).not.toContain("@keyframes");
 		expect(css).not.toContain("@page");
 		expect(css).not.toContain("@property");
 		expect(css).not.toContain("https://example.com");
-		expect(css).toContain(`.local{background:url('data:image/png;base64,AA')}`);
+		expect(css).not.toContain("url(");
+		expect(css).not.toContain(".local");
+		expect(css).not.toContain("position:fixed");
+		expect(css).not.toContain(".varpos");
 		expect(css).not.toContain(".escaped");
 		expect(css).toContain(`${PREFIX} .drag{color:red}`);
 		expect(css).not.toContain("app-region");
@@ -125,6 +165,11 @@ describe("scopeStylesheet", () => {
 		expect(css).toContain(`${PREFIX} .script{color:purple}`);
 		expect(css).not.toContain("attr(");
 		expect(css).not.toContain("javascript:");
+		const messages = result.errors.map(error => error.message);
+		expect(messages.filter(message => message.includes("url()")).length).toBeGreaterThanOrEqual(3);
+		expect(messages).toContain("position: fixed dropped");
+		expect(messages).toContain("position: var() dropped");
+		expect(result.errors.every(error => error.line >= 1 && error.column >= 1)).toBe(true);
 	});
 
 	it("does not let a selector reach a surface sibling", () => {
@@ -165,6 +210,13 @@ describe("scopeStylesheet", () => {
 		expect(css).toContain(`${PREFIX} .a{color:red}`);
 		expect(css).toContain(`${PREFIX} .b{color:blue}`);
 		expect(css).not.toContain("comment");
+	});
+
+	it("reports line and column for dropped declarations", () => {
+		const result = scopeStylesheetDetailed(".a{color:red}\n.b{\n  background:url(https://x/y.png)\n}", SCOPE, "layout");
+		expect(result.errors).toHaveLength(1);
+		expect(result.errors[0]).toMatchObject({ sheet: "layout", line: 3, column: 3 });
+		expect(result.errors[0]!.message).toContain("url()");
 	});
 });
 

@@ -94,7 +94,8 @@ describe("surface theming and motion hooks", () => {
 		expect(CSS).not.toContain("#61afef");
 		expect(CSS).toContain("color-scheme: light;");
 		expect(CSS).toContain(".tsp-surface:where([data-tsp-appearance=\"dark\"])");
-		expect(CSS).toContain(".tsp-surface.tsp-font-sans {\n    font-family: var(--tsp-ui-font);");
+		expect(CSS).toContain(".tsp-surface.tsp-font-sans,\n.tsp-surface.tsp-sans {");
+		expect(CSS).toContain("font: 400 var(--tsp-sans-size) / var(--tsp-sans-line) var(--tsp-ui-font);");
 		expect(CSS).toContain("--tsp-ui-font: \"Inter\", system-ui");
 		expect(CSS).toContain(".tsp-surface[data-tsp-motion=\"reduce\"] *");
 		expect(CSS).toContain("@media (prefers-reduced-motion: reduce)");

@@ -288,7 +288,11 @@ describe("scroll, split and select parity", () => {
 		]);
 		expect(markup).toContain("tsp-select-trigger-search");
 		expect(markup).toContain("tsp-select-search");
-		expect(markup).toContain('value="be"');
+		expect(markup).toContain("tsp-select-q");
+		expect(markup).toContain(">be<span");
+		expect(markup).toContain("tsp-select-caret");
+		expect(markup).not.toContain("<input");
+		expect(markup).not.toContain("tsp-select-input");
 		expect(markup).toContain("tsp-select-count");
 		expect(markup).toContain("3 of 10");
 		expect(markup).toContain("tsp-select-group");
