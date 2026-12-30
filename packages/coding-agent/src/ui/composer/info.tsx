@@ -5,6 +5,12 @@
  * user enabled it, the live generation rate). It is drawn for reading only:
  * no node here carries an action or takes focus, and the clickable status bar
  * stays its own row below it.
+ *
+ * This component is intentionally opt-in: `composer.info` defaults to false
+ * (see `cfgComposerInfo` / `SETTINGS_SCHEMA["composer.info"]`) and the frame
+ * only mounts this row when that accessor returns true. The status line and
+ * turn footer are the default runtime-metrics surfaces; keeping this row off
+ * avoids the stray white telemetry line under the editor bar.
  */
 import type { Accessor, JSXNode } from "@linxiraos/pi-tui";
 import { formatNumber } from "@linxiraos/pi-utils";

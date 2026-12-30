@@ -49,6 +49,28 @@ describe("worker selector dispatch", () => {
 		expect(stdout).not.toBe("ENTRY=null");
 	});
 
+	it("answers the stats worker ping from the standalone zeta entry", async () => {
+		const entry = path.resolve(__dirname, "../src/cli-standalone.ts");
+		const worker = new Worker(entry, { type: "module", argv: ["__zeta_worker_stats_sync"] });
+		try {
+			const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+			// Real Bun worker-thread delivery: fake timers cannot drive worker startup/messages.
+			const timer = setTimeout(() => reject(new Error("standalone stats worker timed out")), 5000);
+			worker.onmessage = (event: MessageEvent) => {
+				clearTimeout(timer);
+				resolve(event.data);
+			};
+			worker.onerror = (event: ErrorEvent) => {
+				clearTimeout(timer);
+				reject(new Error(event.message));
+			};
+			worker.postMessage({ kind: "ping" });
+			expect(await promise).toEqual({ ok: true, kind: "pong" });
+		} finally {
+			worker.terminate();
+		}
+	});
+
 	it("leaves normal root flags untouched", async () => {
 		const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 		const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);

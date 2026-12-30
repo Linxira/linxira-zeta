@@ -787,6 +787,17 @@ export const SETTINGS_SCHEMA = {
 				"Show a live generation tok/s readout: on the working row next to the session title, or in the editor bar right after the thinking level, where the last reading stays between turns. Estimated from streamed deltas and corrected by the provider's billed output count as each message completes.",
 		},
 	},
+	"composer.info": {
+		type: "boolean",
+		default: false,
+		ui: {
+			tab: "appearance",
+			group: "Composer",
+			label: "Composer Info Row",
+			description:
+				"Show the read-only telemetry row under the editor bar (turn elapsed, session tokens, prompt-cache hit rate, and the live generation rate when enabled). Off by default: the status line and turn footer already own runtime metrics, so enabling this adds a second row under the composer.",
+		},
+	},
 
 	// Status line
 	"statusLine.preset": {

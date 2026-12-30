@@ -320,6 +320,7 @@ import {
 	cfgAutocompleteMaxVisible,
 	cfgComposerPredictionAlternatives,
 	cfgComposerPredictions,
+	cfgComposerInfo,
 	cfgComposerShape,
 	cfgComposerTokenRate,
 	cfgDisplayAdvisorCollapsedLines,
@@ -780,6 +781,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	};
 	/** `composer.tokenRate` as toggled live; gates every live rate surface. */
 	readonly #composerRateShown = signal(false);
+	/** `composer.info` as toggled live; off by default so the composer never grows a stray telemetry row. */
+	readonly #composerInfoShown = signal(false);
 
 	isInitialized = false;
 	initialChatRendered = false;
@@ -2153,6 +2156,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#eventBusUnsubscribers.push(
 			cfgComposerTokenRate.listen(this.settings, on => this.#composerRateShown.set(on)),
 		);
+		this.#composerInfoShown.set(cfgComposerInfo.get(this.settings));
+		this.#eventBusUnsubscribers.push(cfgComposerInfo.listen(this.settings, on => this.#composerInfoShown.set(on)));
 		const showUsage = () => void this.handleUsageCommand();
 		this.#frame.setStatusLine(this.statusLine, {
 			actions: {
@@ -2170,6 +2175,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				"dictation.toggle": () => void this.#toggleComposerDictation(),
 			},
 			rate: () => (this.#composerRateShown() ? this.statusLine.composerRate() : undefined),
+			info: () => this.#composerInfoShown(),
 		});
 	}
 
@@ -7893,23 +7899,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		// A signal teardown or stop() took over while extensions were asked.
 		if (this.session.isDisposed || this.#dialogLifetime.signal.aborted) return;
 		const worktreePlan = await this.#planOwnedWorktreeExit(signal);
-		let exitSummary: SessionExitSummary = {};
-		try {
-			const stats = this.session.getSessionStats();
-			exitSummary = {
-				...(this.sessionName || this.sessionManager.getSessionName()
-					? { title: this.sessionName || this.sessionManager.getSessionName() || undefined }
-					: {}),
-				cwd: this.sessionManager.getCwd(),
-				...(this.session.model ? { model: formatModelStringWithRouting(this.session.model) } : {}),
-				messages: stats.totalMessages,
-				toolCalls: stats.toolCalls,
-				tokens: stats.tokens.total,
-				cost: stats.cost,
-			};
-		} catch {
-			// Stats are best-effort on exit; teardown still prints the resume command.
-		}
+		const exitTitle = this.sessionName || this.sessionManager.getSessionName() || undefined;
+		const exitSummary: SessionExitSummary = exitTitle ? { title: exitTitle } : {};
 		try {
 			await this.#teardown();
 		} catch (error) {

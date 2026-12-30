@@ -4,13 +4,15 @@
  *
  * The npm shim runs `bun .../dist/cli-standalone.js`, so `process.argv[1]` no
  * longer names the bin. Bind the invocation name here instead of guessing it
- * from the bundle path, and mark the import so `cli.ts` does not boot a second
- * entry when its module-level guard sees a worker thread.
+ * from the bundle path.
+ *
+ * Both imports are static and ordered: `standalone-flag` sets the marker before
+ * `cli.ts` evaluates, so `cli.ts`'s module-level guard does not boot a second
+ * entry. `runCliEntry` then runs synchronously (no top-level await), which is
+ * what lets a worker thread install its early-message buffer before Bun flushes
+ * the worker's initial message.
  */
-import { standaloneEntryGlobal } from "./cli/standalone-entry";
+import "./cli/standalone-flag";
+import { runCliEntry } from "./cli";
 
-standaloneEntryGlobal().__zetaStandaloneEntry = true;
-// Static import evaluates `cli.ts` before the marker above; the dynamic import
-// is the reason this module exists.
-const { runCliEntry } = await import("./cli");
 runCliEntry(process.argv.slice(2), "zeta");

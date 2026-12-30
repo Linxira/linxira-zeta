@@ -277,7 +277,8 @@ export class AppFrame {
 	 * column; the lane returns with the first real turn (or after a `/clear`).
 	 */
 	readonly #scrollbarShown: Accessor<boolean> = computed(() => this.scrollbar() && !this.startScreen.active());
-	readonly exitTranscript: Signal<boolean> = signal(true);
+	/** `tui.exitTranscript`: off by default; past conversation exits with the app. */
+	readonly exitTranscript: Signal<boolean> = signal(false);
 	readonly fullscreenMouse: Signal<boolean> = signal(true);
 	readonly #shape: Signal<string>;
 	readonly #quiet: Signal<boolean>;
@@ -608,7 +609,12 @@ export class AppFrame {
 	/** Draw the bar. A startup prediction has no session routes, so it advertises no click actions. */
 	setStatusLine(
 		statusLine: StatusLineView | undefined,
-		live: { readonly actions: ComposerBarRoutes; readonly rate?: Accessor<number | undefined> } | null,
+		live: {
+			readonly actions: ComposerBarRoutes;
+			readonly rate?: Accessor<number | undefined>;
+			/** `composer.info`; when omitted the telemetry row stays hidden (default off). */
+			readonly info?: Accessor<boolean>;
+		} | null,
 	): void {
 		this.#barRoutes = statusLine && live ? new Map(Object.entries(live.actions)) : undefined;
 		this.#statusLine.set(statusLine);
@@ -704,11 +710,20 @@ export class AppFrame {
 			},
 			extras: facts.extras,
 			usage: facts.usage,
-			// Reading-only telemetry: no actions, never focused, and the clickable status line stays a row of its own below.
-			info:
-				statusLine !== undefined ? (
-					<ComposerInfo facts={statusLine.facts} {...(live?.rate ? { rate: live.rate } : {})} />
-				) : undefined,
+			// Reading-only telemetry row under the bar. Opt-in through
+			// `composer.info` (default off): the status line and turn footer
+			// already own runtime metrics, and an unconditional row left a
+			// stray white line under the composer even when users asked for it
+			// to disappear. Read the accessor lazily so toggling the setting
+			// takes effect without rebuilding the frame.
+			info: (() => {
+				const showInfo = live?.info;
+				if (statusLine === undefined || showInfo === undefined) return undefined;
+				return () => {
+					if (!showInfo()) return undefined;
+					return <ComposerInfo facts={statusLine.facts} {...(live?.rate ? { rate: live.rate } : {})} />;
+				};
+			})(),
 			dictation: () => {
 				const state = this.dictation();
 				if (state === undefined) return undefined;

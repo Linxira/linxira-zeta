@@ -354,11 +354,6 @@ function SourceSurface({
 	const conversation =
 		surface.mode === "inline" &&
 		(surface.chat === true || surface.role === AMBIENT_SESSION_ROLE || surface.role === "omp.session");
-	// Integration note (renderer agent): once `TspSurface` accepts the optional
-	// surfaceRole/surfaceApp/surfaceChat/surfaceMode/surfaceKept props, pass:
-	//   surfaceRole={surface.role} surfaceApp={snapshot.app} surfaceChat={conversation}
-	//   surfaceMode={surface.mode} surfaceKept={surface.kept}
-	// The wrapper attributes in TspSurfaceMountView already carry the same data.
 	const onEvent = (event: TspSurfaceEvent): void => {
 		if (
 			readOnly ||
@@ -382,6 +377,11 @@ function SourceSurface({
 		<TspSurface
 			doc={doc}
 			conversation={conversation}
+			surfaceRole={surface.role}
+			surfaceApp={snapshot.app}
+			surfaceChat={conversation}
+			surfaceMode={surface.mode}
+			surfaceKept={surface.kept}
 			visible={visible}
 			interactive={interactive}
 			readOnly={readOnly}

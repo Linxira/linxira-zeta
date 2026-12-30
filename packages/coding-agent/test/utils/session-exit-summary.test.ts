@@ -3,26 +3,21 @@ import { stripVTControlCharacters } from "node:util";
 import { formatSessionExitSummary } from "../../src/utils/session-exit-summary";
 
 describe("formatSessionExitSummary", () => {
-	test("renders a session card with usage and resume command", () => {
+	test("renders a minimal exit hint with the resume command and no past-session stats", () => {
 		const text = stripVTControlCharacters(
 			formatSessionExitSummary({
 				title: "Fix UI bugs",
-				cwd: "C:/repo",
-				model: "deepseek-v4.1-flash",
-				messages: 12,
-				toolCalls: 4,
-				tokens: 25400,
-				cost: 0.1234,
 				resumeCommand: "zeta --resume abc123",
 			}),
 		);
 		expect(text).toContain("ζ Zeta");
 		expect(text).toContain("session ended");
 		expect(text).toContain("Fix UI bugs");
-		expect(text).toContain("C:/repo");
-		expect(text).toContain("deepseek-v4.1-flash · 12 messages · 4 tool calls · 25.4k tokens · $0.1234");
 		expect(text).toContain("Resume this session with");
 		expect(text).toContain("$ zeta --resume abc123");
+		expect(text).not.toContain("╭");
+		expect(text).not.toContain("messages");
+		expect(text).not.toContain("tokens");
 	});
 
 	test("uses attach command when the session is backend-owned", () => {

@@ -165,6 +165,23 @@ describe("composer info row", () => {
 			{ actions: routes(seen) },
 		);
 		term.frame.shell.setInlineMouse("any");
+		await term.waitFor(rows => rows.some(row => row.includes("Test Model")));
+		// `composer.info` defaults to false: the row must not mount at all, so
+		// the bottom white telemetry line stays gone unless the user opts in.
+		expect(term.screen().some(row => row.includes("cache 87.5%"))).toBe(false);
+		expect(infoNode(term.frame.composer.node)).toBeUndefined();
+
+		term.frame.setStatusLine(
+			{
+				settings: signal({
+					preset: "custom",
+					leftSegments: ["model"],
+					rightSegments: [],
+				} satisfies StatusLineSettings),
+				facts: signal(infoFacts()),
+			},
+			{ actions: routes(seen), info: () => true },
+		);
 		await term.waitFor(
 			rows =>
 				rows.some(row => row.includes("Test Model")) &&

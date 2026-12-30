@@ -216,6 +216,24 @@ export const cfgComposerTokenRate = register({
 	},
 });
 
+/**
+ * `composer.info` gates the read-only telemetry row under the editor bar.
+ * Default off: the status line and turn footer already carry runtime metrics;
+ * keep this opt-in so an empty/default session never grows a stray white row.
+ */
+export const cfgComposerInfo = register({
+	id: "composer.info",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "appearance",
+		group: "Composer",
+		label: "Composer Info Row",
+		description:
+			"Show the read-only telemetry row under the editor bar (turn elapsed, session tokens, prompt-cache hit rate, and the live generation rate when enabled). Off by default: the status line and turn footer already own runtime metrics, so enabling this adds a second row under the composer.",
+	},
+});
+
 // Status line
 export const cfgStatusLinePreset = register({
 	id: "statusLine.preset",
@@ -1963,12 +1981,15 @@ export const cfgTuiWheelLines = register({
 export const cfgTuiExitTranscript = register({
 	id: "tui.exitTranscript",
 	type: "boolean",
-	default: true,
+	// Off by default: a graceful fullscreen exit restores the terminal as it
+	// was before Zeta started, so the past conversation does not get appended
+	// to the user's normal screen. Opt in to write the transcript back.
+	default: false,
 	ui: {
 		tab: "appearance",
 		group: "Display",
 		label: "Fullscreen Exit Transcript",
 		description:
-			"Append the transcript to the normal screen on graceful fullscreen exit. Turn off to leave the original screen as it was.",
+			"Append the transcript to the normal screen on graceful fullscreen exit. Off by default so the past conversation does not stay in the terminal after exit; turn on to write it back.",
 	},
 });

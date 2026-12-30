@@ -177,7 +177,7 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	},
 	"tui.exitTranscript": {
 		label: "全屏退出时写回记录",
-		description: "正常退出全屏时把记录写回普通屏幕。关闭后保持原屏幕不变",
+		description: "正常退出全屏时把记录写回普通屏幕。默认关闭，退出后不在终端保留过往对话内容；开启后才会写回原屏幕",
 	},
 	"find.timeoutMs": {
 		label: "查找超时",
@@ -313,6 +313,11 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "生成速率",
 		description:
 			"显示实时生成 tok/s 读数：位于会话标题旁的工作行，或编辑栏中思考级别之后；轮次之间保留上次读数。依据流式增量估算，并在每条消息完成时按服务商的计费输出数校正",
+	},
+	"composer.info": {
+		label: "输入栏信息行",
+		description:
+			"在编辑栏下方显示只读遥测行（回合耗时、会话 token、prompt cache 命中率；开启生成速率时还包括实时 tok/s）。默认关闭：状态行和回合页脚已经承担运行时指标，开启后会在输入栏下多出一行",
 	},
 	"composer.recallClearedDrafts": {
 		label: "找回已清除的草稿",

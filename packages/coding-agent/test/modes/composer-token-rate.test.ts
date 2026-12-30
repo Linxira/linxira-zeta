@@ -14,7 +14,7 @@ import { resetSettingsForTest, Settings } from "@linxiraos/zeta/config/settings"
 import { getUi, SETTINGS_SCHEMA } from "@linxiraos/zeta/config/settings-schema";
 import { ZH_SETTING_TEXTS } from "@linxiraos/zeta/config/settings-zh";
 import { InteractiveMode } from "@linxiraos/zeta/modes/interactive-mode";
-import { cfgComposerShape, cfgComposerTokenRate } from "@linxiraos/zeta/modes/settings";
+import { cfgComposerInfo, cfgComposerShape, cfgComposerTokenRate } from "@linxiraos/zeta/modes/settings";
 import { AgentSession } from "@linxiraos/zeta/session/agent-session";
 import { AuthStorage } from "@linxiraos/zeta/session/auth-storage";
 import { SessionManager } from "@linxiraos/zeta/session/session-manager";
@@ -76,6 +76,7 @@ describe("composer.tokenRate", () => {
 		mode.clearWorking();
 		session.tokenRate.reset();
 		cfgComposerTokenRate.clearOverride(settings);
+		cfgComposerInfo.clearOverride(settings);
 		cfgComposerShape.set(settings, "band");
 		mode.syncComposerShape();
 		mode.statusLine.refresh();
@@ -115,6 +116,18 @@ describe("composer.tokenRate", () => {
 		expect(ZH_SETTING_TEXTS["composer.tokenRate"]?.description).toBeTruthy();
 		const doc = fs.readFileSync(path.join(import.meta.dir, "../../../../docs/settings-catalog-ui.md"), "utf8");
 		expect(doc).toContain("`composer.tokenRate`");
+		expect(doc).toContain("`composer.info`");
+		const infoMatches = orderedSettings().filter(setting => setting.id === "composer.info");
+		expect(infoMatches).toHaveLength(1);
+		expect(infoMatches[0]).toMatchObject({ type: "boolean", default: false });
+		expect(cfgComposerInfo.get(settings)).toBe(false);
+		expect(getUi("composer.info")).toMatchObject({
+			tab: "appearance",
+			group: "Composer",
+			label: "Composer Info Row",
+		});
+		expect(ZH_SETTING_TEXTS["composer.info"]?.label).toBeTruthy();
+		expect(ZH_SETTING_TEXTS["composer.info"]?.description).toBeTruthy();
 	});
 
 	it("hides the composer rate, info rate, working trailer and idle trailer while off", async () => {
@@ -131,6 +144,7 @@ describe("composer.tokenRate", () => {
 
 	it("shows the live rate across composer, info row, working trailer and idle trailer, then holds and clears", async () => {
 		cfgComposerTokenRate.override(settings, true);
+		cfgComposerInfo.override(settings, true);
 		session.tokenRate.seed(1_000, 10_000);
 		mode.ensureWorkingRow();
 		mode.statusLine.refresh();

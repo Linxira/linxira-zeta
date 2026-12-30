@@ -64,6 +64,9 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 |---|---|---|---|
 | `feat/tsp-web-polish` | `34083116bd4` | 2026-12-30 | TSP web renderer polish 经 cherry-pick 并入 main（集成 99ef5edc061；远端 6df6f919eef）；worktree `temp/tsp-web-polish` 已删 |
 | `feat/term-settings` | `f8e11ea6a04` | 2026-12-30 | Terminal 结构化设置 UI/键/schema 经 cherry-pick 并入 main（集成 99ef5edc061）；worktree `temp/term-settings` 已删 |
+| `feat/term-settings-2` | `4b43d00dfb4` | 2026-12-30 | Terminal settings 二次打磨（统一 chrome、主题/玻璃预览、快捷键、native HostOnly/reset）并入 main（merge 5f0f5b9f120）；worktree `temp/term-settings-2` 已删 |
+| `feat/tsp-layout-2` | `0eac0103f3a` | 2026-12-30 | TSP flow/kept 锚定、xterm 交接、feature 与 surface metadata 并入 main（merge c26c66d7fea）；worktree `temp/tsp-layout-2` 已删 |
+| `feat/tsp-components-2` | `e9a4dae98a4` | 2026-12-30 | TSP 缺失 kind、style-scope、布局 props、settings 接线并入 main（merge 93b40e13247）；worktree `temp/tsp-components-2` 已删 |
 | `feat/term-theme-native` | `fceb1e945f0` | 2026-12-30 | 主题/玻璃/终端配色/Nu 修复经 cherry-pick 并入 main（集成 99ef5edc061）；worktree `temp/term-theme-native` 已删 |
 | `docs/shell-report` | `9a369b3568d` | 2026-12-30 | 无产品提交；HTML 报告已交付 `local://shell-report.html`；worktree `temp/shell-report` 已删 |
 | `feat/overnight-polish` | `99ef5edc061` | 2026-12-30 | 夜间 TSP/Terminal 集成分支合入 main；worktree `temp/integration` 已删 |
