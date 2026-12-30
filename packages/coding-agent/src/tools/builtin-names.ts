@@ -24,6 +24,7 @@ export const BUILTIN_TOOL_NAMES = [
 	"security_scan",
 	"task",
 	"wait",
+	"hub",
 	"todo",
 	"mode",
 	"delegate_main",
@@ -87,6 +88,10 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	eval: { summary: "Run Python/JS cells with browser, computer, and binary-analysis helpers", defaultState: "on" },
 	task: { summary: "Launch subagents for parallel work", defaultState: "on" },
 	wait: { summary: "Wait for background jobs", defaultState: "on" },
+	hub: {
+		summary: "Message peer agents, control background jobs, and supervise long-running processes",
+		defaultState: "off",
+	},
 	todo: { summary: "Track a todo list", defaultState: "on" },
 	mode: { summary: "Enter or leave a session mode", defaultState: "on" },
 	delegate_main: {

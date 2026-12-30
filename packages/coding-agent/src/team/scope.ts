@@ -23,6 +23,7 @@ import {
 	type TeamProjectKind,
 	type TeamRole,
 	type TeamRoleLifecycle,
+	teamPolicyLimits,
 } from "./catalog";
 import { appendTeamAudit } from "./audit";
 import { TeamError } from "./errors";
@@ -99,7 +100,9 @@ export function buildTeamWorkerScope(input: BuildTeamWorkerScopeInput): TeamWork
 		const bindingWorkspace =
 			project.id === projectId
 				? primaryWorkspaceRoot
-				: path.join(teamRoot, "worktrees", project.id, role.id, "home");
+				: project.inPlace === true
+					? projectRoot
+					: path.join(teamRoot, "worktrees", project.id, role.id, "home");
 		bindings.push({
 			projectId: project.id,
 			projectKind: project.kind,
@@ -254,6 +257,85 @@ export function assertTeamSpawnAdmitted(
 		}
 	}
 	if (resolution.kind === "catalog") assertTeamCatalogRoleSpawnable(resolution.catalog, roleId);
+}
+
+export interface TeamPolicyAdmissionInput {
+	/** Parent task depth (main = 0, first-level Team worker = 1, …). */
+	readonly parentDepth: number;
+	readonly lifecycle?: TeamRoleLifecycle;
+	/** Live Team workers plus non-aborted nested task descendants in the owner scope. */
+	readonly activeWorkers: number;
+	/** Live ephemeral workers plus descendants of ephemeral workers. */
+	readonly activeEphemeral: number;
+}
+
+/**
+ * Enforce Team policy limits shared by every spawn path. `maxDepth` counts
+ * Team levels below the main (default 3 = L1–L3 allowed, L4 refused);
+ * `maxWorkers`/`maxEphemeral` count live workers and their nested task
+ * descendants in the owner scope (0 = unlimited).
+ */
+export function assertTeamPolicyAdmitted(
+	catalog: Pick<TeamCatalogMarker, "policy">,
+	input: TeamPolicyAdmissionInput,
+): void {
+	const limits = teamPolicyLimits(catalog.policy);
+	const nextDepth = input.parentDepth + 1;
+	if (limits.maxDepth <= 0 || nextDepth > limits.maxDepth) {
+		throw new ToolError(
+			`Team maxDepth reached (next level ${nextDepth} > maxDepth ${limits.maxDepth}). ` +
+				"Raise policy.maxDepth in team.json to admit deeper Team levels.",
+		);
+	}
+	if (limits.maxWorkers > 0 && input.activeWorkers >= limits.maxWorkers) {
+		throw new ToolError(
+			`Team maxWorkers reached (${input.activeWorkers}/${limits.maxWorkers} live workers and descendants). ` +
+				"Wait for or retire workers, or raise policy.maxWorkers.",
+		);
+	}
+	if (input.lifecycle === "ephemeral" && limits.maxEphemeral > 0 && input.activeEphemeral >= limits.maxEphemeral) {
+		throw new ToolError(
+			`Team maxEphemeral reached (${input.activeEphemeral}/${limits.maxEphemeral} ephemeral workers and descendants). ` +
+				"Retire an ephemeral worker, spawn a resident role, or raise policy.maxEphemeral.",
+		);
+	}
+}
+
+export interface TeamDescendantNode {
+	readonly id: string;
+	readonly parentId?: string;
+}
+
+/**
+ * Breadth-first nested descendants of `rootIds` in a registry-shaped list.
+ * Returns each descendant once, parents before children; root ids themselves
+ * are never returned. Used for Team Hub/graph projection and scope counts.
+ */
+export function collectTeamDescendants<T extends TeamDescendantNode>(
+	nodes: readonly T[],
+	rootIds: ReadonlySet<string>,
+): T[] {
+	if (rootIds.size === 0) return [];
+	const children = new Map<string, T[]>();
+	for (const node of nodes) {
+		if (!node.parentId || rootIds.has(node.id)) continue;
+		const siblings = children.get(node.parentId) ?? [];
+		siblings.push(node);
+		children.set(node.parentId, siblings);
+	}
+	const seen = new Set<string>(rootIds);
+	const queue = [...rootIds];
+	const descendants: T[] = [];
+	for (let index = 0; index < queue.length; index++) {
+		const parentId = queue[index]!;
+		for (const child of children.get(parentId) ?? []) {
+			if (seen.has(child.id)) continue;
+			seen.add(child.id);
+			queue.push(child.id);
+			descendants.push(child);
+		}
+	}
+	return descendants;
 }
 
 // ---------------------------------------------------------------------------

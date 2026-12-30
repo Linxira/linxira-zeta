@@ -75,6 +75,7 @@ import { DebugTool } from "./debug";
 import { EvalTool } from "./eval";
 import { resolveEvalBackends } from "./eval-backends";
 import { GithubTool } from "./gh";
+import { HubTool } from "./hub";
 import { GitlabTool } from "./gl";
 import { TeaTool } from "./tea";
 import { GlobTool } from "./glob";
@@ -720,6 +721,7 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	new_context: NewContextTool.createIf,
 	task: s => TaskTool.create(s),
 	wait: s => new WaitTool(s),
+	hub: s => new HubTool(s),
 	todo: s => new TodoTool(s),
 	mode: s => new ModeTool(s),
 	delegate_main: s => new DelegateMainTool(s),
@@ -1040,6 +1042,10 @@ async function buildBuiltinToolPlan(
 			return (session.taskDepth ?? 0) === 0;
 		}
 		if (name === "task") return canUseTaskTool(session);
+		// The peer/job/process coordination hub is an explicit coordinator
+		// surface (Team main registers it directly); it never joins the
+		// default tool set unless requested.
+		if (name === "hub") return requestedTools?.includes("hub") === true;
 		return true;
 	};
 	if (includeYield && requestedTools && !requestedTools.includes("yield")) {

@@ -9,10 +9,10 @@ import * as fsp from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
-import { type TeamCatalogMarker, type TeamProject, type TeamProjectKind, type TeamRole } from "./catalog";
+import { type TeamCatalogMarker, type TeamProjectKind, type TeamRole } from "./catalog";
 import { TeamError } from "./errors";
 import { canonicalPath, samePath } from "./paths";
-import { isPathAllowedByTeamScope, type TeamWorkerScope } from "./scope";
+import { isPathAllowedByTeamScope, type TeamScopeBinding, type TeamWorkerScope } from "./scope";
 
 export interface TeamWorkspaceInfo {
 	readonly projectId: string;
@@ -516,6 +516,72 @@ export async function auditAndRevertTeamTurn(
 			if (ok) reverted.push(relPath);
 			else unreverted.push(relPath);
 		}
+	}
+	return { changed, violations, reverted, unreverted };
+}
+
+/** Scope view narrowed to one materialized project binding. */
+function bindingScope(scope: TeamWorkerScope, binding: TeamScopeBinding): TeamWorkerScope {
+	return {
+		...scope,
+		projectId: binding.projectId,
+		projectKind: binding.projectKind,
+		projectRoot: binding.projectRoot,
+		workspaceRoot: binding.workspaceRoot,
+		modules: binding.modules,
+		paths: binding.paths,
+		inPlace: samePath(binding.workspaceRoot, binding.projectRoot),
+	};
+}
+
+function scopeBindings(scope: TeamWorkerScope): readonly TeamScopeBinding[] {
+	if (scope.bindings.length > 0) return scope.bindings;
+	return [
+		{
+			projectId: scope.projectId,
+			projectKind: scope.projectKind,
+			projectRoot: scope.projectRoot,
+			workspaceRoot: scope.workspaceRoot,
+			modules: scope.modules,
+			paths: scope.paths,
+		},
+	];
+}
+
+/**
+ * Snapshot every materialized project workspace in a multi-project role scope
+ * (primary plus each declared secondary binding), keyed by project id.
+ */
+export async function captureTeamWorkerSnapshots(scope: TeamWorkerScope): Promise<Map<string, TeamWorkspaceSnapshot>> {
+	const snapshots = new Map<string, TeamWorkspaceSnapshot>();
+	for (const binding of scopeBindings(scope)) {
+		snapshots.set(binding.projectId, await captureTeamWorkspaceSnapshot(bindingScope(scope, binding)));
+	}
+	return snapshots;
+}
+
+/**
+ * Post-turn audit across every project binding: out-of-scope shell changes in
+ * a secondary project are reported and reverted under that project's
+ * workspace. Non-primary paths are prefixed with `<projectId>:` for clarity.
+ */
+export async function auditAndRevertTeamWorkerTurn(
+	scope: TeamWorkerScope,
+	before: ReadonlyMap<string, TeamWorkspaceSnapshot>,
+): Promise<TeamTurnViolationReport> {
+	const changed: string[] = [];
+	const violations: string[] = [];
+	const reverted: string[] = [];
+	const unreverted: string[] = [];
+	for (const binding of scopeBindings(scope)) {
+		const snapshot = before.get(binding.projectId);
+		if (!snapshot) continue;
+		const report = await auditAndRevertTeamTurn(bindingScope(scope, binding), snapshot);
+		const prefix = binding.projectId === scope.projectId ? "" : `${binding.projectId}:`;
+		changed.push(...report.changed.map(relPath => `${prefix}${relPath}`));
+		violations.push(...report.violations.map(relPath => `${prefix}${relPath}`));
+		reverted.push(...report.reverted.map(relPath => `${prefix}${relPath}`));
+		unreverted.push(...report.unreverted.map(relPath => `${prefix}${relPath}`));
 	}
 	return { changed, violations, reverted, unreverted };
 }

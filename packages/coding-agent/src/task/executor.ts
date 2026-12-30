@@ -581,6 +581,11 @@ export interface ExecutorOptions {
 	/** Parent task recursion depth (0 = top-level, 1 = first child, etc.) */
 	taskDepth?: number;
 	/**
+	 * Override `task.maxRecursionDepth` for this run and every nested
+	 * descendant (Team workers overlay the catalog policy.maxDepth here).
+	 */
+	maxRecursionDepth?: number;
+	/**
 	 * Override the `task.maxRuntimeMs` wall-clock cap for this run. When provided
 	 * it wins over the settings value; `0` disables the per-subagent wall-clock
 	 * limit entirely. Used by the eval `agent()` bridge, whose parent cell
@@ -5005,6 +5010,9 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			...(agent.readSummarize === false ? { "read.summarize.enabled": false } : undefined),
 			// Isolated runs must not expose roots outside the worktree.
 			...(worktree !== undefined ? { "workspace.additionalDirectories": [] } : undefined),
+			...(options.maxRecursionDepth === undefined
+				? undefined
+				: { "task.maxRecursionDepth": options.maxRecursionDepth }),
 			...(advisorSelection ? { "advisor.enabled": true } : undefined),
 			...(advisorRolePattern
 				? { modelRoles: { ...settings.getModelRoles(), advisor: advisorRolePattern } }
@@ -5012,7 +5020,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 		},
 		options.parentServiceTier,
 	);
-	const maxRecursionDepth = cfgTaskMaxRecursionDepth.get(settings);
+	const maxRecursionDepth = options.maxRecursionDepth ?? cfgTaskMaxRecursionDepth.get(settings);
 	const maxRuntimeMs = Math.max(0, Math.trunc(Number(options.maxRuntimeMs ?? cfgTaskMaxRuntimeMs.get(settings)) || 0));
 	// TTL before an adopted idle subagent is parked by the lifecycle manager.
 	// <= 0 disables parking (the session stays live until process teardown).

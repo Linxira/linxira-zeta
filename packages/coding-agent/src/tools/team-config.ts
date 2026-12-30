@@ -17,6 +17,7 @@ import {
 	startSubroomRound,
 	stopSubroomRound,
 	subroomRecommendation,
+	syncMains,
 } from "../vibe/team-rooms";
 import { VibeSessionRegistry, type VibeOwnerScope } from "../vibe/runtime";
 import type { ToolSession } from "./index";
@@ -25,6 +26,7 @@ import { ToolError } from "./tool-errors";
 export type TeamConfigOperation =
 	| TeamConfigOp
 	| "team.room"
+	| "team.peers"
 	| "subroom.create"
 	| "subroom.list"
 	| "subroom.round.start"
@@ -32,9 +34,9 @@ export type TeamConfigOperation =
 
 const teamConfigSchema = type({
 	op: type(
-		"'project.put' | 'project.list' | 'role.put' | 'role.list' | 'team.upgrade' | 'team.room' | 'subroom.create' | 'subroom.list' | 'subroom.round.start' | 'subroom.round.stop'",
+		"'project.put' | 'project.list' | 'role.put' | 'role.list' | 'team.upgrade' | 'team.room' | 'team.peers' | 'subroom.create' | 'subroom.list' | 'subroom.round.start' | 'subroom.round.stop'",
 	).describe(
-		"catalog/team operation: project/role catalog, idempotent v1 upgrade, Team big-room toggle, or Team subrooms/ordered rounds",
+		"catalog/team operation: project/role catalog, idempotent v1 upgrade, Team big-room toggle, explicit mains peer admission, or Team subrooms/ordered rounds",
 	),
 	"project?": type("object").describe(
 		"project.put payload: { id, name, kind: 'git'|'dir'|'docs', root, modules: [{ id, paths: [globs] }], inPlace?, checks? }",
@@ -44,6 +46,9 @@ const teamConfigSchema = type({
 	),
 	"enabled?": type("boolean").describe(
 		"team.room payload: true enables the Team big room, false disables it (subrooms unaffected)",
+	),
+	"mains?": type("string[]").describe(
+		"team.peers payload: explicit registered main agent ids admitted to the Team mains room (empty clears peers)",
 	),
 	"subroom?": type("string > 0").describe("subroom name/slug for subroom.create/list/round.start/round.stop"),
 	"members?": type("string[]").describe(
@@ -104,6 +109,7 @@ export class TeamConfigTool implements AgentTool<typeof teamConfigSchema, TeamCo
 		try {
 			if (
 				op === "team.room" ||
+				op === "team.peers" ||
 				op === "subroom.create" ||
 				op === "subroom.list" ||
 				op === "subroom.round.start" ||
@@ -131,7 +137,7 @@ export class TeamConfigTool implements AgentTool<typeof teamConfigSchema, TeamCo
 	}
 
 	async #executeRoomOperation(
-		op: "team.room" | "subroom.create" | "subroom.list" | "subroom.round.start" | "subroom.round.stop",
+		op: "team.room" | "team.peers" | "subroom.create" | "subroom.list" | "subroom.round.start" | "subroom.round.stop",
 		params: typeof teamConfigSchema.infer,
 	): Promise<AgentToolResult<TeamConfigToolDetails>> {
 		const scope = teamOwnerScope(this.session);
@@ -141,6 +147,17 @@ export class TeamConfigTool implements AgentTool<typeof teamConfigSchema, TeamCo
 			const text = enabled
 				? "Team big room enabled; workers can read and post to the Team room again."
 				: "Team big room disabled; its history is retained for audit and workers must use Team subrooms.";
+			return { content: [{ type: "text", text }], details: { op, text } };
+		}
+		if (op === "team.peers") {
+			if (!params.mains) {
+				throw new ToolError(
+					"team.peers requires `mains` (an array of registered main agent ids; pass an empty array to clear peers).",
+				);
+			}
+			const snapshot = syncMains(scope, params.mains);
+			const members = snapshot.mains.members.map(member => member.agentId);
+			const text = `Team mains room peers: ${members.join(", ") || "(none)"}.`;
 			return { content: [{ type: "text", text }], details: { op, text } };
 		}
 		if (op === "subroom.list") {

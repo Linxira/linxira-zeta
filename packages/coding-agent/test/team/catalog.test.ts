@@ -210,6 +210,9 @@ describe("Team catalog schema v2", () => {
 			maxResidents: 8,
 			allowCrossProjectRead: true,
 			requireModuleScope: true,
+			maxDepth: 3,
+			maxWorkers: 32,
+			maxEphemeral: 0,
 		});
 	});
 

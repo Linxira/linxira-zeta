@@ -100,7 +100,7 @@ describe("Team mode lifecycle", () => {
 		return SessionManager.create(tempDir.path(), sessionDir);
 	}
 
-	async function startHarness(manager: SessionManager, init = true): Promise<Harness> {
+	async function startHarness(manager: SessionManager, init = true, extraTools: string[] = []): Promise<Harness> {
 		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 in the bundled model catalog");
 		const toolSession: ToolSession = {
@@ -110,7 +110,15 @@ describe("Team mode lifecycle", () => {
 			getSessionSpawns: () => "*",
 			settings,
 		};
-		const tools = await createTools(toolSession, ["read", "edit", "write", "bash", "todo", "tracking_update"]);
+		const tools = await createTools(toolSession, [
+			"read",
+			"edit",
+			"write",
+			"bash",
+			"todo",
+			"tracking_update",
+			...extraTools,
+		]);
 		const toolRegistry = new Map(tools.map(tool => [tool.name, tool]));
 		const agent = new Agent({
 			initialState: { model, systemPrompt: ["Test"], tools },
@@ -1135,12 +1143,18 @@ describe("Team mode lifecycle", () => {
 			},
 		});
 		await writeTeamMarkerFileAtomic(marker, markerValue(["edit", "write"]));
-		harness = await startHarness(await makeManager());
+		harness = await startHarness(await makeManager(), true, ["delegate_main", "control_main"]);
 
 		await harness.session.enterTeamMode();
 		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
 		expect(harness.session.getEnabledToolNames()).toEqual(expect.arrayContaining(["edit", "write"]));
 		expect(harness.session.getTeamMainTools()).toEqual(expect.arrayContaining(["edit", "write"]));
+		expect(harness.session.getTeamMainTools()).toEqual(
+			expect.arrayContaining(["hub", "delegate_main", "control_main"]),
+		);
+		expect(harness.session.getEnabledToolNames()).toEqual(
+			expect.arrayContaining(["hub", "delegate_main", "control_main"]),
+		);
 
 		await writeTeamMarkerFileAtomic(marker, markerValue(["edit"]));
 		expect(await harness.session.refreshTeamMainTools()).toEqual(["edit"]);

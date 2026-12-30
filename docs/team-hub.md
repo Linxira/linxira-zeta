@@ -53,11 +53,15 @@ view, not a second Team backend and not a second transcript store.
 ## Catalog, status, and identity surfaces
 
 The lead-only `team_config` tool and `/team project list|put <json>`,
-`/team role list|put <json>`, `/team main tools ...`, `/team upgrade`, and
-`/team status` commands
+`/team role list|put <json>`, `/team main tools ...`, `/team link <repoPath>`,
+`/team upgrade`, and `/team status` commands
 manage and inspect `.zeta/team.json` schema v2 (projects with `git|dir|docs`
-kinds and module globs, role catalog with lifecycle/scopes/write, policy). Writes
-validate the whole marker and replace it atomically; retiring a role via
+kinds and module globs, role catalog with lifecycle/scopes/write, policy).
+`/team link <repoPath>` links an external repository as a `linked: true` project
+and writes its `.zeta/team-member.json` marker. Policy includes `maxDepth`
+(default 3 Team levels), `maxWorkers` (default 32, 0 = unlimited), and
+`maxEphemeral` (0 = unlimited) enforced at spawn; `/team status` reports them.
+Writes validate the whole marker and replace it atomically; retiring a role via
 `role.put { id, retired: true }` keeps a tombstone so historical workers and
 transcripts stay addressable. A v1 marker remains readable but spawns are
 refused until `team.upgrade`.
@@ -75,7 +79,12 @@ generic worker tier. There is no built-in `coordinator` role: per-group
 functional coordination waits on the ADR-0091/0112 TeamPlan confirmation flow.
 
 `/team status` reports unbound workers, out-of-scope shell changes, stale
-module leases, held leases, and resident-cap pressure (`residents/maxResidents`).
+module leases, held leases, resident-cap pressure (`residents/maxResidents`),
+and worker limits (`maxDepth`, `maxWorkers`, `maxEphemeral`). Nested `task`
+descendants under direct workers inherit the worker's write scope/audit and
+appear in the Team Hub and graph with parent links (bounded to 100 descendants
+per snapshot; overflow sets the truncation flag). They are observability rows
+only: Team persona binding and room membership stay first-level.
 The same project/module/lease/lifecycle/generation/last-summary facts appear in
 `vibe_list` and Worker Hub rows.
 
@@ -132,8 +141,11 @@ Users and the main agent share one first-level worker spawn service:
   hidden management hierarchy or spawn authority.
 - **Team main tools:** the Team main keeps its default coordinator surface
   (`read`, optional `todo`, `tracking_update`, Team room tools, `im_control`,
-  `persona_manage`, `plugin_manager`, optional `board`, and the Team/Vibe worker
-  tools). Owners can explicitly grant extra built-in tools with
+  `persona_manage`, `plugin_manager`, optional `board`, the `hub` peer/job/process
+  coordinator, `delegate_main`, `control_main` (its per-call interactive user
+  approval remains), and the Team/Vibe worker tools). Explicit peer mains join the
+  `mains` room with `team_config { op: "team.peers", mains }`. Owners can
+  explicitly grant extra built-in tools with
   `/team main tools add|remove|set|reset [tool ...]`; the list is stored as
   `policy.mainTools` in `.zeta/team.json`, validated against built-in tool
   names, applied live in the active Team main, and restored on `/team off`.

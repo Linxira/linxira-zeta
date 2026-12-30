@@ -5,6 +5,8 @@
  * Every catalog write validates the complete v2 marker, then replaces
  * `.zeta/team.json` atomically (temp file + rename).
  */
+import * as fsp from "node:fs/promises";
+import * as path from "node:path";
 import { withFileLock } from "@linxiraos/pi-utils/file-lock";
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
 import {
@@ -17,17 +19,19 @@ import {
 	replaceRoleInCatalog,
 	replaceTeamMainTools,
 	teamMarkerFile,
+	teamPolicyLimits,
 	upgradeTeamCatalog,
 	writeTeamMarkerFileAtomic,
 	type TeamCatalogMarker,
 	type TeamMarker,
+	type TeamProject,
 	type TeamRole,
 	type TeamUpgradeResult,
 	type TeamUpgradeWorker,
 } from "./catalog";
 import { appendTeamAudit, readTeamAudit } from "./audit";
 import { TeamError } from "./errors";
-import { resolveTeamLocation } from "./paths";
+import { resolveTeamLocation, writeTeamMemberMarker } from "./paths";
 import { presetForTeamRole } from "./role-presets";
 import { TeamLeaseManager } from "./scope";
 import { expandTeamRoleTemplateInput, installTeacherTemplate, TEACHER_ROLE_ID } from "./templates";
@@ -97,7 +101,7 @@ function formatProjects(catalog: TeamCatalogMarker): string[] {
 		const modules = project.modules.map(module => `${module.id}=${module.paths.join(",")}`).join("; ");
 		return `- ${project.id} (${project.kind}) root=${project.root} modules=[${modules || "none"}]${
 			project.inPlace ? " inPlace=true" : ""
-		}`;
+		}${project.linked ? " linked=true" : ""}`;
 	});
 }
 
@@ -125,6 +129,7 @@ function formatRoles(catalog: TeamCatalogMarker): string[] {
 }
 
 function catalogText(catalog: TeamCatalogMarker, heading: string): string {
+	const limits = teamPolicyLimits(catalog.policy);
 	return [
 		heading,
 		`schemaVersion=${catalog.schemaVersion} team=${catalog.teamId}`,
@@ -132,7 +137,7 @@ function catalogText(catalog: TeamCatalogMarker, heading: string): string {
 		...formatProjects(catalog),
 		"Roles:",
 		...formatRoles(catalog),
-		`Policy: defaultLifecycle=${catalog.policy.defaultLifecycle} maxResidents=${catalog.policy.maxResidents} allowCrossProjectRead=${catalog.policy.allowCrossProjectRead} requireModuleScope=${catalog.policy.requireModuleScope}${
+		`Policy: defaultLifecycle=${catalog.policy.defaultLifecycle} maxResidents=${catalog.policy.maxResidents} maxDepth=${limits.maxDepth} maxWorkers=${limits.maxWorkers} maxEphemeral=${limits.maxEphemeral} allowCrossProjectRead=${catalog.policy.allowCrossProjectRead} requireModuleScope=${catalog.policy.requireModuleScope}${
 			catalog.policy.mainTools?.length ? ` mainTools=${catalog.policy.mainTools.join(",")}` : ""
 		}`,
 	].join("\n");
@@ -352,6 +357,7 @@ function usageText(): string {
 	return [
 		"Usage:",
 		"  /team project list | /team project put <json>",
+		"  /team link <repoPath> [--id slug] [--name name] [--kind git|dir|docs]",
 		"  /team role list | /team role put <json>",
 		"  /team teacher [--model selector] [--thinking level]",
 		"  /team main tools [add|remove|set|reset] [tool ...]",
@@ -359,6 +365,107 @@ function usageText(): string {
 		"  /team upgrade",
 		"  /team status",
 	].join("\n");
+}
+
+function slugFromRepoName(name: string): string {
+	const slug = name
+		.toLowerCase()
+		.replace(/[^a-z0-9-]+/g, "-")
+		.replace(/-+/g, "-")
+		.replace(/^-+|-+$/g, "")
+		.slice(0, 32)
+		.replace(/-+$/g, "");
+	if (!/^[a-z][a-z0-9-]{0,31}$/.test(slug)) {
+		throw new TeamError(`Cannot derive a project id from "${name}"; pass --id <slug>.`);
+	}
+	return slug;
+}
+
+/**
+ * Explicitly link an external repository into the Team catalog and write its
+ * `.zeta/team-member.json` breadcrumb. The base checkout stays review-only;
+ * workers get materialized worktrees/copies under `<team>/worktrees/`.
+ */
+async function linkExternalTeamRepo(cwd: string, tokens: readonly string[]): Promise<{ text: string }> {
+	let repoArg: string | undefined;
+	let id: string | undefined;
+	let name: string | undefined;
+	let kind: TeamProject["kind"] | undefined;
+	for (let index = 0; index < tokens.length; index++) {
+		const token = tokens[index]!.trim();
+		if (token === "--id" || token === "--name" || token === "--kind") {
+			const value = tokens[++index]?.trim();
+			if (!value) throw new TeamError(`${token} requires a value.`);
+			if (token === "--id") id = value;
+			else if (token === "--name") name = value;
+			else {
+				if (value !== "git" && value !== "dir" && value !== "docs") {
+					throw new TeamError(`--kind must be one of git, dir, docs (got "${value}").`);
+				}
+				kind = value;
+			}
+			continue;
+		}
+		if (token.startsWith("--")) throw new TeamError(`Unknown link option "${token}".`);
+		if (repoArg !== undefined) throw new TeamError("link takes exactly one repository path.");
+		repoArg = token;
+	}
+	if (!repoArg) {
+		throw new TeamError("Usage: /team link <repoPath> [--id slug] [--name name] [--kind git|dir|docs]");
+	}
+	const teamRoot = await resolveTeamRootFromCwd(cwd);
+	const resolvedRepo = path.resolve(cwd, repoArg);
+	const stat = await fsp.stat(resolvedRepo).catch(() => undefined);
+	if (!stat?.isDirectory()) throw new TeamError(`Linked repository path does not exist: ${resolvedRepo}`);
+	const canonicalRepo = await fsp.realpath(resolvedRepo);
+	const repoName = path.basename(canonicalRepo);
+	const projectId = id ?? slugFromRepoName(repoName);
+	if (projectId !== undefined && !/^[a-z][a-z0-9-]{0,31}$/.test(projectId)) {
+		throw new TeamError(`Invalid project id "${projectId}" (expected slug [a-z][a-z0-9-]{0,31}).`);
+	}
+	let projectKind = kind;
+	if (projectKind === undefined) {
+		const gitMarker = await fsp.stat(path.join(canonicalRepo, ".git")).catch(() => undefined);
+		projectKind = gitMarker ? "git" : "dir";
+	}
+	const canonicalTeamRoot = await fsp.realpath(teamRoot);
+	const relative = path.relative(canonicalTeamRoot, canonicalRepo).replace(/\\/g, "/");
+	const projectRoot =
+		relative && !path.isAbsolute(relative) && !/^[A-Za-z]:/.test(relative)
+			? relative
+			: canonicalRepo.replace(/\\/g, "/");
+	const project: TeamProject = {
+		id: projectId,
+		name: name ?? repoName,
+		kind: projectKind,
+		root: projectRoot,
+		modules: [{ id: "root", paths: ["**"] }],
+		linked: true,
+	};
+	const file = teamMarkerFile(teamRoot);
+	const next = await withFileLock(file, async () => {
+		const { catalog } = await requireCatalog(teamRoot);
+		const updated = replaceProjectInCatalog(catalog, project);
+		await writeTeamMarkerFileAtomic(file, updated);
+		return updated;
+	});
+	await writeTeamMemberMarker(canonicalRepo, {
+		schemaVersion: 1,
+		kind: "team-member",
+		teamId: next.teamId,
+		repoName: projectId,
+		teamRoot: canonicalTeamRoot,
+	});
+	appendTeamAudit(teamRoot, {
+		action: "config.project.link",
+		outcome: "ok",
+		projectId,
+		root: projectRoot,
+		linked: true,
+	});
+	return {
+		text: `Linked external ${projectKind} project "${projectId}" at ${canonicalRepo} (root=${projectRoot}); wrote .zeta/team-member.json. Define a role scope for "${projectId}" before spawning.`,
+	};
 }
 
 /**
@@ -494,6 +601,14 @@ export async function handleTeamSubcommand(
 			};
 		}
 	}
+	if (lower === "link") {
+		try {
+			const linked = await linkExternalTeamRepo(context.cwd, rest);
+			return { ok: true, text: linked.text };
+		} catch (error) {
+			return { ok: false, text: `link failed: ${error instanceof Error ? error.message : String(error)}` };
+		}
+	}
 	if (lower === "upgrade" || lower === "team.upgrade" || (lower === "team" && rest[0]?.toLowerCase() === "upgrade")) {
 		try {
 			const teamRoot = await resolveTeamRootFromCwd(context.cwd);
@@ -561,6 +676,7 @@ export interface TeamStatusReport {
 		readonly outOfScopeChanges: Array<{ workerId: string; paths: readonly string[] }>;
 		readonly leases: { held: number; stale: number };
 		readonly residentCap: { residents: number; maxResidents: number; atCap: boolean };
+		readonly workerPolicy: { maxDepth: number; maxWorkers: number; maxEphemeral: number };
 	};
 }
 
@@ -588,6 +704,7 @@ export async function buildTeamStatusReport(
 				outOfScopeChanges: [],
 				leases: { held: 0, stale: 0 },
 				residentCap: { residents: 0, maxResidents: 0, atCap: false },
+				workerPolicy: { maxDepth: 0, maxWorkers: 0, maxEphemeral: 0 },
 			},
 		};
 	}
@@ -604,6 +721,7 @@ export async function buildTeamStatusReport(
 				outOfScopeChanges: [],
 				leases: { held: 0, stale: 0 },
 				residentCap: { residents: 0, maxResidents: 0, atCap: false },
+				workerPolicy: { maxDepth: 0, maxWorkers: 0, maxEphemeral: 0 },
 			},
 		};
 	}
@@ -630,6 +748,7 @@ export async function buildTeamStatusReport(
 				outOfScopeChanges,
 				leases: { held: 0, stale: 0 },
 				residentCap: { residents: 0, maxResidents: 0, atCap: false },
+				workerPolicy: { maxDepth: 0, maxWorkers: 0, maxEphemeral: 0 },
 			},
 		};
 	}
@@ -661,11 +780,13 @@ export async function buildTeamStatusReport(
 	).length;
 	const maxResidents = catalog.policy.maxResidents;
 	const atCap = residents >= maxResidents && maxResidents > 0;
+	const limits = teamPolicyLimits(catalog.policy);
 	const retiredRoles = catalog.roles.filter(role => role.retiredAt !== undefined).length;
 	const lines = [
 		`Team ${catalog.name} (${catalog.teamId}) — schema v2`,
 		`Projects: ${catalog.projects.length} · Roles: ${catalog.roles.length} (${retiredRoles} retired)`,
 		`Main tools: ${catalog.policy.mainTools?.length ? catalog.policy.mainTools.join(", ") : "default coordinator surface"}`,
+		`Worker limits: maxDepth=${limits.maxDepth} · maxWorkers=${limits.maxWorkers > 0 ? limits.maxWorkers : "unlimited"} · maxEphemeral=${limits.maxEphemeral > 0 ? limits.maxEphemeral : "unlimited"}`,
 		`Workers: ${workers.length} · residents ${residents}/${maxResidents}${atCap ? " (resident cap reached)" : ""}`,
 		`Unbound workers: ${unboundWorkers.length > 0 ? unboundWorkers.join(", ") : "none"}`,
 		`Out-of-scope changes: ${
@@ -691,6 +812,7 @@ export async function buildTeamStatusReport(
 			outOfScopeChanges,
 			leases: { held: heldLeases.length, stale: staleLeases.length },
 			residentCap: { residents, maxResidents, atCap },
+			workerPolicy: limits,
 		},
 	};
 }

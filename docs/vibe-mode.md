@@ -36,6 +36,10 @@ reporting line or rank
   with `vibe_send`, never respawned. Unknown or retired catalog roles fail with the available
   role list; `newGeneration: true` only replaces an idle or dead role. A v1 Team remains readable
   but cannot spawn new workers until `/team upgrade` / `team_config team.upgrade`.
+  Team policy caps admission: `maxDepth` (default 3, Team levels below the main) overlays the
+  worker's `task.maxRecursionDepth` so main→L1→L2→L3 works and L4 is blocked; `maxWorkers`
+  (default 32, 0 = unlimited) counts live Team workers plus nested task descendants in the
+  scope; `maxEphemeral` (0 = unlimited) caps ephemeral workers and their descendants.
 - `lifecycle: "resident" | "ephemeral"` controls retention. Residents use the task executor's
   idle TTL to park and revive when their owner sends another assignment. Ephemeral workers
   terminate after a successful final turn and any already queued directives, or at a persisted
@@ -147,7 +151,7 @@ worker effort via spawn/model configuration.
 
 | Tool         | Input and behavior                                                                                                                                                                                   |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vibe_spawn` | `{ cli: "fast" | "good", role, prompt, newGeneration?, lifecycle?, persona?, name?, cwd?, model?, thinking?, outputSchema?, schemaMode?, handoffTo? }`. `role` is a catalog role id (1-32 characters), never an assignment; call `vibe_list` and reuse an existing role with `vibe_send`. Unknown/retired catalog roles fail with the available role list; a v1 Team cannot spawn until upgraded. `newGeneration: true` only replaces an idle/dead role. `lifecycle` defaults to the catalog role lifecycle / `policy.defaultLifecycle`; `maxResidents` is a hard cap. `persona` selects `.zeta/personas/<id>.json` (defaults to the role id). `prompt` is this turn's assignment. `cwd` optionally runs the worker in its own worktree/checkout; workers in the same checkout may run and write concurrently (optimistic shared tree: concurrent same-file edits can overwrite), so give writers distinct worktrees when they need separate checkouts. Omitted names become `<role>-<generation>`; explicit names are sanitized and collision-suffixed. `outputSchema` requests a structured verdict for the first turn; `schemaMode` defaults to `permissive` (`strict` fails invalid outputs). Optional `handoffTo` names a live direct verifier worker session; the settled first-turn result is delivered there directly. `model`/`thinking` are lead-only overrides; precedence is explicit args > previous generation > persona > role > effective `modelAgents` target > bundled CLI default. Persona/role thinking is applied and model/thinking persist across rehydrate. |
+| `vibe_spawn` | `{ cli: "fast" | "good", role, prompt, newGeneration?, lifecycle?, persona?, name?, cwd?, model?, thinking?, outputSchema?, schemaMode?, handoffTo? }`. `role` is a catalog role id (1-32 characters), never an assignment; call `vibe_list` and reuse an existing role with `vibe_send`. Unknown/retired catalog roles fail with the available role list; a v1 Team cannot spawn until upgraded. `newGeneration: true` only replaces an idle/dead role. `lifecycle` defaults to the catalog role lifecycle / `policy.defaultLifecycle`; `maxResidents`, `maxDepth`, `maxWorkers`, and `maxEphemeral` are hard admission caps. `persona` selects `.zeta/personas/<id>.json` (defaults to the role id). `prompt` is this turn's assignment. `cwd` optionally runs the worker in its own worktree/checkout; workers in the same checkout may run and write concurrently (optimistic shared tree: concurrent same-file edits can overwrite), so give writers distinct worktrees when they need separate checkouts. Omitted names become `<role>-<generation>`; explicit names are sanitized and collision-suffixed. `outputSchema` requests a structured verdict for the first turn; `schemaMode` defaults to `permissive` (`strict` fails invalid outputs). Optional `handoffTo` names a live direct verifier worker session; the settled first-turn result is delivered there directly. `model`/`thinking` are lead-only overrides; precedence is explicit args > previous generation > persona > role > effective `modelAgents` target > bundled CLI default. Persona/role thinking is applied and model/thinking persist across rehydrate. |
 | `vibe_configure` | `{ session, model?, thinking? }`. Lead-only: switch model and/or thinking on an existing direct first-level worker; updates the live child session when possible and persists for rehydrate/next turn. Other owners, nested agents and dead workers are refused. |
 | `vibe_send`  | `{ session?, sessions?, message, outputSchema?, schemaMode?, handoffTo? }`. Target one worker with `session` or many with `sessions` (`string[]`, never both; at least one is required). Steers a streaming turn at its next step; if a turn exists but cannot be steered, queues an automatic next turn; if idle/parked, starts the next turn immediately. A `sessions` batch delivers the same `message` to every named worker concurrently over that same per-target path, settles each target independently, and returns `sendBatch: { delivered: [{ id, mode, jobId? }], failed: [{ id, error }] }` with a headline like `Sent to 2/3 workers: 1 steered, 1 queued, 1 failed` plus one row per target. `outputSchema`/`schemaMode`/`handoffTo` are single-target only: they bind one turn to one verdict/verifier, so a batch rejects them. They also apply only when starting a new turn; a mid-turn send cannot change the active turn's contract. |
 | `vibe_broadcast` | `{ message, sessions? }`. Sends one message to every live direct worker (parity with `write agent://all`), or to the named `sessions` subset. A subset is a deliberate recipient list: only those workers receive it, an unknown id fails individually in the receipt, and the Team room-only fallback never applies. With `sessions` omitted, a Team scope where no live direct worker accepts the broadcast records one room-only fallback event in the Team room. |
@@ -165,8 +169,9 @@ project/module scope cannot spawn. Assignments belong in `prompt`; naming a role
 
 The Team marker `.zeta/team.json` schema v2 declares projects (`kind: "git" | "dir" | "docs"`
 with module path globs), the role catalog (`purpose`, `lifecycle`, `scopes`, `write`) and policy
-(`defaultLifecycle`, `maxResidents`, `allowCrossProjectRead`, `requireModuleScope`). The lead
-manages it with the lead-only `team_config` tool or the equivalent commands:
+(`defaultLifecycle`, `maxResidents`, `maxDepth`, `maxWorkers`, `maxEphemeral`,
+`allowCrossProjectRead`, `requireModuleScope`). The lead manages it with the lead-only
+`team_config` tool or the equivalent commands:
 
 ```text
 /team project list
@@ -177,15 +182,23 @@ manages it with the lead-only `team_config` tool or the equivalent commands:
 /team status
 ```
 
-`team_config` operations are `project.put`, `project.list`, `role.put`, `role.list`, and
-`team.upgrade`; every write validates the whole v2 marker and replaces `team.json` atomically
+`team_config` operations are `project.put`, `project.list`, `role.put`, `role.list`,
+`team.upgrade`, `team.peers` (explicit registered main peer ids for the `mains` room), and the
+room/subroom operations; every write validates the whole v2 marker and replaces `team.json` atomically
 (temp file + rename). `team.upgrade` is idempotent: it creates one `git` project per
 `repos/<repo>` and seeds roles from live/parked workers; unresolvable workers become the
 `legacy` role with no scope. Role retirement (`role.put` with `retired: true`) is a tombstone,
 never a delete, so history and transcripts stay addressable.
 
 Projects: `git` keeps the `<team>/worktrees/<project>/<role>/<home|task>` layout; `dir`/`docs`
-copy-on-write a workspace copy there without requiring Git (unless `inPlace: true`).
+copy-on-write a workspace copy there without requiring Git (unless `inPlace: true`). A
+multi-project role materializes every declared scope project at spawn; workers receive only
+those declared materialized roots as `additionalDirectories` (capped at 32). External
+repositories can be linked explicitly with `/team link <repoPath> [--id slug] [--kind git|dir|docs]`,
+which registers a `linked: true` catalog project and writes `.zeta/team-member.json`; the base
+checkout stays review-only and worktrees live under the Team root. Nested `task` descendants of a
+Team worker inherit its write scope and post-turn audit; Team persona binding and room
+membership stay first-level.
 
 Write leases are durable (`<team>/.zeta/team/leases/`) per project/module pair with owner,
 pid, host, heartbeat, and stale reclaim. File tools hard-deny writes outside the role's module

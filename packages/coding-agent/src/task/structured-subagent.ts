@@ -945,6 +945,9 @@ function buildExecutorOptions(
 		parentSessionKey: session.getAgentSession?.()?.instanceKey,
 		parentPromptCacheKey: session.getPromptCacheKey?.(),
 		parentServiceTier: session.getServiceTierByFamily ? (session.getServiceTierByFamily() ?? null) : undefined,
+		// Nested task descendants of a Team worker inherit its module/path scope;
+		// the executor forwards this to the child session and its own children.
+		...(session.teamWriteScope ? { teamWriteScope: session.teamWriteScope } : {}),
 	};
 }
 

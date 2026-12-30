@@ -85,12 +85,20 @@ import {
 import { teamWriteLaunchGuard } from "../team/entry";
 import { resolveTeamPersonaForRole } from "../team/personas";
 import { presetForTeamRole } from "../team/role-presets";
-import { findCatalogRole, readTeamCatalogSync, type TeamRole, type TeamUpgradeWorker } from "../team/catalog";
+import {
+	findCatalogRole,
+	readTeamCatalogSync,
+	teamPolicyLimits,
+	type TeamRole,
+	type TeamUpgradeWorker,
+} from "../team/catalog";
 import { appendTeamAudit } from "../team/audit";
 import {
 	acquireRoleModuleLeases,
+	assertTeamPolicyAdmitted,
 	assertTeamSpawnAdmitted,
 	buildTeamWorkerScope,
+	collectTeamDescendants,
 	isTeamWorkerCwdInRoleProject,
 	releaseTeamModuleLeases,
 	resolveRoleProject,
@@ -102,8 +110,8 @@ import {
 	type TeamWorkerScope,
 } from "../team/scope";
 import {
-	auditAndRevertTeamTurn,
-	captureTeamWorkspaceSnapshot,
+	auditAndRevertTeamWorkerTurn,
+	captureTeamWorkerSnapshots,
 	formatTeamViolationNotice,
 	prepareTeamWorkerWorkspace,
 	type TeamTurnViolationReport,
@@ -176,6 +184,25 @@ function workerThinkingSelector(value: unknown): ConfiguredThinkingLevel | undef
 		throw new ToolError(`Invalid thinking level "${trimmed}". Expected one of: ${CLI_THINKING_LEVELS.join(", ")}.`);
 	}
 	return parsed;
+}
+
+/** Cap on secondary project roots passed as `additionalDirectories` to a Team worker. */
+export const TEAM_WORKER_ADDITIONAL_DIRECTORIES_MAX = 32;
+
+/** Declared multi-project roots a Team worker may access beyond its primary cwd. */
+export function teamWorkerAdditionalDirectories(scope: TeamWorkerScope): string[] {
+	const key = (dir: string) => (process.platform === "win32" ? dir.toLowerCase() : dir);
+	const seen = new Set<string>([key(path.resolve(scope.workspaceRoot))]);
+	const dirs: string[] = [];
+	for (const binding of scope.bindings) {
+		if (dirs.length >= TEAM_WORKER_ADDITIONAL_DIRECTORIES_MAX) break;
+		const dir = path.resolve(binding.workspaceRoot);
+		const dirKey = key(dir);
+		if (seen.has(dirKey)) continue;
+		seen.add(dirKey);
+		dirs.push(dir);
+	}
+	return dirs;
 }
 
 /** Lenient restore helper for persisted lifecycle metadata; malformed old data is ignored. */
@@ -2405,6 +2432,31 @@ export class VibeSessionRegistry {
 		});
 	}
 
+	/**
+	 * Live Team worker population in this owner scope, including nested task
+	 * descendants projected from the registry (parents before children). Dead
+	 * workers and aborted tombstones are excluded.
+	 */
+	#teamScopePopulation(scope: VibeOwnerScope): { workers: number; ephemeral: number } {
+		const records = [...this.#records.values()].filter(
+			record => matchesScope(record, scope) && !record.killed && record.state !== "dead",
+		);
+		const workerIds = new Set(records.map(record => record.id));
+		const ephemeralRootIds = new Set(
+			records.filter(record => record.identity.lifecycle === "ephemeral").map(record => record.id),
+		);
+		const refs = AgentRegistry.global()
+			.list()
+			.filter(ref => ref.status !== "aborted");
+		const descendants = collectTeamDescendants(refs, workerIds);
+		const ephemeralDescendants = collectTeamDescendants(refs, ephemeralRootIds);
+		return {
+			workers: records.length + descendants.length,
+			ephemeral:
+				records.filter(record => record.identity.lifecycle === "ephemeral").length + ephemeralDescendants.length,
+		};
+	}
+
 	#residentCount(scope: VibeOwnerScope): number {
 		let count = 0;
 		for (const record of this.#records.values()) {
@@ -2477,6 +2529,13 @@ export class VibeSessionRegistry {
 		let identityApplied: string | undefined;
 		if (catalog && catalogRole && teamResolution.kind === "catalog") {
 			lifecycle = args.lifecycle ?? catalogRole.lifecycle ?? catalog.policy.defaultLifecycle;
+			const population = this.#teamScopePopulation(scope);
+			assertTeamPolicyAdmitted(catalog, {
+				parentDepth: session.taskDepth ?? 0,
+				lifecycle,
+				activeWorkers: population.workers,
+				activeEphemeral: population.ephemeral,
+			});
 			if (lifecycle === "resident") {
 				const residents = this.#residentCount(scope);
 				if (residents >= catalog.policy.maxResidents) {
@@ -2531,6 +2590,18 @@ export class VibeSessionRegistry {
 				if (!launchGuard.allowed) {
 					throw new ToolError(launchGuard.reason ?? "This Team checkout is not an agent workspace.");
 				}
+			}
+			// Multi-repo roles: materialize every declared scope project (git
+			// worktree or dir/docs copy) before the worker's first turn so the
+			// scope bindings and additionalDirectories point at real checkouts.
+			for (const scope of catalogRole.scopes) {
+				if (scope.projectId === project.id) continue;
+				await prepareTeamWorkerWorkspace({
+					teamRoot: teamResolution.teamRoot,
+					catalog,
+					role: catalogRole,
+					projectId: scope.projectId,
+				});
 			}
 			personaId = args.persona?.trim() || catalogRole.id;
 			teamScope = buildTeamWorkerScope({
@@ -3591,8 +3662,17 @@ export class VibeSessionRegistry {
 			(session.taskDepth ?? 0) === 0 && this.#teamScopes.has(scopeKey(ownerScope, ""))
 				? resolveTeamPersonaForRole(workerCwd, record.personaId ?? record.identity.role ?? "worker")
 				: undefined;
+		const teamCatalog = record.teamScope ? readTeamCatalogSync(record.teamScope.teamRoot)?.catalog : undefined;
+		const teamMaxDepth = teamCatalog ? teamPolicyLimits(teamCatalog.policy).maxDepth : undefined;
+		const teamAdditionalDirectories = record.teamScope
+			? teamWorkerAdditionalDirectories(record.teamScope)
+			: undefined;
 		return {
 			cwd: workerCwd,
+			...(teamAdditionalDirectories && teamAdditionalDirectories.length > 0
+				? { additionalDirectories: teamAdditionalDirectories }
+				: {}),
+			...(teamMaxDepth === undefined ? {} : { maxRecursionDepth: teamMaxDepth }),
 			costGate: session.costGate,
 			agent: record.agent,
 			task: message,
@@ -3752,7 +3832,7 @@ export class VibeSessionRegistry {
 					else signal?.addEventListener("abort", onParentAbort, { once: true });
 					const turnSignal = turnAbort.signal;
 					let teamLeases: TeamModuleLease[] | undefined;
-					let teamSnapshot: TeamWorkspaceSnapshot | undefined;
+					let teamSnapshot: Map<string, TeamWorkspaceSnapshot> | undefined;
 					let result: SingleResult | undefined;
 					let runError: unknown;
 					let leaseFailure: unknown;
@@ -3835,7 +3915,7 @@ export class VibeSessionRegistry {
 						if (!turnGuard.allowed) {
 							throw new ToolError(turnGuard.reason ?? "This Team checkout is not an agent workspace.");
 						}
-						if (record.teamScope) teamSnapshot = await captureTeamWorkspaceSnapshot(record.teamScope);
+						if (record.teamScope) teamSnapshot = await captureTeamWorkerSnapshots(record.teamScope);
 						// A revived worker starts a fresh AgentSession; reconcile its
 						// journaled goal and configured model/thinking before the executor
 						// builds the turn request so both apply to this turn.
@@ -3875,7 +3955,7 @@ export class VibeSessionRegistry {
 						signal?.removeEventListener("abort", onParentAbort);
 						const auditedScope = record.teamScope;
 						if (auditedScope && teamSnapshot) {
-							const audit = await auditAndRevertTeamTurn(auditedScope, teamSnapshot).catch(error => {
+							const audit = await auditAndRevertTeamWorkerTurn(auditedScope, teamSnapshot).catch(error => {
 								logger.warn("vibe: post-turn Team scope audit failed", {
 									id: record.id,
 									error: error instanceof Error ? error.message : String(error),

@@ -55,6 +55,7 @@ const TEAM_CATALOG_SUBCOMMANDS = new Set([
 	"role.list",
 	"role.put",
 	"upgrade",
+	"link",
 	"team",
 	"team.upgrade",
 	"status",
@@ -236,7 +237,7 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "team",
 		description: () => M.cmdTeam,
 		icon: "agents",
-		inlineHint: "[on|off|hub|attach <key>|spawn|teacher|main|project|role|upgrade|status]",
+		inlineHint: "[on|off|hub|attach <key>|spawn|teacher|main|project|role|link|upgrade|status]",
 		subcommands: [
 			{ name: "home", description: () => M.cmdTeamHome },
 			{ name: "hub", description: () => M.cmdTeamHub },
@@ -256,6 +257,11 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			},
 			{ name: "project", description: () => M.cmdTeamProject },
 			{ name: "role", description: () => M.cmdTeamRole },
+			{
+				name: "link",
+				description: () => "Link an external repository into the Team catalog",
+				usage: "<repoPath> [--id slug] [--name name] [--kind git|dir|docs]",
+			},
 			{ name: "upgrade", description: () => M.cmdTeamUpgrade },
 			{ name: "status", description: () => M.cmdTeamStatus },
 		],

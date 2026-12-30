@@ -168,6 +168,8 @@ export interface ActiveTeamHubSnapshot {
 	readonly ownerId: string;
 	readonly agents: readonly ActiveTeamAgentRow[];
 	readonly rooms: readonly ActiveTeamRoomRow[];
+	/** Nested task descendants omitted by the bounded Team Hub projection cap. */
+	readonly descendantsTruncated?: number;
 	readonly warning?: string;
 }
 

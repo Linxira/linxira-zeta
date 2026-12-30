@@ -53,6 +53,8 @@ import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir, TempDir } f
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
+import { parseTeamCatalogMarker } from "../../src/team/catalog";
+import { buildTeamWorkerScope } from "../../src/team/scope";
 import { cfgRetryModelFallback } from "@linxiraos/zeta/session/settings";
 import { cfgEvalToolsEnabled } from "@linxiraos/zeta/eval/settings";
 import { cfgModelAgents } from "@linxiraos/zeta/config/model-settings";
@@ -1741,5 +1743,58 @@ describe("session upstream routing inheritance", () => {
 		} finally {
 			await parentSession.dispose();
 		}
+	});
+});
+
+describe("Team write scope inheritance", () => {
+	it("forwards a Team worker's write scope to nested task subagents", async () => {
+		mockDiscovery();
+		const catalog = parseTeamCatalogMarker({
+			schemaVersion: 2,
+			kind: "team",
+			teamId: "linxira",
+			name: "Linxira",
+			projects: [
+				{
+					id: "zeta",
+					name: "zeta",
+					kind: "git",
+					root: "repos/zeta",
+					modules: [{ id: "cli", paths: ["packages/coding-agent/**"] }],
+				},
+			],
+			roles: [
+				{
+					id: "engineer",
+					purpose: "engineer",
+					lifecycle: "resident",
+					scopes: [{ projectId: "zeta", modules: ["cli"] }],
+					write: true,
+				},
+			],
+			policy: {
+				defaultLifecycle: "ephemeral",
+				maxResidents: 8,
+				allowCrossProjectRead: true,
+				requireModuleScope: true,
+			},
+		});
+		const teamWriteScope = buildTeamWorkerScope({
+			teamRoot: "/tmp/team",
+			catalog,
+			role: catalog.roles[0]!,
+			projectId: "zeta",
+			workspaceRoot: "/tmp/team/worktrees/zeta/engineer/home",
+		});
+		const parentSession = Object.assign(session(), { taskDepth: 1, teamWriteScope });
+		const dispatch = vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => ({
+			...result(),
+			id: options.id,
+			agent: options.agent.name,
+		}));
+		const settled = await runStructuredSubagent(request({ session: parentSession, retainArtifacts: true }));
+		expect(settled.result.exitCode).toBe(0);
+		expect(dispatch).toHaveBeenCalledTimes(1);
+		expect(dispatch.mock.calls[0]?.[0]?.teamWriteScope).toBe(teamWriteScope);
 	});
 });

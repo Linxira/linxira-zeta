@@ -43,6 +43,12 @@ export interface TeamProject {
 	readonly inPlace?: boolean;
 	/** Optional acceptance commands (checks are not run by the runtime). */
 	readonly checks?: readonly string[];
+	/**
+	 * Explicitly linked external repository (outside the Team root). When set,
+	 * `root` may be absolute or contain `..`; the base checkout is never an
+	 * agent workspace, and worktrees are materialized under the Team root.
+	 */
+	readonly linked?: boolean;
 }
 
 export interface TeamRoleScope {
@@ -70,6 +76,19 @@ export interface TeamPolicy {
 	readonly maxResidents: number;
 	readonly allowCrossProjectRead: boolean;
 	readonly requireModuleScope: boolean;
+	/**
+	 * Maximum Team levels below the main (main→L1→L2→L3 = 3). The runtime
+	 * overlays `task.maxRecursionDepth` on Team workers with this value so the
+	 * default 3 admits L1–L3 and blocks L4. 0 refuses worker spawning.
+	 */
+	readonly maxDepth?: number;
+	/**
+	 * Cap on live Team workers plus nested task descendants in one Team owner
+	 * scope. 0 (or absent) means unlimited; the default is 32.
+	 */
+	readonly maxWorkers?: number;
+	/** Cap on live ephemeral workers (and their descendants). 0/absent = unlimited. */
+	readonly maxEphemeral?: number;
 	/**
 	 * Extra built-in tools explicitly granted to the Team main in addition to
 	 * its default coordinator surface. Empty/absent keeps the default.
@@ -99,12 +118,32 @@ export type TeamMarker = TeamLegacyMarker | TeamCatalogMarker;
 export const TEAM_PROJECT_KINDS: readonly TeamProjectKind[] = ["git", "dir", "docs"];
 export const TEAM_ROLE_LIFECYCLES: readonly TeamRoleLifecycle[] = ["resident", "ephemeral"];
 
+export const DEFAULT_TEAM_MAX_DEPTH = 3;
+export const DEFAULT_TEAM_MAX_WORKERS = 32;
+export const DEFAULT_TEAM_MAX_EPHEMERAL = 0;
+
 export const DEFAULT_TEAM_POLICY: TeamPolicy = {
 	defaultLifecycle: "ephemeral",
 	maxResidents: 8,
 	allowCrossProjectRead: true,
 	requireModuleScope: true,
+	maxDepth: DEFAULT_TEAM_MAX_DEPTH,
+	maxWorkers: DEFAULT_TEAM_MAX_WORKERS,
+	maxEphemeral: DEFAULT_TEAM_MAX_EPHEMERAL,
 };
+
+/** Normalized policy limits with defaults for markers written before the fields existed. */
+export function teamPolicyLimits(policy: Pick<TeamPolicy, "maxDepth" | "maxWorkers" | "maxEphemeral">): {
+	readonly maxDepth: number;
+	readonly maxWorkers: number;
+	readonly maxEphemeral: number;
+} {
+	return {
+		maxDepth: policy.maxDepth ?? DEFAULT_TEAM_MAX_DEPTH,
+		maxWorkers: policy.maxWorkers ?? DEFAULT_TEAM_MAX_WORKERS,
+		maxEphemeral: policy.maxEphemeral ?? DEFAULT_TEAM_MAX_EPHEMERAL,
+	};
+}
 
 const TEAM_SLUG = /^[a-z][a-z0-9-]{0,31}$/;
 
@@ -205,11 +244,23 @@ function validateModulePath(value: unknown, label: string, file?: string): strin
 	return normalized.replace(/\/+/g, "/");
 }
 
-function validateProjectRoot(value: unknown, label: string, file?: string): string {
-	const normalized = validateModulePath(value, label, file);
+function validateProjectRoot(value: unknown, label: string, file?: string, allowExternal = false): string {
+	const raw = requireString(value, label, file);
+	const normalized = raw.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+/g, "/");
+	const absolute = normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized);
+	if (!allowExternal) {
+		if (!normalized || absolute) {
+			throw new TeamError(`Invalid ${label}: module paths must be project-relative globs${file ? `: ${file}` : ""}`);
+		}
+		if (normalized.split("/").includes("..")) {
+			throw new TeamError(
+				`Invalid ${label}: module path must not escape the project root${file ? `: ${file}` : ""}`,
+			);
+		}
+	}
 	if (normalized === "**" || /[*?]/.test(normalized)) {
 		throw new TeamError(
-			`Invalid ${label}: project root must be a concrete relative directory${file ? `: ${file}` : ""}`,
+			`Invalid ${label}: project root must be a concrete ${allowExternal ? "directory" : "relative directory"}${file ? `: ${file}` : ""}`,
 		);
 	}
 	return normalized.replace(/\/+$/, "");
@@ -232,7 +283,7 @@ function parseModule(value: unknown, label: string, file?: string): TeamModule {
 
 function parseProject(value: unknown, label: string, file?: string): TeamProject {
 	const record = requireRecord(value, label, file);
-	assertKnownKeys(record, ["id", "name", "kind", "root", "modules", "inPlace", "checks"], label, file);
+	assertKnownKeys(record, ["id", "name", "kind", "root", "modules", "inPlace", "checks", "linked"], label, file);
 	const id = requireString(record.id, `${label}.id`, file);
 	if (!isTeamSlug(id))
 		throw new TeamError(
@@ -245,7 +296,11 @@ function parseProject(value: unknown, label: string, file?: string): TeamProject
 			`Invalid ${label}.kind ${JSON.stringify(kind)} (expected ${TEAM_PROJECT_KINDS.join(" | ")}${file ? `): ${file}` : ")"}`,
 		);
 	}
-	const root = validateProjectRoot(record.root, `${label}.root`, file);
+	if (record.linked !== undefined && typeof record.linked !== "boolean") {
+		throw new TeamError(`Invalid ${label}.linked (expected boolean${file ? `): ${file}` : ")"}`);
+	}
+	const linked = record.linked === true;
+	const root = validateProjectRoot(record.root, `${label}.root`, file, linked);
 	if (!Array.isArray(record.modules)) {
 		throw new TeamError(`Invalid ${label}.modules (expected an array${file ? `): ${file}` : ")"}`);
 	}
@@ -286,6 +341,7 @@ function parseProject(value: unknown, label: string, file?: string): TeamProject
 		modules,
 		...(record.inPlace === undefined ? {} : { inPlace: record.inPlace }),
 		...(record.checks === undefined ? {} : { checks: record.checks as string[] }),
+		...(linked ? { linked: true } : {}),
 	};
 }
 
@@ -314,7 +370,16 @@ function parsePolicy(value: unknown, file?: string): TeamPolicy {
 	const record = requireRecord(value, "team policy", file);
 	assertKnownKeys(
 		record,
-		["defaultLifecycle", "maxResidents", "allowCrossProjectRead", "requireModuleScope", "mainTools"],
+		[
+			"defaultLifecycle",
+			"maxResidents",
+			"allowCrossProjectRead",
+			"requireModuleScope",
+			"maxDepth",
+			"maxWorkers",
+			"maxEphemeral",
+			"mainTools",
+		],
 		"team policy",
 		file,
 	);
@@ -341,12 +406,25 @@ function parsePolicy(value: unknown, file?: string): TeamPolicy {
 	if (typeof requireModuleScope !== "boolean") {
 		throw new TeamError(`Invalid team policy.requireModuleScope (expected boolean${file ? `): ${file}` : ")"}`);
 	}
+	const nonNegativeInteger = (value: unknown, fallback: number, name: string): number => {
+		const resolved = value ?? fallback;
+		if (typeof resolved !== "number" || !Number.isInteger(resolved) || resolved < 0) {
+			throw new TeamError(`Invalid team policy.${name} (expected non-negative integer${file ? `): ${file}` : ")"}`);
+		}
+		return resolved;
+	};
+	const maxDepth = nonNegativeInteger(record.maxDepth, DEFAULT_TEAM_MAX_DEPTH, "maxDepth");
+	const maxWorkers = nonNegativeInteger(record.maxWorkers, DEFAULT_TEAM_MAX_WORKERS, "maxWorkers");
+	const maxEphemeral = nonNegativeInteger(record.maxEphemeral, DEFAULT_TEAM_MAX_EPHEMERAL, "maxEphemeral");
 	const mainTools = normalizeTeamMainTools(record.mainTools, "team policy.mainTools", file);
 	return {
 		defaultLifecycle: defaultLifecycle as TeamDefaultLifecycle,
 		maxResidents,
 		allowCrossProjectRead,
 		requireModuleScope,
+		maxDepth,
+		maxWorkers,
+		maxEphemeral,
 		...(mainTools.length > 0 ? { mainTools } : {}),
 	};
 }
