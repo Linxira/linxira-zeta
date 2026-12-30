@@ -155,6 +155,7 @@ import type { SessionWorktree } from "../worktree/backend";
 import type { ShakeMode } from "../session/shake-types";
 import { BUILTIN_SLASH_COMMAND_RESERVED_NAMES, buildTuiBuiltinSlashCommands } from "../slash-commands/builtin-registry";
 import { resolveCommandDescription } from "../slash-commands/helpers/description";
+import { cfgUiMode, uiModeOf } from "../zeta-settings";
 import { buildStaticInlineHint } from "../slash-commands/builtin-completions";
 import { formatCoarseDuration } from "./view-model/chrome/format";
 import { type DictationTarget, MicCursor, type SttCallbacks, STTController, type SttState } from "../stt";
@@ -2937,6 +2938,13 @@ export class InteractiveMode implements InteractiveModeContext {
 				this.statusLine.refresh();
 			}),
 		);
+		this.#eventBusUnsubscribers.push(
+			cfgUiMode.listen(this.settings, () => {
+				// The picker narrows or widens with the interface mode while dispatch stays full.
+				this.#pendingSlashCommands = this.#buildPendingSlashCommands();
+				this.#rebuildSlashCommandAutocomplete(this.sessionManager.getCwd());
+			}),
+		);
 		// Set up theme file watcher
 		this.#eventBusUnsubscribers.push(
 			onThemeChange(change => {
@@ -3013,6 +3021,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			const complete = loaded.command.getArgumentCompletions?.bind(loaded.command);
 			return {
 				name: loaded.command.name,
+				tier: loaded.command.tier,
 				description: `${resolveCommandDescription(loaded.command.description)} (${slashCommandSource(loaded.source)})`,
 				icon: slashCommandIcon(loaded.path.startsWith("mcp:") ? "mcp" : "prompt"),
 				iconName: loaded.path.startsWith("mcp:") ? "mcp" : "prompt",
@@ -3105,10 +3114,12 @@ export class InteractiveMode implements InteractiveModeContext {
 				icon: promptIcon,
 				iconName: "prompt",
 			}));
-		this.#baseAutocompleteProvider = this.#inputController.createAutocompleteProvider(
-			[...this.#pendingSlashCommands, ...fileSlashCommands, ...promptTemplateCommands],
-			basePath,
-		);
+		const allCommands = [...this.#pendingSlashCommands, ...fileSlashCommands, ...promptTemplateCommands];
+		// Simple mode curates the picker only; dispatch, reserved names, and ACP/RPC
+		// listings above still cover the full registry.
+		const visibleCommands =
+			uiModeOf(this.settings) === "simple" ? allCommands.filter(command => command.tier === "simple") : allCommands;
+		this.#baseAutocompleteProvider = this.#inputController.createAutocompleteProvider(visibleCommands, basePath);
 		this.#applyAutocompleteProvider();
 	}
 

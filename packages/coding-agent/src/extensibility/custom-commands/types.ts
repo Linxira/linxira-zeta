@@ -86,6 +86,8 @@ export interface CustomCommandAPI {
 export interface CustomCommand extends CommandExecutionMetadata {
 	/** Command name (can include namespace like "git:commit") */
 	name: string;
+	/** Discovery tier: simple commands stay in the Simple-mode palette; omitted means advanced. */
+	tier?: "simple" | "advanced";
 	/**
 	 * Description shown in command autocomplete.
 	 *

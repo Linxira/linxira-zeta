@@ -21,6 +21,7 @@ import {
 	saveSettingsPanel,
 	settingDraftFromEntry,
 	settingOptions,
+	settingsEntryVisible,
 	settingsGroupsForTab,
 	settingsPanelLanguage,
 	settingsValueFromDraft,
@@ -359,6 +360,62 @@ describe("SettingsPanelView", () => {
 		expect(withErrors).toContain("Refresh failed");
 		expect(withErrors).toContain("shadowed by the project layer");
 		expect(withErrors).toContain("Invalid value for general.autoStart");
+	});
+
+	test("filters simple mode rows/tabs and renders the Simple/Advanced toggle", () => {
+		setLocale("en");
+		const simplePanel: SettingsPanelReadModel = {
+			...samplePanel,
+			mode: "simple",
+			tabs: [
+				{ id: "appearance", label: "Appearance" },
+				{ id: "general", label: "General" },
+			],
+			groups: { appearance: ["Display"], general: ["Basics", "Advanced"] },
+			settings: [
+				{
+					...samplePanel.settings[0]!,
+					path: "appearance.theme",
+					tier: "simple",
+				},
+				{
+					...samplePanel.settings[1]!,
+					path: "general.autoStart",
+					tier: "simple",
+				},
+				{
+					...samplePanel.settings[2]!,
+					path: "general.maxItems",
+					tier: "advanced",
+				},
+			],
+		};
+		const appearance = simplePanel.settings[0]!;
+		const simple = simplePanel.settings[1]!;
+		const advanced = simplePanel.settings[2]!;
+		expect(settingsEntryVisible(appearance, "simple")).toBe(true);
+		expect(settingsEntryVisible(advanced, "simple")).toBe(false);
+		expect(settingsEntryVisible(advanced, "advanced")).toBe(true);
+		expect(settingsGroupsForTab(simplePanel, "general").map(group => group.heading)).toEqual(["Basics"]);
+		expect(settingsGroupsForTab(simplePanel, "general")[0]?.entries.map(entry => entry.path)).toEqual([
+			"general.autoStart",
+		]);
+
+		const markup = renderToStaticMarkup(
+			<SettingsPanelView
+				panel={simplePanel}
+				selectedTabId="general"
+				onSave={() => {}}
+				onModeChange={() => {}}
+			/>,
+		);
+		expect(markup).toContain('aria-label="Interface mode"');
+		expect(markup).toMatch(/aria-pressed="true"[^>]*>Simple</);
+		expect(markup).toMatch(/aria-pressed="false"[^>]*>Advanced</);
+		expect(markup).toContain("Start automatically");
+		expect(markup).not.toContain("Maximum items");
+		expect(markup).not.toContain("Allowed tools");
+		expect(simple.path).toBe("general.autoStart");
 	});
 
 	test("uses bilingual UI copy for the settings panel", () => {

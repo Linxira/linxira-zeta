@@ -70,6 +70,12 @@ export async function executeAcpBuiltinSlashCommand(
 	if (!parsed) return false;
 	const command = lookupBuiltinSlashCommand(parsed.name);
 	if (!command?.handle) return false;
+	if (command.enabled !== undefined && !command.enabled(runtime.settings)) {
+		const message =
+			typeof command.disabledMessage === "function" ? command.disabledMessage() : command.disabledMessage;
+		await runtime.output(message ?? `/${command.name} is disabled`);
+		return { consumed: true };
+	}
 	const result = await command.handle(parsed, runtime);
 	if (result === undefined) return { consumed: true };
 	return result;

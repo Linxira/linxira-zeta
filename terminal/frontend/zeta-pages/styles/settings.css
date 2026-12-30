@@ -33,6 +33,34 @@
 	display: flex;
 	align-items: center;
 	gap: var(--sp-8);
+	flex-wrap: wrap;
+}
+
+.settings-mode-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 2px;
+	border: 1px solid var(--border);
+	border-radius: var(--r-6);
+	background: var(--surface-2);
+}
+
+.settings-mode-toggle button {
+	min-height: var(--tap-min);
+	padding: var(--sp-4) var(--sp-10);
+	border: 1px solid transparent;
+	border-radius: var(--r-4);
+	background: transparent;
+	color: var(--text-2);
+	font-size: var(--fs-12);
+}
+
+.settings-mode-toggle button[aria-pressed="true"] {
+	border-color: var(--accent-border);
+	background: var(--accent-softer);
+	color: var(--text);
+	font-weight: var(--fw-semibold);
 }
 
 .settings-layout {

@@ -669,6 +669,23 @@ export const SETTINGS_SCHEMA = {
 		},
 	},
 
+	"ui.mode": {
+		type: "enum",
+		values: ["simple", "advanced"] as const,
+		default: "advanced",
+		ui: {
+			tab: "appearance",
+			group: "General",
+			tier: "simple",
+			label: "Interface Mode",
+			description: "Simple shows starter commands and core settings; Advanced shows every command and setting",
+			options: [
+				{ value: "simple", label: "Simple", description: "Starter commands and core settings" },
+				{ value: "advanced", label: "Advanced", description: "Every command and setting (default)" },
+			],
+		},
+	},
+
 	// ────────────────────────────────────────────────────────────────────────
 	// Appearance
 	// ────────────────────────────────────────────────────────────────────────

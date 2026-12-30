@@ -26,6 +26,7 @@ import { cfgAutolearnEnabled } from "../../autolearn/settings";
 import { cfgDefaultThinkingLevel, cfgRetryUsageAwareFallback } from "../../session/settings";
 import { cfgMemoryBackend } from "../../memory-backend/settings";
 import { cfgPlanEnabled } from "../../plan-mode/settings";
+import { uiModeOf } from "../../zeta-settings";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -34,7 +35,16 @@ import { getAgentDir, getProjectAgentDir } from "@linxiraos/pi-utils/dirs";
 import { resolveYamlConfigReadPath } from "@linxiraos/pi-utils/yaml-config";
 import { replaceFileAtomically } from "../../utils/atomic-file";
 import { reloadLiveSettingsInstances, Settings, type SettingProvenance } from "../../config/settings";
-import { SETTING_TABS, TAB_GROUPS, type SettingTab, type SubmenuOption } from "../../config/settings-defs";
+import {
+	SETTING_TABS,
+	TAB_GROUPS,
+	settingTier,
+	settingVisibleInMode,
+	type SettingTab,
+	type SettingTier,
+	type SubmenuOption,
+	type UiMode,
+} from "../../config/settings-defs";
 import {
 	getDefault,
 	getEnumValues,
@@ -115,6 +125,8 @@ export interface SettingsEntryDto {
 	description?: string;
 	tab: SettingTab;
 	group?: string;
+	/** Discovery tier; omitted metadata is advanced. */
+	tier: SettingTier;
 	/** Current effective value; masked as "••••" for credentials. */
 	value: unknown;
 	default?: unknown;
@@ -122,15 +134,17 @@ export interface SettingsEntryDto {
 	secret?: boolean;
 	/** Submenu/multiselect choices, localized. */
 	options?: SettingsOptionDto[];
-	/** Condition result; `false` hides the row in the panel. */
+	/** Condition and interface-mode result; `false` hides the row in the panel. */
 	visible: boolean;
 	/** For `enum` controls: the raw value list. */
 	values?: string[];
 }
 
 export interface SettingsResponseDto {
+	/** Effective interface mode used to compute row visibility and tab/group lists. */
+	mode: UiMode;
 	tabs: SettingsTabDto[];
-	/** Localized group headings per tab, in TAB_GROUPS order. */
+	/** Localized group headings per visible tab, in TAB_GROUPS order. */
 	groups: Record<SettingTab, string[]>;
 	settings: SettingsEntryDto[];
 }
@@ -184,6 +198,7 @@ interface EntryBase {
 	description: string;
 	tab: SettingTab;
 	group?: string;
+	tier: SettingTier;
 	visible: boolean;
 }
 
@@ -205,6 +220,7 @@ function pathToEntry(path: SettingPath, settings: Settings, zh: boolean): Settin
 		description: texts?.description ?? ui.description,
 		tab: ui.tab,
 		group: zh && ui.group ? (ZH_GROUP_LABELS[ui.group] ?? ui.group) : ui.group,
+		tier: settingTier(ui.tier),
 		visible: ui.condition ? (CONDITIONS[ui.condition]?.(settings) ?? true) : true,
 	};
 
@@ -424,15 +440,7 @@ export async function handleSettingsGet(req: Request): Promise<Response> {
 		const cwd = req.headers.get("x-zeta-cwd") ?? process.cwd();
 		const agentDir = getAgentDir();
 		const settings = await Settings.loadIsolated({ cwd, agentDir });
-
-		const tabs: SettingsTabDto[] = SETTING_TABS.map(tab => ({
-			id: tab,
-			label: zh ? (ZH_TAB_LABELS[tab] ?? tab) : tab,
-		}));
-
-		const groups = Object.fromEntries(
-			SETTING_TABS.map(tab => [tab, TAB_GROUPS[tab].map(group => (zh ? (ZH_GROUP_LABELS[group] ?? group) : group))]),
-		) as Record<SettingTab, string[]>;
+		const mode = uiModeOf(settings);
 
 		const settingsList: SettingsEntryDto[] = [];
 		// Backend lifecycle decisions are global-only; the panel shows the
@@ -452,9 +460,13 @@ export async function handleSettingsGet(req: Request): Promise<Response> {
 			const entries = getPathsForTab(tab)
 				.map(path => pathToEntry(path, settings, zh))
 				.filter((entry): entry is SettingsEntryDto => entry !== null)
-				.map(entry =>
-					entry.path in globalBackendValues ? { ...entry, value: globalBackendValues[entry.path] } : entry,
-				)
+				.map(entry => {
+					const valued =
+						entry.path in globalBackendValues ? { ...entry, value: globalBackendValues[entry.path] } : entry;
+					// Keep every row in the array (Pages host ops read it by path),
+					// but mark advanced rows hidden in Simple so UI clients filter them.
+					return { ...valued, visible: valued.visible && settingVisibleInMode(valued.tier, mode) };
+				})
 				.sort((a, b) => groupRank(a, order) - groupRank(b, order));
 			settingsList.push(...entries);
 		}
@@ -467,7 +479,32 @@ export async function handleSettingsGet(req: Request): Promise<Response> {
 				? settingsList
 				: settingsList.filter(entry => entry.path !== "backend.autostart");
 
-		return json({ tabs, groups, settings: filtered });
+		// Hide empty tabs and groups in Simple mode; Advanced keeps the full schema layout.
+		const visibleTabs =
+			mode === "simple"
+				? SETTING_TABS.filter(tab => filtered.some(entry => entry.tab === tab && entry.visible))
+				: SETTING_TABS;
+		const tabs: SettingsTabDto[] = visibleTabs.map(tab => ({
+			id: tab,
+			label: zh ? (ZH_TAB_LABELS[tab] ?? tab) : tab,
+		}));
+		const groups = Object.fromEntries(
+			visibleTabs.map(tab => {
+				const rawGroups =
+					mode === "simple"
+						? new Set(
+								filtered
+									.filter(entry => entry.tab === tab && entry.visible)
+									.map(entry => getUi(entry.path)?.group)
+									.filter((group): group is string => group !== undefined),
+							)
+						: undefined;
+				const listed = rawGroups ? TAB_GROUPS[tab].filter(group => rawGroups.has(group)) : TAB_GROUPS[tab];
+				return [tab, listed.map(group => (zh ? (ZH_GROUP_LABELS[group] ?? group) : group))];
+			}),
+		) as Record<SettingTab, string[]>;
+
+		return json({ mode, tabs, groups, settings: filtered });
 	} catch (error) {
 		return json({ error: error instanceof Error ? error.message : String(error) }, 500);
 	}

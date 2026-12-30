@@ -13,8 +13,10 @@ import {
     SETTINGS_FIELDS,
     SETTINGS_FIELD_BY_KEY,
     SETTINGS_PAGES,
+    countAdvancedSettingsMatches,
     getSettingDefault,
     getSettingsForPage,
+    getSettingsPagesForMode,
     searchSettings,
     type SettingsFieldSpec,
     type SettingsPageId,
@@ -428,6 +430,36 @@ describe("SettingsContent rendering", () => {
         expect(defaultMarkup).toMatch(
             /disabled=""[^>]*aria-label="Reset Window glass to default"|aria-label="Reset Window glass to default"[^>]*disabled=""/
         );
+    });
+
+    it("filters pages, fields and search in Simple mode and hints at advanced matches", () => {
+        expect(getSettingsPagesForMode("simple").map((page) => page.id)).toEqual([
+            "general",
+            "appearance",
+            "terminal",
+            "notifications",
+            "tsp",
+        ]);
+        expect(getSettingsForPage("general", "simple").map((field) => field.key)).toContain("app:uimode");
+        expect(getSettingsForPage("general", "simple").map((field) => field.key)).not.toContain(
+            "app:addmenuhoverdelay"
+        );
+        expect(searchSettings("menu hover", translate, "simple")).toEqual([]);
+        expect(countAdvancedSettingsMatches("menu hover", translate)).toBeGreaterThan(0);
+
+        const model = new SettingsModel({
+            initialSettings: { "app:uimode": "simple" },
+            setConfig: async () => {},
+        });
+        const markup = renderSettings(model, { initialPage: "general" });
+        expect(markup).toContain("Interface mode");
+        expect(markup).toContain('aria-pressed="true"');
+        expect(markup).toContain("app:uimode");
+        expect(markup).not.toContain("Keyboard");
+        expect(markup).not.toContain("Extensions");
+
+        const searchMarkup = renderSettings(model, { initialQuery: "menu hover" });
+        expect(searchMarkup).toContain("more settings match in Advanced mode");
     });
 
     it("keeps the raw JSON escape hatch on the Advanced page", () => {

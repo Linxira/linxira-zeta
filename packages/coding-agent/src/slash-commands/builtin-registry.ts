@@ -1,6 +1,7 @@
 import { clearSubmittedText, restoreDetachedDraft } from "./helpers/draft";
 import type { AutocompleteItem } from "../autocomplete/autocomplete";
 import { COLLAB_GUEST_ALLOWED_COMMANDS } from "../collab/guest";
+import { M } from "../i18n";
 import { reportTextView } from "../modes/controllers/command-views";
 import { BUILTIN_AMBIENT_SLASH_COMMAND } from "./builtin-ambient";
 import { BUILTIN_CHANNELS_SLASH_COMMAND } from "./builtin-channels";
@@ -27,6 +28,7 @@ import { BUILTIN_SESSION_SLASH_COMMANDS } from "./builtin-session";
 import { BUILTIN_SKILLS_SLASH_COMMANDS } from "./builtin-skills";
 import { BUILTIN_TWO_FACTOR_SLASH_COMMAND } from "./builtin-two-factor";
 import { BUILTIN_ZETA_SLASH_COMMANDS } from "./builtin-zeta";
+import { resolveCommandDescription } from "./helpers/description";
 import { parseSlashCommand } from "./helpers/parse";
 import type {
 	BuiltinSlashCommand,
@@ -48,6 +50,63 @@ export interface TuiBuiltinSlashCommand extends BuiltinSlashCommand {
 	getAutocompleteDescription?: () => string | undefined;
 }
 
+/** Starter-card order for `/help`: the curated Simple-mode command set. */
+const HELP_STARTER_NAMES = [
+	"settings",
+	"model",
+	"plan",
+	"goal",
+	"team",
+	"compact",
+	"new",
+	"resume",
+	"fork",
+	"tree",
+	"branch",
+	"history",
+	"session",
+	"context",
+	"todo",
+	"copy",
+	"review",
+	"commit",
+	"usage",
+	"login",
+	"logout",
+	"help",
+] as const;
+
+/** Plain-text starter card shared by TUI reports and ACP/RPC output. */
+function starterCardText(): string {
+	const lines = [M.helpLead];
+	for (const name of HELP_STARTER_NAMES) {
+		if (name === "review") {
+			lines.push(`/${name} — ${M.cmdReview}`);
+			continue;
+		}
+		const command = BUILTIN_SLASH_COMMAND_LOOKUP.get(name);
+		if (!command) continue;
+		lines.push(`/${name} — ${resolveCommandDescription(command.description, name)}`);
+	}
+	lines.push("", M.helpAllHint, M.helpFooter);
+	return lines.join("\n");
+}
+
+const BUILTIN_HELP_SLASH_COMMAND: SlashCommandSpec = {
+	name: "help",
+	icon: "question",
+	tier: "simple",
+	description: () => M.cmdHelp,
+	handle: async (_command, runtime) => {
+		await runtime.output(starterCardText());
+		return { consumed: true };
+	},
+	handleTui: (_command, runtime) => {
+		clearSubmittedText(runtime);
+		runtime.ctx.showCommandReport({ title: M.helpTitle, body: () => reportTextView(starterCardText()) });
+	},
+};
+
 const BUILTIN_SLASH_COMMAND_REGISTRY: ReadonlyArray<SlashCommandSpec> = [
 	...BUILTIN_MODE_SLASH_COMMANDS,
 	...BUILTIN_COLLABORATION_SLASH_COMMANDS,
@@ -63,6 +122,7 @@ const BUILTIN_SLASH_COMMAND_REGISTRY: ReadonlyArray<SlashCommandSpec> = [
 	BUILTIN_AMBIENT_SLASH_COMMAND,
 	BUILTIN_CHANNELS_SLASH_COMMAND,
 	BUILTIN_TWO_FACTOR_SLASH_COMMAND,
+	BUILTIN_HELP_SLASH_COMMAND,
 ];
 
 const BUILTIN_SLASH_COMMAND_LOOKUP = new Map<string, SlashCommandSpec>();
@@ -81,6 +141,7 @@ export const BUILTIN_SLASH_COMMAND_DEFS: ReadonlyArray<BuiltinSlashCommand> = BU
 ).map(command => ({
 	name: command.name,
 	aliases: command.aliases,
+	tier: command.tier,
 	allowArgs: command.allowArgs === true,
 	// Getter: some descriptions name keys, formatted at read time (theme/preset may change).
 	get description() {
@@ -90,6 +151,8 @@ export const BUILTIN_SLASH_COMMAND_DEFS: ReadonlyArray<BuiltinSlashCommand> = BU
 	subcommands: command.subcommands,
 	subcommandOptional: command.subcommandOptional,
 	inlineHint: command.inlineHint,
+	enabled: command.enabled,
+	disabledMessage: command.disabledMessage,
 	getTuiAutocompleteDescription: command.getTuiAutocompleteDescription,
 }));
 
@@ -140,7 +203,10 @@ export const BUILTIN_SLASH_COMMANDS: ReadonlyArray<TuiBuiltinSlashCommand> = BUI
 );
 
 export function buildTuiBuiltinSlashCommands(runtime: TuiSlashCommandRuntime): ReadonlyArray<TuiBuiltinSlashCommand> {
-	return BUILTIN_SLASH_COMMAND_DEFS.map(cmd => materializeTuiBuiltinSlashCommand(cmd, runtime));
+	const settings = runtime?.ctx?.settings;
+	return BUILTIN_SLASH_COMMAND_DEFS.filter(
+		cmd => cmd.enabled === undefined || settings === undefined || cmd.enabled(settings),
+	).map(cmd => materializeTuiBuiltinSlashCommand(cmd, runtime));
 }
 
 /**
@@ -168,6 +234,17 @@ export async function executeBuiltinSlashCommand(
 	if (!command) return false;
 	if (parsed.args.length > 0 && !command.allowArgs) {
 		return false;
+	}
+	if (command.enabled !== undefined && !command.enabled(runtime.ctx.settings)) {
+		const message =
+			typeof command.disabledMessage === "function" ? command.disabledMessage() : command.disabledMessage;
+		runtime.ctx.showStatus(message ?? `/${command.name} is disabled`);
+		if (runtime.draftDetached) {
+			restoreDetachedDraft(runtime.ctx.composer, parsed.text, runtime.input?.images, runtime.input?.imageLinks);
+		} else {
+			clearSubmittedText(runtime);
+		}
+		return true;
 	}
 	// Collab guests run a read-mostly replica: session-mutating builtins are
 	// host-only; the allowlist covers purely local/read-only commands.

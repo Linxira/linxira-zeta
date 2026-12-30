@@ -22,6 +22,11 @@ import type { AutocompleteProvider } from "@linxiraos/zeta/autocomplete/autocomp
 import { logger, TempDir } from "@linxiraos/pi-utils";
 
 import { cfgStartupQuiet } from "@linxiraos/zeta/modes/settings";
+import { cfgUiMode } from "@linxiraos/zeta/zeta-settings";
+import {
+	BUILTIN_SLASH_COMMAND_RESERVED_NAMES,
+	lookupBuiltinSlashCommand,
+} from "@linxiraos/zeta/slash-commands/builtin-registry";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal } from "./helpers/mode-terminal";
 
@@ -259,6 +264,52 @@ describe("InteractiveMode prompt-template autocomplete (#2462)", () => {
 		// Builtin `/exit` stays; the colliding template is filtered out so the picker
 		// shows a single entry rather than two `exit` rows.
 		expect(matches.filter(name => name === "exit")).toHaveLength(1);
+	});
+
+	it("filters the slash palette by live ui.mode while dispatch and reserved names stay full", async () => {
+		const created = createHarness([
+			{
+				name: "security",
+				description: "Custom security template (project)",
+				content: "ignored",
+				source: "(project)",
+			},
+			{
+				name: "review",
+				description: "Custom review template (project)",
+				content: "ignored",
+				source: "(project)",
+			},
+		]);
+		await created.mode.init();
+		const slot = captureAutocompleteProvider(created.mode);
+
+		await created.mode.refreshSlashCommandState(tempDir.path());
+		const advanced = await fetchSlashSuggestions(slot.current!, "/");
+		expect(advanced).toContain("security");
+		expect(advanced).toContain("review");
+		expect(advanced).toContain("git");
+
+		cfgUiMode.set(created.session.settings, "simple");
+		await Promise.resolve();
+		await Promise.resolve();
+		const simple = await fetchSlashSuggestions(slot.current!, "/");
+		expect(simple).toContain("settings");
+		expect(simple).toContain("help");
+		expect(simple).not.toContain("security");
+		expect(simple).not.toContain("review");
+		expect(simple).not.toContain("git");
+		// Dispatch, reserved names, and ACP/RPC listings still use the full registry.
+		expect(lookupBuiltinSlashCommand("security")).toBeDefined();
+		expect(BUILTIN_SLASH_COMMAND_RESERVED_NAMES.has("security")).toBe(true);
+
+		cfgUiMode.set(created.session.settings, "advanced");
+		await Promise.resolve();
+		await Promise.resolve();
+		const restored = await fetchSlashSuggestions(slot.current!, "/");
+		expect(restored).toContain("security");
+		expect(restored).toContain("review");
+		expect(restored).toContain("git");
 	});
 
 	it("does not duplicate templates whose names collide with builtin slash command aliases", async () => {

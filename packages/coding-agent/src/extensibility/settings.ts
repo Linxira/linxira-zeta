@@ -35,6 +35,7 @@ export const cfgSkillsEnableSkillCommands = register({
 	ui: {
 		tab: "tasks",
 		group: "Commands & Skills",
+		tier: "simple",
 		label: "Skill Commands",
 		description: "Register skills as /skill:name commands",
 	},

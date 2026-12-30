@@ -470,6 +470,10 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 		label: "语言",
 		description: "界面、自动生成的会话和任务名称、空闲摘要所用语言",
 	},
+	"ui.mode": {
+		label: "界面模式",
+		description: "简单模式只显示入门命令和核心设置；高级模式显示全部命令和设置",
+	},
 	"theme.dark": {
 		label: "深色主题",
 		description: "终端为深色背景时使用的主题",
@@ -3273,6 +3277,14 @@ export const ZH_OPTION_TEXTS: Partial<Record<string, { label: string; descriptio
 	"language::zh": {
 		label: "中文",
 		description: "简体中文界面",
+	},
+	"ui.mode::simple": {
+		label: "简单",
+		description: "入门命令和核心设置",
+	},
+	"ui.mode::advanced": {
+		label: "高级",
+		description: "全部命令和设置（默认）",
 	},
 	"symbolPreset::unicode": {
 		label: "Unicode",

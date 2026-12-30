@@ -257,6 +257,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "todo",
 		icon: "todo",
+		tier: "simple",
 		description: "View or modify the agent's todo list",
 		acpDescription: "Manage todos",
 		acpInputHint: "<subcommand>",
@@ -298,6 +299,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "session",
 		icon: "session",
+		tier: "simple",
 		description: "Session management commands",
 		acpDescription: "Show or configure the current session",
 		acpInputHint: SESSION_INPUT_HINT,
@@ -464,6 +466,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "usage",
 		icon: "gauge",
+		tier: "simple",
 		description: "Show provider usage and limits",
 		acpDescription: "Show token usage",
 		acpInputHint: "[show|reset [provider/credential-id|provider/active]]",
@@ -616,6 +619,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "context",
 		icon: "context",
+		tier: "simple",
 		description: "Browse context usage and detailed content",
 		acpDescription: "Show context usage",
 		getTuiAutocompleteDescription: runtime => {
@@ -705,6 +709,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "branch",
 		aliases: ["rewind"],
 		icon: "branch",
+		tier: "simple",
 		description: "Rewind to a previous message in a new session, keeping this one unchanged",
 		handleTui: async (_command, runtime) => {
 			clearSubmittedText(runtime);
@@ -714,6 +719,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "fork",
 		icon: "branch",
+		tier: "simple",
 		description: "Fork this session, or open it in a multiplexer pane or window",
 		subcommands: [
 			{ name: "pane", description: "Open the fork in a new terminal pane" },
@@ -754,6 +760,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "tree",
 		icon: "tree",
+		tier: "simple",
 		description: "Navigate session tree (switch branches)",
 		handleTui: async (_command, runtime) => {
 			clearSubmittedText(runtime);
@@ -763,6 +770,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "history",
 		icon: "history",
+		tier: "simple",
 		description: () => M.cmdHistory,
 		handleTui: (_command, runtime) => {
 			clearSubmittedText(runtime);
@@ -774,6 +782,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "login",
 		icon: "signIn",
+		tier: "simple",
 		description: "Login with OAuth provider",
 		inlineHint: "[provider|redirect URL]",
 		allowArgs: true,
@@ -827,6 +836,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "logout",
 		icon: "signOut",
+		tier: "simple",
 		description: "Logout from OAuth provider",
 		inlineHint: "[provider]",
 		allowArgs: true,

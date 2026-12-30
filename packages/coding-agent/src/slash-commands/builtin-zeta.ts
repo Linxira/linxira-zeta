@@ -233,6 +233,7 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "team",
 		description: () => M.cmdTeam,
 		icon: "agents",
+		tier: "simple",
 		inlineHint: "[on|off|hub|attach <key>|spawn|teacher|main|project|role|upgrade|status]",
 		subcommands: [
 			{ name: "home", description: () => M.cmdTeamHome },

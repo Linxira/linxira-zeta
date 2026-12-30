@@ -35,10 +35,12 @@ import {
 	getSettingDef,
 	getSettingsForTab,
 	SETTING_TABS,
+	settingVisibleInMode,
 	type SettingDef,
 	type SettingsHost,
 	type SettingTab,
 	type SubmenuOption,
+	type UiMode,
 } from "../../../config/settings-defs";
 import { sanitizeDisplayLineField, sanitizeDisplaySingleLine } from "../../../extensibility/inventory/display-text";
 import { OVERLAY_CLOSE_ACTION } from "../../components/actions";
@@ -267,10 +269,10 @@ function searchText(item: Item): string {
 }
 
 /** Width of the split layout's section sidebar, stable across pages. */
-function sidebarWidth(settings: SettingsHost): number {
+function sidebarWidth(settings: SettingsHost, mode: UiMode): number {
 	let widest = 0;
 	for (const tab of SETTING_TABS)
-		for (const def of getSettingsForTab(settings.entries, tab))
+		for (const def of getSettingsForTab(settings.entries, tab, mode))
 			if (def.group) widest = Math.max(widest, Bun.stringWidth(def.group));
 	return Math.min(22, widest) + 4;
 }
@@ -292,6 +294,9 @@ export function SettingsWindow(props: {
 }): JSXNode {
 	const { context, callbacks } = props;
 	const settings = context.settings;
+
+	/** Live interface density; the `ui.mode` row itself is simple so Simple can always switch back. */
+	const uiMode = (): UiMode => (settings.get("ui.mode") === "simple" ? "simple" : "advanced");
 
 	/** Bumped when the rows rebuild (values, conditions and changed counts re-read). */
 	const version = signal(0);
@@ -344,8 +349,15 @@ export function SettingsWindow(props: {
 	/** A direct `/`-command's subpage, opened once the window has its underlying page. */
 	let initialRuntimePending = props.initialRuntimePage;
 	/** Ids the window lists as pages, in strip order. */
-	const pageIds = (): PageId[] => [...listedRuntimePages.map(page => page.id), ...SETTING_TABS, PLUGINS_PAGE];
+	const pageIds = (): PageId[] => [...listedRuntimePages.map(page => page.id), ...visibleSettingTabs(), PLUGINS_PAGE];
 	const isSettingTab = (id: string): id is SettingTab => (SETTING_TABS as readonly string[]).includes(id);
+	/** Settings tabs that still have at least one visible row in the current mode; empty tabs are hidden. */
+	const visibleSettingTabs = (): SettingTab[] => {
+		const mode = uiMode();
+		return SETTING_TABS.filter(tab =>
+			getSettingsForTab(settings.entries, tab, mode).some(def => !def.condition || def.condition()),
+		);
+	};
 	/** The active page that owns its own rows/keys, if any. */
 	const hostPage = (): SettingsHostPage | null => {
 		const id = tab();
@@ -509,7 +521,7 @@ export function SettingsWindow(props: {
 	const tabItems = (id: SettingTab): Item[] => {
 		const items: Item[] = [];
 		let group: string | undefined;
-		for (const def of getSettingsForTab(settings.entries, id)) {
+		for (const def of getSettingsForTab(settings.entries, id, uiMode())) {
 			const item = toItem(def);
 			if (!item) continue;
 			if (def.group && def.group !== group) {
@@ -538,9 +550,10 @@ export function SettingsWindow(props: {
 	const searchItems = (text: string): { items: Item[]; counts: Map<SettingTab, number> } => {
 		const results: { tab: SettingTab; items: Item[]; best: number; order: number }[] = [];
 		const counts = new Map<SettingTab, number>();
+		const mode = uiMode();
 		SETTING_TABS.forEach((id, order) => {
 			const candidates: Item[] = [];
-			for (const def of getSettingsForTab(settings.entries, id)) {
+			for (const def of getSettingsForTab(settings.entries, id, mode)) {
 				const item = toItem(def);
 				if (item) candidates.push({ ...item, page: id });
 			}
@@ -557,6 +570,24 @@ export function SettingsWindow(props: {
 			items.push(...result.items);
 		}
 		return { items, counts };
+	};
+
+	/** How many advanced-only settings would match the current search query while in Simple mode. */
+	const advancedSearchMatches = (): number => {
+		version();
+		const text = query().text;
+		if (text === "" || uiMode() !== "simple") return 0;
+		let count = 0;
+		for (const id of SETTING_TABS) {
+			const candidates: Item[] = [];
+			for (const def of getSettingsForTab(settings.entries, id, "advanced")) {
+				if (settingVisibleInMode(def.tier, "simple")) continue;
+				const item = toItem(def);
+				if (item) candidates.push({ ...item, page: id });
+			}
+			count += fuzzyRank(candidates, text, searchText).length;
+		}
+		return count;
 	};
 
 	/** The list the window shows now. */
@@ -716,6 +747,7 @@ export function SettingsWindow(props: {
 			if (searching() && def.tab === "appearance") triggerStatusLinePreview();
 		}
 		bump();
+		ensureVisibleTab();
 	};
 
 	// ── Editors ─────────────────────────────────────────────────────────
@@ -820,6 +852,7 @@ export function SettingsWindow(props: {
 		setValue(def.path, value);
 		callbacks.onChange(def.path, value);
 		closeEditor();
+		ensureVisibleTab();
 	};
 
 	const submitText = (open: Extract<Editing, { kind: "text" }>): void => {
@@ -916,8 +949,16 @@ export function SettingsWindow(props: {
 
 	const showPage = (id: string): void => {
 		if (searching()) endSearch(false);
-		if (id !== tab() && (isSettingTab(id) || listedRuntimePages.some(page => page.id === id) || id === PLUGINS_PAGE))
+		const visibleTab = isSettingTab(id) && visibleSettingTabs().includes(id);
+		if (id !== tab() && (visibleTab || listedRuntimePages.some(page => page.id === id) || id === PLUGINS_PAGE))
 			showTab(id);
+	};
+
+	/** After a live `ui.mode` change, leave a tab the new mode hides. */
+	const ensureVisibleTab = (): void => {
+		const current = untrack(tab);
+		if (!isSettingTab(current) || visibleSettingTabs().includes(current)) return;
+		showTab(visibleSettingTabs()[0] ?? "appearance");
 	};
 
 	const stepTab = (delta: -1 | 1): void => {
@@ -1245,7 +1286,7 @@ export function SettingsWindow(props: {
 	const changedCount = (id: SettingTab): number => {
 		version();
 		let count = 0;
-		for (const def of getSettingsForTab(settings.entries, id)) {
+		for (const def of getSettingsForTab(settings.entries, id, uiMode())) {
 			if (def.condition && !def.condition()) continue;
 			if (isChanged(def, settings.get(def.path))) count++;
 		}
@@ -1259,7 +1300,7 @@ export function SettingsWindow(props: {
 			icon: page.icon,
 			group: page.group,
 		}));
-		for (const id of SETTING_TABS) {
+		for (const id of visibleSettingTabs()) {
 			const changed = changedCount(id);
 			out.push({ id, label: settingsPage(id).label, icon: id, changed: changed > 0 ? changed : undefined });
 		}
@@ -1411,30 +1452,36 @@ export function SettingsWindow(props: {
 		const open = editing();
 		const page = pluginsPage();
 		const bodyView = tab() === PLUGINS_PAGE && !searching() ? page?.view : undefined;
+		const advancedMatches = advancedSearchMatches();
 		return {
 			title: M.settingsTitle,
 			values,
 			headless,
-			sidebar: sidebarWidth(settings),
+			sidebar: sidebarWidth(settings, uiMode()),
 			order: searching() ? rows().map(item => item.id) : undefined,
 			page: searching() ? searchPage() : undefined,
 			sectionFocus: sectionFocus() || undefined,
 			selected: selectedId(),
 			hints,
 			hint: searching()
-				? M.settingsFooterSearch
+				? advancedMatches > 0
+					? M.settingsSimpleAdvancedMatchesFmt.replace("%s", String(advancedMatches))
+					: M.settingsFooterSearch
 				: bodyView
 					? M.settingsFooterBody
 					: sectionFocus()
 						? M.settingsFooterSections
 						: M.settingsFooterDefault,
-			footerKeys: searching()
-				? ["enter", "tab", "escape"]
-				: bodyView
-					? ["tab", "escape"]
-					: sectionFocus()
-						? ["down", "tab", "right", "escape"]
-						: ["enter", "tab", undefined, "escape"],
+			footerKeys:
+				searching() && advancedMatches === 0
+					? ["enter", "tab", "escape"]
+					: searching()
+						? []
+						: bodyView
+							? ["tab", "escape"]
+							: sectionFocus()
+								? ["down", "tab", "right", "escape"]
+								: ["enter", "tab", undefined, "escape"],
 			menuPreview: { rows: ["theme.dark", "theme.light"], line: previewLine() },
 			error: open?.kind === "text" ? open.error : undefined,
 			body: bodyView,
@@ -1513,7 +1560,11 @@ export function SettingsWindow(props: {
 			/>
 		);
 
-	showTab(props.initialPage !== undefined && pageIds().includes(props.initialPage) ? props.initialPage : "appearance");
+	showTab(
+		props.initialPage !== undefined && pageIds().includes(props.initialPage)
+			? props.initialPage
+			: (visibleSettingTabs()[0] ?? "appearance"),
+	);
 	if (initialRuntimePending !== undefined) {
 		const initialChild = initialRuntimePending;
 		initialRuntimePending = undefined;

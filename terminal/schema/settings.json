@@ -57,6 +57,13 @@
             "zh-CN"
           ]
         },
+        "app:uimode": {
+          "type": "string",
+          "enum": [
+            "simple",
+            "advanced"
+          ]
+        },
         "app:addmenuhoverdelay": {
           "type": "integer",
           "maximum": 5000,

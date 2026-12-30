@@ -9,6 +9,9 @@ import type { MCPServerConfig } from "../mcp/types";
 import type { AgentSession } from "../session/agent-session";
 import type { SessionManager } from "../session/session-manager";
 
+/** Discovery tier for slash commands; omitted means advanced. */
+export type SlashCommandTier = "simple" | "advanced";
+
 /** Declarative subcommand definition for commands like /mcp. */
 export interface SubcommandDef {
 	name: string;
@@ -22,6 +25,8 @@ export interface BuiltinSlashCommand {
 	name: string;
 	aliases?: string[];
 	description: string | (() => string);
+	/** Discovery tier: simple commands stay in the Simple-mode palette; omitted means advanced. */
+	tier?: SlashCommandTier;
 	/** Autocomplete type-indicator icon. Defaults to "action" (generic terminal glyph). */
 	icon?: SlashCommandIconName;
 	/** Whether the command consumes text after the command name. */

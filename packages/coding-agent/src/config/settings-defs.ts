@@ -1,3 +1,20 @@
+/** Interface density shared by TUI, Pages/web and Terminal. */
+export const UI_MODES = ["simple", "advanced"] as const;
+export type UiMode = (typeof UI_MODES)[number];
+
+/** Discovery tier for settings and slash commands; omitted means advanced. */
+export type SettingTier = UiMode;
+
+/** Default tier for a missing declaration: every existing entry stays advanced. */
+export function settingTier(tier?: SettingTier): SettingTier {
+	return tier ?? "advanced";
+}
+
+/** Whether an entry of `tier` is visible in `mode`. Simple shows only curated simple entries. */
+export function settingVisibleInMode(tier: SettingTier | undefined, mode: UiMode): boolean {
+	return mode === "advanced" || tier === "simple";
+}
+
 export type SettingTab =
 	| "appearance"
 	| "model"
@@ -86,6 +103,8 @@ export type SubmenuOption<V extends string = string> = {
 
 export interface UiBase {
 	tab: SettingTab;
+	/** Discovery tier. Simple mode shows only `simple` entries; omitted means advanced. */
+	tier?: SettingTier;
 	/** Section within the tab; must be listed in TAB_GROUPS[tab]. Ungrouped settings render at the top. */
 	group?: string;
 	label: string;
@@ -114,6 +133,8 @@ export interface SettingsDisplayEntry {
 	type: string;
 	defaultValue: unknown;
 	ui?: AnyUiMetadata;
+	/** Discovery tier copied from `ui.tier`; omitted means advanced. */
+	tier?: SettingTier;
 	searchAliases?: string;
 	/** Untranslated `ui.group`; ordering uses this when `ui.group` is localized. */
 	groupKey?: string;
@@ -149,6 +170,8 @@ interface BaseSettingDef {
 	label: string;
 	description: string;
 	searchAliases?: string;
+	/** Discovery tier; omitted means advanced. */
+	tier?: SettingTier;
 	/** Risk note shown in warning styling; set for settings that can get the user flagged or banned. */
 	warning?: string;
 	tab: SettingTab;
@@ -232,6 +255,7 @@ function entryToSettingDef(entry: SettingsDisplayEntry): SettingDef | null {
 		label: ui.label,
 		description: ui.description,
 		searchAliases: entry.searchAliases,
+		tier: ui.tier ?? entry.tier,
 		warning: ui.warning,
 		tab: ui.tab,
 		group: ui.group,
@@ -306,9 +330,13 @@ export function getAllSettingDefs(entries: readonly SettingsDisplayEntry[]): Set
 	return defs;
 }
 
-/** Get settings ordered by their tab's section layout. */
-export function getSettingsForTab(entries: readonly SettingsDisplayEntry[], tab: SettingTab): SettingDef[] {
-	const defs = getAllSettingDefs(entries).filter(def => def.tab === tab);
+/** Get settings ordered by their tab's section layout, optionally narrowed to a UI mode. */
+export function getSettingsForTab(
+	entries: readonly SettingsDisplayEntry[],
+	tab: SettingTab,
+	mode: UiMode = "advanced",
+): SettingDef[] {
+	const defs = getAllSettingDefs(entries).filter(def => def.tab === tab && settingVisibleInMode(def.tier, mode));
 	const order = TAB_GROUPS[tab];
 	const rank = (def: SettingDef): number => {
 		if (!def.group) return -1;

@@ -7,6 +7,7 @@ export const cfgGoalEnabled = register({
 	ui: {
 		tab: "tasks",
 		group: "Modes",
+		tier: "simple",
 		label: "Goal Mode",
 		description: "Enable per-session goal mode and the hidden goal tool",
 	},

@@ -26,10 +26,13 @@ import { SettingsModel, type SettingsMap } from "./settings-model";
 import {
     SETTINGS_FIELD_BY_KEY,
     SETTINGS_PAGES,
+    countAdvancedSettingsMatches,
     getSettingDefault,
     getSettingsForPage,
+    getSettingsPagesForMode,
     searchSettings,
     type SettingsFieldSpec,
+    type SettingsMode,
     type SettingsOptionSpec,
     type SettingsPageId,
 } from "./settings-spec";
@@ -1043,10 +1046,21 @@ const SettingsContent = memo(
             }
         };
 
-        const results = useMemo(() => searchSettings(query, translate), [query, locale]);
+        const modeField = SETTINGS_FIELD_BY_KEY.get("app:uimode");
+        const rawMode = modeField ? settings.getRawValue(modeField) : "advanced";
+        const mode: SettingsMode = rawMode === "simple" ? "simple" : "advanced";
+        const pages = useMemo(() => getSettingsPagesForMode(mode), [mode]);
+        const activePage = pages.some((candidate) => candidate.id === page)
+            ? page
+            : (pages[0]?.id ?? "general");
+        const results = useMemo(() => searchSettings(query, translate, mode), [query, locale, mode]);
+        const advancedMatches = useMemo(
+            () => (mode === "simple" ? countAdvancedSettingsMatches(query, translate) : 0),
+            [query, locale, mode]
+        );
         const searching = query.trim().length > 0;
-        const pageSpec = SETTINGS_PAGES.find((candidate) => candidate.id === page) ?? SETTINGS_PAGES[0];
-        const pageFields = useMemo(() => getSettingsForPage(page), [page]);
+        const pageSpec = pages.find((candidate) => candidate.id === activePage) ?? pages[0] ?? SETTINGS_PAGES[0];
+        const pageFields = useMemo(() => getSettingsForPage(activePage, mode), [activePage, mode]);
         const dirtyKeys = settings.getDirtyKeys();
         const pending = settings.hasPendingSaves();
 
@@ -1153,9 +1167,9 @@ const SettingsContent = memo(
 
         const handleNavKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
             const next = nextSettingsPageId(
-                page,
+                activePage,
                 event.key,
-                SETTINGS_PAGES.map((candidate) => candidate.id)
+                pages.map((candidate) => candidate.id)
             );
             if (!next) return;
             event.preventDefault();
@@ -1201,14 +1215,39 @@ const SettingsContent = memo(
                                 </button>
                             )}
                         </div>
+                        <div
+                            role="group"
+                            aria-label={t("settings.mode.label")}
+                            className="mt-2 flex rounded border border-border overflow-hidden text-xs"
+                        >
+                            {(["simple", "advanced"] as const).map((option) => (
+                                <button
+                                    key={option}
+                                    type="button"
+                                    aria-pressed={mode === option}
+                                    onClick={() => {
+                                        if (modeField) void settings.setValue(modeField, option);
+                                    }}
+                                    className={`flex-1 px-2 py-1 cursor-pointer transition-colors ${
+                                        mode === option
+                                            ? "bg-accentbg text-primary font-medium"
+                                            : "text-secondary hover:bg-hoverbg hover:text-primary"
+                                    }`}
+                                >
+                                    {option === "simple"
+                                        ? t("settings.mode.simple")
+                                        : t("settings.mode.advanced")}
+                                </button>
+                            ))}
+                        </div>
                     </div>
                     <nav
                         className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-0.5"
                         aria-label={t("settings.title")}
                         onKeyDown={handleNavKeyDown}
                     >
-                        {SETTINGS_PAGES.map((candidate, index) => {
-                            const active = !searching && page === candidate.id;
+                        {pages.map((candidate, index) => {
+                            const active = !searching && activePage === candidate.id;
                             const tabIndex = active || (searching && index === 0) ? 0 : -1;
                             return (
                                 <button
@@ -1245,6 +1284,11 @@ const SettingsContent = memo(
                                     <div className="text-xs text-secondary mt-1">
                                         {t("settings.searchCount", { count: results.length })}
                                     </div>
+                                    {mode === "simple" && advancedMatches > 0 && (
+                                        <div className="text-xs text-warning mt-1" role="status">
+                                            {t("settings.advancedMatchesHint", { count: advancedMatches })}
+                                        </div>
+                                    )}
                                 </div>
                                 {results.length === 0 ? (
                                     <div className="text-sm text-muted-foreground py-8">{t("settings.noMatches")}</div>
@@ -1279,31 +1323,31 @@ const SettingsContent = memo(
                                             </div>
                                         )}
                                         {group.fields.map((field) =>
-                                            page === "appearance" ? (
+                                            activePage === "appearance" ? (
                                                 <div key={field.key}>{renderAppearanceField(field)}</div>
                                             ) : (
                                                 renderField(field)
                                             )
                                         )}
-                                        {page === "appearance" && group.key === "settings.section.terminal" && (
+                                        {activePage === "appearance" && group.key === "settings.section.terminal" && (
                                             <FontPreview model={settings} t={t} />
                                         )}
                                     </div>
                                 ))}
-                                {page === "agents" && (
+                                {activePage === "agents" && (
                                     <div className="rounded-lg border border-border overflow-hidden min-h-[360px]">
                                         <AgentsSettings embedded />
                                     </div>
                                 )}
-                                {page === "general" && <BrowserEngineCard />}
-                                {page === "terminal" && <ShellInstallLinks />}
-                                {page === "keyboard" && <KeyboardShortcutsCard t={t} />}
-                                {page === "extensions" && (
+                                {activePage === "general" && <BrowserEngineCard />}
+                                {activePage === "terminal" && <ShellInstallLinks />}
+                                {activePage === "keyboard" && <KeyboardShortcutsCard t={t} />}
+                                {activePage === "extensions" && (
                                     <div className="px-4 py-3 rounded-lg border border-border bg-background/60 text-xs text-secondary">
                                         {t("settings.extensionsHostNote")}
                                     </div>
                                 )}
-                                {page === "advanced" && (
+                                {activePage === "advanced" && (
                                     <>
                                         <div className="flex items-center justify-between gap-4 px-4 py-3 rounded-lg border border-border bg-background/60">
                                             <div>

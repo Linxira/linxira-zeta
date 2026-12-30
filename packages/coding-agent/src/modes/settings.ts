@@ -38,6 +38,7 @@ export const cfgAutoResume = register({
 	ui: {
 		tab: "interaction",
 		group: "Startup & Updates",
+		tier: "simple",
 		label: "Auto Resume",
 		description:
 			"Automatically resume the most recent session in the current directory. If its model cannot be restored and model fallback is disabled, interactive startup warns and starts a new session without the saved history",
@@ -71,6 +72,7 @@ export const cfgGitEnabled = register({
 	ui: {
 		tab: "interaction",
 		group: "Git",
+		tier: "simple",
 		label: "Enable Git Integration",
 		description: "Show git branch, status, and PR information in the TUI and watch repository metadata.",
 	},
@@ -89,6 +91,7 @@ export const cfgThemeDark = register({
 	ui: {
 		tab: "appearance",
 		group: "Theme",
+		tier: "simple",
 		label: "Dark Theme",
 		description: "Theme used when the terminal has a dark background",
 		options: "runtime",
@@ -104,6 +107,7 @@ export const cfgThemeLight = register({
 	ui: {
 		tab: "appearance",
 		group: "Theme",
+		tier: "simple",
 		label: "Light Theme",
 		description: "Theme used when the terminal has a light background",
 		options: "runtime",
@@ -120,6 +124,7 @@ export const cfgSymbolPreset = register({
 	ui: {
 		tab: "appearance",
 		group: "Theme",
+		tier: "simple",
 		label: "Symbol Preset",
 		description: "Glyph set for icons and symbols (Unicode, Nerd Font, or ASCII)",
 		options: [
@@ -143,6 +148,7 @@ export const cfgColorBlindMode = register({
 	ui: {
 		tab: "appearance",
 		group: "Theme",
+		tier: "simple",
 		label: "Color-Blind Mode",
 		description: "Use blue instead of green for diff additions",
 	},
@@ -197,6 +203,7 @@ export const cfgComposerShape = register({
 	ui: {
 		tab: "appearance",
 		group: "Composer",
+		tier: "simple",
 		label: "Editor bar shape",
 		description: "Visual layout of the editor bar and status line",
 		options: "runtime",
@@ -243,6 +250,7 @@ export const cfgStatusLinePreset = register({
 	ui: {
 		tab: "appearance",
 		group: "Status Line",
+		tier: "simple",
 		label: "Status Line Preset",
 		description: "Pre-built status line configurations",
 		options: [
@@ -388,6 +396,7 @@ export const cfgTerminalShowImages = register({
 	ui: {
 		tab: "appearance",
 		group: "Images",
+		tier: "simple",
 		label: "Show Inline Images",
 		description: "Render images inline in the terminal",
 		condition: "hasImageProtocol",
@@ -1093,6 +1102,7 @@ export const cfgSteeringMode = register({
 	ui: {
 		tab: "interaction",
 		group: "Input",
+		tier: "simple",
 		label: "Steering Mode",
 		description: "How to process queued messages while agent is working",
 	},
@@ -1106,6 +1116,7 @@ export const cfgFollowUpMode = register({
 	ui: {
 		tab: "interaction",
 		group: "Input",
+		tier: "simple",
 		label: "Follow-Up Mode",
 		description: "How to drain follow-up messages after a turn completes",
 	},
@@ -1119,6 +1130,7 @@ export const cfgInterruptMode = register({
 	ui: {
 		tab: "interaction",
 		group: "Input",
+		tier: "simple",
 		label: "Interrupt Mode",
 		description: "When steering messages interrupt tool execution",
 	},
@@ -1343,6 +1355,7 @@ export const cfgAutocompleteMaxVisible = register({
 	ui: {
 		tab: "interaction",
 		group: "Input",
+		tier: "simple",
 		label: "Autocomplete Items",
 		description: "Max visible items in autocomplete dropdown (3-20)",
 		options: [
@@ -1408,6 +1421,7 @@ export const cfgComposerPredictions = register({
 	ui: {
 		tab: "interaction",
 		group: "Input",
+		tier: "simple",
 		label: "Composer Predictions",
 		get description() {
 			return `After a completed turn, ask the active model to predict your next message and show it as ghost text in the empty composer; ${formatKeyHint("tab")} or ${formatKeyHint("right")} inserts it without sending. Extra usage: every completed turn sends one more billed request over the whole conversation (counted in /stats)`;
@@ -1568,6 +1582,7 @@ export const cfgUpdateAuto = register({
 	ui: {
 		tab: "interaction",
 		group: "Startup & Updates",
+		tier: "simple",
 		label: "Auto Update",
 		description: "Install zetacode updates in the background on startup; the next launch runs the new version",
 	},
@@ -1655,6 +1670,7 @@ export const cfgCompletionNotify = register({
 	ui: {
 		tab: "interaction",
 		group: "Notifications",
+		tier: "simple",
 		label: "Completion Notification",
 		description: "Notify when the agent finishes a turn",
 	},
@@ -1668,6 +1684,7 @@ export const cfgErrorNotify = register({
 	ui: {
 		tab: "interaction",
 		group: "Notifications",
+		tier: "simple",
 		label: "Error Notification",
 		description: "Notify when the agent stops with an error",
 	},
@@ -1736,6 +1753,7 @@ export const cfgRecapEnabled = register({
 	ui: {
 		tab: "interaction",
 		group: "Notifications",
+		tier: "simple",
 		label: "Idle Recap",
 		description: "Generate a brief LLM recap of where things stand after the terminal has been idle",
 	},
@@ -1774,6 +1792,7 @@ export const cfgTuiSidebar = register({
 	ui: {
 		tab: "appearance",
 		group: "Display",
+		tier: "simple",
 		label: "Sidebar",
 		description:
 			"Show the right-hand sidebar when the terminal is wide enough for it (todos, subagents, MCP health, and cached git branch/status/recent commits); hidden on narrow widths",
@@ -1827,6 +1846,7 @@ export const cfgDisplayChatStyle = register({
 	ui: {
 		tab: "appearance",
 		group: "Display",
+		tier: "simple",
 		label: "Chat Style",
 		description:
 			"First screen composition: reader centers a narrow column; main column left-aligns a full-width column; console centers a narrower terminal-native card",
@@ -1850,6 +1870,7 @@ export const cfgDisplayToolActivity = register({
 	ui: {
 		tab: "appearance",
 		group: "Display",
+		tier: "simple",
 		label: "Tool Activity",
 		description: "How model-initiated tool calls show in the transcript",
 		options: [

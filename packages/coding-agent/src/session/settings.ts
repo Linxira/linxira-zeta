@@ -264,6 +264,7 @@ export const cfgDefaultThinkingLevel = register({
 	ui: {
 		tab: "model",
 		group: "Thinking",
+		tier: "simple",
 		label: "Thinking Level",
 		description: "Reasoning depth for thinking-capable models",
 		options: [getConfiguredThinkingLevelMetadata(AUTO_THINKING), ...THINKING_EFFORTS.map(getThinkingLevelMetadata)],
@@ -277,6 +278,7 @@ export const cfgHideThinkingBlock = register({
 	ui: {
 		tab: "model",
 		group: "Thinking",
+		tier: "simple",
 		label: "Hide Thinking Blocks",
 		description: "Hide thinking blocks in assistant responses",
 	},
@@ -563,6 +565,7 @@ export const cfgPersonality = register({
 	ui: {
 		tab: "model",
 		group: "Prompt",
+		tier: "simple",
 		label: "Personality",
 		description: "Communication style rendered into the system prompt's personality block",
 		options: [
@@ -853,6 +856,7 @@ export const cfgRetryMaxRetries = register({
 	ui: {
 		tab: "model",
 		group: "Retry & Fallback",
+		tier: "simple",
 		label: "Retry Attempts",
 		description: "Maximum retry attempts on API errors",
 		options: [
@@ -901,6 +905,7 @@ export const cfgRetryModelFallback = register({
 	ui: {
 		tab: "model",
 		group: "Retry & Fallback",
+		tier: "simple",
 		label: "Retry Model Fallback",
 		description:
 			"Allow retry recovery to switch to models in retry.fallbackChains after provider errors. Independent of Auto-Promote Context",

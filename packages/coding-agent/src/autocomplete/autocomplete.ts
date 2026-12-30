@@ -155,6 +155,8 @@ export type ModelMentionCompletion =
 export interface SlashCommand {
 	name: string;
 	aliases?: string[];
+	/** Discovery tier: simple commands stay in the Simple-mode palette; omitted means advanced. */
+	tier?: "simple" | "advanced";
 	/** Resolved lazily when a function so localized copy follows `/language`. */
 	description?: string | (() => string);
 	/** Optional type-indicator glyph shown before the command name in autocomplete */

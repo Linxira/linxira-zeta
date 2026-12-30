@@ -50,6 +50,10 @@ On Linux and macOS, configured `XDG_DATA_HOME`, `XDG_STATE_HOME`, and `XDG_CACHE
 
 Native project settings are intentionally scoped to the process working directory's `.zeta/` folder — settings discovery does **not** walk ancestor directories looking for the nearest `.zeta/`. Other tools' settings files (for example `.claude/settings.json`) are not merged into `omp` settings.
 
+## Interface mode (`ui.mode`)
+
+`ui.mode` selects the interface density shared by the TUI, the web/Pages settings panel, and Zeta Terminal's structured settings (`app:uimode`). Values are `simple` and `advanced`; the default is `advanced` so existing users keep every row. Simple mode narrows the `/settings` panel to curated core rows and hides empty tabs and groups; the TUI settings search reports how many additional advanced rows match, and the Pages Settings panel shows a Simple/Advanced toggle in its header. `/settings` → Appearance → General → Interface Mode (or the Pages/Terminal toggle) switches live. Every setting remains addressable by name through the CLI and API in either mode.
+
 ## Config file formats
 
 The canonical global file is YAML at `config.yml`; `config.yaml` is accepted as a compatibility filename. The generic config loader used for other files (for example `models.yml`) accepts `.yml`, `.yaml`, `.json`, and `.jsonc`:

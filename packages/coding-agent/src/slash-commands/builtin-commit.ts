@@ -15,6 +15,7 @@ export const BUILTIN_COMMIT_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "commit",
 		icon: "branch",
+		tier: "simple",
 		description: () => M.cmdCommit,
 		inlineHint: "[instructions]",
 		allowArgs: true,

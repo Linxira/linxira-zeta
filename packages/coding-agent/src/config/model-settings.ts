@@ -210,6 +210,7 @@ export const cfgModelCatalogMode = register({
 	ui: {
 		tab: "model",
 		group: "Catalog",
+		tier: "simple",
 		label: "Model Catalog",
 		description:
 			"auto refreshes provider metadata from the models.dev-compatible catalog; bundled uses only the catalog shipped with this build for a stable, offline-safe model set.",
