@@ -83,11 +83,24 @@ describe("picker and prefs close", () => {
 		expect(renderBlock(node, 30, { env: hovered }).rows[0]!).toContain(BAND);
 
 		const pressed = staticEnvironment(theme);
+		pressed.setHover({ node, act: "overlay.close" });
 		pressed.setPressed(node);
 		expect(renderBlock(node, 30, { env: pressed }).rows[0]!).toContain(INVERSE);
 
 		const narrow = renderBlock(node, 7, { env: staticEnvironment(theme) });
 		expect(stripEscapes(narrow.rows[0]!)).not.toContain(CLOSE);
 		expect((narrow.hits ?? []).some(hit => hit.act === "overlay.close")).toBe(false);
+	});
+
+	test("does not band or invert the close while another hit is hovered or pressed", () => {
+		const node = picker("overlay.close");
+		const rowHover = staticEnvironment(theme);
+		rowHover.setHover({ node, item: "a" });
+		expect(renderBlock(node, 30, { env: rowHover }).rows[0]!).not.toContain(BAND);
+
+		const rowPress = staticEnvironment(theme);
+		rowPress.setHover({ node, item: "a" });
+		rowPress.setPressed(node);
+		expect(renderBlock(node, 30, { env: rowPress }).rows[0]!).not.toContain(INVERSE);
 	});
 });

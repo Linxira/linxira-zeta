@@ -9,6 +9,7 @@ import { type Accessor, createRoot, type JSXNode, structuralEffect, type UiNode,
 import type { MouseTracking } from "@linxiraos/pi-tui/driver/io";
 import { OVERLAY_CLOSE_ACTION } from "../components/actions";
 import { mountNode, type ViewEntry, ViewList } from "./views";
+import { matchesSelectCancel } from "../../config/keybindings/matchers";
 
 /** Options of {@link Overlays.open}. */
 export interface OverlayOptions {
@@ -104,6 +105,18 @@ export class Overlays {
 				return;
 			}
 			pageAction?.(act, event);
+		};
+		// A standard page close also honors the cancel key when the focused view
+		// (or its own root handler) did not consume it. Custom close actions
+		// (a dialog's deny/cancel) keep their own key path.
+		const pageKey = view.node.handlers.onKey;
+		view.node.handlers.onKey = key => {
+			if (pageKey?.(key)) return true;
+			if (key.kind === "release" || !matchesSelectCancel(key)) return false;
+			if ((view.node.props() as { readonly closeAction?: unknown }).closeAction !== OVERLAY_CLOSE_ACTION)
+				return false;
+			handle.close();
+			return true;
 		};
 		const entry: OverlayEntry = { ...view, handle, mouse: options?.mouse };
 		this.#list.push(entry);

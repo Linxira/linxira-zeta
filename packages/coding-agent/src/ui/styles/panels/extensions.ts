@@ -759,6 +759,8 @@ defineRolePainter("picker", "zeta.extensions", (node, cx): Block => {
 
 defineRoleWidget("picker", "zeta.extensions", {
 	mouse(node, mouse, at, _cx, hit) {
+		// The close control is the overlay's action hit; let the backend run it.
+		if (mouse.action === "press" && mouse.button === "left" && hit.act !== undefined) return false;
 		const model = dashboardOf(node);
 		if (!model) return false;
 		model.mouse(dashboardLayout(model, hit.width, hit.height, model.terminal.theme()), mouse, at.row, at.col);

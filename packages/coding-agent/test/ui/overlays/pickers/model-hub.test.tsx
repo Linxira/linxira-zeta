@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Model } from "@linxiraos/pi-ai";
 import { buildModel } from "@linxiraos/pi-catalog/build";
+import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import type { ModelHubRegistry, ModelHubSource } from "../../../../src/modes/view-model/overlays/model-hub";
 import { ModelHub } from "../../../../src/ui/overlays/pickers/model-hub";
 import { ModelHubState } from "../../../../src/ui/overlays/pickers/model-hub-state";
@@ -101,6 +102,43 @@ pickerSuite({
 			},
 		};
 	},
+});
+
+describe("model hub pointer close", () => {
+	test("the top-right X runs the close action instead of being swallowed by the sheet widget", () => {
+		const onCancel = () => {};
+		const cancel = { calls: 0, onCancel };
+		const term = mountLayer(
+			() => (
+				<ModelHub
+					source={source}
+					registry={registry}
+					scopedModels={models.map(model => ({ model }))}
+					callbacks={{
+						onAssign: () => true,
+						onUnassign: () => {},
+						onCancel: () => {
+							cancel.calls++;
+						},
+					}}
+					options={{ currentSelector: "anthropic/claude-sonnet-4-5" }}
+					terminalRows={() => 30}
+				/>
+			),
+			{ columns: 120, rows: 30 },
+		);
+		try {
+			term.render(120);
+			const top = term.lines(120)[0]!;
+			const close = currentTheme().symbols.icon("x") || "×";
+			const col = top.lastIndexOf(close);
+			expect(col).toBeGreaterThanOrEqual(0);
+			term.handleInput(`\x1b[<0;${col + 1};1M`);
+			expect(cancel.calls).toBe(1);
+		} finally {
+			term.dispose();
+		}
+	});
 });
 
 describe("model hub pointer tabs", () => {

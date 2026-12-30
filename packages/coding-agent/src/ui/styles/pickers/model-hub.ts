@@ -490,6 +490,9 @@ defineRolePainter("picker", "zeta.model-hub", (node, cx) => withPickerClose(node
 
 defineRoleWidget("picker", "zeta.model-hub", {
 	mouse(node, mouse, at, _cx, hit) {
+		// The close control's hit belongs to the overlay layer, not this sheet;
+		// swallowing it would make the X flash instead of closing.
+		if (mouse.action === "press" && mouse.button === "left" && hit.act !== undefined) return false;
 		const hub = hubOf(node);
 		const strip = hub.strip;
 		const theme = currentTheme();

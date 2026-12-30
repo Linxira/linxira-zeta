@@ -101,6 +101,9 @@ import {
 } from "../../backend/attach-commands";
 import { workspaceBranch } from "../../session/workspace-branch";
 
+/** How long a closing overlay keeps swallowing the host-forwarded Escape that closed it. */
+const OVERLAY_CLOSE_ESCAPE_GRACE_MS = 500;
+
 /** Bare words that quit (as `/<word>`) when typed alone into a session with no messages. */
 const BARE_EXIT_WORDS: Record<string, true> = { exit: true, quit: true, q: true };
 
@@ -663,23 +666,33 @@ export class InputController {
 	}
 
 	/**
-	 * Whether a key that reached the composer must not interrupt the main turn:
-	 * a native host can forward the Escape that closed an overlay to the
-	 * terminal too, and a fullscreen/modal overlay still owns the screen.
+	 * Whether a key that reached the composer must not interrupt the main turn.
+	 * A fullscreen page owns Escape: when focus briefly sits in the composer,
+	 * its own key path never ran, so close it here and consume the key. A modal
+	 * dialog still owns the screen even if focus was handed to the composer;
+	 * its own focus path handles Escape, so leave it open. A native host can
+	 * also forward the same Escape again after the overlay closed; the grace
+	 * window swallows that echo rather than aborting the turn the overlay was
+	 * covering.
 	 */
 	#overlayOwnsInterruptKey(): boolean {
 		const overlays = this.ctx.shell.overlays as typeof this.ctx.shell.overlays & {
 			readonly recentlyClosed?: (windowMs?: number) => boolean;
-			readonly top?: () => { readonly node?: { props?: () => Record<string, unknown> } } | undefined;
 		};
-		if (overlays.recentlyClosed?.(250)) return true;
-		if (overlays.open?.() !== true) return false;
-		const props = (overlays.top?.()?.node?.props?.() ?? {}) as {
+		if (overlays.recentlyClosed?.(OVERLAY_CLOSE_ESCAPE_GRACE_MS)) return true;
+		if (!overlays.open()) return false;
+		const top = overlays.top();
+		if (!top) return true;
+		const props = (top.node.props?.() ?? {}) as {
 			readonly size?: unknown;
 			readonly modal?: unknown;
 			readonly role?: unknown;
 		};
-		return props.size === "full" || props.modal === true || props.role === "zeta.app.screen";
+		if (props.size === "full" || props.role === "zeta.app.screen") {
+			top.close();
+			return true;
+		}
+		return props.modal === true;
 	}
 
 	/** Shift+Tab, Tab's way back: from the composer to the ask waiting above it, else the effort cycle. */

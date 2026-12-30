@@ -59,6 +59,32 @@ describe("subpage close", () => {
 		expect(acts).toEqual(["keep"]);
 	});
 
+	test("a standard page closes on the cancel key when no focused view consumed it", () => {
+		const overlays = new Overlays({ focused: () => null, focus: () => {}, fallback: () => null });
+		let closed = 0;
+		const page = overlays.show(
+			() => (
+				<overlay key="page" closeAction="overlay.close">
+					<text key="body" text="body" />
+				</overlay>
+			),
+			{ onClose: () => closed++ },
+		);
+		expect(page.node.handlers.onKey!(escapeKey)).toBe(true);
+		expect(page.closed).toBe(true);
+		expect(closed).toBe(1);
+
+		const dialog = overlays.show(
+			() => (
+				<overlay key="dialog" closeAction="deny">
+					<text key="body" text="body" />
+				</overlay>
+			),
+		);
+		expect(dialog.node.handlers.onKey!(escapeKey)).toBe(false);
+		expect(dialog.closed).toBe(false);
+	});
+
 	test("the update sheet is host-closed through the one action", () => {
 		expect(UPDATE_PAGE_SHEET.closeAction).toBe("overlay.close");
 		expect(UPDATE_PAGE_SHEET.modal).toBe(true);

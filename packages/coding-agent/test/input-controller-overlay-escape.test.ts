@@ -51,7 +51,7 @@ describe("overlay close Escape leak", () => {
 		}
 	});
 
-	it("consumes Escape at the composer while a fullscreen overlay is still open", async () => {
+	it("closes the overlay when Escape reaches the composer and does not interrupt", async () => {
 		await Settings.init({ inMemory: true });
 		const ctx = createInteractiveModeContext({
 			session: { isStreaming: true, abort: vi.fn(async () => {}) } as never,
@@ -66,7 +66,41 @@ describe("overlay close Escape leak", () => {
 			ctx.shell.focus(ctx.composer.field);
 			term.press("escape");
 			expect(interrupt).not.toHaveBeenCalled();
+			expect(ctx.shell.overlays.open()).toBe(false);
+		} finally {
+			term.dispose();
+			ctx.shell.overlays.closeAll();
+		}
+	});
+
+	it("swallows the repeated Escape a host forwards after the overlay closes", async () => {
+		await Settings.init({ inMemory: true });
+		const ctx = createInteractiveModeContext({
+			session: { isStreaming: true, abort: vi.fn(async () => {}) } as never,
+		});
+		ctx.ensureWorkingRow?.();
+		const input = new InputController(ctx);
+		input.setupKeyHandlers();
+		const term = attachTerminal(ctx, { columns: 120, rows: 40 });
+		const interrupt = vi.spyOn(input, "handleInterrupt").mockImplementation(() => {});
+		try {
+			new SelectorController(ctx).showAgentHub(new SessionObserverRegistry());
 			expect(ctx.shell.overlays.open()).toBe(true);
+
+			// Esc closes the focused overlay, not the turn underneath it.
+			term.press("escape");
+			expect(ctx.shell.overlays.open()).toBe(false);
+			expect(interrupt).not.toHaveBeenCalled();
+
+			// The host can forward the same physical Esc a second time after the
+			// overlay's focus handoff; it must not become a turn interrupt.
+			term.press("escape");
+			expect(interrupt).not.toHaveBeenCalled();
+
+			const future = Date.now() + 1_000;
+			vi.spyOn(Date, "now").mockReturnValue(future);
+			term.press("escape");
+			expect(interrupt).toHaveBeenCalledTimes(1);
 		} finally {
 			term.dispose();
 			ctx.shell.overlays.closeAll();

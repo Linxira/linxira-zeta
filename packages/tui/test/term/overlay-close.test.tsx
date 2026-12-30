@@ -64,6 +64,7 @@ describe("overlay close", () => {
 		expect(stripEscapes(hoverTop)).toContain(CLOSE);
 
 		const pressed = staticEnvironment(theme);
+		pressed.setHover({ node: overlay, act: "overlay.close" });
 		pressed.setPressed(overlay);
 		const pressedTop = renderBlock(overlay, 30, { env: pressed }).rows[0]!;
 		expect(pressedTop).toContain(INVERSE);

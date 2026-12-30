@@ -49,10 +49,12 @@ definePainter("overlay", (node, cx): Block => {
 	let top = border(box.topLeft + box.horizontal) + headPart + border(box.horizontal.repeat(fill));
 	const hits: Hit[] = [];
 	if (closeAction !== undefined) {
-		const hovered = cx.hovered(node) !== undefined;
+		// The overlay's own hit is only the close control; child hits keep their
+		// own act, so match it instead of treating any hover as the close.
+		const hovered = cx.hovered(node)?.act === closeAction;
 		const mark = theme.symbols.icon("x") || "×";
 		const glyph = hovered ? theme.bgFill("selectedBg", theme.fg("accent", mark)) : theme.fg("muted", mark);
-		const cell = ` ${cx.pressed(node) ? theme.style("inverse", glyph) : glyph} `;
+		const cell = ` ${hovered && cx.pressed(node) ? theme.style("inverse", glyph) : glyph} `;
 		top += cell;
 		hits.push({ row: 0, col: width - 4, width: CLOSE_CELLS, height: 1, node, act: closeAction });
 	}

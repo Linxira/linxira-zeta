@@ -596,9 +596,10 @@ export function withPickerClose(node: UiNode, cx: PaintContext, block: Block): B
 		return block;
 	const theme = cx.theme;
 	const mark = theme.symbols.icon("x") || "×";
-	const hovered = cx.hovered(node) !== undefined;
+	// The sheet's whole rectangle is one hit; only the close hit itself may band or invert.
+	const hovered = cx.hovered(node)?.act === closeAction;
 	const glyph = hovered ? theme.bgFill("selectedBg", theme.fg("accent", mark)) : theme.fg("muted", mark);
-	const cell = ` ${cx.pressed(node) ? theme.style("inverse", glyph) : glyph} `;
+	const cell = ` ${hovered && cx.pressed(node) ? theme.style("inverse", glyph) : glyph} `;
 	const room = Math.max(0, cx.width - 4);
 	const rows = [...block.rows];
 	rows[0] = `${padTo(truncate(rows[0]!, room, ""), room)}${cell}${theme.fg("border", theme.symbols.box.topRight)}`;
