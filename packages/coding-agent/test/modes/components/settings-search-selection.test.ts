@@ -31,14 +31,13 @@ describe("settings search selection", () => {
 	const mountSettingsWindow = setupSettingsWindow();
 
 	it("ends on the last match of the query, and its tab, as the released build does", () => {
-		// `composer` also appears in descriptions; after the composer token-rate
-		// setting was removed the last match is the status-line compact thinking
-		// level, whose description mentions Tern's composer.
+		// `composer` matches composer.* ids too; with predictions off the last
+		// visible match is the cleared-draft recall setting in Interaction.
 		cfgComposerPredictions.set(settings, false);
 		const term = mountSettingsWindow();
 		term.type("composer");
-		expect(selectedRow(term)).toContain("Compact Thinking Level");
-		expect(highlightedTab(term)).toContain("Appearance");
+		expect(selectedRow(term)).toContain("Recall Cleared Drafts");
+		expect(highlightedTab(term)).toContain("Interaction");
 	});
 
 	it("clamps a row that a longer query drops to its previous index, not the first row", () => {
@@ -58,10 +57,10 @@ describe("settings search selection", () => {
 		const term = mountSettingsWindow();
 		term.type("composer");
 		const before = selectedRow(term);
-		expect(before).toContain("Compact Thinking Level");
+		expect(before).toContain("Prediction Alternatives");
 		term.press("backspace");
 		expect(selectedRow(term)).toBe(before);
-		expect(highlightedTab(term)).toContain("Appearance");
+		expect(highlightedTab(term)).toContain("Interaction");
 	});
 
 	it("selects nothing and highlights no tab when the query has no matches", () => {
