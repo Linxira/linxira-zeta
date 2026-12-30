@@ -86,7 +86,18 @@ if (process.platform !== "win32") {
 // (`B:/~BUN/root/cli.js`), so Bun's internal match fails. `bun build --compile`
 // CLI builds are unaffected. A compiled binary's entry module is by definition
 // the process entry, so the define-folded PI_COMPILED marker stands in.
-const isProcessEntry = import.meta.main || process.env.PI_COMPILED === "true";
+//
+// With `splitting: true` the npm `dist/cli.js` and `dist/cli-standalone.js`
+// entries share one `cli.ts` chunk, where `import.meta.main` is false even when
+// `dist/cli.js` is the process entry. Detect the bundle's `Bun.main` basename
+// so `dist/cli.js` still boots the CLI while `cli-standalone.js` keeps its own
+// synchronous wrapper call.
+function isCliProcessEntry(): boolean {
+	if (import.meta.main || process.env.PI_COMPILED === "true") return true;
+	const main = (process.argv[1] ?? Bun.main).replace(/\\/g, "/");
+	return /(^|\/)cli\.(js|ts)$/.test(main);
+}
+const isProcessEntry = isCliProcessEntry();
 
 /**
  * Worker inboxes must attach before this entry module reaches its first await,

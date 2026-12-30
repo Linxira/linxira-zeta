@@ -27,7 +27,10 @@ let workerHostMain: string | null = null;
 
 /** Called by CLI entrypoints whose main module dispatches worker argv selectors. */
 export function declareWorkerHostEntry(): void {
-	workerHostMain = stripWindowsExtendedLengthPathPrefix(Bun.main);
+	// In split npm bundles `Bun.main` can point at a shared chunk while
+	// `process.argv[1]` still names the real CLI entry (`cli.js` /
+	// `cli-standalone.js`). Workers must re-enter the entry, not the chunk.
+	workerHostMain = stripWindowsExtendedLengthPathPrefix(process.argv[1] ?? Bun.main);
 }
 
 /** Main-module path of the self-dispatching CLI host, or null outside it. */
