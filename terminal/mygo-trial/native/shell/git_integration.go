@@ -5,7 +5,6 @@ package shell
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -259,22 +258,11 @@ func (a *App) openNativePreview(path string) {
 }
 
 func (a *App) openInZetaIDE(path string) bool {
-	exeDir := ""
-	if exe, err := os.Executable(); err == nil {
-		exeDir = filepath.Dir(exe)
-	}
-	bin := findZetaIDEBinary(exeDir, exec.LookPath)
+	bin := a.zetaIDEBinary()
 	if bin == "" {
 		return false
 	}
-	a.createBlockWithTarget("", "", map[string]any{
-		"view":       "term",
-		"controller": "cmd",
-		"cmd":        bin,
-		"cmd:shell":  false,
-		"cmd:args":   []string{path},
-		"cmd:cwd":    filepath.Dir(path),
-	})
+	a.createBlockWithTarget("", "", zetaIDETermMeta(bin, []string{path}, filepath.Dir(path)))
 	return true
 }
 

@@ -460,6 +460,9 @@ const (
 	PreviewHTMLUnavailableHint Key = "preview.htmlUnavailableHint"
 	PreviewHTMLOpenFailed      Key = "preview.htmlOpenFailed"
 
+	// Host-native split IDE handoff.
+	IdeNotFound Key = "ide.notFound"
+
 	// TSP detached pages and surface chrome.
 	TspPage               Key = "tsp.page"
 	TspPages              Key = "tsp.pages"
@@ -906,6 +909,8 @@ var catalog = map[string]map[Key]string{
 		PreviewHTMLUnavailableHint: "The native HTML preview requires the system WebView.",
 		PreviewHTMLOpenFailed:      "This HTML file could not be opened.",
 
+		IdeNotFound: "Zeta IDE (zetaide) was not found. Install it or add zetaide to PATH.",
+
 		TspPage:               "TSP page",
 		TspPages:              "Terminal program pages",
 		TspOpenInPane:         "Open %s in a separate pane",
@@ -1348,6 +1353,8 @@ var catalog = map[string]map[Key]string{
 		PreviewHTMLUnavailable:     "当前环境无法预览 HTML。",
 		PreviewHTMLUnavailableHint: "原生 HTML 预览需要系统 WebView。",
 		PreviewHTMLOpenFailed:      "无法打开此 HTML 文件。",
+
+		IdeNotFound: "未找到 Zeta IDE（zetaide）。请安装，或将 zetaide 加入 PATH。",
 
 		TspPage:               "TSP 页面",
 		TspPages:              "终端程序页面",

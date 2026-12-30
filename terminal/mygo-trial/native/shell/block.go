@@ -52,13 +52,14 @@ var errTermRPCUnavailable = errors.New("wavesrv connection is not ready")
 
 // Host features the native shell advertises so hosted agent renderers can
 // hand chrome back to the Terminal: the left rail command, the rule that the
-// host owns the header and tab strip, and the allowlisted host-action bridge
-// with its page opener.
+// host owns the header and tab strip, the allowlisted host-action bridge
+// with its page opener, and the native split IDE handoff.
 const (
 	hostFeatureRail    = "host-rail"
 	hostFeatureChrome  = "host-chrome"
 	hostFeatureActions = "host-actions"
 	hostFeaturePages   = "host-pages"
+	hostFeatureIde     = "host-ide"
 )
 
 // nativeTSPFeatures lists the TSP hello features the native host and renderer
@@ -79,11 +80,27 @@ func nativeTSPFeatures(annotator bool) []string {
 		hostFeatureChrome,
 		hostFeatureActions,
 		hostFeaturePages,
+		hostFeatureIde,
 	}
 	if annotator {
 		features = append(features, tsp.AnnotateFeature)
 	}
 	return features
+}
+
+// hostQueryFor routes a guest host query to the native host action that owns
+// it. blockID is the terminal block that hosted the guest so split actions
+// target its tab and leaf. The allowlisted host-action bridge handles
+// rail/page actions; the split IDE command is owned here because it needs the
+// hosting block. Unknown commands are ignored.
+func (a *App) hostQueryFor(blockID, command string, fields map[string]any) bool {
+	if a.handleHostQuery(command, fields) {
+		return true
+	}
+	if strings.TrimSpace(command) == ideOpenHostCommand {
+		return a.hostIdeCommand(blockID, fields)
+	}
+	return false
 }
 
 // isLocalConnection mirrors the frontend's isSshConnName: an empty connection,
@@ -1275,7 +1292,9 @@ func (a *App) newTerminalTransport(block *wavesrv.Block, dark bool) (*tsp.Host, 
 		Visible:      &visible,
 		Features:     nativeTSPFeatures(false),
 		ReplyFraming: terminalReplyFraming(block),
-		OnHostQuery:  a.handleHostQuery,
+		OnHostQuery: func(command string, fields map[string]any) bool {
+			return a.hostQueryFor(block.OID, command, fields)
+		},
 		OnSnapshot: func(snapshot tsp.HostSnapshot) {
 			a.post(func() {
 				if sig != nil {

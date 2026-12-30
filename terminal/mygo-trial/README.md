@@ -133,7 +133,11 @@ the next launch recreates a window if the backend has none, and plus/add-block
 actions resolve fresh backend workspace/tab state instead of surfacing stale
 `workspace`/`tab` errors. `floating` and `dock` are accepted reserved values
 that render as Tiled. The right Agents dock is retired; the right widget rail
-and Git dock remain (ADR-0205).
+and Git dock remain (ADR-0205). The native host advertises `host-ide` to hosted
+TSP guests and accepts an `ide.open` host query: it opens or focuses a
+`zetaide` command block in a right split of the source terminal's tab without
+creating or switching terminal tabs or changing sidebars, and reports a
+missing `zetaide` through the localized error banner.
 
 Set `ZETA_MYGO_TEST_SHELL` to an absolute path to PowerShell 7 (`pwsh.exe`)
 on Windows or `sh` on Linux to also test a real PTY round trip through the
