@@ -23,26 +23,31 @@ import { runSlackOAuthLogin } from "../channels/slack-oauth";
 import { WebConfig } from "../config/web-config";
 import { M } from "../i18n";
 import { requestSettingsPage } from "../ui/overlays/settings/page-request";
+import { IM_QUICK_BIND_USAGE, runImQuickBindAction } from "./helpers/im-quick-bind";
 import { commandConsumed } from "./helpers/parse";
 import type { ParsedSlashCommand, SlashCommandSpec } from "./types";
 
 const SUBCOMMANDS = [
 	{ name: "status", description: () => M.cmdChannelsStatus },
 	{ name: "instances", description: () => M.cmdChannelsInstances },
+	{ name: "bind", description: () => M.cmdChannelsBind },
 	{ name: "login", description: () => M.cmdChannelsLogin },
 	{ name: "enable-instance", description: () => M.cmdChannelsEnableInstance },
 	{ name: "disable-instance", description: () => M.cmdChannelsDisableInstance },
 ] as const;
 
 const USAGE = [
-	"Usage: /channels [status|instances|login|enable-instance|disable-instance] [id]",
+	"Usage: /channels [status|instances|bind|login|enable-instance|disable-instance] [id]",
 	"",
 	"  /channels status                 instances, targets and bindings (redacted)",
+	"  /channels bind [options]         quick-bind an IM chat to an eligible conversation (/channels bind help)",
 	"  /channels login <instance-id>    Slack browser OAuth (uses options.slackOAuth in web.yml)",
 	"  /channels enable-instance <id>   per-instance switch (channels.instances)",
 	"  /channels disable-instance <id>",
 	"",
 	"Open /channels for nested settings. Credentials are entered only in its temporary editor; status output stays redacted.",
+	"",
+	IM_QUICK_BIND_USAGE,
 ].join("\n");
 
 /** Build the redacted admin page from web.yml + the live runtime (v2 only). */
@@ -227,6 +232,13 @@ export const BUILTIN_CHANNELS_SLASH_COMMAND: SlashCommandSpec = {
 
 			case "login":
 				await runChannelsLoginAction(ctx, rest);
+				return commandConsumed();
+
+			case "bind":
+				await runImQuickBindAction(ctx, rest, {
+					currentConversationId: runtime.ctx.sessionManager?.getSessionId?.(),
+					currentAgentId: runtime.ctx.session?.getAgentId?.(),
+				});
 				return commandConsumed();
 
 			case "help":

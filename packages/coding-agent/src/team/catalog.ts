@@ -15,6 +15,7 @@ import * as path from "node:path";
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
 import { parseCliThinkingLevel } from "../thinking/levels";
 import { BUILTIN_TOOL_NAMES, normalizeToolName } from "../tools/builtin-names";
+import { EXTERNAL_AGENT_CATALOG, externalAgentIdFromSelector } from "../external-agents/catalog";
 import { TeamError } from "./errors";
 
 /** Current Team marker schema version. */
@@ -60,6 +61,8 @@ export interface TeamRole {
 	readonly model?: string;
 	/** Optional thinking selector applied to workers of this role (args > persona > role > cli default). */
 	readonly thinking?: string;
+	/** Optional external ACP catalog id this role dispatches to instead of a bundled worker. */
+	readonly externalAgent?: string;
 	/** Retirement tombstone: the role stays listed and historical workers remain addressable. */
 	readonly retiredAt?: number;
 	readonly retiredReason?: string;
@@ -380,7 +383,18 @@ export function parseTeamRole(
 	const label = options.label ?? "role";
 	const file = options.file;
 	const record = requireRecord(value, label, file);
-	const allowed = ["id", "purpose", "lifecycle", "scopes", "write", "model", "thinking", "retiredAt", "retiredReason"];
+	const allowed = [
+		"id",
+		"purpose",
+		"lifecycle",
+		"scopes",
+		"write",
+		"model",
+		"thinking",
+		"externalAgent",
+		"retiredAt",
+		"retiredReason",
+	];
 	if (options.allowRetiredInput) allowed.push("retired", "reason");
 	assertKnownKeys(record, allowed, label, file);
 	const id = requireString(record.id, `${label}.id`, file);
@@ -391,6 +405,23 @@ export function parseTeamRole(
 	const purpose = requireString(record.purpose, `${label}.purpose`, file);
 	const model = normalizeTeamModelSelector(record.model, `${label}.model`, file);
 	const thinking = normalizeTeamThinkingLevel(record.thinking, `${label}.thinking`, file);
+	let externalAgent: string | undefined;
+	if (record.externalAgent !== undefined) {
+		if (typeof record.externalAgent !== "string" || !record.externalAgent.trim()) {
+			throw new TeamError(
+				`Invalid ${label}.externalAgent (expected a known external ACP agent id${file ? `): ${file}` : ")"}`,
+			);
+		}
+		const normalized = externalAgentIdFromSelector(record.externalAgent);
+		if (!normalized) {
+			throw new TeamError(
+				`Invalid ${label}.externalAgent "${record.externalAgent}" (expected one of: ${EXTERNAL_AGENT_CATALOG.map(
+					candidate => candidate.id,
+				).join(", ")}${file ? `): ${file}` : ")"}`,
+			);
+		}
+		externalAgent = normalized;
+	}
 	const lifecycle = record.lifecycle ?? options.defaultLifecycle ?? DEFAULT_TEAM_POLICY.defaultLifecycle;
 	if (typeof lifecycle !== "string" || !(TEAM_ROLE_LIFECYCLES as readonly string[]).includes(lifecycle)) {
 		throw new TeamError(
@@ -430,6 +461,7 @@ export function parseTeamRole(
 		write: record.write,
 		...(model === undefined ? {} : { model }),
 		...(thinking === undefined ? {} : { thinking }),
+		...(externalAgent === undefined ? {} : { externalAgent }),
 		...(record.retiredAt === undefined ? {} : { retiredAt: record.retiredAt }),
 		...(record.retiredReason === undefined ? {} : { retiredReason: record.retiredReason }),
 		...(options.allowRetiredInput && record.retired !== undefined ? { retiredInput: record.retired as boolean } : {}),

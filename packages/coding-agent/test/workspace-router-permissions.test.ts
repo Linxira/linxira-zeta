@@ -29,6 +29,10 @@ function deps(permissionLevel: WorkspaceRouterDeps["permissionLevel"]): {
 				calls.push(`model:${provider}/${modelId}`);
 				return { ok: true, provider, modelId };
 			},
+			roleplay: async action => {
+				calls.push(`roleplay:${action}`);
+				return `roleplay:${action}:ok`;
+			},
 			getChatModel: async () => null,
 		},
 	};
@@ -40,15 +44,28 @@ describe("IM command permission levels", () => {
 		expect(await routeWorkspaceCommand("!help", "chat1", h.deps)).toBe(true);
 		expect(h.sent.join("\n")).toContain("Zeta bot commands");
 		h.sent.length = 0;
+		expect(await routeWorkspaceCommand("!roleplay status", "chat1", h.deps)).toBe(true);
+		expect(h.sent.join("\n")).toContain("roleplay:status:ok");
+		h.sent.length = 0;
+		expect(await routeWorkspaceCommand("!roleplay", "chat1", h.deps)).toBe(true);
+		expect(h.sent.join("\n")).toContain("权限不足");
+		expect(h.calls).toEqual(["roleplay:status"]);
+		h.sent.length = 0;
 		expect(await routeWorkspaceCommand("!model {1-1}", "chat1", h.deps)).toBe(true);
 		expect(h.sent.join("\n")).toContain("权限不足");
-		expect(h.calls).toEqual([]);
+		expect(h.calls).toEqual(["roleplay:status"]);
 	});
 
 	test("admin can run operational commands but not owner commands", async () => {
 		const h = deps(CHANNEL_PERMISSION.admin);
 		expect(await routeWorkspaceCommand("!model {1-1}", "chat1", h.deps)).toBe(true);
 		expect(h.calls).toEqual(["model:p/m"]);
+		h.sent.length = 0;
+		expect(await routeWorkspaceCommand("!roleplay", "chat1", h.deps)).toBe(true);
+		expect(h.sent.join("\n")).toContain("roleplay:on:ok");
+		expect(await routeWorkspaceCommand("!roleplay off", "chat1", h.deps)).toBe(true);
+		expect(h.sent.join("\n")).toContain("roleplay:off:ok");
+		expect(h.calls).toEqual(["model:p/m", "roleplay:on", "roleplay:off"]);
 		h.sent.length = 0;
 		expect(await routeWorkspaceCommand("!agent use worker", "chat1", h.deps)).toBe(true);
 		expect(h.sent.join("\n")).toContain("权限不足");

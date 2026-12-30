@@ -34,6 +34,120 @@ export const DEFAULT_BACKEND_PORT = ZETA_GATEWAY_PORT;
 /** Discovery budget: a client launch must not stall on a missing backend. */
 export const DEFAULT_BACKEND_PROBE_TIMEOUT_MS = 1500;
 
+/** Bounded fan-out for loopback identity probes; a slow candidate must not serialize the rest. */
+const BACKEND_PROBE_CONCURRENCY = 4;
+
+/**
+ * Short positive-only cache for identity probes. Failed/null answers are never
+ * cached so boot retries keep observing a newly-ready host; a healthy identity
+ * is stable for a tick and avoids duplicate probes across one launch's
+ * discovery/resolution passes.
+ */
+const BACKEND_PROBE_CACHE_TTL_MS = 250;
+
+interface ProbeCacheEntry {
+	readonly identity: ServeIdentity;
+	readonly expiresAt: number;
+}
+
+const probeCaches = new WeakMap<typeof fetch, Map<string, ProbeCacheEntry>>();
+const probesInFlight = new WeakMap<typeof fetch, Map<string, Promise<ServeIdentity | null>>>();
+
+/** Drop cached identity probes (e.g. after a handoff replaced the host on the same URL). */
+export function clearBackendProbeCache(fetchImpl: typeof fetch = fetch): void {
+	probeCaches.delete(fetchImpl);
+	probesInFlight.delete(fetchImpl);
+}
+
+function cacheMapFor(fetchImpl: typeof fetch): Map<string, ProbeCacheEntry> {
+	let map = probeCaches.get(fetchImpl);
+	if (!map) {
+		map = new Map();
+		probeCaches.set(fetchImpl, map);
+	}
+	return map;
+}
+
+function inFlightMapFor(fetchImpl: typeof fetch): Map<string, Promise<ServeIdentity | null>> {
+	let map = probesInFlight.get(fetchImpl);
+	if (!map) {
+		map = new Map();
+		probesInFlight.set(fetchImpl, map);
+	}
+	return map;
+}
+
+/** Probe one candidate, reusing a fresh positive result or an in-flight probe. */
+async function probeIdentityCached(
+	url: string,
+	options: Pick<DiscoverBackendOptions, "fetchImpl" | "timeoutMs">,
+): Promise<ServeIdentity | null> {
+	const key = url.replace(/\/+$/, "");
+	const fetchImpl = options.fetchImpl ?? fetch;
+	const cache = cacheMapFor(fetchImpl);
+	const cached = cache.get(key);
+	if (cached && cached.expiresAt > Date.now()) return cached.identity;
+	if (cached) cache.delete(key);
+	const inflight = inFlightMapFor(fetchImpl);
+	const pending = inflight.get(key);
+	if (pending) return pending;
+	const probe = probeServeIdentity(key, {
+		fetchImpl,
+		timeoutMs: options.timeoutMs ?? DEFAULT_BACKEND_PROBE_TIMEOUT_MS,
+	})
+		.then(identity => {
+			if (identity) {
+				cacheMapFor(fetchImpl).set(key, {
+					identity,
+					expiresAt: Date.now() + BACKEND_PROBE_CACHE_TTL_MS,
+				});
+			}
+			return identity;
+		})
+		.finally(() => {
+			inFlightMapFor(fetchImpl).delete(key);
+		});
+	inflight.set(key, probe);
+	return probe;
+}
+
+/**
+ * Shared loopback identity probe with the same short positive cache used by
+ * discovery. `ensureHost` uses it so a launch that just discovered no host does
+ * not probe the same registrations again milliseconds later.
+ */
+export async function probeBackendIdentity(
+	url: string,
+	options: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+): Promise<ServeIdentity | null> {
+	return probeIdentityCached(url, options);
+}
+
+/** Probe every candidate once with bounded concurrency, preserving priority order. */
+async function probeCandidates(
+	candidates: readonly string[],
+	options: DiscoverBackendOptions,
+): Promise<Array<{ baseUrl: string; identity: ServeIdentity }>> {
+	if (candidates.length === 0) return [];
+	const identities: Array<ServeIdentity | null> = new Array(candidates.length).fill(null);
+	let next = 0;
+	const worker = async (): Promise<void> => {
+		for (;;) {
+			const index = next++;
+			if (index >= candidates.length) return;
+			identities[index] = await probeIdentityCached(candidates[index]!, options);
+		}
+	};
+	const workers = Math.min(BACKEND_PROBE_CONCURRENCY, candidates.length);
+	await Promise.all(Array.from({ length: workers }, () => worker()));
+	const found: Array<{ baseUrl: string; identity: ServeIdentity }> = [];
+	for (let index = 0; index < candidates.length; index++) {
+		const identity = identities[index];
+		if (identity) found.push({ baseUrl: candidates[index]!, identity });
+	}
+	return found;
+}
+
 /** Where the gateway can be reached, plus the identity that answered. */
 export interface BackendTarget {
 	baseUrl: string;
@@ -340,10 +454,7 @@ export function backendCandidateUrls(options: DiscoverBackendOptions = {}): stri
  */
 export async function discoverBackend(options: DiscoverBackendOptions = {}): Promise<BackendTarget | null> {
 	for (const baseUrl of backendCandidateUrls(options)) {
-		const identity = await probeServeIdentity(baseUrl, {
-			fetchImpl: options.fetchImpl,
-			timeoutMs: options.timeoutMs ?? DEFAULT_BACKEND_PROBE_TIMEOUT_MS,
-		});
+		const identity = await probeIdentityCached(baseUrl, options);
 		if (identity) return { baseUrl, identity };
 	}
 	return null;
@@ -360,12 +471,8 @@ export async function discoverBackend(options: DiscoverBackendOptions = {}): Pro
 export async function discoverBackends(options: DiscoverBackendOptions = {}): Promise<BackendTarget[]> {
 	const found: BackendTarget[] = [];
 	const seenPids = new Set<number>();
-	for (const baseUrl of backendCandidateUrls(options)) {
-		const identity = await probeServeIdentity(baseUrl, {
-			fetchImpl: options.fetchImpl,
-			timeoutMs: options.timeoutMs ?? DEFAULT_BACKEND_PROBE_TIMEOUT_MS,
-		});
-		if (!identity || seenPids.has(identity.pid)) continue;
+	for (const { baseUrl, identity } of await probeCandidates(backendCandidateUrls(options), options)) {
+		if (seenPids.has(identity.pid)) continue;
 		seenPids.add(identity.pid);
 		found.push({ baseUrl, identity });
 	}

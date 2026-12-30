@@ -18,6 +18,7 @@ import type { ExecOptions } from "../../exec/exec";
 import { execCommand } from "../../exec/exec";
 import type { HookUIContext } from "../../extensibility/hooks/types";
 import { getAllPluginToolPaths } from "../../extensibility/plugins/loader";
+import { isSafeModeActive } from "../../safe-mode";
 import { loadLegacyPiModule } from "../plugins/legacy-pi-compat";
 import { getCodingAgentApi } from "../host-api";
 import * as typebox from "../legacy-typebox";
@@ -288,6 +289,7 @@ export async function discoverCustomToolPaths(
 	agentDir?: string,
 	options: DiscoverCustomToolPathOptions = {},
 ): Promise<ToolPathWithSource[]> {
+	if (isSafeModeActive()) return [];
 	const ambient = options.ambient !== false;
 	const allPathsWithSources: ToolPathWithSource[] = [];
 	const seen = new Set<string>();

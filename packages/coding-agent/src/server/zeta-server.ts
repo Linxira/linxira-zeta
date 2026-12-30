@@ -51,7 +51,9 @@ import { approveRemotePlan, type PlanApprovalScope, type PlanApproveMode } from 
 import { renderPlanToPng } from "../channels/plan-image";
 import { type ChannelToolContext, type ImDeliveryContext, SessionRouter } from "../channels/session-router";
 import { buildImUserMessageMetadata } from "../session/session-im";
+import { USER_INTERRUPT_LABEL } from "../session/messages";
 import { normalizeFullWidth, routeWorkspaceCommand } from "../channels/workspace-router";
+import { enterPersonalHarnessRoleplay, leavePersonalHarnessChat, personalHarnessState } from "../personal-harness";
 import { Settings } from "../config/settings";
 import { WebConfig } from "../config/web-config";
 import { defaultCoordinatorWorkspace, initializeDefaultWorkspace } from "../default-workspace";
@@ -278,6 +280,7 @@ export { parsePlanApprovalReply } from "../channels/plan-approval";
 function isBindingChangeCommand(body: string): boolean {
 	const lower = normalizeFullWidth(body).trim().toLowerCase();
 	if (lower.startsWith("*")) return true;
+	if (/^[@!]new(?:\s|$)/i.test(lower)) return true;
 	if (!/^[@!](workspace|session|agent|draft|work)\b/i.test(lower)) return false;
 	if (/^[@!]draft\b/i.test(lower) || /^[@!]work\b/i.test(lower)) return true;
 	if (/^[@!]workspace\s*$/i.test(lower) || /^[@!]agent\s*$/i.test(lower)) return false;
@@ -1311,6 +1314,8 @@ export class ZetaServer {
 			listModels: () => this.#listModels(),
 			setChatModel: (provider, modelId, scope) => this.#setChatModel(instanceId, peer, provider, modelId, scope),
 			getChatModel: scope => this.#getChatModel(instanceId, peer, scope),
+			roleplay: action => this.#roleplayCommand(instanceId, peer, action, commandScope),
+			stopTurn: scope => this.#stopChatTurn(instanceId, peer, scope),
 		});
 		if (consumed) {
 			if (isBindingChangeCommand(body)) {
@@ -1474,6 +1479,58 @@ export class ZetaServer {
 		await target.session.setModel(model);
 		await this.#router?.setChatModel(channelId, peer, { provider, model: modelId }, context);
 		return { ok: true, provider, modelId };
+	}
+
+	/** `!stop` / `!abort` — stop the current turn on the chat's resolved target session. */
+	async #stopChatTurn(
+		channelId: ChannelId,
+		peer: string,
+		context: { threadId?: string; userId?: string } = {},
+	): Promise<string> {
+		const target = this.#router ? await this.#router.resolveChatTargetSession(channelId, peer, context) : null;
+		if (!target?.ok) return target?.error ?? "会话尚未就绪，请稍后再试。";
+		const session = target.session;
+		if (!session.isStreaming && !session.isCompacting) {
+			return "No active turn to stop on this chat's target session.";
+		}
+		try {
+			await session.abort({ reason: USER_INTERRUPT_LABEL });
+			return "Stopped the current turn on this chat's target session.";
+		} catch (error) {
+			return `Stop command failed: ${error instanceof Error ? error.message : String(error)}`;
+		}
+	}
+
+	/** `!roleplay [status|on|off]` — inspect/toggle the chat target's roleplay child. */
+	async #roleplayCommand(
+		channelId: ChannelId,
+		peer: string,
+		action: "status" | "on" | "off",
+		context: { threadId?: string; userId?: string } = {},
+	): Promise<string> {
+		const target = this.#router ? await this.#router.resolveChatTargetSession(channelId, peer, context) : null;
+		if (!target?.ok) return target?.error ?? "会话尚未就绪，请稍后再试。";
+		const session = target.session;
+		try {
+			if (action === "status") {
+				return personalHarnessState(session).surface === "roleplay"
+					? "Personal Harness roleplay subagent is active; the main agent remains the controller."
+					: "Personal Harness roleplay subagent is inactive; the main agent is in control.";
+			}
+			if (action === "off") {
+				const changed = await leavePersonalHarnessChat(session);
+				return changed
+					? "Personal Harness roleplay subagent closed; main agent control surface active."
+					: "No Personal Harness roleplay subagent is active.";
+			}
+			const result = await enterPersonalHarnessRoleplay(session);
+			const tools = result.allowed.join(", ");
+			return result.changed
+				? `Personal Harness roleplay subagent active (tools: ${tools}); main agent remains controller. Use !roleplay off to close it.`
+				: `Personal Harness roleplay subagent already active (tools: ${tools}); main agent remains controller. Use !roleplay off to close it.`;
+		} catch (error) {
+			return `Roleplay command failed: ${error instanceof Error ? error.message : String(error)}`;
+		}
 	}
 
 	/** Current model of the chat's target session (`!status`). */

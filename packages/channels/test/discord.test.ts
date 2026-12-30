@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { InboundMessage } from "../src/channel";
+import { IM_COMMAND_HELP_TEXT } from "../src/command-help";
 import { DiscordChannel } from "../src/discord";
 import { FakeSocket, jsonResponse, tick } from "./helpers/fake-socket";
 
@@ -727,6 +728,14 @@ describe("DiscordChannel", () => {
 			"!session use 01-00002",
 			"!model",
 			"！status",
+			"!commands",
+			"!ping",
+			"!version",
+			"!stop",
+			"!abort",
+			"!new fresh",
+			"!roleplay status",
+			"!plan-ultra task",
 			"!status please explain",
 			"!planning a trip",
 			"plain prose",
@@ -746,6 +755,14 @@ describe("DiscordChannel", () => {
 			"!session use 01-00002",
 			"!model",
 			"！status",
+			"!commands",
+			"!ping",
+			"!version",
+			"!stop",
+			"!abort",
+			"!new fresh",
+			"!roleplay status",
+			"!plan-ultra task",
 		]);
 		expect(calls).toHaveLength(0);
 		await channel.stop();
@@ -771,6 +788,61 @@ describe("DiscordChannel", () => {
 			detail: "MESSAGE_CONTENT intent is not enabled for this bot",
 		});
 		await channel.stop();
+	});
+
+	test("answers /help and /commands with the shared help text and /status with health", async () => {
+		const sockets: FakeSocket[] = [];
+		const calls: Array<{ url: string; body: unknown }> = [];
+		const fetchImpl = async (input: unknown, init?: unknown): Promise<Response> => {
+			const request = init as RequestInit | undefined;
+			calls.push({
+				url: String(input),
+				body: typeof request?.body === "string" ? JSON.parse(request.body) : undefined,
+			});
+			return jsonResponse({});
+		};
+		const channel = new DiscordChannel({
+			botToken: "token",
+			apiBase: "https://api.test/v10",
+			onMessage: () => {},
+			createSocket: socketFactory(sockets),
+			heartbeat: false,
+			customFetch: fetchImpl as unknown as typeof globalThis.fetch,
+		});
+		await channel.start();
+		ready(sockets[0]!);
+		sockets[0]!.receive({
+			op: 0,
+			t: "INTERACTION_CREATE",
+			d: { id: "i1", token: "t1", data: { name: "help" } },
+		});
+		sockets[0]!.receive({
+			op: 0,
+			t: "INTERACTION_CREATE",
+			d: { id: "i2", token: "t2", data: { name: "commands" } },
+		});
+		sockets[0]!.receive({
+			op: 0,
+			t: "INTERACTION_CREATE",
+			d: { id: "i3", token: "t3", data: { name: "status" } },
+		});
+		await tick(20);
+		await channel.stop();
+
+		expect(calls).toHaveLength(3);
+		expect(calls[0]!.url).toBe("https://api.test/v10/interactions/i1/t1/callback");
+		expect(calls[0]!.body).toMatchObject({ type: 4, data: { flags: 64 } });
+		const contents = calls.map(call => {
+			if (typeof call.body !== "object" || call.body === null) return undefined;
+			if (!("data" in call.body) || typeof call.body.data !== "object" || call.body.data === null) return undefined;
+			return "content" in call.body.data && typeof call.body.data.content === "string"
+				? call.body.data.content
+				: undefined;
+		});
+		expect(contents[0]).toBe(IM_COMMAND_HELP_TEXT);
+		expect(contents[0]).toContain("!ping");
+		expect(contents[1]).toBe(IM_COMMAND_HELP_TEXT);
+		expect(contents[2]).toContain("Zeta channel: ready");
 	});
 
 	test("sendText splits at 2000 chars and references the replied-to message", async () => {

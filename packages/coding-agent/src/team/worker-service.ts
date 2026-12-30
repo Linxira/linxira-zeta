@@ -23,6 +23,7 @@ import { TeamError } from "./errors";
 import { readPersona, validatePersonaId } from "./personas";
 import { assertTeamSpawnAdmitted, resolveTeamSpawnCatalog } from "./scope";
 import { installTeacherTemplate, TEACHER_PERSONA_ID, TEACHER_ROLE_ID } from "./templates";
+import { EXTERNAL_AGENT_CATALOG, externalAgentIdFromSelector } from "../external-agents/catalog";
 import type { VibeLifecycleClass } from "../vibe/lifecycle";
 import { VibeSessionRegistry, type VibeConfigureOutcome, type VibeOwnerScope } from "../vibe/runtime";
 
@@ -57,7 +58,9 @@ export function assertSpawnRole(
 }
 
 export interface SpawnWorkerSessionArgs {
-	readonly cli: "fast" | "good";
+	readonly cli?: "fast" | "good";
+	/** Explicit external ACP catalog selector (`codex` / `external:codex`); mutually additive to cli. */
+	readonly externalAgent?: string;
 	readonly role: string;
 	readonly lifecycle?: VibeLifecycleClass;
 	readonly persona?: string;
@@ -97,7 +100,7 @@ export function configureWorkerSession(
 }
 
 export const TEAM_SPAWN_USAGE =
-	"Usage: /team spawn <role> [--lifecycle resident|ephemeral] [--persona id] [--model selector] [--thinking level] [--name name] [--prompt text]";
+	"Usage: /team spawn <role> [--lifecycle resident|ephemeral] [--persona id] [--model selector] [--thinking level] [--external-agent id] [--name name] [--prompt text]";
 
 export interface ParsedTeamSpawnArgs {
 	readonly role: string;
@@ -105,6 +108,7 @@ export interface ParsedTeamSpawnArgs {
 	readonly persona?: string;
 	readonly model?: string;
 	readonly thinking?: string;
+	readonly externalAgent?: string;
 	readonly name?: string;
 	readonly prompt?: string;
 	readonly cli?: "fast" | "good";
@@ -115,6 +119,7 @@ const TEAM_SPAWN_FLAGS: ReadonlySet<string> = new Set([
 	"--persona",
 	"--model",
 	"--thinking",
+	"--external-agent",
 	"--name",
 	"--prompt",
 	"--cli",
@@ -133,6 +138,7 @@ export function parseTeamSpawnArgs(tokens: readonly string[]): ParsedTeamSpawnAr
 	let persona: string | undefined;
 	let model: string | undefined;
 	let thinking: string | undefined;
+	let externalAgent: string | undefined;
 	let name: string | undefined;
 	let prompt: string | undefined;
 	let cli: "fast" | "good" | undefined;
@@ -174,6 +180,16 @@ export function parseTeamSpawnArgs(tokens: readonly string[]): ParsedTeamSpawnAr
 			case "--thinking":
 				thinking = normalizeTeamThinkingLevel(value, "thinking");
 				break;
+			case "--external-agent": {
+				const normalized = externalAgentIdFromSelector(value);
+				if (!normalized) {
+					throw new TeamError(
+						`Unknown external agent "${value}". Available: ${EXTERNAL_AGENT_CATALOG.map(entry => entry.id).join(", ")}.`,
+					);
+				}
+				externalAgent = normalized;
+				break;
+			}
 			case "--name":
 				if (value.length > 48) throw new TeamError("--name must be at most 48 characters.");
 				name = value;
@@ -192,6 +208,7 @@ export function parseTeamSpawnArgs(tokens: readonly string[]): ParsedTeamSpawnAr
 		...(persona === undefined ? {} : { persona }),
 		...(model === undefined ? {} : { model }),
 		...(thinking === undefined ? {} : { thinking }),
+		...(externalAgent === undefined ? {} : { externalAgent }),
 		...(name === undefined ? {} : { name }),
 		...(prompt === undefined ? {} : { prompt }),
 		...(cli === undefined ? {} : { cli }),
@@ -289,6 +306,7 @@ export interface TeamWorkerSpawnSummary {
 	readonly jobId: string;
 	readonly role: string;
 	readonly cli: "fast" | "good";
+	readonly externalAgent?: string;
 	readonly lifecycle?: "resident" | "ephemeral";
 	readonly personaId?: string;
 	readonly model?: string;
@@ -331,6 +349,7 @@ export async function spawnTeamWorkerFromAgentSession(
 	const registry = VibeSessionRegistry.global();
 	const outcome = await spawnWorkerSession(toolSession, {
 		cli: args.cli ?? "good",
+		...(args.externalAgent === undefined ? {} : { externalAgent: args.externalAgent }),
 		role: args.role,
 		...(args.lifecycle === undefined ? {} : { lifecycle: args.lifecycle }),
 		...(args.persona === undefined ? {} : { persona: args.persona }),
@@ -349,6 +368,7 @@ function summarizeSpawnedWorker(
 	worker:
 		| {
 				cli?: "fast" | "good";
+				externalAgent?: string;
 				identity: { role?: string; lifecycle: "resident" | "ephemeral" };
 				personaId?: string;
 				model?: string;
@@ -358,16 +378,19 @@ function summarizeSpawnedWorker(
 	args: {
 		readonly role: string;
 		readonly cli?: "fast" | "good";
+		readonly externalAgent?: string;
 		readonly persona?: string;
 		readonly model?: string;
 		readonly thinking?: string;
 	},
 ): TeamWorkerSpawnSummary {
+	const externalAgent = outcome.externalAgent ?? worker?.externalAgent ?? args.externalAgent;
 	return {
 		id: outcome.id,
 		jobId: outcome.jobId,
 		role: worker?.identity.role ?? args.role,
 		cli: worker?.cli ?? args.cli ?? "good",
+		...(externalAgent === undefined ? {} : { externalAgent }),
 		...(worker ? { lifecycle: worker.identity.lifecycle } : {}),
 		...(worker?.personaId ? { personaId: worker.personaId } : args.persona ? { personaId: args.persona } : {}),
 		...(worker?.model ? { model: worker.model } : args.model ? { model: args.model } : {}),
@@ -394,6 +417,7 @@ export async function runTeamSpawnCommand(
 		const worker = await spawnTeamWorkerFromAgentSession(session, parsed);
 		const details = [
 			`role ${worker.role}`,
+			worker.externalAgent ? `external ${worker.externalAgent}` : undefined,
 			worker.lifecycle ?? "default lifecycle",
 			worker.personaId ? `persona ${worker.personaId}` : undefined,
 			worker.model ? `model ${worker.model}` : undefined,
@@ -403,7 +427,10 @@ export async function runTeamSpawnCommand(
 			.join(", ");
 		return {
 			ok: true,
-			text: `Spawned ${worker.cli} first-level worker \`${worker.id}\` (${details}; turn job \`${worker.jobId}\`). Continue it with vibe_send or address it in the Team room.`,
+			text:
+				worker.externalAgent !== undefined
+					? `Spawned external ${worker.externalAgent} worker \`${worker.id}\` (${details}; turn job \`${worker.jobId}\`). Continue it with vibe_send or address it in the Team room.`
+					: `Spawned ${worker.cli} first-level worker \`${worker.id}\` (${details}; turn job \`${worker.jobId}\`). Continue it with vibe_send or address it in the Team room.`,
 			worker,
 		};
 	} catch (error) {

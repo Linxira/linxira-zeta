@@ -16,6 +16,13 @@
 - `/2fa status` 保留脱敏状态输出，直接读本地状态，不依赖 serve；`/channels status`、
   `/channels enable-instance <id>`、`/channels disable-instance <id>` 保留管理命令，
   开关写入 `web.yml` 后在 serve 的 IM 运行时页面或重启 serve 时生效。
+- 快速绑定：`/im bind`（也写作 `/channels bind`）复用同一套已持久化的
+  `/api/im/conversations` / `/attach` / `/api/im/bindings` 写入路径。无参数时列出
+  可绑定的主会话 / 直接长期子代理会话、实例与 Agent Profile；`--chat <chat-id>`
+  配合 `--conversation <id|name|#n>` 或 `--agent <id|name>` 以及可选的
+  `--instance` / `--profile` / `--role` / `--thread` / `--user` / `--room` 完成绑定，
+  同一 实例+聊天+thread+sender 的已有绑定会原地更新。裸 `/im` 与 `/channels`
+  行为不变，仍打开完整设置页。
 
 ## TUI 身份与设备
 
@@ -99,6 +106,12 @@
 - TUI 必须显式选择已有会话；尚无合适会话时，先在 TUI 或 Web 页面创建并发送一条
   消息，再回到绑定列表刷新选择。Web 兜底页面的新会话选项在首条消息后创建；
   TUI 绑定页不会隐式创建会话。
+- 快速绑定命令 `/im bind`（`/channels bind`）在 TUI 内直接复用同一客户端：
+  裸命令只列出可绑定会话与配置；`/im bind --chat <chat-id>` 默认绑定当前会话，
+  也可用 `--conversation <id|name|#n>` 或 `--agent <id|name>`（仅主代理或直接
+  长期子代理）显式选择目标，并用 `--instance` / `--profile` / `--role` 等补充。
+  已有同入口绑定按 id 原地更新，保留房间与语言设置；不会新建存储、路由或启动时
+  自动绑定，也不改变独立 `zeta` 的本地 serve 发现语义（ADR-0139）。
 - 角色：
   - `answer`：自动回复该聊天（每个 platform + chatId 只允许一个）；
   - `mention`：只在本实例的机器人被 @ 时回复，**不自动回复**，同一聊天可有多条；

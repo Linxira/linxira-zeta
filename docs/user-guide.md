@@ -204,8 +204,11 @@ Once a channel is online, message the bot directly. The agent replies in the
 same chat. You can also drive the coordinator with commands (full-width
 punctuation from Chinese IMEs is auto-normalized):
 
-- `!hello` — verify the bot is connected; `!help` — full reference;
+- `!hello` — verify the bot is connected; `!ping` — liveness check; `!version` —
+  product version; `!help` (or `!commands`) — full reference;
   `!status` — channels / routing / workspaces / language / model at a glance.
+- `!new [name] [project:<alias>]` — create a fresh session and select it for
+  this chat (admin); `!stop` / `!abort` — stop the current turn (admin).
 - `!lang <zh|en>` — set this chat's reply language.
 - `!session list` / `new <name>` / `use <selector>` / `rename` / `delete` —
   manage extra default-space sessions (per instance/chat/thread/sender

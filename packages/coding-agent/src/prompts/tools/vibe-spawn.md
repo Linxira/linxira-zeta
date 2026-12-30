@@ -5,6 +5,8 @@ CLI flavor by task:
 - `fast`: low-latency model; mechanical, well-specified work (renames, boilerplate, running tests, data collection).
 - `good`: strong model; hard work (design, debugging, multi-file changes, judgment calls).
 
+`externalAgent`: optional explicit third-party ACP catalog id (for example `codex`, `claude`, `opencode`; an `external:<id>` prefix is accepted). Use it instead of `cli` or alongside it to start a host-owned persistent ACP process/session that supports `vibe_send`, `vibe_wait`, `vibe_list`, and `vibe_kill` under the same role/lifecycle/Team scope rules. Launch requires the user's persisted Always-allow consent or an explicit one-shot grant; a denied/missing-consent launch fails before any worker is created. External workers do not accept `outputSchema`/`thinking` (use `model` when the adapter advertises model config), and Team module-scope/workspace audits still run after each turn.
+
 `prompt`: first session instruction. Worker starts with NO context beyond it; include files, constraints, acceptance criteria.
 `name`: optional session label; otherwise generated.
 `cwd`: optional worker working directory or git worktree; defaults to the director's cwd. Workers in the same checkout may write concurrently (optimistic shared tree: concurrent edits to the same file can overwrite each other); give concurrent writers distinct worktrees when they need separate checkouts. Team module leases still serialize writers in the same project/module.

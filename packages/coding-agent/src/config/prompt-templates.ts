@@ -8,6 +8,7 @@ import {
 	parseFrontmatter,
 	prompt,
 } from "@linxiraos/pi-utils";
+import { isSafeModeActive } from "../safe-mode";
 import { jtdToTypeScript } from "../tools/jtd-to-typescript";
 import { parseCommandArgs, substituteArgs } from "../utils/command-args";
 
@@ -163,6 +164,7 @@ export interface LoadPromptTemplatesOptions {
  * 2. Project: cwd/.zeta/prompts/
  */
 export async function loadPromptTemplates(options: LoadPromptTemplatesOptions = {}): Promise<PromptTemplate[]> {
+	if (isSafeModeActive()) return [];
 	const resolvedCwd = options.cwd ?? getProjectDir();
 	const resolvedAgentDir = options.agentDir ?? getPromptsDir();
 

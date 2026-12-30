@@ -109,6 +109,7 @@ function formatRoles(catalog: TeamCatalogMarker): string[] {
 		const tuning = [
 			role.model ? `model=${role.model}` : undefined,
 			role.thinking ? `thinking=${role.thinking}` : undefined,
+			role.externalAgent ? `externalAgent=${role.externalAgent}` : undefined,
 		]
 			.filter(Boolean)
 			.join(" ");
@@ -355,7 +356,7 @@ function usageText(): string {
 		"  /team role list | /team role put <json>",
 		"  /team teacher [--model selector] [--thinking level]",
 		"  /team main tools [add|remove|set|reset] [tool ...]",
-		"  /team spawn <role> [--lifecycle resident|ephemeral] [--persona id] [--model selector] [--thinking level] [--name name] [--prompt text]",
+		"  /team spawn <role> [--lifecycle resident|ephemeral] [--persona id] [--model selector] [--thinking level] [--external-agent id] [--name name] [--prompt text]",
 		"  /team upgrade",
 		"  /team status",
 	].join("\n");

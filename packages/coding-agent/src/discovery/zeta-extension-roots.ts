@@ -32,6 +32,7 @@ import { readDirEntries, readFile } from "../capability/fs";
 import type { ExtensionRootMode, LoadContext } from "../capability/types";
 import { getEnabledPlugins } from "../extensibility/plugins/loader";
 import { activeSessionPluginScope } from "../extensibility/plugins/session-scope";
+import { isSafeModeActive } from "../safe-mode";
 import { expandTilde } from "../tools/path-utils";
 import { listClaudePluginInstallPaths, listClaudePluginRoots } from "./helpers";
 
@@ -294,6 +295,7 @@ async function isDirectory(p: string): Promise<boolean> {
  * Installed-plugin enumeration failures degrade gracefully at `debug`.
  */
 export async function listZetaExtensionRoots(ctx: LoadContext): Promise<ZetaExtensionRoot[]> {
+	if (isSafeModeActive({ home: ctx.home })) return [];
 	const scopedRoots = invocationRootScope.getStore();
 	// Explicit lane, in precedence order: caller-provided reload value, then the
 	// construction-time invocation scope, then process-level CLI injection.

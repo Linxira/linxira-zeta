@@ -54,6 +54,7 @@ export interface Messages {
 	ideHandoffActive: string;
 	ideChildExitFmt: string;
 	ideLaunchFailedFmt: string;
+	ideUnsupportedFmt: string;
 
 	// /design command
 	cmdDesign: string;
@@ -1979,6 +1980,7 @@ export interface Messages {
 	cmdChannels: string;
 	cmdChannelsStatus: string;
 	cmdChannelsInstances: string;
+	cmdChannelsBind: string;
 	cmdChannelsLogin: string;
 	cmdChannelsEnableInstance: string;
 	cmdChannelsDisableInstance: string;
@@ -2244,6 +2246,7 @@ export interface Messages {
 	cmdPagesPlugins: string;
 	cmdPagesSettings: string;
 	cmdPagesRemote: string;
+	cmdPagesHelp: string;
 	pagesUsageFmt: string;
 	pagesOpenedFmt: string;
 	cmdFork: string;

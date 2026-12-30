@@ -512,7 +512,7 @@ export async function bindPersonalHarnessRepository(
 	changeCwd?: (target: string) => Promise<string>,
 ): Promise<PersonalHarnessBindResult> {
 	const raw = stripQuotes(repoArg);
-	if (!raw) return { ok: false, message: "Usage: /bind <repo>" };
+	if (!raw) return { ok: false, message: "Usage: /bind <repo>  (IM chat → conversation: /im bind)" };
 	const cwd = session.sessionManager.getCwd();
 	const target = path.resolve(cwd, raw);
 	try {

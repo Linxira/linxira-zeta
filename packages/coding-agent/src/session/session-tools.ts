@@ -124,6 +124,8 @@ export interface SessionToolsHost {
 	agent: Agent;
 	sessionManager: SessionManager;
 	settings: Settings;
+	/** Safe Mode sessions never watch or adopt discovered prompt overrides. */
+	safeMode?: boolean;
 	/** Zeta skill admission filter (name allowlist from the session's agent profile). */
 	skillFilter?: (name: string) => boolean;
 	/** Zeta MCP tool admission filter. */
@@ -903,11 +905,16 @@ export class SessionTools {
 
 	/** The config-file candidates every session watches, without the async custom-prompt discovery. */
 	#configPromptSourcePaths(): string[] {
+		if (this.#host.safeMode === true) return [];
 		return resolveUniquePaths([...getConfigDirPaths("APPEND_SYSTEM.md"), path.join(getAgentDir(), "PERSONALITY.md")]);
 	}
 
 	/** Resolve custom-prompt candidates with the builder's own discovery; keep paths only. */
 	async #adoptPromptSourcePaths(): Promise<void> {
+		if (this.#host.safeMode === true) {
+			this.#promptSourcePaths = [];
+			return;
+		}
 		const cwd = this.#host.sessionManager.getCwd();
 		const candidates = this.#configPromptSourcePaths();
 		try {

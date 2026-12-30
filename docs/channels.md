@@ -10,6 +10,10 @@ This page is the CLI/hosting surface. Binding and routing vocabulary is
 defined in [agent-modes.md](./agent-modes.md); the chat command grammar is in
 [remote-workspaces.md](./remote-workspaces.md).
 
+> **Terminology (2026-12-30):** an IM channel is one capability of a Zeta
+> **external source (外部源)**; see the internal
+> [external-sources inventory](../document/external-sources.md) for capability and approval boundaries.
+
 ## Adapter contract
 
 Every platform implementation is a `ChannelAdapter` registered under one
@@ -139,8 +143,8 @@ adapters never grant permission themselves.
 
 | Level | Name | Typical commands |
 | --- | --- | --- |
-| 1 | 大众级 (member) | `!help`, `!hello`, `!status`, `!lang`, `!roleplay status` |
-| 2 | 管理员级 (admin) | `!roleplay` / `!roleplay off`, `!model`, `!session`, `!work`, `!plan`, `!draft`, workspace/agent read/switch commands |
+| 1 | 大众级 (member) | `!help` / `!commands`, `!hello`, `!ping`, `!version`, `!status`, `!lang`, `!roleplay status` |
+| 2 | 管理员级 (admin) | `!roleplay` / `!roleplay off`, `!model`, `!session`, `!new`, `!stop` / `!abort`, `!work`, `!plan`, `!draft`, workspace/agent read/switch commands |
 | 3 | 服主级 (owner) | `!正文!` direct relay to the main agent, `!agent use`, workspace open/create/close/rename/bind/unbind |
 | 4 | 系统级 (system) | Host-only; never accepted from external IM input |
 
@@ -149,7 +153,7 @@ normal command parser, strips the outer marks, and delivers the body directly
 to the main agent, bypassing any bound workspace, bot session, or roleplay
 child. Unknown `!` commands require at least admin and are delivered to the
 main agent rather than falling through to a bound route. Unauthorized commands
-receive a permission-denied reply and never start a turn.
+receive a permission-denied reply and never start a turn. `!reset`, `!clear`, `!bind`, and `!chat` are deliberately not IM commands; the router replies with the safe alternative (`!new`, `!workspace bind`, `!session project`, `!roleplay`).
 
 The roleplay child (ADR-0238) is separate from the main agent: `/roleplay`
 keeps the main agent as the coding/control owner with its full toolset and
@@ -220,6 +224,24 @@ receives the originating platform message id (`replyToMessageId`) and thread id
 adapters without thread support keep the chat target rather than inventing one.
 Unbinding or editing one entrance leaves sibling entrances and the transcript
 intact.
+
+### TUI quick bind
+
+`/im bind` (also `/channels bind`) is the thin TUI shortcut over the same
+persisted API. Bare `/im bind` lists eligible main / direct long-term child
+conversations plus the configured bot instances and Agent Profiles without
+writing anything. Pass `--chat <chat-id>` to bind; the target defaults to the
+current session conversation or can be explicit with
+`--conversation <id|name|#n>` or `--agent <id|name>`, with optional
+`--instance <id>`, `--profile <id>`, `--role answer|mention|observe`,
+`--thread <id>`, `--user <id>` and `--room main|team|mains`. Existing bindings
+for the same instance/chat/thread/sender are updated in place (preserving the
+binding id, room/language and any room delivery target) instead of duplicated.
+The shortcut reads `GET /api/im/conversations` and writes through
+`POST /api/im/conversations/attach` + `PUT /api/im/bindings` via the same
+runtime settings client as the settings page: no new route, store, scheduler or
+startup auto-binding. Bare `/im` / `/channels` still opens the full IM runtime
+settings page, and standalone `zeta` keeps the ADR-0139 serve discovery rules.
 
 Sharing is a trust expansion: every entrance to one conversation can read the
 others' history. Use different conversations when isolation is required. See

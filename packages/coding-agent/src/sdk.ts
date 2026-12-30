@@ -280,6 +280,7 @@ import { getReadableCompactionEntry, getRestorableSessionModels } from "./sessio
 import { completionRecord, journalCompletion } from "./session/model-usage-journal";
 import { SessionManager } from "./session/session-manager";
 import { cfgOffline } from "./config/auxiliary-model-policy";
+import { resolveSafeModeState, resolveSafeModeToolNames, type SafeModeState } from "./safe-mode";
 import { SHAPE_RULE } from "./spotlight/shape";
 import { buildCallContext } from "./spotlight/context";
 import { type CalledToolShaper, shapeCalledTool } from "./spotlight";
@@ -1023,6 +1024,15 @@ export interface CreateAgentSessionOptions {
 	mountedToolNames?: string[];
 	/** Limit the session to explicitly supplied tool names, without discovered extras. */
 	restrictToolNames?: boolean;
+	/**
+	 * Safe Mode: core-only session with safe built-in tools, no plugins/MCP/LSP/
+	 * skills/rules/context files/discovered prompt overrides, and no dev plugin
+	 * runtime. `true` forces Safe Mode for this session; `false`/undefined still
+	 * honors the global `~/.zeta/safe-mode.json` marker and `ZETA_SAFE_MODE=1`.
+	 */
+	safeMode?: boolean;
+	/** Force the read-only safe tool subset for this session (cannot weaken a read-only marker). */
+	safeModeReadOnly?: boolean;
 	/**
 	 * Per-runtime agent profile options. The profile's `memoryNamespace` and
 	 * `memoryScopes` are pinned on the session header before memory backends
@@ -2242,18 +2252,68 @@ async function refreshForStartup(modelRegistry: ModelRegistry, timeoutMs: number
  * });
  * ```
  */
+function applySafeModeSessionOptions(
+	options: CreateAgentSessionOptions,
+	state: SafeModeState,
+): CreateAgentSessionOptions {
+	const { toolNames } = resolveSafeModeToolNames(options.toolNames, state.readOnly);
+	return {
+		...options,
+		safeMode: true,
+		safeModeReadOnly: state.readOnly,
+		restrictToolNames: true,
+		toolNames,
+		mountedToolNames: [],
+		disableExtensionDiscovery: true,
+		additionalExtensionPaths: [],
+		extensionRoots: undefined,
+		preloadedExtensions: undefined,
+		preloadedPreparedExtensions: [],
+		preloadedExtensionPaths: [],
+		deferredExtensionPaths: [],
+		extensions: [],
+		topLevelExtensions: [],
+		customTools: [],
+		allowRestrictedCustomTools: false,
+		allowRestrictedEvalPreludes: false,
+		mcpTools: [],
+		mcpManager: undefined,
+		mcpToolScope: undefined,
+		enableMCP: false,
+		enableLsp: false,
+		lspReadOnly: true,
+		enableIrc: false,
+		enableDevPlugins: false,
+		skills: [],
+		rules: [],
+		contextFiles: [],
+		noContextFiles: true,
+		promptTemplates: [],
+		slashCommands: [],
+		appendSystemPromptSource: undefined,
+		titleSystemPrompt: undefined,
+	};
+}
+
 export async function createAgentSession(options: CreateAgentSessionOptions = {}): Promise<CreateAgentSessionResult> {
+	const safeMode = resolveSafeModeState({
+		flag: options.safeMode === true,
+		readOnly: options.safeModeReadOnly === true,
+	});
+	const effectiveOptions = safeMode.enabled ? applySafeModeSessionOptions(options, safeMode) : options;
 	registerLocalInferenceApi();
-	const extensionRoots = options.extensionRoots?.();
-	const explicit = extensionRoots?.explicit ?? options.additionalExtensionPaths ?? [];
-	const mode = extensionRoots?.mode ?? (options.disableExtensionDiscovery ? "explicit-only" : "merge");
+	const extensionRoots = effectiveOptions.extensionRoots?.();
+	const explicit = extensionRoots?.explicit ?? effectiveOptions.additionalExtensionPaths ?? [];
+	const mode = extensionRoots?.mode ?? (effectiveOptions.disableExtensionDiscovery ? "explicit-only" : "merge");
 	// Subagents inherit the live parent scope; top-level sessions always get
 	// their own scope so helper sessions cannot mutate a caller's overrides.
-	const isChildSession = Boolean(options.parentTaskPrefix) || (options.taskDepth ?? 0) > 0;
+	const isChildSession = Boolean(effectiveOptions.parentTaskPrefix) || (effectiveOptions.taskDepth ?? 0) > 0;
 	const pluginScope =
-		options.pluginScope ?? (isChildSession ? activeSessionPluginScope() : undefined) ?? createSessionPluginScope();
+		effectiveOptions.pluginScope ??
+		(isChildSession ? activeSessionPluginScope() : undefined) ??
+		createSessionPluginScope();
 	return await withZetaExtensionRootScope(explicit, mode, () =>
-		runWithSessionPluginScope(pluginScope, () => createAgentSessionScoped(options, pluginScope)),
+		runWithSessionPluginScope(pluginScope, () => createAgentSessionScoped(effectiveOptions, pluginScope)),
 	);
 }
 
@@ -3177,8 +3237,14 @@ async function createAgentSessionScoped(
 			hasUI: options.hasUI ?? false,
 			canPromptUser: options.interactivePrompts ?? options.hasUI ?? false,
 			...(teamPersona
-				? { teamPersona, devPlugins: () => session.getDevPluginRuntime() }
-				: taskDepth === 0 && !options.parentTaskPrefix && options.enableDevPlugins === true
+				? {
+						teamPersona,
+						...(options.safeMode === true ? {} : { devPlugins: () => session.getDevPluginRuntime() }),
+					}
+				: taskDepth === 0 &&
+					  !options.parentTaskPrefix &&
+					  options.enableDevPlugins === true &&
+					  options.safeMode !== true
 					? { devPlugins: () => session.getDevPluginRuntime() }
 					: {}),
 			advertiseHeadlessAsk: options.advertiseHeadlessAsk,
@@ -5411,9 +5477,11 @@ async function createAgentSessionScoped(
 						.join("\n\n");
 			const hasExplicitAppend =
 				!cleanSurface && (options.appendSystemPrompt !== undefined || profileAppendPrompt !== undefined);
-			const appendSource = cleanSurface
-				? undefined
-				: (options.appendSystemPromptSource ?? (hasExplicitAppend ? undefined : discoverAppendSystemPromptPath()));
+			const appendSource =
+				cleanSurface || options.safeMode === true
+					? undefined
+					: (options.appendSystemPromptSource ??
+						(hasExplicitAppend ? undefined : discoverAppendSystemPromptPath()));
 			const appendText =
 				cleanSurface || core
 					? undefined
@@ -5486,7 +5554,8 @@ async function createAgentSessionScoped(
 				systemPromptTemplate: cleanSurface ? undefined : options.systemPromptTemplate,
 				surface: promptSurface,
 				...(personalHarness?.rolePersona && !cleanSurface ? { rolePersona: personalHarness.rolePersona } : {}),
-				modelSystemPromptTemplates: cleanSurface ? [] : systemPromptTemplatePatterns.get(settings),
+				modelSystemPromptTemplates:
+					cleanSurface || options.safeMode === true ? [] : systemPromptTemplatePatterns.get(settings),
 				skills: cleanSurface || core || !cfgSkillful.get(settings) ? [] : (session?.promptSkills ?? skills),
 				skillDescriptions,
 				contextFiles: cleanSurface || core ? [] : contextFiles,
@@ -5531,7 +5600,8 @@ async function createAgentSessionScoped(
 				autoGraph: tuiTranscript && cfgTuiAutoGraph.get(settings) !== "off",
 				reactions: agentKind === "main" && !cleanSurface && options.hasUI === true && cfgTuiReactions.get(settings),
 				encourageEdits: cfgEncourageEdits.get(settings),
-				activeRepoContext: cleanSurface || core ? null : activeRepoContext,
+				activeRepoContext: cleanSurface || core || options.safeMode === true ? null : activeRepoContext,
+				safeMode: options.safeMode === true,
 			});
 
 			if (typeof options.systemPrompt !== "function") {
@@ -6449,6 +6519,7 @@ async function createAgentSessionScoped(
 					}
 				: undefined,
 			restrictToolNames,
+			safeMode: options.safeMode === true,
 			mcpToolFilter: admission.hasPolicy ? tool => mcpToolAdmitted(admission, tool) : undefined,
 			skillFilter: admission.hasPolicy ? name => admission.allowsSkill(name) : undefined,
 			commandFilter: admission.hasPolicy ? name => admission.allowsCommand(name) : undefined,
@@ -6480,13 +6551,19 @@ async function createAgentSessionScoped(
 				? {}
 				: { updateSubagentPromptInputs: options.updateSubagentPromptInputs }),
 			createVibeTools:
-				!admission.hasPolicy && (options.taskDepth ?? 0) === 0 && !options.parentTaskPrefix
+				!admission.hasPolicy &&
+				options.safeMode !== true &&
+				(options.taskDepth ?? 0) === 0 &&
+				!options.parentTaskPrefix
 					? () => createVibeTools(toolSession)
 					: undefined,
 			// Team mode reuses the Vibe worker runtime, so it ships only where Vibe
 			// does: the top-level main session, never a task subagent.
 			createTeamTools:
-				!admission.hasPolicy && (options.taskDepth ?? 0) === 0 && !options.parentTaskPrefix
+				!admission.hasPolicy &&
+				options.safeMode !== true &&
+				(options.taskDepth ?? 0) === 0 &&
+				!options.parentTaskPrefix
 					? () => createTeamTools(toolSession)
 					: undefined,
 			builtInToolNames: builtInRegistryToolNames,

@@ -19,6 +19,7 @@ import {
 	STRING_SETTERS,
 	STRING_VALUE_FLAGS,
 } from "./flag-tables";
+import { isSafeModeActive } from "../safe-mode";
 import { getExtraHelpText } from "./help-extra";
 import { CliUsageError } from "./usage-error";
 
@@ -215,11 +216,14 @@ export function validateGoalStartup(
 	if (args.messages.length > 0 || args.fileArgs.length > 0 || pipedInput !== undefined) {
 		throw new CliUsageError("--goal cannot be combined with a positional message, @file, or stdin prompt.");
 	}
-	if (args.planYolo || args.noTools || args.safeMode) {
-		const conflicts = [args.planYolo && "--plan-yolo", args.noTools && "--no-tools", args.safeMode && "--safe-mode"]
-			.filter((flag): flag is string => Boolean(flag))
-			.join(", ");
-		throw new CliUsageError(`--goal cannot be combined with ${conflicts}.`);
+	if (args.planYolo || args.noTools || args.safeMode || isSafeModeActive()) {
+		const conflicts = [
+			args.planYolo && "--plan-yolo",
+			args.noTools && "--no-tools",
+			args.safeMode && "--safe-mode",
+		].filter((flag): flag is string => Boolean(flag));
+		if (conflicts.length === 0) conflicts.push("Safe Mode");
+		throw new CliUsageError(`--goal cannot be combined with ${conflicts.join(", ")}.`);
 	}
 	if (planStartsOnStartup) {
 		throw new CliUsageError("--goal cannot be combined with plan.defaultOnStartup; disable startup plan mode first.");

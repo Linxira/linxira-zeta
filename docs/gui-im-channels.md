@@ -6,7 +6,10 @@
 > **Status (2026-11-17).** Work Studio uses **Settings → IM 运行时**
 > (`retired/web-app/src/studio/settings/ImRuntimePage.tsx`), served by `zetacode serve`.
 > TUI uses **Settings → Runtime → IM runtime**, or `/channels`, with the same
-> native gateway and config authority. See [IM runtime](./im-runtime-ui.md) for
+> native gateway and config authority. The thin `/im bind` / `/channels bind`
+> shortcut lists eligible conversations and binds or updates one IM chat through
+> the same `/api/im/conversations`, `/attach` and `/api/im/bindings` routes.
+> See [IM runtime](./im-runtime-ui.md) for
 > the nested TUI editor, temporary credentials and validation limits.
 > The desktop tray's legacy **IM 渠道** item (`app.settings:channels`) is aliased to this group.
 > `ImChannelsPane.tsx` remains only as a legacy component and is not mounted;
@@ -108,6 +111,10 @@ binding) is editable with an absolute path; empty means the coordinator session.
 ## Chat bindings
 
 The mounted Settings page binds conversations through `remote.imBindings`.
+The TUI quick-bind shortcut `/im bind` (also `/channels bind`) uses the same
+`GET /api/im/conversations` chooser and the same attach/bindings write path;
+bare `/im bind` lists eligible conversations and `--chat <chat-id>` binds the
+current session or an explicit `--conversation` / `--agent` target.
 The conversation column shows a human name, never the raw `sessionId`: the
 chooser reads `GET /api/im/conversations`, which joins the persisted bot-session
 registry with the gateway's existing session listing. Selecting an existing

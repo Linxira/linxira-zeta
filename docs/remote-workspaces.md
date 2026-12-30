@@ -94,7 +94,9 @@ is IME-independent.
 
 ```
 !hello / !helo              — verify binding: replies with the platform name
-!help                       — full categorized reference
+!help / !commands           — full categorized reference (same text on Discord /help)
+!ping                       — liveness check (no tokens, member-safe)
+!version                    — safe product version string (member-safe)
 !status                     — channels, current routing, workspaces, language, model
 !lang <zh|en>               — set this chat's reply language
 !session list               — last-3-day sessions, each with a stable 01-00001 selector
@@ -103,10 +105,20 @@ is IME-independent.
 !session project <alias|main> — rebind the active session to a repo / back to main
 !session rename 01-00001 <name>
 !session delete 01-00001    — delete a session (the relay session is protected)
+!new [name] [project:<alias>] — admin convenience: create a fresh draft session and select it
+!stop / !abort               — admin: stop the current turn on this chat's target session
 !model                      — list available models by number ({p-m})
 !model {p-m}                — switch this chat's model (e.g. !model {1-1})
+!roleplay [status|on|off]   — inspect/toggle the roleplay child; main stays controller
+!agent [help|list|use]      — inspect or switch the target agent (use is owner-only)
+!正文!                       — owner-only direct relay to the main agent
 !workspace list             — workspaces + their sessions, numbered ({n} [alias], {n-m} [session])
 ```
+
+Deliberately not IM commands: `!reset` / `!clear` (use `!new` for a fresh
+session), `!bind` (use `!workspace bind <alias>` or `!session project <alias|main>`),
+and `!chat` (use `!roleplay [status|on|off]`). They reply with this guidance
+instead of forwarding to the agent.
 
 ### Workspace management
 
@@ -137,6 +149,7 @@ sender. `confirm` is required: `!workspace use` alone writes nothing.
 !work workspace:<alias> <task>   — run a task directly in that workspace
 !work <task>                     — run a task in the current bound workspace (or relay)
 !plan <task>                     — produce a plan; reply 1-4 to approve
+!plan-ultra <task>               — start Ultra Plan mode
 !draft <task>                    — run a one-off task in a fresh draft session
 ```
 

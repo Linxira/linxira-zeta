@@ -118,6 +118,11 @@ export const commands: CommandEntry[] = [
 		help: commandHelp.configHelp,
 	},
 	{
+		name: "safe-mode",
+		load: () => import("./commands/safe-mode").then(m => m.default),
+		help: commandHelp.safeModeHelp,
+	},
+	{
 		name: "dry-balance",
 		load: () => import("./commands/dry-balance").then(m => m.default),
 		help: commandHelp.dryBalanceHelp,

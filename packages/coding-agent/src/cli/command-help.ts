@@ -8,7 +8,9 @@ export const attachHelp = {
 	description: "Attach a terminal to a running session over the web gateway",
 } satisfies CommandMetadata;
 
-export const agentsHelp = { description: "Manage bundled task agents" } satisfies CommandMetadata;
+export const agentsHelp = {
+	description: "Manage bundled task agents and explicit external ACP agent installs",
+} satisfies CommandMetadata;
 
 export const anonymizeHelp = {
 	description:
@@ -74,6 +76,10 @@ export const compressHelp = {
 } satisfies CommandMetadata;
 
 export const configHelp = { description: "Manage configuration settings" } satisfies CommandMetadata;
+
+export const safeModeHelp = {
+	description: "Turn global Safe Mode on or off, or show its status (core-only session recovery)",
+} satisfies CommandMetadata;
 
 export const daemonHelp = {
 	description:

@@ -1,5 +1,6 @@
 import { parseFrontmatter, prompt } from "@linxiraos/pi-utils";
 import { slashCommandCapability } from "../capability/slash-command";
+import { isSafeModeActive } from "../safe-mode";
 import { slashCommandFrontmatterDisplay } from "./inventory/inspector-model";
 import type { CommandExecutionMetadata } from "../capability/slash-command";
 import type { EffectiveExtensionRoots } from "../capability/types";
@@ -76,6 +77,7 @@ export interface LoadSlashCommandsOptions {
  * Loads from all registered providers (builtin, user, project).
  */
 export async function loadSlashCommands(options: LoadSlashCommandsOptions = {}): Promise<FileSlashCommand[]> {
+	if (isSafeModeActive()) return [];
 	const result = await loadCapability<SlashCommand>(slashCommandCapability.id, {
 		cwd: options.cwd,
 		extensionRoots: options.extensionRoots,

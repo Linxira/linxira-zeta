@@ -49,6 +49,7 @@ export {
 	type ChannelAccountLeaseOwner,
 	type ChannelAccountLeaseSnapshot,
 } from "./account-lease";
+export { IM_COMMAND_HELP_TEXT } from "./command-help";
 export {
 	CHANNEL_PERMISSION,
 	channelPermissionDeniedText,

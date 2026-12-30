@@ -54,8 +54,11 @@ export const VIBE_TOOL_NAMES = [
 const outputSchemaInputSchema = type("object | boolean | string | null");
 
 const vibeSpawnSchema = type({
-	cli: type("'fast' | 'good'").describe(
-		"worker flavor: fast = low-latency model for mechanical work; good = strong model for hard work",
+	"cli?": type("'fast' | 'good'").describe(
+		"worker flavor: fast = low-latency model for mechanical work; good = strong model for hard work; required unless externalAgent is given",
+	),
+	"externalAgent?": type("string <= 64").describe(
+		"explicit external ACP catalog agent (e.g. codex, claude, opencode); requires user launch consent and starts a host-owned persistent ACP session",
 	),
 	role: type("string <= 32").describe(
 		"durable role id from the Team catalog (team_config role.list), never an assignment name; call vibe_list first",
@@ -240,8 +243,12 @@ export class VibeSpawnTool implements AgentTool<typeof vibeSpawnSchema, VibeTool
 			throw new ToolError("vibe_spawn is available only to the main director; workers cannot spawn workers.");
 		}
 		const role = params.role.trim().toLowerCase();
-		const { id, jobId } = await spawnWorkerSession(this.session, {
-			cli: params.cli,
+		if (params.cli === undefined && params.externalAgent === undefined) {
+			throw new ToolError("vibe_spawn requires cli (fast or good) or externalAgent.");
+		}
+		const outcome = await spawnWorkerSession(this.session, {
+			...(params.cli === undefined ? {} : { cli: params.cli }),
+			...(params.externalAgent === undefined ? {} : { externalAgent: params.externalAgent }),
 			role,
 			...(params.lifecycle === undefined ? {} : { lifecycle: params.lifecycle }),
 			...(params.persona === undefined ? {} : { persona: params.persona }),
@@ -255,9 +262,16 @@ export class VibeSpawnTool implements AgentTool<typeof vibeSpawnSchema, VibeTool
 			...(params.schemaMode === undefined ? {} : { schemaMode: params.schemaMode }),
 			...(params.handoffTo === undefined ? {} : { handoffTo: params.handoffTo }),
 		});
+		const { id, jobId, externalAgent } = outcome;
+		const cli = params.cli ?? "good";
+		const label = externalAgent === undefined ? `${cli} session` : `external ${externalAgent} worker session`;
 		return textResult(
-			`Spawned ${params.cli} session \`${id}\` (turn job \`${jobId}\`). The turn result will be delivered when it finishes — keep directing other sessions meanwhile.${params.handoffTo ? ` Its settled result will also hand off directly to \`${params.handoffTo}\`.` : ""} Continue this one with vibe_send \`${id}\`.`,
-			{ op: "spawn", ...wallOf(this.session), spawned: { id, cli: params.cli, jobId } },
+			`Spawned ${label} \`${id}\` (turn job \`${jobId}\`). The turn result will be delivered when it finishes — keep directing other sessions meanwhile.${params.handoffTo ? ` Its settled result will also hand off directly to \`${params.handoffTo}\`.` : ""} Continue this one with vibe_send \`${id}\`.`,
+			{
+				op: "spawn",
+				...wallOf(this.session),
+				spawned: { id, cli, jobId, ...(externalAgent === undefined ? {} : { externalAgent }) },
+			},
 		);
 	}
 }
@@ -549,14 +563,15 @@ export class VibeKillTool implements AgentTool<typeof vibeKillSchema, VibeToolDe
 		// The single-target path keeps its exact outcome shape.
 		const outcome = await VibeSessionRegistry.global().kill(this.session, target.session);
 		const cancelNote = outcome.cancelledTurn ? " Its in-flight turn was cancelled." : "";
-		return textResult(
-			`Killed session \`${outcome.id}\`.${cancelNote} Transcript remains at history://${outcome.id}.`,
-			{
-				op: "kill",
-				...wallOf(this.session),
-				killed: outcome,
-			},
-		);
+		const text =
+			outcome.externalAgent === undefined
+				? `Killed session \`${outcome.id}\`.${cancelNote} Transcript remains at history://${outcome.id}.`
+				: `Closed external ${outcome.externalAgent} worker \`${outcome.id}\`.${cancelNote} ACP session terminated.`;
+		return textResult(text, {
+			op: "kill",
+			...wallOf(this.session),
+			killed: outcome,
+		});
 	}
 
 	/**
@@ -583,9 +598,10 @@ export class VibeKillTool implements AgentTool<typeof vibeKillSchema, VibeToolDe
 		const batch = { killed, failed };
 		const lines: string[] = [
 			`Killed ${killed.length}/${sessions.length} sessions.${failureTail(failed)}`,
-			...killed.map(
-				item =>
-					`- \`${item.id}\`: killed${item.cancelledTurn ? " (in-flight turn cancelled)" : ""} — transcript at history://${item.id}`,
+			...killed.map(item =>
+				item.externalAgent === undefined
+					? `- \`${item.id}\`: killed${item.cancelledTurn ? " (in-flight turn cancelled)" : ""} — transcript at history://${item.id}`
+					: `- \`${item.id}\`: closed external ${item.externalAgent} worker${item.cancelledTurn ? " (in-flight turn cancelled)" : ""}`,
 			),
 			...failureLines(failed),
 		];
@@ -619,6 +635,7 @@ export class VibeListTool implements AgentTool<typeof vibeListSchema, VibeToolDe
 			];
 			if (screen.queued > 0) parts.push(`${screen.queued} queued`);
 			if (screen.role) parts.push(`role:${screen.role}`);
+			if (screen.externalAgent) parts.push(`external:${screen.externalAgent}`);
 			if (screen.generation !== undefined) parts.push(`gen:${screen.generation}`);
 			if (screen.lifecycle) parts.push(`lifecycle:${screen.lifecycle}`);
 			if (screen.projectId) parts.push(`project:${screen.projectId}`);

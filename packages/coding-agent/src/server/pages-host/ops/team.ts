@@ -13,6 +13,7 @@ import { isLocalAgentSession } from "../../../session/agent-session-handle.js";
 import type { AgentSession } from "../../../session/agent-session.js";
 import type { ToolSession } from "../../../tools/index.js";
 import { normalizeTeamModelSelector, normalizeTeamThinkingLevel } from "../../../team/catalog.js";
+import { EXTERNAL_AGENT_CATALOG, externalAgentIdFromSelector } from "../../../external-agents/catalog.js";
 import { validatePersonaId } from "../../../team/personas.js";
 import {
 	agentSessionToolSession,
@@ -581,10 +582,22 @@ async function spawnTeamWorker(input: unknown, context?: PagesHostContext) {
 			throw invalid(`${op}: cli must be "fast" or "good"`);
 		}
 		const cli = (rawCli as "fast" | "good" | undefined) ?? "good";
+		const rawExternalAgent = optionalString(record, "externalAgent");
+		let externalAgent: string | undefined;
+		if (rawExternalAgent !== undefined) {
+			const normalized = externalAgentIdFromSelector(rawExternalAgent);
+			if (!normalized) {
+				throw invalid(
+					`${op}: unknown external agent "${rawExternalAgent}" (expected one of: ${EXTERNAL_AGENT_CATALOG.map(entry => entry.id).join(", ")})`,
+				);
+			}
+			externalAgent = normalized;
+		}
 		const target = await resolveTeamWorkerContext(record, context, op);
 		const registry = VibeSessionRegistry.global();
 		const outcome = await spawnWorkerSession(target.toolSession, {
 			cli,
+			...(externalAgent === undefined ? {} : { externalAgent }),
 			role: rawRole,
 			...(lifecycle === undefined ? {} : { lifecycle }),
 			...(persona === undefined ? {} : { persona }),
@@ -601,6 +614,9 @@ async function spawnTeamWorker(input: unknown, context?: PagesHostContext) {
 			jobId: outcome.jobId,
 			role: worker?.identity.role ?? rawRole,
 			cli: worker?.cli ?? cli,
+			...((outcome.externalAgent ?? worker?.externalAgent)
+				? { externalAgent: outcome.externalAgent ?? worker?.externalAgent }
+				: {}),
 			...(worker ? { lifecycle: worker.identity.lifecycle } : {}),
 			...(worker?.personaId ? { personaId: worker.personaId } : persona ? { personaId: persona } : {}),
 			...(worker?.model ? { model: worker.model } : model ? { model } : {}),

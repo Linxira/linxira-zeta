@@ -29,7 +29,7 @@ import {
 import type { ServeIdentity } from "../server/web-gateway/identity";
 import { workspaceBranch } from "../session/workspace-branch";
 import type { BackendTarget } from "./client";
-import { BackendClient, discoverBackends } from "./client";
+import { BackendClient, clearBackendProbeCache, discoverBackends } from "./client";
 
 /** Session-addressing intent before discovery succeeds. */
 export interface BackendAttachIntent {
@@ -188,18 +188,18 @@ async function targetsOwningSession(
 	sessionId: string,
 	fetchImpl?: typeof fetch,
 ): Promise<BackendTarget[]> {
-	const owners: BackendTarget[] = [];
-	for (const target of targets) {
-		try {
-			const { sessions } = await new BackendClient(target.baseUrl, fetchImpl).listSessions();
-			if (sessions.some(session => session.id === sessionId || session.aliases?.includes(sessionId))) {
-				owners.push(target);
+	const flags = await Promise.all(
+		targets.map(async target => {
+			try {
+				const { sessions } = await new BackendClient(target.baseUrl, fetchImpl).listSessions();
+				return sessions.some(session => session.id === sessionId || session.aliases?.includes(sessionId));
+			} catch {
+				// A backend that cannot list sessions is not a candidate for this id.
+				return false;
 			}
-		} catch {
-			// A backend that cannot list sessions is not a candidate for this id.
-		}
-	}
-	return owners;
+		}),
+	);
+	return targets.filter((_, index) => flags[index]);
 }
 
 /** Which discovered backends already host this workspace/branch pair. */
@@ -209,16 +209,17 @@ async function targetsOwningCwd(
 	fetchImpl?: typeof fetch,
 ): Promise<BackendTarget[]> {
 	const branch = workspaceBranch(cwd);
-	const owners: BackendTarget[] = [];
-	for (const target of targets) {
-		try {
-			const session = await new BackendClient(target.baseUrl, fetchImpl).findSessionForCwd(cwd, branch);
-			if (session) owners.push(target);
-		} catch {
-			// Unreachable store: not an owner for selection purposes.
-		}
-	}
-	return owners;
+	const flags = await Promise.all(
+		targets.map(async target => {
+			try {
+				return Boolean(await new BackendClient(target.baseUrl, fetchImpl).findSessionForCwd(cwd, branch));
+			} catch {
+				// Unreachable store: not an owner for selection purposes.
+				return false;
+			}
+		}),
+	);
+	return targets.filter((_, index) => flags[index]);
 }
 
 /**
@@ -337,6 +338,8 @@ export interface EnsuredHost {
 	gatewayUrl: string | null;
 	statsUrl?: string | null;
 	identity?: ServeIdentity;
+	/** Outcome of `ensureHost`; `started` proves this call created the only candidate. */
+	action?: "reused" | "started";
 }
 
 export interface StartHandoffOptions {
@@ -413,6 +416,9 @@ export async function resolveStartupTransport(
 			? await options.handoff({ targets: error.targets ?? [], cwd }).catch(() => false)
 			: false;
 		if (handedOff) {
+			// The replacement can bind the same URL with a new pid/version; a
+			// cached identity from before the handoff must not mask it.
+			clearBackendProbeCache(options.fetchImpl);
 			const retried = await resolveBackendTarget(intent, options).catch(() => undefined);
 			if (retried) return { kind: "backend", target: retried };
 		}
@@ -424,6 +430,7 @@ export async function resolveStartupTransport(
 			? await options.recoverHost({ targets: error.targets ?? [], cwd }).catch(() => false)
 			: false;
 		if (recovered) {
+			clearBackendProbeCache(options.fetchImpl);
 			const retried = await resolveBackendTarget(intent, options).catch(() => undefined);
 			if (retried) return { kind: "backend", target: retried };
 		}
@@ -433,13 +440,30 @@ export async function resolveStartupTransport(
 	// Backend mode is on by default: when nothing answers, start the hidden
 	// host instead of silently downgrading to an in-process session.
 	if (!target && options.backendEnabled === true && options.ensureHost) {
+		let ensured: EnsuredHost | unknown;
 		try {
-			await options.ensureHost({ cwd });
+			ensured = await options.ensureHost({ cwd });
 		} catch (error) {
 			throw new BackendAttachError(
 				"unavailable",
 				`Backend mode is enabled but the Zeta host could not start: ${error instanceof Error ? error.message : String(error)}`,
 			);
+		}
+		// A host this call started is the target; re-running discovery would
+		// probe every candidate again. An explicit --backend-url stays pinned
+		// and a reused host still goes through normal ambiguity/session checks.
+		const started = ensured as Partial<EnsuredHost> | null | undefined;
+		const startedUrl =
+			typeof started?.gatewayUrl === "string" && started.gatewayUrl
+				? started.gatewayUrl
+				: typeof started?.webUrl === "string" && started.webUrl
+					? started.webUrl
+					: undefined;
+		if (!intent.url && started?.action === "started" && startedUrl && started.identity?.version === VERSION) {
+			return {
+				kind: "backend",
+				target: { ...intent, backend: { baseUrl: startedUrl, identity: started.identity } },
+			};
 		}
 		target = await resolveBackendTarget(intent, options);
 	}

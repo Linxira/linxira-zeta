@@ -335,6 +335,7 @@ export class RuntimeSettingsClient {
 			target: profile.location,
 			role: draft.role,
 			...(draft.room ? { room: draft.room } : {}),
+			...(existing?.delivery ? { delivery: existing.delivery } : {}),
 			...(draft.lang ? { lang: draft.lang } : {}),
 			...(selected.model
 				? { model: selected.model }

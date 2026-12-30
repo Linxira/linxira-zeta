@@ -43,10 +43,10 @@ table are in [plan-approval.md](./plan-approval.md).
 | Area | Status | What exists now |
 | --- | --- | --- |
 | Coding Agent | **OFFICIAL/IMPLEMENTED** | Project cwd, normal coding prompt, existing tools and session behavior |
-| Personal Harness | **OFFICIAL/PARTIAL** | Kept default workspace, `PERSONA.md`, project-scoped memory, relay + bot sessions, IM hosting; first-class multiple personal main agents and persisted chat → agent bindings are incomplete |
+| Personal Harness | **OFFICIAL/PARTIAL** | Kept default workspace, `PERSONA.md`, project-scoped memory, relay + bot sessions, IM hosting, and persisted `remote.imBindings` targets for eligible main/direct long-term child agents; first-class names/aliases for several personal main agents and binding-scoped mobile views are incomplete |
 | Team mode | **OFFICIAL/PARTIAL** | `/team [on|off]`, module workers, private scratch, session tracking, Team/mains rooms, explicit IM forwarding, persistent TUI Hub and headless text projection exist; entry-time tracking skeleton and canonical summary/revision/hash remain incomplete. The Work Studio Team page is retired ([ADR-0100](../document/adr/0100-terminal-product-line-work-studio-retirement.md)) |
 | Workspace, main agent, relay | **IMPLEMENTED** | Workspace container, top-level sessions, `agent://` messaging, relay fallback |
-| External binding | **PARTIAL** | Runtime chat → agent (`!agent use`) and persisted chat → workspace/bot-session bindings ship; persisted chat → `agentId` is planned |
+| External binding | **IMPLEMENTED** | Runtime chat → agent (`!agent use`) and persisted `remote.imBindings` targeting a workspace/bot session, main agent, or direct long-term child agent ship; binding-scoped mobile views remain planned |
 | Session origin | **IMPLEMENTED** | Optional `origin` header (`im` + channel/chat/bot session/agent/binding/workspace alias); absent means `local`; legacy `relay` / `bot` / `draft` tags remain the fallback |
 | IM visibility in local lists | **IMPLEMENTED** (local surfaces) / **PLANNED** (binding-scoped mobile) | History, the resume picker, and `history.list` hide IM conversations by default behind an explicit IM / Bot filter; alias labels replace absolute cwds. The retired Work Studio History view is not a current surface. A mobile client scoped to one binding is planned |
 | Context rotation | **PARTIAL** | A committed compaction starts a new JSONL sibling linked by `continuationOf`; JSONL is still not size-capped; `/handoff` summarizes in place; `/rotate` plus archive-and-link is planned |
@@ -114,21 +114,31 @@ The Personal Harness is for a person rather than a repository.
     session cwd switch/rescope path (rollback on failure), leave chat, clear
     the role overlay, and return to Coding Agent. Without a binding the session
     stays in the default workspace.
+  - `/im bind` (alias `/channels bind`) — quick-bind an IM chat to an eligible
+    main or direct long-term child conversation over the persisted
+    `remote.imBindings` API. Bare `/im bind` lists the eligible conversations,
+    instances and profiles; `--chat <chat-id>` with optional
+    `--conversation <id|name|#n>`, `--agent <id|name>`, `--instance <id>`,
+    `--profile <id>` and `--role answer|mention|observe` binds or updates the
+    matching entrance in place. Bare `/im` / `/channels` still opens the full
+    IM runtime settings page. See [channels.md](./channels.md).
 - The personal/chatbox surface keeps optional computer control through the
   `computer` Eval prelude (`computer.enabled`, off by default; see
   [computer-use.md](./computer-use.md)) when not narrowed by `/chat`.
 - It is designed to host several main agents at once. Each main agent has its
   own session, transcript, and mailbox, and may be reached through a different
   external chat. The relay plus bot sessions already coexist this way in the
-  default workspace; first-class names, aliases, and persisted chat → agent
-  bindings for several personal main agents are not complete.
+  default workspace; persisted `remote.imBindings` can target eligible main or
+  direct long-term child conversations. First-class names/aliases for several
+  personal main agents and binding-scoped mobile views are not complete.
 - Remote IM channels bind to an agent (through its workspace or bot session);
   channels are not a property of the default workspace.
 
-**Missing today:** a persisted channel+chat → individual main-agent binding,
-and one uniform personal-surface presentation for several personal agents.
-Those are the remaining PARTIAL pieces; do not describe a Personal Harness as
-owning a repository unless it was explicitly bound.
+**Missing today:** first-class names/aliases for several personal agents, one
+uniform personal-surface presentation, and binding-scoped mobile views.
+Persisted channel+chat binding to an eligible main or direct long-term child
+agent already exists through `remote.imBindings`. Do not describe a Personal
+Harness as owning a repository unless it was explicitly bound.
 
 ## 2. Concepts
 
@@ -162,6 +172,60 @@ caller that is itself that main receives a self-send error.
 A main agent is not a subagent and not a channel bot account. The relay and
 each bot session are main agents in this sense.
 
+In the Personal Agent model, a main agent is also the **stream owner and
+policy owner**: it owns the Personal Agent identity, senses policy,
+stream/source bindings, consent, and visibility policy, and is the default
+consumer of host-admitted ambient stream events. A stream event reaching main
+is host-routed observation, not a subagent message: it creates no reporting
+line, grants no tools/authority, and is not an `agent://` chat message. A
+roleplay child or ordinary subagent does not inherit main stream ownership.
+See [ADR-0241](../document/adr/0241-personal-agent-ambient-streams-and-main-agent-definition.md).
+
+### Personal-agent ambient streams ("无感")
+
+“无感” is **passive perception within the five-sense model**: the host admits,
+bounds, dedupes, and persists stream events for a Personal Agent, feeds them
+through perception points/layers, and lets the main agent observe them later
+without waking a model turn, without requiring the originating subagent/plugin
+to contact main, and without requiring plugin installation for internal custom
+perception layers. It is separate from the basic-mode master partial sense
+exemption in
+[ADR-0232](../document/adr/0232-personal-agent-modes-senses-autonomy-and-operational-db.md).
+
+- Categories: `inbound` (existing external-source messages), `outbound`
+  (outbound/action observations), `game` (game action/state/outcome), and
+  `selfWork` (self-initiated code/research: started/progress/artifact/
+  completed/failed).
+- **Perception points and custom layers:** the host supports an open-ended
+  registry of layers/segments and perception points with typed custom fields.
+  Layers may come from installed plugins (`source: "plugin"`) or internal
+  temporary definitions (`source: "internal"`) created by the owner/main agent
+  through the host API or `.zeta/personal-agent.json`; internal layers do not
+  require a plugin. Host caps count/size/TTL, validates fields, records
+  provenance/audit, and never executes plugin/model code in the evaluator.
+- A perception point targets one of the five senses (`energy`, `patience`,
+  `curiosity`, `social`, `mood`) or `none` for observe-only; passive events
+  may apply deterministic, audited sense deltas when configured, or remain
+  observation-only. No fake telemetry; the model cannot directly write sense
+  values.
+- Installed persisted plugins declare streams and own I/O/normalization; the
+  host owns admission, dedupe, bounds, provenance, persistence
+  (`personal_agent.db`), and routing. No second scheduler, event bus, or
+  database.
+- Default visibility is `observe` (persist, no model turn); `wake` is explicit
+  owner/UI policy; `ignore` drops the event. Addressed/active turns and
+  autonomous/proactive sends follow ADR-0232; passive perception follows the
+  deterministic perception point/layer rules.
+- A subagent doing self-initiated work keeps its normal task result/yield
+  contract; stream events are emitted in addition, not instead of, that result.
+  It normally does not message main.
+- Runtime status: definition accepted in ADR-0241; the host perception
+  layer/point engine and `personal-agent.db` perception/senses tables are
+  implemented in `packages/coding-agent/src/personal-agent/perception*.ts`
+  (P1 sub-slice); plugin stream manifest/API, `personal_stream_events`, and
+  wake/visibility policy remain planned. Only the message-shaped
+  `personal_ingress` store existed before this slice.
+
 ### Subagent
 
 A **subagent** is a child agent spawned by `task`, Vibe, or an eval
@@ -182,18 +246,20 @@ A **subagent** is a child agent spawned by `task`, Vibe, or an eval
 An **external binding** is a route from one external conversation to one
 target. It is not a workspace registration and it grants no permissions.
 
-- The persisted form is a row in `web.yml`
-  `remote.sessionMappings: [{ platform, chatId, workspaceAlias?, sessionId?,
-  mode? }]` (plus WeChat peer tokens). It survives restarts.
+- The current persisted form is an `ImBinding` row in `web.yml`
+  `remote.imBindings` (with `remote.botSessions` for bot transcripts; legacy
+  `remote.sessionMappings` and WeChat peer tokens remain readable). It survives
+  restarts. An eligible `sessionId` is `relay`, a bot-session id, a main agent
+  id, or a direct long-term child agent id.
 - Runtime overrides sit above it: `!workspace use <alias>` / `*<alias>` for
   the current chat, and `!agent use <id>` for the current chat. Runtime
   overrides do not persist.
 - A channel can also have a default workspace (`channels.<id>.workspaceRoot`),
   which is consulted after the per-chat bindings.
 - The session origin records `{ channel, chatId, agentId, bindingId,
-  workspaceAlias }` when known. Persisting a chat binding to one `agentId`
-  is **PLANNED**; today the persisted route targets a workspace alias or a bot
-  session, and `!agent use` is a runtime-only override.
+  workspaceAlias }` when known. Persisted bindings can target an eligible main
+  agent or direct long-term child via `sessionId`; `!agent use` is a
+  runtime-only main-agent override and does not persist.
 
 ### Session origin — local vs `im`
 
@@ -215,9 +281,9 @@ conversation is still a normal transcript with the normal agent.
 - For an IM row, display the workspace alias, else `IM · <channel>`, else a
   generic IM/default-workspace label. Do not print the absolute host path.
 
-Status: **IMPLEMENTED** for the header, the fallback tag path, and the local
-list filters. Persisting a chat binding to one `agentId` and serving a
-binding-scoped mobile view are **PLANNED**.
+Status: **IMPLEMENTED** for the header, the fallback tag path, the local
+list filters, and persisted main/direct-long-term-child bindings. Serving a
+binding-scoped mobile view is **PLANNED**.
 
 ### Relay — the fallback, only when unbound
 

@@ -22,6 +22,7 @@ export const PAGE_NAMES = [
 	"plugins",
 	"settings",
 	"remote",
+	"help",
 ] as const;
 export type PageName = (typeof PAGE_NAMES)[number];
 

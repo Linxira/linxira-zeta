@@ -91,7 +91,7 @@ replay, and older sessions without layer metadata remain readable.
 Users and the main agent share one first-level worker spawn service:
 
 - **TUI:** `/team spawn <role> [--lifecycle resident|ephemeral] [--persona id]
-  [--model selector] [--thinking level] [--name name] [--prompt text]` creates a
+  [--model selector] [--thinking level] [--external-agent id] [--name name] [--prompt text]` creates a
   direct first-level worker under the active Team main (Team mode must be on).
   It reuses role catalog, project/module scope, write lease, persona binding and
   resident-cap validation. `/team teacher [--model selector] [--thinking level]`
@@ -113,6 +113,14 @@ Users and the main agent share one first-level worker spawn service:
   The lead-only `vibe_configure` tool (and pages `team.worker.configure`) can
   switch model and/or thinking on an existing direct worker; the change applies
   to the live child session when possible and persists for rehydrate/next turn.
+- **External agents:** a Team role may declare `externalAgent` (catalog id) to
+  dispatch that role to a third-party ACP agent; `/team spawn --external-agent
+  <id>` and `vibe_spawn`'s `externalAgent` override per spawn. External workers
+  use the host-owned persistent ACP session contract (consent-gated, resident
+  child across turns, `session/close` on kill/ephemeral exit, Team workspace
+  and module-scope audit), accept `model` only (not `thinking`/`outputSchema`),
+  and are addressed from the director with `vibe_send` rather than direct Team
+  room injection.
 - **Roster freshness and badges:** `team.graph.get` versions include room
   membership and Vibe worker facts (state, model, thinking, persona, activity,
   summary, queue/current tool), so `sinceVersion` invalidates on the first spawn

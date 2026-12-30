@@ -91,6 +91,15 @@ describe("resolvePagesSurfacePath", () => {
 		expect(resolvePagesSurfacePath("/zeta-pages/plugins")).toBe("/plugins");
 		expect(resolvePagesSurfacePath("/zeta-pages/plugins/")).toBe("/plugins");
 	});
+
+	test("maps every help entry and alias to the help client route", () => {
+		expect(resolvePagesSurfacePath("/pages/help/")).toBe("/help");
+		expect(resolvePagesSurfacePath("/pages/help")).toBe("/help");
+		expect(resolvePagesSurfacePath("/help")).toBe("/help");
+		expect(resolvePagesSurfacePath("/help/")).toBe("/help");
+		expect(resolvePagesSurfacePath("/zeta-pages/help")).toBe("/help");
+		expect(resolvePagesSurfacePath("/zeta-pages/help/")).toBe("/help");
+	});
 });
 
 describe("classifyRequest page entries", () => {
@@ -118,6 +127,10 @@ describe("classifyRequest page entries", () => {
 		expect(classifyRequest(request("/resume"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/pages/resume/"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/zeta-pages/resume"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/help"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/pages/help/"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/zeta-pages/help"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/help"), true, false)).toEqual({ type: "unavailable" });
 	});
 
 	test("the pages host owns /health and /api/v1/* ahead of the gateway", () => {
@@ -173,6 +186,7 @@ describe("serve identity and the pages command", () => {
 			"plugins",
 			"settings",
 			"remote",
+			"help",
 		]);
 		expect(new Set(ids).size).toBe(ids.length);
 		expect([...PAGE_NAMES].sort()).toEqual([...ids].sort());
@@ -190,7 +204,7 @@ describe("serve identity and the pages command", () => {
 		}
 	});
 
-	test("PAGE_NAMES carries board, models, plugins, settings and remote, and the command resolves advertised and fallback URLs", () => {
+	test("PAGE_NAMES carries board, models, plugins, settings, remote and help, and the command resolves advertised and fallback URLs", () => {
 		expect(PAGE_NAMES).toContain("home");
 		expect(PAGE_NAMES).toContain("resume");
 		expect(PAGE_NAMES).toContain("models");
@@ -198,6 +212,7 @@ describe("serve identity and the pages command", () => {
 		expect(PAGE_NAMES).toContain("plugins");
 		expect(PAGE_NAMES).toContain("settings");
 		expect(PAGE_NAMES).toContain("remote");
+		expect(PAGE_NAMES).toContain("help");
 		const identity = {
 			app: "zeta",
 			version: "0.0.0",
@@ -214,6 +229,7 @@ describe("serve identity and the pages command", () => {
 				plugins: "http://127.0.0.1:43143/pages/plugins/",
 				settings: "http://127.0.0.1:43143/pages/settings/",
 				remote: "http://127.0.0.1:43143/pages/remote/",
+				help: "http://127.0.0.1:43143/pages/help/",
 			},
 		};
 		expect(pageUrlFromIdentity(identity, "models")).toBe("http://127.0.0.1:43143/pages/models/");
@@ -221,11 +237,13 @@ describe("serve identity and the pages command", () => {
 		expect(pageUrlFromIdentity(identity, "plugins")).toBe("http://127.0.0.1:43143/pages/plugins/");
 		expect(pageUrlFromIdentity(identity, "settings")).toBe("http://127.0.0.1:43143/pages/settings/");
 		expect(pageUrlFromIdentity(identity, "remote")).toBe("http://127.0.0.1:43143/pages/remote/");
+		expect(pageUrlFromIdentity(identity, "help")).toBe("http://127.0.0.1:43143/pages/help/");
 		const fallback = { ...identity, pages: undefined };
 		expect(pageUrlFromIdentity(fallback, "models")).toBe("http://127.0.0.1:43143/pages/models/");
 		expect(pageUrlFromIdentity(fallback, "board")).toBe("http://127.0.0.1:43143/pages/board/");
 		expect(pageUrlFromIdentity(fallback, "plugins")).toBe("http://127.0.0.1:43143/pages/plugins/");
 		expect(pageUrlFromIdentity(fallback, "settings")).toBe("http://127.0.0.1:43143/pages/settings/");
 		expect(pageUrlFromIdentity(fallback, "remote")).toBe("http://127.0.0.1:43143/pages/remote/");
+		expect(pageUrlFromIdentity(fallback, "help")).toBe("http://127.0.0.1:43143/pages/help/");
 	});
 });

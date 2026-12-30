@@ -50,7 +50,24 @@ import { registerPersistedSubagents, sessionFileBelongsToRoot } from "../registr
 import { isLocalAgentSession } from "../session/agent-session-handle";
 import type { AgentSession } from "../session/agent-session";
 import { SessionManager, SessionPersistenceIndeterminateError } from "../session/session-manager";
+import { writeArtifact } from "../session/artifacts";
+import {
+	EXTERNAL_AGENT_CATALOG,
+	type ExternalAgentCatalogEntry,
+	type ExternalAgentId,
+	externalAgentIdFromSelector,
+	getExternalAgentEntry,
+} from "../external-agents/catalog";
+import {
+	ExternalAgentSession,
+	type ExternalAgentLaunchPlan,
+	type ExternalAgentPromptResult,
+	type ExternalAgentSessionOptions,
+	planExternalAgentLaunch,
+	resolveExternalAgentModelSelection,
+} from "../external-agents/session";
 import type { Model } from "@linxiraos/pi-catalog/types";
+import type { SessionUpdate } from "@linxiraos/pi-utils/acp/protocol";
 import { getBundledAgent } from "../task/agents";
 import {
 	type VibeLifecycleClass,
@@ -314,6 +331,8 @@ export interface VibeWorkerView {
 	sessionFile?: string;
 	identity: VibeWorkerIdentity;
 	cli: VibeCli;
+	/** External ACP catalog id when this worker is a third-party agent. */
+	externalAgent?: string;
 	state: VibeSessionState;
 	createdAt: number;
 	lastActivityAt: number;
@@ -442,6 +461,35 @@ interface VibeTurn {
 	toolCount: number;
 }
 
+/** Host/test launch overrides for an external Vibe worker; never persisted. */
+export type ExternalAgentWorkerOptions = Omit<
+	ExternalAgentSessionOptions,
+	"settings" | "agentId" | "cwd" | "launchPlan"
+>;
+
+interface ExternalWorkerBinding {
+	readonly agentId: ExternalAgentId;
+	readonly entry: ExternalAgentCatalogEntry;
+	/** Launch/detection overrides captured at spawn (host wiring/tests). */
+	readonly options?: ExternalAgentWorkerOptions;
+	/** Persistent ACP child/session; lazily recreated for rehydrated workers. */
+	session?: ExternalAgentSession;
+	/** Last known ACP session id from the live session. */
+	sessionId?: string;
+}
+
+function syntheticExternalAgent(entry: ExternalAgentCatalogEntry, longTerm: boolean): AgentDefinition {
+	return {
+		name: entry.id,
+		displayName: entry.name,
+		description: entry.description,
+		systemPrompt: "",
+		source: "bundled",
+		blocking: true,
+		...(longTerm ? { longTerm: true } : {}),
+	};
+}
+
 interface VibeRecord {
 	id: string;
 	cli: VibeCli;
@@ -454,6 +502,8 @@ interface VibeRecord {
 	/** Team catalog worker scope (role modules, workspace, leases), fixed at spawn. */
 	teamScope?: TeamWorkerScope;
 	teamLeases?: TeamModuleLease[];
+	/** External ACP agent binder when this worker is not a local Zeta subagent. */
+	external?: ExternalWorkerBinding;
 	personaId?: string;
 	/** Rendered identity-layer prompt passed to the worker's first turn. */
 	identityPrompt?: string;
@@ -672,7 +722,10 @@ export class VibeSessionRegistry {
 	static resetGlobalForTests(): void {
 		const registry = VibeSessionRegistry.#global;
 		if (registry) {
-			for (const record of registry.#records.values()) clearTimeout(record.expiryTimer);
+			for (const record of registry.#records.values()) {
+				clearTimeout(record.expiryTimer);
+				void record.external?.session?.close().catch(() => {});
+			}
 			for (const watch of registry.#teamReadyWatches.values()) watch.unsubscribe();
 		}
 		VibeSessionRegistry.#global = undefined;
@@ -1236,6 +1289,8 @@ export class VibeSessionRegistry {
 		record.state = "dead";
 		this.#forgetTeamWorkerReady(record, record.id);
 		await this.#releaseRecordLeases(record);
+		const externalClose = this.#closeExternalSession(record);
+		if (externalClose) await waitForVibeTeardown([externalClose], Date.now() + this.#teardownGraceMs);
 		if (options.remove) this.#records.delete(scopeKey(record, record.id));
 		this.#notifyChanged();
 		if (options.sync !== false) await this.#syncTeamMembersForRecord(record);
@@ -1578,10 +1633,51 @@ export class VibeSessionRegistry {
 	}
 
 	#registeredAgent(record: VibeRecord): AgentRef | undefined {
+		if (record.external) return undefined;
 		const ref = AgentRegistry.global().get(record.id);
 		if (ref?.kind !== "sub" || ref.parentId !== record.ownerId) return undefined;
 		if (record.childSessionFile && ref.sessionFile !== record.childSessionFile) return undefined;
 		return ref;
+	}
+
+	/** Whether lifecycle entries for this record have a durable parent transcript to land in. */
+	#persistsLifecycle(record: VibeRecord): boolean {
+		return Boolean(record.childSessionFile || (record.external && record.parentSessionFile));
+	}
+
+	/** Resolve (and lazily create for rehydrated workers) the persistent ACP session. */
+	#externalSessionFor(record: VibeRecord, session: VibeParentSession): ExternalAgentSession | undefined {
+		const binding = record.external;
+		if (!binding) return undefined;
+		if (binding.session) return binding.session;
+		const cwd =
+			record.cwd ??
+			(session as VibeParentSession & { cwd?: string }).cwd ??
+			(session.sessionManager as { getCwd?: () => string } | undefined)?.getCwd?.() ??
+			process.cwd();
+		binding.session = new ExternalAgentSession({
+			...binding.options,
+			settings: session.settings,
+			agentId: binding.agentId,
+			cwd,
+			...(record.modelSelector ? { model: record.modelSelector } : {}),
+			...(binding.sessionId ? { resumeSessionId: binding.sessionId, restartPolicy: "fresh" as const } : {}),
+		});
+		return binding.session;
+	}
+
+	/** Close a record's external ACP session without throwing; returns its bounded teardown task. */
+	#closeExternalSession(record: VibeRecord): TrackedVibeTeardown | undefined {
+		const binding = record.external;
+		const session = binding?.session;
+		if (!binding || !session) return undefined;
+		binding.session = undefined;
+		return trackVibeTeardown(session.close(), error => {
+			logger.warn("vibe: failed to close external agent session", {
+				id: record.id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
 	}
 
 	#listIds(scope: VibeOwnerScope): string[] {
@@ -1636,10 +1732,12 @@ export class VibeSessionRegistry {
 				turnMessage: record.turn ? firstLine(record.turn.message, 80) : undefined,
 				currentTool: record.live?.currentTool,
 				model: record.resolvedModel ?? record.modelSelector ?? modelSelectorFromOverride(record.modelOverride),
-				thinking:
-					record.thinking ?? record.resolvedThinking ?? workerDefaultThinkingLevel(record.agent, record.cli),
+				thinking: record.external
+					? (record.thinking ?? record.resolvedThinking)
+					: (record.thinking ?? record.resolvedThinking ?? workerDefaultThinkingLevel(record.agent, record.cli)),
 				turns: record.turnCount,
 				queued: record.queue.length,
+				...(record.external ? { externalAgent: record.external.agentId } : {}),
 				...(record.teamScope
 					? {
 							projectId: record.teamScope.projectId,
@@ -1707,6 +1805,7 @@ export class VibeSessionRegistry {
 				role: record.identity.role,
 				generation: record.identity.generation,
 				lifecycle: record.identity.lifecycle,
+				...(record.external ? { externalAgent: record.external.agentId } : {}),
 				...(record.teamScope
 					? {
 							projectId: record.teamScope.projectId,
@@ -1844,7 +1943,7 @@ export class VibeSessionRegistry {
 		session: VibeParentSession,
 		scope: VibeOwnerScope,
 		spawn: VibeSpawnLifecycleEvent,
-		childSessionFile: string,
+		childSessionFile: string | undefined,
 	): VibeRecord {
 		const teamScope = restoreTeamScopeFromSpawn(spawn);
 		let personaPack: TeamPersonaPack | undefined;
@@ -1859,6 +1958,48 @@ export class VibeSessionRegistry {
 		const restoredThinking = restoredThinkingSelector(
 			spawn.thinking ?? spawn.team?.thinking ?? personaPack?.thinking,
 		);
+		if (spawn.externalAgent) {
+			const externalId = externalAgentIdFromSelector(spawn.externalAgent);
+			const externalEntry = externalId ? getExternalAgentEntry(externalId) : undefined;
+			if (!externalEntry) {
+				throw new ToolError(
+					`Persisted Vibe worker "${spawn.id}" names unknown external agent "${spawn.externalAgent}".`,
+				);
+			}
+			return {
+				id: spawn.id,
+				cli: spawn.cli,
+				...scope,
+				...(childSessionFile ? { childSessionFile } : {}),
+				cwd: spawn.cwd,
+				...(teamScope ? { teamScope } : {}),
+				...(spawn.team?.personaId ? { personaId: spawn.team.personaId } : {}),
+				...(spawn.team?.identityPrompt ? { identityPrompt: spawn.team.identityPrompt } : {}),
+				...(spawn.team?.identityApplied ? { identityApplied: spawn.team.identityApplied } : {}),
+				identity: spawn.identity ?? { role: "worker", generation: 1, lifecycle: "resident" },
+				...(restoredModel ? { modelSelector: restoredModel } : {}),
+				agent: syntheticExternalAgent(externalEntry, (spawn.identity?.lifecycle ?? "resident") === "resident"),
+				external: {
+					agentId: externalEntry.id,
+					entry: externalEntry,
+					...(spawn.externalSessionId ? { sessionId: spawn.externalSessionId } : {}),
+				},
+				state: "idle",
+				createdAt: spawn.createdAt,
+				expiresAt:
+					spawn.identity?.lifecycle === "ephemeral"
+						? (spawn.expiresAt ?? spawn.createdAt + VIBE_EPHEMERAL_TTL_MS)
+						: undefined,
+				lastActivityAt: spawn.createdAt,
+				lastActivity: "external ACP session will restart on next turn",
+				queue: [],
+				turnCount: 0,
+				killed: false,
+				suspended: false,
+				pendingPersistence: 0,
+				terminalPersisted: false,
+			};
+		}
 		const role = spawn.identity?.role;
 		const workerDefaults = configuredWorkerModelDefaults(session.settings, [
 			role ?? "",
@@ -1886,7 +2027,7 @@ export class VibeSessionRegistry {
 			id: spawn.id,
 			cli: spawn.cli,
 			...scope,
-			childSessionFile,
+			...(childSessionFile ? { childSessionFile } : {}),
 			cwd: spawn.cwd,
 			...(teamScope ? { teamScope } : {}),
 			...(spawn.team?.personaId ? { personaId: spawn.team.personaId } : {}),
@@ -1955,7 +2096,8 @@ export class VibeSessionRegistry {
 	): Promise<void> {
 		await this.#releaseLeasesForSpawn(session, spawn);
 		const syntheticChildFile =
-			childSessionFile ?? path.resolve(session.getSessionFile()!.slice(0, -6), `${spawn.id}.jsonl`);
+			childSessionFile ??
+			(spawn.externalAgent ? undefined : path.resolve(session.getSessionFile()!.slice(0, -6), `${spawn.id}.jsonl`));
 		const record = this.#restoredRecord(session, scope, spawn, syntheticChildFile);
 		record.state = "dead";
 		record.killed = true;
@@ -2023,6 +2165,7 @@ export class VibeSessionRegistry {
 					...candidate.spawn,
 					...(event.model === undefined ? {} : { model: event.model }),
 					...(event.thinking === undefined ? {} : { thinking: event.thinking }),
+					...(event.externalSessionId === undefined ? {} : { externalSessionId: event.externalSessionId }),
 				};
 			} else if (event.action === "turn-started" && event.turn >= candidate.turnCount) {
 				candidate.turnCount = event.turn;
@@ -2042,8 +2185,17 @@ export class VibeSessionRegistry {
 		for (const id of terminalIntents.keys()) {
 			const spawn = allSpawns.get(id);
 			if (!spawn) continue;
-			const childSessionFile = await this.#resolvePersistedChild(sessionFile, spawn, { requireAgentMatch: false });
-			if (!childSessionFile) {
+			const externalEntry = spawn.externalAgent
+				? getExternalAgentEntry(externalAgentIdFromSelector(spawn.externalAgent) ?? "")
+				: undefined;
+			if (spawn.externalAgent && !externalEntry) {
+				await this.#releaseLeasesForSpawn(session, spawn);
+				continue;
+			}
+			const childSessionFile = spawn.externalAgent
+				? undefined
+				: await this.#resolvePersistedChild(sessionFile, spawn, { requireAgentMatch: false });
+			if (!spawn.externalAgent && !childSessionFile) {
 				// A terminal intent whose child transcript never materialized still
 				// owns any module lease acquired before the spawn journal entry.
 				await this.#releaseLeasesForSpawn(session, spawn);
@@ -2073,7 +2225,16 @@ export class VibeSessionRegistry {
 			if (candidate.tombstoneReason || terminalIntents.has(spawn.id)) continue;
 			const key = scopeKey(scope, spawn.id);
 			if (this.#records.has(key)) continue;
-			const childSessionFile = await this.#resolvePersistedChild(sessionFile, spawn);
+			if (spawn.externalAgent && !getExternalAgentEntry(externalAgentIdFromSelector(spawn.externalAgent) ?? "")) {
+				logger.warn("vibe: persisted worker names an unknown external agent; skipping restore", {
+					id: spawn.id,
+					externalAgent: spawn.externalAgent,
+				});
+				continue;
+			}
+			const childSessionFile = spawn.externalAgent
+				? undefined
+				: await this.#resolvePersistedChild(sessionFile, spawn);
 			if (candidate.turnCount < 1) {
 				// A spawn entry with no turn-started is a crash before the worker
 				// ever ran; close it with a synthetic tombstone instead of leaving
@@ -2081,7 +2242,7 @@ export class VibeSessionRegistry {
 				await this.#retireNeverStartedSpawn(session, scope, spawn, childSessionFile);
 				continue;
 			}
-			if (!childSessionFile) continue;
+			if (!spawn.externalAgent && !childSessionFile) continue;
 			const record = this.#restoredRecord(session, scope, spawn, childSessionFile);
 			await this.#releaseLeasesForSpawn(session, spawn);
 			if (record.identity.lifecycle === "ephemeral" && (candidate.accepted || record.expiresAt! <= Date.now())) {
@@ -2091,6 +2252,19 @@ export class VibeSessionRegistry {
 					session,
 					candidate.accepted ? "completed" : "ttl-exceeded",
 				);
+				continue;
+			}
+			if (record.external) {
+				Object.assign(record, {
+					lastActivityAt: candidate.lastActivityAt,
+					lastActivity: candidate.inFlight
+						? `turn ${candidate.turnCount} interrupted by process restart; external ACP session will restart on next turn`
+						: "external ACP session will restart on next turn",
+					turnCount: candidate.turnCount,
+				});
+				this.#records.set(key, record);
+				this.#armEphemeralExpiry(session, record);
+				restored++;
 				continue;
 			}
 			const existing = AgentRegistry.global().get(spawn.id);
@@ -2207,7 +2381,11 @@ export class VibeSessionRegistry {
 	async spawn(
 		session: ToolSession,
 		args: {
-			cli: VibeCli;
+			cli?: VibeCli;
+			/** Explicit external ACP catalog agent selector (`codex` or `external:codex`). */
+			externalAgent?: string;
+			/** Host/test launch overrides for external workers; never persisted. */
+			externalOptions?: ExternalAgentWorkerOptions;
 			role?: string;
 			lifecycle?: VibeLifecycleClass;
 			name?: string;
@@ -2255,6 +2433,50 @@ export class VibeSessionRegistry {
 		if (args.model === undefined && args.thinking === undefined) {
 			throw new ToolError("vibe_configure requires model and/or thinking.");
 		}
+		if (record.external) {
+			if (args.thinking !== undefined) {
+				throw new ToolError("thinking is not supported for external ACP workers; configure model only.");
+			}
+			const requestedExternalModel = workerModelSelector(args.model);
+			if (requestedExternalModel === undefined) {
+				throw new ToolError("vibe_configure requires model for external ACP workers.");
+			}
+			const entry = record.external.entry;
+			const supported = resolveExternalAgentModelSelection(entry, requestedExternalModel);
+			if (!supported) {
+				throw new ToolError(
+					`${entry.name} does not support model selector "${requestedExternalModel}" (supported providers: ${entry.modelProviders.join(", ") || "none"}).`,
+				);
+			}
+			const externalSession = this.#externalSessionFor(record, session);
+			let liveUpdated = false;
+			if (externalSession) {
+				try {
+					liveUpdated = await externalSession.applyModel(requestedExternalModel);
+				} catch (error) {
+					throw new ToolError(error instanceof Error ? error.message : String(error));
+				}
+			}
+			if (this.#persistsLifecycle(record)) {
+				const persisted = await this.#appendLifecycleEvent(
+					session,
+					{
+						...this.#eventBase(record),
+						action: "configure",
+						model: requestedExternalModel,
+					},
+					record.parentSessionFile,
+					record,
+				);
+				if (!persisted) {
+					throw new ToolError(`Vibe session "${record.id}" changed parent scope before it could be configured.`);
+				}
+			}
+			record.modelSelector = requestedExternalModel;
+			record.resolvedModel = undefined;
+			this.#notifyChanged();
+			return { id: record.id, model: requestedExternalModel, liveUpdated };
+		}
 		const requestedModel = workerModelSelector(args.model);
 		const requestedThinking = workerThinkingSelector(args.thinking);
 		const nextModel = args.model === undefined ? record.modelSelector : requestedModel;
@@ -2277,7 +2499,7 @@ export class VibeSessionRegistry {
 			});
 			liveUpdated = true;
 		}
-		if (record.childSessionFile) {
+		if (this.#persistsLifecycle(record)) {
 			const persisted = await this.#appendLifecycleEvent(
 				session,
 				{
@@ -2419,7 +2641,9 @@ export class VibeSessionRegistry {
 		session: ToolSession,
 		scope: VibeOwnerScope,
 		args: {
-			cli: VibeCli;
+			cli?: VibeCli;
+			externalAgent?: string;
+			externalOptions?: ExternalAgentWorkerOptions;
 			role?: string;
 			lifecycle?: VibeLifecycleClass;
 			name?: string;
@@ -2436,6 +2660,12 @@ export class VibeSessionRegistry {
 	): Promise<VibeSpawnOutcome> {
 		if (this.#terminatedScopes.has(scopeKey(scope, ""))) {
 			throw new ToolError("Vibe mode has exited; enter Vibe mode again before spawning a worker.");
+		}
+		const requestedExternal = args.externalAgent?.trim();
+		if (requestedExternal && !externalAgentIdFromSelector(requestedExternal)) {
+			throw new ToolError(
+				`Unknown external agent "${requestedExternal}". Available: ${EXTERNAL_AGENT_CATALOG.map(entry => entry.id).join(", ")}.`,
+			);
 		}
 		const schema = resolveVibeTurnSchema(args);
 		const handoffTo = this.#resolveHandoffTarget(scope, undefined, args.handoffTo);
@@ -2467,6 +2697,26 @@ export class VibeSessionRegistry {
 				});
 			}
 			throw error;
+		}
+		const effectiveExternal = requestedExternal ?? catalogRole?.externalAgent;
+		const externalId = effectiveExternal ? externalAgentIdFromSelector(effectiveExternal) : undefined;
+		const externalEntry = externalId ? getExternalAgentEntry(externalId) : undefined;
+		if (effectiveExternal && !externalEntry) {
+			throw new ToolError(
+				`Unknown external agent "${effectiveExternal}". Available: ${EXTERNAL_AGENT_CATALOG.map(entry => entry.id).join(", ")}.`,
+			);
+		}
+		if (externalEntry) {
+			if (args.outputSchema !== undefined || args.schemaMode !== undefined) {
+				throw new ToolError("outputSchema/schemaMode are not supported for external ACP workers.");
+			}
+			if (args.thinking !== undefined) {
+				throw new ToolError("thinking is not supported for external ACP workers; use model selection only.");
+			}
+		}
+		const cli: VibeCli = args.cli ?? "good";
+		if (!externalEntry && args.cli === undefined) {
+			throw new ToolError("cli (fast or good) is required unless externalAgent is provided.");
 		}
 		let lifecycle: VibeLifecycleClass = args.lifecycle ?? "resident";
 		let workerCwd: string;
@@ -2574,33 +2824,43 @@ export class VibeSessionRegistry {
 		}
 		const generation = this.#nextRoleGeneration(session, scope, role);
 		// Precedence: explicit args > previous-generation config (newGeneration only) > persona > role > CLI default.
-		const explicitModel = workerModelSelector(args.model);
+		const explicitModel =
+			workerModelSelector(args.model) ??
+			(externalEntry ? workerModelSelector(args.externalOptions?.model) : undefined);
 		const explicitThinking = workerThinkingSelector(args.thinking);
 		const previous = args.newGeneration ? this.#latestRoleRecord(scope, role) : undefined;
 		const personaModel = personaPack?.model;
 		const personaThinking = personaPack?.thinking;
 		const roleModel = catalogRole?.model;
 		const roleThinking = catalogRole?.thinking;
-		const agentDefaults = configuredWorkerModelDefaults(session.settings, [role, "worker", VIBE_CLI_AGENT[args.cli]]);
+		const agentDefaults: WorkerModelDefaults = externalEntry
+			? {}
+			: configuredWorkerModelDefaults(session.settings, [role, "worker", VIBE_CLI_AGENT[cli]]);
 		const higherModel =
 			explicitModel ??
 			previous?.modelSelector ??
 			(personaModel === undefined ? undefined : workerModelSelector(personaModel)) ??
 			(roleModel === undefined ? undefined : workerModelSelector(roleModel));
-		const modelSelector =
-			higherModel ?? (agentDefaults.model === undefined ? undefined : workerModelSelector(agentDefaults.model));
-		const thinking =
-			explicitThinking ??
-			previous?.thinking ??
-			(personaThinking === undefined ? undefined : workerThinkingSelector(personaThinking)) ??
-			(roleThinking === undefined ? undefined : workerThinkingSelector(roleThinking)) ??
-			agentDefaults.thinkingLevel;
+		const modelSelector = externalEntry
+			? higherModel
+			: (higherModel ?? (agentDefaults.model === undefined ? undefined : workerModelSelector(agentDefaults.model)));
+		const thinking = externalEntry
+			? undefined
+			: (explicitThinking ??
+				previous?.thinking ??
+				(personaThinking === undefined ? undefined : workerThinkingSelector(personaThinking)) ??
+				(roleThinking === undefined ? undefined : workerThinkingSelector(roleThinking)) ??
+				agentDefaults.thinkingLevel);
 		const workerIdentity = higherModel === undefined ? agentDefaults.identity : undefined;
-		const { agent, modelOverride, modelRole, modelFallbackChain, identityThinkingLevel } = this.#resolveWorker(
-			session,
-			args.cli,
-			modelSelector,
-			{
+		let agent: AgentDefinition;
+		let modelOverride: string | string[] | undefined;
+		let modelRole: string | undefined;
+		let modelFallbackChain: readonly string[] | undefined;
+		let identityThinkingLevel: ConfiguredThinkingLevel | undefined;
+		if (externalEntry) {
+			agent = syntheticExternalAgent(externalEntry, lifecycle === "resident");
+		} else {
+			const resolved = this.#resolveWorker(session, cli, modelSelector, {
 				role,
 				...(catalog && catalogRole ? { catalogRole: catalogRole.id } : {}),
 				...(workerIdentity === undefined
@@ -2609,8 +2869,26 @@ export class VibeSessionRegistry {
 							identity: workerIdentity,
 							...(thinking === undefined ? {} : { identityThinkingLevel: thinking }),
 						}),
-			},
-		);
+			});
+			agent = resolved.agent;
+			modelOverride = resolved.modelOverride;
+			modelRole = resolved.modelRole;
+			modelFallbackChain = resolved.modelFallbackChain;
+			identityThinkingLevel = resolved.identityThinkingLevel;
+		}
+		let externalLaunchPlan: ExternalAgentLaunchPlan | undefined;
+		if (externalEntry) {
+			try {
+				externalLaunchPlan = await planExternalAgentLaunch({
+					...args.externalOptions,
+					settings: session.settings,
+					agentId: externalEntry.id,
+					cwd: workerCwd,
+				});
+			} catch (error) {
+				throw new ToolError(error instanceof Error ? error.message : String(error));
+			}
+		}
 		const requested = sanitizeAgentId(args.name);
 		const baseName = requested ?? (args.name ? generateTaskName() : `${role}-${generation}`);
 		if (!session.agentOutputManager) {
@@ -2636,20 +2914,37 @@ export class VibeSessionRegistry {
 
 		const parentSessionFile = scope.parentSessionFile;
 		const childSessionName = `${id}.jsonl`;
-		const childSessionFile = parentSessionFile
-			? path.resolve(parentSessionFile.slice(0, -6), childSessionName)
-			: undefined;
+		const childSessionFile =
+			!externalEntry && parentSessionFile
+				? path.resolve(parentSessionFile.slice(0, -6), childSessionName)
+				: undefined;
 		const createdAt = Date.now();
 		const expiresAt = lifecycle === "ephemeral" ? createdAt + this.#ephemeralTtlMs : undefined;
+		const externalBinding: ExternalWorkerBinding | undefined = externalEntry
+			? {
+					agentId: externalEntry.id,
+					entry: externalEntry,
+					...(args.externalOptions ? { options: args.externalOptions } : {}),
+					session: new ExternalAgentSession({
+						...args.externalOptions,
+						settings: session.settings,
+						agentId: externalEntry.id,
+						cwd: workerCwd,
+						...(modelSelector ? { model: modelSelector } : {}),
+						...(externalLaunchPlan ? { launchPlan: externalLaunchPlan } : {}),
+					}),
+				}
+			: undefined;
 		const record: VibeRecord = {
 			id,
-			cli: args.cli,
+			cli,
 			ownerId: scope.ownerId,
 			parentSessionId: scope.parentSessionId,
 			parentSessionFile,
 			childSessionFile,
 			cwd: workerCwd,
 			...(teamScope ? { teamScope } : {}),
+			...(externalBinding ? { external: externalBinding } : {}),
 			...(personaId ? { personaId } : {}),
 			...(identityPrompt ? { identityPrompt } : {}),
 			...(identityApplied ? { identityApplied } : {}),
@@ -2677,16 +2972,17 @@ export class VibeSessionRegistry {
 		let spawnPersisted = false;
 		let jobId: string | undefined;
 		try {
-			if (childSessionFile) {
+			if (this.#persistsLifecycle(record)) {
 				spawnPersisted = await this.#appendLifecycleEvent(
 					session,
 					{
 						...this.#eventBase(record),
 						action: "spawn",
-						cli: args.cli,
+						cli,
 						agent: agent.name,
+						...(externalEntry ? { externalAgent: externalEntry.id } : {}),
 						identity,
-						childSessionFile: childSessionName,
+						childSessionFile: childSessionFile ? childSessionName : "",
 						...(record.cwd ? { cwd: record.cwd } : {}),
 						...(modelSelector ? { model: modelSelector } : {}),
 						...(thinking ? { thinking } : {}),
@@ -2727,7 +3023,7 @@ export class VibeSessionRegistry {
 			this.#armEphemeralExpiry(session, record);
 			await this.syncTeamMembers(scope);
 			this.#notifyChanged();
-			return { id, jobId };
+			return { id, jobId, ...(externalEntry ? { externalAgent: externalEntry.id } : {}) };
 		} catch (error) {
 			this.#forgetTeamWorkerReady(scope, id);
 			record.killed = true;
@@ -2762,8 +3058,8 @@ export class VibeSessionRegistry {
 					});
 				}
 			}
-			let persisted = !childSessionFile;
-			if (childSessionFile) {
+			let persisted = !this.#persistsLifecycle(record);
+			if (this.#persistsLifecycle(record)) {
 				// A rejected terminal write leaves this dead record in the map so mode exit can retry it.
 				try {
 					persisted = await this.#appendTombstone(session, record, "spawn-failed");
@@ -2888,6 +3184,28 @@ export class VibeSessionRegistry {
 		if (!message) throw new ToolError("Message must not be empty.");
 		const schema = resolveVibeTurnSchema(args);
 		const handoffTo = this.#resolveHandoffTarget(scope, record.id, args.handoffTo);
+		if (record.external) {
+			if (schema) {
+				throw new ToolError("outputSchema/schemaMode are not supported for external ACP workers.");
+			}
+			const externalSession = record.external.session;
+			if (externalSession && !externalSession.canContinue) {
+				throw new ToolError(
+					`External worker "${record.id}" is no longer available: ${externalSession.lastFailure ?? "session failed"}. Spawn a new one with vibe_spawn.`,
+				);
+			}
+			if (record.turn) {
+				record.queue.push(message);
+				record.lastActivityAt = Date.now();
+				return { id: record.id, mode: "queued" };
+			}
+			const manager = this.#manager(session);
+			const jobId = this.#registerTurnJob(session, manager, record, message, {
+				first: false,
+				...(handoffTo === undefined ? {} : { handoffTo }),
+			});
+			return { id: record.id, mode: "turn", jobId };
+		}
 		if (schema && record.turn) {
 			throw new ToolError(
 				`Vibe session "${record.id}" already has a turn in flight. outputSchema/schemaMode only apply when starting a new turn; wait for this turn to finish.`,
@@ -2943,6 +3261,11 @@ export class VibeSessionRegistry {
 		const record = this.#record(scope, args.session);
 		if (record.killed || record.terminating || record.state === "dead") {
 			throw new ToolError(`Vibe session "${record.id}" is dead. Spawn a new one with vibe_spawn.`);
+		}
+		if (record.external) {
+			throw new ToolError(
+				`Vibe session "${record.id}" is an external ACP worker; goal mode is only available on locally homed Zeta workers.`,
+			);
 		}
 		const ref = AgentRegistry.global().get(record.id);
 		if (ref && (ref.kind !== "sub" || ref.parentId !== record.ownerId)) {
@@ -3116,10 +3439,13 @@ export class VibeSessionRegistry {
 		const cleanup = teardown.map(entry => ({
 			...entry,
 			releaseTask: entry.ref ? this.#trackAgentRelease(entry.record.id, entry.ref, "detach") : undefined,
+			closeTask: this.#closeExternalSession(entry.record),
 			jobTask: entry.job ? this.#trackJobSettlement(entry.record, entry.job) : undefined,
 		}));
 		await waitForVibeTeardown(
-			cleanup.flatMap(entry => [entry.releaseTask, entry.jobTask].filter(task => task !== undefined)),
+			cleanup.flatMap(entry =>
+				[entry.releaseTask, entry.closeTask, entry.jobTask].filter(task => task !== undefined),
+			),
 			deadline,
 		);
 		for (const { record, ref, releaseTask, job, jobTask } of cleanup) {
@@ -3193,10 +3519,13 @@ export class VibeSessionRegistry {
 			const cleanup = teardown.map(entry => ({
 				...entry,
 				releaseTask: entry.ref ? this.#trackAgentRelease(entry.record.id, entry.ref, "release") : undefined,
+				closeTask: this.#closeExternalSession(entry.record),
 				jobTask: entry.job ? this.#trackJobSettlement(entry.record, entry.job) : undefined,
 			}));
 			await waitForVibeTeardown(
-				cleanup.flatMap(entry => [entry.releaseTask, entry.jobTask].filter(task => task !== undefined)),
+				cleanup.flatMap(entry =>
+					[entry.releaseTask, entry.closeTask, entry.jobTask].filter(task => task !== undefined),
+				),
 				deadline,
 			);
 			for (const { record, ref, releaseTask, job, jobTask } of cleanup) {
@@ -3421,7 +3750,7 @@ export class VibeSessionRegistry {
 					if (!recover) throw new ToolError("Vibe tombstone recovery requires parent-session persistence.");
 					await recover.call(session.sessionManager);
 				}
-				if (record.childSessionFile) {
+				if (this.#persistsLifecycle(record)) {
 					if (!(await this.#appendTombstone(session, record, reason))) {
 						throw new ToolError(`Vibe session "${record.id}" changed parent scope before termination.`);
 					}
@@ -3436,7 +3765,7 @@ export class VibeSessionRegistry {
 			try {
 				if (!recover) throw persistenceError;
 				await recover.call(session.sessionManager);
-				if (record.childSessionFile && !this.#hasInMemoryTombstone(session, record)) {
+				if (this.#persistsLifecycle(record) && !this.#hasInMemoryTombstone(session, record)) {
 					if (!(await this.#appendTombstone(session, record, reason))) throw persistenceError;
 				}
 				record.terminalPersisted = true;
@@ -3469,11 +3798,17 @@ export class VibeSessionRegistry {
 		const deadline = teardownDeadline ?? Date.now() + this.#teardownGraceMs;
 		await this.#releaseTerminalTree(record, descendants, manager, deadline);
 		const releaseTask = registered ? this.#trackAgentRelease(record.id, registered, "release") : undefined;
+		const externalClose = this.#closeExternalSession(record);
 		const jobCleanup = [...settlingJobs].map(job => ({ job, task: this.#trackJobSettlement(record, job) }));
 		await waitForVibeTeardown(
-			[releaseTask, ...jobCleanup.map(entry => entry.task)].filter(task => task !== undefined),
+			[releaseTask, externalClose, ...jobCleanup.map(entry => entry.task)].filter(task => task !== undefined),
 			deadline,
 		);
+		if (externalClose?.status() === "pending") {
+			logger.warn("vibe: timed out waiting for external agent session close; cleanup continues in the background", {
+				id: record.id,
+			});
+		}
 		if (registered && releaseTask) this.#finishAgentRelease(record.id, registered, releaseTask, "release");
 		const pendingJobs = jobCleanup.filter(entry => entry.task.status() === "pending");
 		for (const { job } of pendingJobs) {
@@ -3501,7 +3836,11 @@ export class VibeSessionRegistry {
 		}
 		record.terminalCleanupComplete = true;
 		await this.syncTeamMembers(record);
-		return { id: record.id, cancelledTurn };
+		return {
+			id: record.id,
+			cancelledTurn,
+			...(record.external ? { externalAgent: record.external.agentId } : {}),
+		};
 	}
 
 	async #markTerminalRecord(
@@ -3836,37 +4175,48 @@ export class VibeSessionRegistry {
 							throw new ToolError(turnGuard.reason ?? "This Team checkout is not an agent workspace.");
 						}
 						if (record.teamScope) teamSnapshot = await captureTeamWorkspaceSnapshot(record.teamScope);
-						// A revived worker starts a fresh AgentSession; reconcile its
-						// journaled goal and configured model/thinking before the executor
-						// builds the turn request so both apply to this turn.
-						if (!options.first) {
-							await this.#applyWorkerConfigBeforeTurn(record);
-							await this.#restoreGoalForWorkerTurn(record);
+						if (record.external) {
+							result = await this.#runExternalTurn(session, record, message, turnSignal, turn);
+						} else {
+							// A revived worker starts a fresh AgentSession; reconcile its
+							// journaled goal and configured model/thinking before the executor
+							// builds the turn request so both apply to this turn.
+							if (!options.first) {
+								await this.#applyWorkerConfigBeforeTurn(record);
+								await this.#restoreGoalForWorkerTurn(record);
+							}
+							result = options.first
+								? await runSubprocess(
+										await this.#buildSpawnOptions(
+											session,
+											record,
+											message,
+											turnSignal,
+											onProgress,
+											turn.schema,
+										),
+									)
+								: await runSubagentFollowUpTurn({
+										id: record.id,
+										agent: record.agent,
+										message,
+										description: `vibe ${record.cli} session`,
+										signal: turnSignal,
+										onProgress,
+										eventBus: session.eventBus,
+										subagentEventBus: session.subagentEventBus,
+										// Queued follow-up artifacts stay with the transcript that
+										// owns the worker, not with whichever session is active now.
+										artifactsDir: followUpParent.getSessionFile()?.slice(0, -6),
+										...(turn.schema === undefined
+											? {}
+											: {
+													outputSchema: turn.schema.outputSchema,
+													outputSchemaMode: turn.schema.schemaMode,
+													outputSchemaSource: "caller" as const,
+												}),
+									});
 						}
-						result = options.first
-							? await runSubprocess(
-									await this.#buildSpawnOptions(session, record, message, turnSignal, onProgress, turn.schema),
-								)
-							: await runSubagentFollowUpTurn({
-									id: record.id,
-									agent: record.agent,
-									message,
-									description: `vibe ${record.cli} session`,
-									signal: turnSignal,
-									onProgress,
-									eventBus: session.eventBus,
-									subagentEventBus: session.subagentEventBus,
-									// Queued follow-up artifacts stay with the transcript that
-									// owns the worker, not with whichever session is active now.
-									artifactsDir: followUpParent.getSessionFile()?.slice(0, -6),
-									...(turn.schema === undefined
-										? {}
-										: {
-												outputSchema: turn.schema.outputSchema,
-												outputSchemaMode: turn.schema.schemaMode,
-												outputSchemaSource: "caller" as const,
-											}),
-								});
 					} catch (error) {
 						runError = error;
 					} finally {
@@ -3942,6 +4292,173 @@ export class VibeSessionRegistry {
 		return jobId;
 	}
 
+	/**
+	 * Run one external ACP turn on the record's persistent child/session and
+	 * map it onto the same `SingleResult` / artifact contract as an internal
+	 * Vibe worker turn. The turn result, queueing, wait, and kill paths are the
+	 * existing job-manager ones; only the execution body differs.
+	 */
+	async #runExternalTurn(
+		session: ToolSession,
+		record: VibeRecord,
+		message: string,
+		signal: AbortSignal,
+		turn: VibeTurn,
+	): Promise<SingleResult> {
+		const binding = record.external;
+		if (!binding) throw new ToolError(`Vibe session "${record.id}" is not an external ACP worker.`);
+		const externalSession = this.#externalSessionFor(record, session);
+		if (!externalSession) throw new ToolError(`External worker "${record.id}" has no session binding.`);
+		const parent = this.#parentForRecord(record, session);
+		const sessionFile = parent.getSessionFile();
+		const sessionArtifactsDir = sessionFile ? sessionFile.slice(0, -6) : null;
+		const artifactsDir = sessionArtifactsDir ?? path.join(os.tmpdir(), `zetacode-vibe-${Snowflake.next()}`);
+		await fs.mkdir(artifactsDir, { recursive: true });
+		if (!sessionArtifactsDir) registerArtifactsDir(artifactsDir);
+		const promptParts: string[] = [];
+		if (record.identityPrompt?.trim()) promptParts.push(record.identityPrompt.trim());
+		if (record.teamScope) {
+			const scope = record.teamScope;
+			promptParts.push(
+				`Team worker constraints: project "${scope.projectId}" at ${scope.workspaceRoot}; modules ${
+					scope.modules.join(", ") || "(none)"
+				}; write ${
+					scope.write ? "allowed only inside those module paths" : "disabled (read-only role)"
+				}. Stay within this workspace.`,
+			);
+		}
+		promptParts.push(message);
+		const promptText = promptParts.join("\n\n");
+		let outputTail: string[] = [];
+		const onUpdate = (update: SessionUpdate) => {
+			if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") {
+				const lines = update.content.text
+					.split(/\r?\n/)
+					.map(line => line.trim())
+					.filter(Boolean);
+				if (lines.length > 0) outputTail = [...outputTail, ...lines].slice(-3);
+				record.live = { ...(record.live ?? { outputTail: [] }), outputTail: [...outputTail] };
+				record.lastActivityAt = Date.now();
+				if (update.content.text.trim()) record.lastActivity = firstLine(update.content.text, 100);
+				return;
+			}
+			if (update.sessionUpdate === "agent_thought_chunk" && update.content.type === "text") {
+				record.live = {
+					...(record.live ?? { outputTail: [...outputTail] }),
+					lastIntent: firstLine(update.content.text, 80),
+				};
+				record.lastActivityAt = Date.now();
+				return;
+			}
+			if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
+				const tool = update.title ?? update.kind ?? "tool";
+				const status = update.status ?? "in_progress";
+				record.live = {
+					...(record.live ?? { outputTail: [...outputTail] }),
+					currentTool: tool,
+					...(update.rawInput === undefined
+						? {}
+						: { currentToolArgs: firstLine(JSON.stringify(update.rawInput), 60) }),
+					lastIntent: tool,
+				};
+				record.lastActivity = firstLine(tool, 100);
+				record.lastActivityAt = Date.now();
+				if (status === "completed" || status === "failed") {
+					turn.toolCount += 1;
+					turn.trace.push({ tool, args: update.toolCallId ?? "", endMs: Date.now() });
+					if (turn.trace.length > TURN_TRACE_CAP) turn.trace.shift();
+				}
+			}
+		};
+		const startedAt = Date.now();
+		let response: ExternalAgentPromptResult;
+		try {
+			response = await externalSession.prompt(promptText, { signal, onUpdate });
+		} catch (error) {
+			if (signal.aborted) {
+				return {
+					index: 0,
+					id: record.id,
+					agent: record.agent.name,
+					agentSource: record.agent.source,
+					task: message,
+					assignment: message,
+					exitCode: 1,
+					output: "",
+					stderr: "",
+					truncated: false,
+					durationMs: Date.now() - startedAt,
+					tokens: 0,
+					requests: 1,
+					aborted: true,
+					abortReason: "cancelled",
+					error: error instanceof Error ? error.message : String(error),
+				};
+			}
+			throw error;
+		}
+		if (externalSession.sessionId) {
+			const previousSessionId = binding.sessionId;
+			binding.sessionId = externalSession.sessionId;
+			if (binding.sessionId !== previousSessionId && this.#persistsLifecycle(record)) {
+				try {
+					await this.#appendLifecycleEvent(
+						parent,
+						{
+							...this.#eventBase(record),
+							action: "configure",
+							externalSessionId: binding.sessionId,
+						},
+						record.parentSessionFile,
+						record,
+					);
+				} catch (error) {
+					logger.warn("vibe: failed to persist external worker ACP session id", {
+						id: record.id,
+						error: error instanceof Error ? error.message : String(error),
+					});
+				}
+			}
+		}
+		if (response.model) record.resolvedModel = response.model;
+		const rawOutput = response.text ?? "";
+		let outputPath: string | undefined;
+		let outputMeta: { lineCount: number; charCount: number } | undefined;
+		try {
+			const candidatePath = path.join(artifactsDir, `${record.id}.md`);
+			await writeArtifact(candidatePath, rawOutput);
+			outputPath = candidatePath;
+			outputMeta = { lineCount: rawOutput.split("\n").length, charCount: rawOutput.length };
+		} catch (error) {
+			logger.warn("vibe: failed to persist external worker output artifact", {
+				id: record.id,
+				path: path.join(artifactsDir, `${record.id}.md`),
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+		const cancelled = signal.aborted || response.stopReason === "cancelled";
+		return {
+			index: 0,
+			id: record.id,
+			agent: record.agent.name,
+			agentSource: record.agent.source,
+			task: message,
+			assignment: message,
+			exitCode: cancelled ? 1 : 0,
+			output: rawOutput,
+			stderr: "",
+			truncated: false,
+			durationMs: response.durationMs,
+			tokens: response.usage?.totalTokens ?? 0,
+			requests: 1,
+			...(response.model || record.modelSelector ? { modelOverride: response.model ?? record.modelSelector } : {}),
+			...(response.model ? { resolvedModel: response.model } : {}),
+			...(response.authMethod ? { resolvedModelRoute: `external:${binding.agentId}:${response.authMethod}` } : {}),
+			...(outputPath ? { outputPath, ...(outputMeta ? { outputMeta } : {}) } : {}),
+			...(cancelled ? { aborted: true, abortReason: "cancelled" } : {}),
+		};
+	}
+
 	/** Post-turn bookkeeping shared by success and failure paths: clear the in-flight turn, flush the queue. */
 	async #finishTurn(
 		session: ToolSession,
@@ -3963,8 +4480,14 @@ export class VibeSessionRegistry {
 		// transcript, never to the session the director has resumed since.
 		const parent = this.#parentForRecord(record, session);
 		// Only an idle/parked ref with this parent's exact child file is resumable.
-		const registered = this.#registeredAgent(record);
-		record.state = registered && (registered.status === "idle" || registered.status === "parked") ? "idle" : "dead";
+		if (record.external) {
+			const externalSession = record.external.session;
+			record.state = externalSession && !externalSession.canContinue ? "dead" : "idle";
+		} else {
+			const registered = this.#registeredAgent(record);
+			record.state =
+				registered && (registered.status === "idle" || registered.status === "parked") ? "idle" : "dead";
+		}
 		this.#notifyChanged();
 		if (record.state === "dead" && !(accepted && record.identity.lifecycle === "ephemeral")) {
 			await this.#killRecord(record, manager, parent, "unrecoverable");
@@ -3991,7 +4514,7 @@ export class VibeSessionRegistry {
 				error: error instanceof Error ? error.message : String(error),
 			});
 		}
-		if (record.childSessionFile && !settledPersisted) {
+		if (this.#persistsLifecycle(record) && !settledPersisted) {
 			// Terminal cleanup must not be bypassed because the parent journal
 			// rejected the settle entry: release leases and retire the room member
 			// first, then try the durable tombstone path.
@@ -4095,6 +4618,7 @@ export class VibeSessionRegistry {
 					response,
 					responseTruncated,
 					outputRef,
+					transcriptRef: record.external ? undefined : `history://${record.id}`,
 					structured,
 					error: failed ? (result.abortReason ?? result.error ?? result.stderr ?? "") : "",
 					alive: record.state !== "dead",

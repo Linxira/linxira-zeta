@@ -340,9 +340,11 @@ of a registered internal or Marketplace Slack app are required; the endpoint is
 Streamable HTTP (`type: "http"`), not SSE. This is the **agent-assisted MCP
 binding**: it gives the agent user-authorized Slack tools, but it is not an
 inbound channel listener and never creates a `channels.instances[]` entry.
+In external-source terms this is Slack's `knowledge` capability; the
+`platform: slack` Socket Mode adapter below is its `messaging` capability.
 For Slack messages as an IM entrance, configure the `platform: slack` Socket
 Mode adapter described in [Channels → Slack](./channels.md#slack); the two
-binding forms may coexist.
+binding forms may coexist and use independent credentials.
 
 Agent-assisted setup uses the existing MCP surfaces:
 

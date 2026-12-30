@@ -23,6 +23,7 @@ import { type ExtensionModule, extensionModuleCapability } from "../../capabilit
 import { type Hook, hookCapability } from "../../capability/hook";
 import { isServiceTierFamily, isServiceTierForFamily } from "../../config/service-tier";
 import { loadCapability } from "../../discovery";
+import { isSafeModeActive } from "../../safe-mode";
 import { getExtensionNameFromPath } from "../../discovery/helpers";
 import type { ExecOptions } from "../../exec/exec";
 import { execCommand } from "../../exec/exec";
@@ -773,6 +774,7 @@ export async function discoverExtensionPaths(
 	disabledExtensionIds?: string[],
 	options: DiscoverExtensionPathOptions = {},
 ): Promise<string[]> {
+	if (isSafeModeActive()) return [];
 	const allPaths: string[] = [];
 	const seen = new Set<string>();
 	const disabled = new Set(disabledExtensionIds ?? []);

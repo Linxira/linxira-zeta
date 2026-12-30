@@ -37,6 +37,7 @@ import { parseConfiguredThinkingLevel } from "../thinking/levels";
 import { normalizeToolNames } from "../tools/builtin-names";
 
 import { realpathIfExists, resolveContainedPath } from "./contained-path";
+import { isSafeModeActive } from "../safe-mode";
 import { buildPluginDirRoot } from "./plugin-dir-roots";
 import { readPluginManifest } from "../extensibility/plugins/types";
 import {
@@ -1276,6 +1277,7 @@ export function listClaudePluginRoots(
 	cwd?: string,
 	pluginScope?: SessionPluginScope | null,
 ): Promise<{ roots: ClaudePluginRoot[]; warnings: string[] }> {
+	if (isSafeModeActive({ home })) return Promise.resolve({ roots: [], warnings: [] });
 	return readPluginRoots(home, cwd, false, pluginScope);
 }
 
@@ -1289,6 +1291,7 @@ export async function listClaudePluginInstallPaths(
 	cwd?: string,
 	pluginScope?: SessionPluginScope | null,
 ): Promise<string[]> {
+	if (isSafeModeActive({ home })) return [];
 	const { ompRegistryPath, resolvedProjectPath } = await resolvePluginRegistryFiles(home, cwd);
 	const sessionScope = pluginScope === null ? undefined : (pluginScope ?? activeSessionPluginScope());
 	const paths = new Set<string>();
@@ -1551,6 +1554,10 @@ let lastPreloadHome: string | undefined;
  * but before any LSP config is read.
  */
 export async function preloadPluginRoots(home: string, cwd?: string): Promise<void> {
+	if (isSafeModeActive({ home })) {
+		preloadedPluginRoots = [];
+		return;
+	}
 	lastPreloadHome = home;
 	const { roots } = await listClaudePluginRoots(home, cwd);
 	preloadedPluginRoots = roots;
@@ -1561,6 +1568,7 @@ export async function preloadPluginRoots(home: string, cwd?: string): Promise<vo
  * Returns empty array if preloadPluginRoots() hasn't been called.
  */
 export function getPreloadedPluginRoots(): readonly ClaudePluginRoot[] {
+	if (isSafeModeActive()) return [];
 	return preloadedPluginRoots;
 }
 
@@ -1572,6 +1580,12 @@ export function getPreloadedPluginRoots(): readonly ClaudePluginRoot[] {
  * Must be called before any listClaudePluginRoots() access.
  */
 export async function injectPluginDirRoots(home: string, dirs: string[], cwd?: string): Promise<void> {
+	if (isSafeModeActive({ home })) {
+		injectedPluginDirRoots = [];
+		preloadedPluginRoots = [];
+		pluginRootsCache.clear();
+		return;
+	}
 	const injected: ClaudePluginRoot[] = [];
 	for (const dir of dirs) {
 		const resolved = path.resolve(dir);

@@ -44,7 +44,11 @@ export async function rescopeSessionToCwd(
 		memoryWarning = await rebindMemoryBackendForCwd(session, memoryBefore);
 	}
 	clearClaudePluginRootsCache();
-	session.setTitleSystemPrompt(await resolvePromptInput(discoverTitleSystemPromptFile(cwd), "title system prompt"));
+	session.setTitleSystemPrompt(
+		session.safeMode
+			? undefined
+			: await resolvePromptInput(discoverTitleSystemPromptFile(cwd), "title system prompt"),
+	);
 	await session.refreshProjectScope();
 	await session.refreshSkillsAndCommands();
 	return memoryWarning;

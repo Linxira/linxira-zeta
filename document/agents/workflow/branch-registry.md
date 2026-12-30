@@ -54,7 +54,17 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/html-skill-slash` | feat | HTML report skill/slash copy；worktree `temp/html-skill-slash`（待整合） | subagent | 2026-12-27 | 合入 main 后删 |
 | `fix/composer-dup-tui` | fix | TUI composer/status cleanup；worktree `temp/fix-composer-dup-tui`（待 review） | parent | 2026-12-27 | 合入或确认放弃后删 |
 | `docs/plugin-shape-disambiguation` | docs | Clarify plugin shapes vs layers, root plugin.json overload, marketplace source/default catalog docs；worktree `temp/plugin-docs-shape` | PluginDocsShape | 2026-12-28 | 合入 main 后删 |
-| `sync/termide-0.52` | sync | TermIDE `0.52.2` sync (sqlx 0.9 / SQLite 3.54.1 / p521+ecdsa security fixes + Zeta deviation replay)；worktree `temp/termide-sync` | TermIdeSyncEngineer | 2026-12-30 | 合入 main 后删 |
+| `feat/im-quick-bind` | feat | TUI/Personal Harness `/im bind` quick IM-binding shortcut over `RuntimeSettingsClient.saveBinding`; worktree `temp/im-quick-bind` | QuickImBindEngineer | 2026-12-30 | 合入 main 后删 |
+| `feat/terminal-core-settings` | feat | Terminal native Zeta Code Core settings (Server/2FA/IM) over existing serve APIs; worktree `temp/terminal-core-settings` | TerminalCoreSettingsEngineer | 2026-12-30 | 合入 main 后删 |
+| `temp/answer-integration` | feat | Answer core `answer://` + TUI pin/async activity + html-report skill integrated onto current main; worktree `temp/answer-integration` | AnswerCoreTuiEngineer | 2026-12-30 | 合入 main 后删 |
+| `feat/external-agent-session` | feat | Host-owned persistent external ACP session manager + Vibe/Team resident worker integration; worktree `temp/external-agent-session` | ExternalHostEngineer | 2026-12-30 | 合入 main 后删 |
+| `feat/progressive-tool-exposure` | feat | Progressive default core tool set + discoverable/on-demand tools + tool_manage; worktree `temp/tool-exposure` | ProgressiveToolExposureEngineer | 2026-12-30 | 合入 main 后删 |
+| `feat/simple-ux-layer` | feat | Simple/Advanced two-layer slash commands and settings UX (`ui.mode`); worktree `temp/simple-ux` | SimpleUxLayerEngineer | 2026-12-30 | 合入 main 后删 |
+| `feat/team-default-chat` | feat | Default Team entry onboarding/bootstrap + multi-team chat context; worktree `temp/team-entry-chat` | TeamDefaultChatEngineer | 2026-12-30 | 合入 main 后删 |
+| `feat/team-recursion-multirepo` | feat | Team recursion policy/visibility + multi-repo workers + peer interaction; worktree `temp/team-recursion-multirepo` | TeamRecursionMultirepoEngineer | 2026-12-30 | 合入 main 后删 |
+| `feat/tsp-answer-icons` | fix | TSP renderer IconView/SpinnerView action/role/tone fix; worktree `temp/tsp-answer-icons`（完成待整合） | TspAnswerIconsEngineer | 2026-12-30 | 合入 main 后删 |
+| `feat/terminal-host-actions` | feat | Terminal TSP host-action bridge (`page.open` allowlist); worktree `temp/terminal-host-actions`（完成待整合） | TerminalHostActionsEngineer | 2026-12-30 | 合入 main 后删 |
+| `feat/terminal-split-ide` | feat | Terminal host-ide split IDE query; worktree `temp/terminal-split-ide`（完成待整合） | TerminalSplitIdeEngineer | 2026-12-30 | 合入 main 后删 |
 
 
 
@@ -63,6 +73,13 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 
 | 分支 | SHA | 退役日期 | 原因 |
 |---|---|---|---|
+| `sync/termide-0.52` | `0e2cadf2c9f` | 2026-12-30 | TermIDE `0.52.2` 同步（sqlx 0.9 / SQLite 3.54.1 / p521+ecdsa 安全修复 + Zeta 偏离重放）fast-forward 并入 main；worktree `temp/termide-sync` 已删 |
+| `feat/personal-perception` | `902d4ca0dd1` | 2026-12-30 | Personal Agent 五感感知层/感知点 host 运行时与存储（ADR-0232/0241）并入 main；worktree `temp/personal-perception` 已删 |
+| `feat/zeta-pages-help` | `657df99f375` | 2026-12-30 | zeta-pages 只读 Help 页面/路由 + IM/插件命令参考并入 main；worktree `temp/zeta-pages-help` 已删 |
+| `feat/im-bang-complete` | `3fcd25e688b` | 2026-12-30 | IM 感叹号命令补全（ping/version/commands/stop/abort/new + 安全替代 + Discord /help）并入 main；worktree `temp/im-bang-complete` 已删 |
+| `feat/fast-attach` | `dec77c05efd` | 2026-12-30 | Backend host 探测并行化/缓存/去重与快速 attach 并入 main；worktree `temp/fast-attach` 已删 |
+| `feat/terminal-docs-help` | `fbb6257905f` | 2026-12-30 | 精编 `docs/feature-index.md` + prompt 引导 + Terminal F1 双语主题帮助并入 main；worktree `temp/terminal-docs-help` 已删 |
+| `feat/safe-mode-core` | `f02a4e8828c` | 2026-12-30 | Safe Mode 全局 marker/CLI/启动/loader/sdk 硬化 P0 核心并入 main；worktree `temp/safe-mode-core` 已删 |
 | `feat/tsp-web-polish` | `34083116bd4` | 2026-12-30 | TSP web renderer polish 经 cherry-pick 并入 main（集成 99ef5edc061；远端 6df6f919eef）；worktree `temp/tsp-web-polish` 已删 |
 | `feat/term-settings` | `f8e11ea6a04` | 2026-12-30 | Terminal 结构化设置 UI/键/schema 经 cherry-pick 并入 main（集成 99ef5edc061）；worktree `temp/term-settings` 已删 |
 | `feat/term-settings-2` | `4b43d00dfb4` | 2026-12-30 | Terminal settings 二次打磨（统一 chrome、主题/玻璃预览、快捷键、native HostOnly/reset）并入 main（merge 5f0f5b9f120）；worktree `temp/term-settings-2` 已删 |

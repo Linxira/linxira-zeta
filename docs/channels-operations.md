@@ -80,8 +80,9 @@ to accept one.
   prose such as `!planning` still needs a mention. DMs skip the mention gate
   (the instance allowlist still applies). The command router, not the AI,
   answers control commands.
-- **Slash commands.** `/help` and `/status` answer ephemerally and never start a
-  turn.
+- **Slash commands.** `/help` (or `/commands`) returns the same shared `!help`
+  reference as the text router and `/status` reports channel health; both answer
+  ephemerally and never start a turn.
 
 ### QQ over OneBot v11 (bring your own bridge; owner-paused)
 
@@ -205,10 +206,17 @@ Explicit administrative commands remain available:
 ```text
 /channels status
 /channels instances
+/channels bind [--chat <chat-id> ...]      (quick-bind; bare lists eligible conversations)
 /channels login <instance-id> [--oauth]   (Slack browser OAuth; uses options.slackOAuth)
 /channels enable-instance <instance-id>
 /channels disable-instance <instance-id>
 ```
+
+`/im bind` is the alias for `/channels bind`. It lists eligible main / direct
+long-term child conversations when called without a target and writes through
+the same `RuntimeSettingsClient.saveBinding` path as the settings page; an
+existing binding for the same instance/chat/thread/sender is updated in place.
+Bare `/im` / `/channels` still opens the full IM runtime settings page.
 
 Status output stays redacted. Instance switches preserve saved credentials and
 write `web.yml`; apply them in the running serve (IM runtime page or restart

@@ -59,6 +59,8 @@ export interface ServeIdentity {
 		plugins: string;
 		settings: string;
 		remote: string;
+		/** Read-only curated Help page; absent on a serve older than this field. */
+		help?: string;
 	};
 }
 
@@ -107,6 +109,7 @@ export function serveIdentity(): ServeIdentity {
 						plugins: page("plugins"),
 						settings: page("settings"),
 						remote: page("remote"),
+						help: page("help"),
 					},
 				}
 			: {}),

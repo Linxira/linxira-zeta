@@ -22,6 +22,7 @@ import { contextFileCapability } from "./capability/context-file";
 import { systemPromptCapability } from "./capability/system-prompt";
 import { findConfigFile } from "./config";
 import type { SkillsSettings } from "./extensibility/settings";
+import { isSafeModeActive } from "./safe-mode";
 import type { Personality } from "./session/settings";
 import { type ContextFile, loadCapability, type SystemPrompt as SystemPromptFile } from "./discovery";
 import { loadWorkspacePersona } from "./default-workspace";
@@ -141,6 +142,7 @@ const PERSONALITY_SPECS: Record<Exclude<Personality, "none">, string> = {
  * build.
  */
 async function loadPersonalityOverride(): Promise<string | null> {
+	if (isSafeModeActive()) return null;
 	const filePath = path.join(getAgentDir(), "PERSONALITY.md");
 	try {
 		const content = (await Bun.file(filePath).text()).trim();
@@ -261,6 +263,7 @@ function getEnvironmentInfo(): Array<{ label: string; value: string }> {
 
 /** Discover TITLE_SYSTEM.md file for automatic session-title prompt overrides */
 export function discoverTitleSystemPromptFile(cwd?: string): string | undefined {
+	if (isSafeModeActive()) return undefined;
 	const projectPath = findConfigFile("TITLE_SYSTEM.md", { user: false, cwd });
 	if (projectPath) {
 		return projectPath;
@@ -288,6 +291,7 @@ export interface SystemPromptOverride {
  * repo-root file wins from a nested cwd.
  */
 export async function discoverSystemPromptOverride(cwd?: string): Promise<SystemPromptOverride | undefined> {
+	if (isSafeModeActive()) return undefined;
 	const result = await loadCapability<SystemPromptFile>(systemPromptCapability.id, {
 		cwd: cwd ?? getProjectDir(),
 	});
@@ -426,6 +430,7 @@ export async function loadProjectContextFiles(
  * Project-level SYSTEM.md overrides user-level SYSTEM.md.
  */
 export async function loadSystemPromptFiles(options: LoadContextFilesOptions = {}): Promise<string | null> {
+	if (isSafeModeActive()) return null;
 	const resolvedCwd = options.cwd ?? getProjectDir();
 
 	const result = await loadCapability<SystemPromptFile>(systemPromptCapability.id, { cwd: resolvedCwd });
@@ -678,6 +683,8 @@ export interface BuildSystemPromptOptions {
 	 * the main agent verifies once after all subagents land, so parallel children don't storm the CPU.
 	 */
 	subagent?: boolean;
+	/** Safe Mode: skip discovered SYSTEM.md/SYSTEM_TEMPLATE.md/APPEND_SYSTEM.md/PERSONALITY.md/prompt overrides. */
+	safeMode?: boolean;
 }
 
 /** Result of building provider-facing system prompt messages. */
@@ -814,6 +821,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		autoQaEnabled = false,
 		ovnfs,
 		subagent = false,
+		safeMode = false,
 		activeRepoContext: providedActiveRepoContext,
 	} = options;
 	const mountedCommands = providedMountedCommands.length > 0 ? providedMountedCommands : (options.xdevTools ?? []);
@@ -822,6 +830,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	const chatSurface = surface === "chat";
 	const cleanSurface = surface === "clean";
 	const nonCodingSurface = chatSurface || cleanSurface;
+	const safeModeActive = safeMode || isSafeModeActive();
 	const resolvedCwd = cwd ?? getProjectDir();
 	let resolvedSystemPromptTemplate = options.systemPromptTemplate;
 	let resolvedCustomPromptInput = providedResolvedCustomPrompt;
@@ -829,7 +838,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	if (resolvedSystemPromptTemplate !== undefined && hasExplicitCustomPrompt) {
 		throw new Error("systemPromptTemplate cannot be combined with a literal custom system prompt");
 	}
-	if (!cleanSurface && resolvedSystemPromptTemplate === undefined && !hasExplicitCustomPrompt) {
+	if (!cleanSurface && !safeModeActive && resolvedSystemPromptTemplate === undefined && !hasExplicitCustomPrompt) {
 		const override = await discoverSystemPromptOverride(resolvedCwd);
 		if (override?.kind === "template" && override.content !== undefined) {
 			resolvedSystemPromptTemplate = override.content;
@@ -851,6 +860,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	// nothing above did, and a missing, empty, or invalid file falls back to the bundled prompt.
 	const modelTemplatePath =
 		!cleanSurface &&
+		!safeModeActive &&
 		resolvedSystemPromptTemplate === undefined &&
 		resolvedCustomPromptInput === undefined &&
 		!hasExplicitCustomPrompt
@@ -928,6 +938,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	// capability-path SYSTEM.md walk-up must not silently augment either.
 	const callerControlsCustomPrompt =
 		cleanSurface ||
+		safeModeActive ||
 		hasExplicitCustomPrompt ||
 		resolvedSystemPromptTemplate !== undefined ||
 		resolvedCustomPromptInput !== undefined;
@@ -982,20 +993,25 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 				? loadSkills({ ...skillsSettings, cwd: resolvedCwd }).then(result => result.skills)
 				: Promise.resolve([]);
 	const workspacePersonaPromise =
-		cleanSurface || options.excludeWorkspacePersona ? Promise.resolve(null) : loadWorkspacePersona(resolvedCwd);
-	const activeRepoContextPromise = cleanSurface
-		? Promise.resolve(null)
-		: providedActiveRepoContext !== undefined
-			? Promise.resolve(providedActiveRepoContext)
-			: logger.time("resolveActiveRepoContext", () => resolveActiveRepoContext(resolvedCwd));
+		cleanSurface || safeModeActive || options.excludeWorkspacePersona
+			? Promise.resolve(null)
+			: loadWorkspacePersona(resolvedCwd);
+	const activeRepoContextPromise =
+		cleanSurface || safeModeActive
+			? Promise.resolve(null)
+			: providedActiveRepoContext !== undefined
+				? Promise.resolve(providedActiveRepoContext)
+				: logger.time("resolveActiveRepoContext", () => resolveActiveRepoContext(resolvedCwd));
 	// "none" (explicit off — and every subagent) omits the block and skips the file lookup.
 	const bundledPersonality = personality === "none" ? "" : PERSONALITY_SPECS[personality].trim();
 	const personalityPromise: Promise<string> =
 		cleanSurface || personality === "none"
 			? Promise.resolve("")
-			: logger
-					.time("loadPersonalityOverride", loadPersonalityOverride)
-					.then(override => override ?? bundledPersonality);
+			: safeModeActive
+				? Promise.resolve(bundledPersonality)
+				: logger
+						.time("loadPersonalityOverride", loadPersonalityOverride)
+						.then(override => override ?? bundledPersonality);
 
 	const [
 		resolvedCustomPrompt,

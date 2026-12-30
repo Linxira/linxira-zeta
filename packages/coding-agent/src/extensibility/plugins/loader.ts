@@ -24,6 +24,7 @@ import {
 } from "@linxiraos/pi-utils";
 import { getConfigDirPaths } from "../../config";
 import { registerPluginCacheInvalidator, resolveActiveProjectRegistryPath } from "../../discovery/helpers";
+import { isSafeModeActive } from "../../safe-mode";
 import { findExtensionDirectoryIndex, resolveExtensionDirectory } from "../extensions/directory-resolution";
 import { panelActivation } from "./activation";
 import { installLegacyPiSpecifierShim } from "./legacy-pi-compat";
@@ -409,6 +410,9 @@ export async function getEnabledPlugins(
 	cwd: string,
 	opts: { home?: string; storageHome?: string; pluginScope?: SessionPluginScope | null } = {},
 ): Promise<ScopedInstalledPlugin[]> {
+	// Safe Mode hides every plugin from the load path while leaving
+	// listInstalledPlugins() as the inventory surface.
+	if (isSafeModeActive({ home: opts.home })) return [];
 	const { home, storageHome } = opts;
 	const sessionScope = opts.pluginScope === null ? undefined : (opts.pluginScope ?? activeSessionPluginScope());
 	const cacheKey = enabledPluginsCacheKey(cwd, home, storageHome, sessionScope);

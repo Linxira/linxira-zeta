@@ -129,7 +129,7 @@ After dispatch, press `Alt+A` to open [Agent Hub](./agent-hub.md). Its live rost
 
 ### `vibe_spawn` tier routing
 
-`vibe_spawn` maps `fast` to bundled `sonic` and `good` to bundled `task`. Both resolve through `task.agentModelOverrides` before their bundled agent model defaults (`src/vibe/runtime.ts`, `src/task/agents.ts`).
+`vibe_spawn` maps `fast` to bundled `sonic` and `good` to bundled `task`. Both resolve through `task.agentModelOverrides` before their bundled agent model defaults (`src/vibe/runtime.ts`, `src/task/agents.ts`). A spawn may instead pass an explicit `externalAgent` catalog id (or `external:<id>`) to start a consent-gated host-owned ACP worker; see [ACP external agent dispatch](./acp.md).
 
 Route these tiers through roles by keeping aliases in `task.agentModelOverrides` and concrete selectors only in `modelRoles`:
 
@@ -143,7 +143,7 @@ modelRoles:
    good_worker: openai/gpt-5.4:high
 ```
 
-The `vibe_spawn` `cli` remains `fast` or `good`; update `modelRoles` to change the worker model.
+The `vibe_spawn` `cli` remains `fast` or `good` for internal workers; update `modelRoles` to change the worker model, or pass `externalAgent` for an external ACP worker.
 
 ## Bundled agents
 

@@ -19,13 +19,21 @@ describe("IM permission levels", () => {
 
 	test("maps commands to member/admin/owner levels", () => {
 		expect(requiredPermissionForCommand("!help")).toBe(CHANNEL_PERMISSION.member);
+		expect(requiredPermissionForCommand("!commands")).toBe(CHANNEL_PERMISSION.member);
 		expect(requiredPermissionForCommand("!status")).toBe(CHANNEL_PERMISSION.member);
+		expect(requiredPermissionForCommand("!ping")).toBe(CHANNEL_PERMISSION.member);
+		expect(requiredPermissionForCommand("!version")).toBe(CHANNEL_PERMISSION.member);
+		expect(requiredPermissionForCommand("!stop")).toBe(CHANNEL_PERMISSION.admin);
+		expect(requiredPermissionForCommand("!abort")).toBe(CHANNEL_PERMISSION.admin);
+		expect(requiredPermissionForCommand("!new fresh")).toBe(CHANNEL_PERMISSION.admin);
 		expect(requiredPermissionForCommand("!roleplay")).toBe(CHANNEL_PERMISSION.admin);
 		expect(requiredPermissionForCommand("!roleplay off")).toBe(CHANNEL_PERMISSION.admin);
+		expect(requiredPermissionForCommand("!roleplay status")).toBe(CHANNEL_PERMISSION.member);
 		expect(requiredPermissionForCommand("!model {1-1}")).toBe(CHANNEL_PERMISSION.admin);
 		expect(requiredPermissionForCommand("!agent use worker")).toBe(CHANNEL_PERMISSION.owner);
 		expect(requiredPermissionForCommand("!workspace bind web")).toBe(CHANNEL_PERMISSION.owner);
 		expect(requiredPermissionForCommand("!workspace use web")).toBe(CHANNEL_PERMISSION.admin);
+		expect(requiredPermissionForCommand("!reset")).toBe(CHANNEL_PERMISSION.admin);
 		expect(requiredPermissionForCommand("!unknown command")).toBe(CHANNEL_PERMISSION.admin);
 	});
 

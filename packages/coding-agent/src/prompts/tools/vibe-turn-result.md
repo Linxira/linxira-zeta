@@ -9,11 +9,13 @@
 {{#if outputRef}}
 <artifact kind="output" ref="{{outputRef}}" />
 {{/if}}
-<artifact kind="transcript" ref="history://{{id}}" />
+{{#if transcriptRef}}
+<artifact kind="transcript" ref="{{transcriptRef}}" />
+{{/if}}
 {{#if error}}
 <error>{{error}}</error>
 {{/if}}
 {{#if alive}}
-Session `{{id}}` is idle and retains this conversation — continue it with vibe_send. Transcript: history://{{id}}
+Session `{{id}}` is idle and retains this conversation — continue it with vibe_send.{{#if transcriptRef}} Transcript: {{transcriptRef}}{{/if}}
 {{/if}}
 </vibe-turn>

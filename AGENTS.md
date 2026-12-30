@@ -319,6 +319,8 @@ PR 只承担评审与 CI，**合并由用户点**——agent 不自行 merge 自
 | 新增用户可见文案 / 本地化 / 生成式标题与摘要 | `document/agents/i18n.md` |
 | 本地 CI 镜像与 job map | `document/local-ci.md` |
 | 插件体系 | `document/plugin-system.md` |
+| 外部源(IM/知识库/文档/日历/工作项/个人号桥)定义与适配器清单 | `document/external-sources.md`、`document/personal-account-channels.md`、`document/adr/0233-personal-agent-source-operation-adapters-and-subagent-binding.md` |
+| Skydive/全双工模型/MiniCPM-o/ComfyUI 评估 | `document/skydive-duplex-and-comfyui-evaluation.md` |
 | 架构（分层、natives、gateway、TUI） | `document/architecture-layers.md`、`document/web-gateway.md` |
 | 架构/契约决策为什么这样定（ADR） | `document/adr/README.md` |
 | 需求台账：哪些还没做、证据到哪、谁负责 | `document/requirements-ledger.md` |

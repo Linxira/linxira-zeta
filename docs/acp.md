@@ -199,6 +199,49 @@ adapter's stored login and skips pre-session `authenticate`; it authenticates
 the negotiated method and retries `session/new` only if the agent returns
 `auth_required`.
 
+Host-owned external sessions are persistent for Vibe/Team workers: one resident
+worker keeps one ACP child and session across turns (`ExternalAgentSession`),
+prompts are queued one at a time over that connection, cancellation uses
+`session/cancel`, `vibe_kill` sends `session/close` and terminates the child,
+and a crashed child is resumed with `session/load` when the adapter advertises
+it (or restarts fresh/fails clearly per the configured policy). The same
+session/launch code backs one-shot `task` dispatch. `vibe_spawn` accepts an
+optional `externalAgent` catalog id (or `external:<id>`) in place of or
+alongside `cli`; `/team spawn` accepts `--external-agent <id>`, and a Team
+catalog role may declare `externalAgent`. External workers support
+`vibe_send`/`vibe_wait`/`vibe_list`/`vibe_kill` plus resident/ephemeral
+lifecycle and Team workspace/module-scope audit, but not local-only
+`outputSchema`/`thinking`/goal controls or direct Team room injection.
+
+### Zeta-side first batch and managed installs
+
+The first batch explicitly prioritized by ADR-0239 is Codex, Claude,
+Antigravity, OMP, Pi and DeepSeek Harness. DeepSeek Harness launches
+`dsh --profile acp`; Pi's managed recipe installs both
+`@earendil-works/pi-coding-agent` and `pi-acp`. Detection prefers an explicit
+`ZETACODE_EXTERNAL_AGENT_<ID>_PATH` override, then Zeta's managed tree
+(`~/.zeta/agent/external-agents/<id>`, or `ZETA_EXTERNAL_AGENTS_DIR`), then
+`PATH`.
+
+```sh
+# List detected/managed external agents and their install recipes
+zetacode agents external list
+
+# Explicitly install/update an npm-backed agent into Zeta's managed tree
+zetacode agents external install codex --yes
+zetacode agents external install pi --yes
+zetacode agents external install deepseek-harness --yes
+
+# Remove only Zeta's managed tree; global/PATH installs are untouched
+zetacode agents external remove codex --yes
+```
+
+Install/update requires `--yes`, pins the catalog package/version set, installs
+into a staging directory, verifies the expected ACP binary, and atomically
+swaps with rollback. OMP and Antigravity use their official installers and are
+reported as explicit instructions rather than downloaded or executed. Nothing
+is installed during detection, panel opening or session creation.
+
 See [`../document/acp-external-agents.md`](../document/acp-external-agents.md)
 for the internal inventory of both ACP sides and the open decisions.
 

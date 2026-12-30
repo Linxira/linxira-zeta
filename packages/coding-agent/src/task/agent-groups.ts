@@ -40,7 +40,7 @@ export interface AgentGroup {
 }
 
 /** Stable capability preset slugs covered by the built-in groups. */
-export const ORDINARY_DEFAULT_PRESETS = ["scout", "reviewer", "security-reviewer", "sonic", "task"] as const;
+export const ORDINARY_DEFAULT_PRESETS = ["scout", "reviewer", "security-reviewer", "sonic", "task", "teacher"] as const;
 
 export const ENHANCED_PRESETS = [
 	"product-manager",

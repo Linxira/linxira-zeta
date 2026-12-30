@@ -162,7 +162,12 @@ import { createTelemetryExportConfig, initTelemetryExport, isTelemetryExportEnab
 import { registerLocalInferenceApi } from "./tiny/local-inference-api";
 import { automaticThinkingLevel, concreteThinkingLevel, parseConfiguredThinkingLevel } from "./thinking/levels";
 import type { LspStartupServerInfo } from "./tools";
-import { SUPER_MINIMAL_TOOL_NAMES } from "./tools/builtin-names";
+import {
+	activateSafeModeForProcess,
+	deactivateSafeModeForProcess,
+	resolveSafeModeState,
+	resolveSafeModeToolNames,
+} from "./safe-mode";
 import { sanitizeDisplayWarnings } from "./utils/render-utils";
 import { getChangelogPath, readLastChangelogVersion, resolveStartupChangelogForDisplay } from "./utils/changelog";
 import { EventBus } from "./utils/event-bus";
@@ -689,6 +694,9 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 		// the process-lifetime capability file cache, so clear it or a rule edit
 		// made while the host runs is invisible to the next session/new.
 		resetCapabilities();
+		const sessionSafeMode = resolveSafeModeState({ flag: args.baseOptions.safeMode === true });
+		const safeModeActive = sessionSafeMode.enabled || args.baseOptions.safeMode === true;
+		const safeModeReadOnly = sessionSafeMode.readOnly || args.baseOptions.safeModeReadOnly === true;
 		// ACP workspaces are real agent cwds: lease the Team worktree for the
 		// session's lifetime and refuse a base repository before any header is
 		// written. `session.new` for an already-owned worktree fails here.
@@ -720,12 +728,12 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 			// re-discover `TITLE_SYSTEM.md` against THIS session's `cwd` to keep the
 			// replan-driven title refresh consistent with the target project's
 			// policy (PR #3736 follow-up).
-			const titleSystemPromptSource = discoverTitleSystemPromptFile(cwd);
+			const titleSystemPromptSource = safeModeActive ? undefined : discoverTitleSystemPromptFile(cwd);
 			const titleSystemPrompt = await resolvePromptInput(titleSystemPromptSource, "title system prompt");
 			const eventBus = new EventBus();
 			const subagentEventBus = new EventBus();
 			const trustedExtensions =
-				args.parsedArgs.trustedExtensions && args.parsedArgs.trustedExtensions.length > 0
+				!safeModeActive && args.parsedArgs.trustedExtensions && args.parsedArgs.trustedExtensions.length > 0
 					? await loadTrustedSessionExtensions(args.baseOptions, cwd, eventBus)
 					: undefined;
 			if (trustedExtensions && trustedExtensions.errors.length > 0) {
@@ -748,7 +756,8 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 				// ACP defers the `ask` capability and reserve-policy confirmation until
 				// client capabilities are known, without enabling other UI-only behavior.
 				interactivePrompts: factoryOptions?.interactivePrompts,
-				enableDevPlugins: true,
+				enableDevPlugins: !safeModeActive,
+				...(safeModeActive ? { safeMode: true, safeModeReadOnly } : {}),
 				deferUsageReserveConfirmation: true,
 				enableMCP: false,
 				titleSystemPrompt,
@@ -1828,6 +1837,7 @@ export async function buildSessionOptions(
 		autoApprove: parsed.autoApprove ?? false,
 		scopedModelsFromSettings: parsed.models === undefined,
 	};
+	const safeMode = resolveSafeModeState({ flag: parsed.safeMode === true });
 	const restoringSession = Boolean(parsed.continue || parsed.resume || isForeignSessionImport(parsed));
 	if (parsed.serviceTier !== undefined) {
 		options.openAIServiceTier = serviceTierSettingToTier(parsed.serviceTier) ?? null;
@@ -1847,7 +1857,7 @@ export async function buildSessionOptions(
 	}
 	const cwd = options.cwd;
 	const discoveredOverride =
-		parsed.systemPrompt === undefined && parsed.systemPromptTemplate === undefined
+		!safeMode.enabled && parsed.systemPrompt === undefined && parsed.systemPromptTemplate === undefined
 			? await discoverSystemPromptOverride(cwd)
 			: undefined;
 	const systemPromptSource =
@@ -1857,8 +1867,8 @@ export async function buildSessionOptions(
 	// A discovered APPEND_SYSTEM.md passes its source path so the rebuild re-reads
 	// it; only an explicit CLI value is frozen into the session options.
 	const discoveredAppendSource =
-		parsed.appendSystemPrompt === undefined ? discoverAppendSystemPromptPath() : undefined;
-	const titleSystemPromptSource = discoverTitleSystemPromptFile(cwd);
+		!safeMode.enabled && parsed.appendSystemPrompt === undefined ? discoverAppendSystemPromptPath() : undefined;
+	const titleSystemPromptSource = safeMode.enabled ? undefined : discoverTitleSystemPromptFile(cwd);
 	const [resolvedSystemPrompt, resolvedAppendPrompt, titleSystemPrompt, resolvedSystemPromptTemplate] =
 		await Promise.all([
 			discoveredOverride?.kind === "text"
@@ -1901,7 +1911,7 @@ export async function buildSessionOptions(
 			parsed.appendSystemPrompt !== undefined ||
 			parsed.tools !== undefined ||
 			parsed.noTools === true ||
-			parsed.safeMode === true;
+			safeMode.enabled;
 		if (!forkCacheShapeChanged && header?.providerPromptCacheKey) {
 			options.providerPromptCacheKey = header.providerPromptCacheKey;
 			options.providerPromptCacheKeySource = "fork";
@@ -2080,12 +2090,27 @@ export async function buildSessionOptions(
 	}
 
 	// Tools
-	const restrictedToolSession = parsed.noTools === true || parsed.safeMode === true;
-	if (restrictedToolSession) {
+	const restrictedToolSession = parsed.noTools === true || safeMode.enabled;
+	if (safeMode.enabled) {
+		// Safe Mode never admits extension/custom/MCP tools and intersects an
+		// explicit --tools list with the safe built-in allowlist.
+		const requestedTools = parsed.tools && parsed.tools.length > 0 ? parsed.tools : undefined;
+		const { toolNames, dropped } = resolveSafeModeToolNames(requestedTools, safeMode.readOnly);
+		if (dropped.length > 0) {
+			warn(
+				`Safe Mode ignored disallowed tool${dropped.length === 1 ? "" : "s"} from --tools: ${dropped.join(", ")}.`,
+			);
+		}
+		options.toolNames = parsed.noTools === true && requestedTools === undefined ? [] : toolNames;
+		options.restrictToolNames = true;
+		// The restricted session would not bind them; do not run their factories either.
+		options.disableExtensionDiscovery = true;
+		options.safeMode = true;
+		options.safeModeReadOnly = safeMode.readOnly;
+	} else if (restrictedToolSession) {
 		// `--tools` is the whole tool surface: no MCP, extensions, custom tools,
 		// memory, auto-learn or Auto-QA, and subagents inherit the restriction.
-		options.toolNames =
-			parsed.tools && parsed.tools.length > 0 ? parsed.tools : parsed.safeMode ? [...SUPER_MINIMAL_TOOL_NAMES] : [];
+		options.toolNames = parsed.tools && parsed.tools.length > 0 ? parsed.tools : [];
 		options.restrictToolNames = true;
 		// The restricted session would not bind them; do not run their factories either.
 		options.disableExtensionDiscovery = true;
@@ -2093,13 +2118,17 @@ export async function buildSessionOptions(
 		options.toolNames = parsed.tools;
 	}
 
-	if (parsed.safeMode) {
+	if (safeMode.enabled) {
 		// Core-only startup: skip ambient prompt/project customization as well as
 		// the restricted-session subsystems gated by restrictToolNames.
 		options.enableLsp = false;
 		options.skills = [];
 		options.rules = [];
 		options.noContextFiles = true;
+		options.promptTemplates = [];
+		options.slashCommands = [];
+		options.enableMCP = false;
+		options.enableDevPlugins = false;
 	} else {
 		if (parsed.noLsp) {
 			options.enableLsp = false;
@@ -2125,7 +2154,7 @@ export async function buildSessionOptions(
 	}
 
 	// Trusted extension paths are an exact allowlist for extension modules.
-	if (!parsed.safeMode) {
+	if (!safeMode.enabled) {
 		if (parsed.trustedExtensions && parsed.trustedExtensions.length > 0) {
 			const trustedPaths = parsed.trustedExtensions.map(trustedPath => {
 				let resolvedPath: string;
@@ -2205,6 +2234,12 @@ export async function runRootCommand(
 		logger.time("initTheme:initial", ensureTheme);
 
 		const parsedArgs = parsed;
+		const safeMode = resolveSafeModeState({ flag: parsedArgs.safeMode === true });
+		if (parsedArgs.safeMode === true) {
+			activateSafeModeForProcess({ readOnly: safeMode.readOnly });
+		} else {
+			deactivateSafeModeForProcess();
+		}
 		try {
 			await logger.time("applyStartupCwd", applyStartupCwd, parsedArgs);
 		} catch (error: unknown) {
@@ -2249,16 +2284,18 @@ export async function runRootCommand(
 		if (parsedArgs.invalidFlagValues.length === 0) {
 			rejectNoUiWithoutRpc(parsedArgs);
 		}
-		if (!parsedArgs.help && !isBunTestRuntime()) syncRelayInstallsOnStartup();
+		if (!parsedArgs.help && !isBunTestRuntime() && !safeMode.enabled) syncRelayInstallsOnStartup();
 		const mode = parsedArgs.mode || "text";
 		// RPC owns stdin. Claim its singleton stream before plugin/extension discovery can load an in-process consumer.
 		const rpcInput = mode === "rpc" || mode === "rpc-ui" ? claimRpcInput() : undefined;
 
 		// Kick off plugin-root preload in parallel with the remaining startup work.
 		// Awaited later (before extension/skill discovery in createAgentSession needs it).
+		// Safe Mode never preloads or injects plugin/extension roots.
 		const home = os.homedir();
-		const pluginPreloadPromise =
-			parsedArgs.pluginDirs && parsedArgs.pluginDirs.length > 0
+		const pluginPreloadPromise = safeMode.enabled
+			? Promise.resolve()
+			: parsedArgs.pluginDirs && parsedArgs.pluginDirs.length > 0
 				? logger.time("injectPluginDirRoots", injectPluginDirRoots, home, parsedArgs.pluginDirs, getProjectDir())
 				: logger.time("preloadPluginRoots", preloadPluginRoots, home, getProjectDir());
 		// Mark the promise as handled so a synchronous failure does not surface as an unhandled-rejection
@@ -2267,7 +2304,9 @@ export async function runRootCommand(
 
 		// Trusted files load as exact module paths, never as package roots whose
 		// sibling hooks/tools/commands/MCP content could be discovered implicitly.
-		if (!parsedArgs.trustedExtensions?.length) {
+		if (safeMode.enabled) {
+			injectZetaExtensionCliRoots([], home, getProjectDir(), { mode: "explicit-only", replace: true });
+		} else if (!parsedArgs.trustedExtensions?.length) {
 			// Register CLI-provided extension package paths (`--extension`, `--hook`) so
 			// the `zeta-plugins` discovery provider can surface their `skills/`, `hooks/`,
 			// `tools/`, `commands/`, `rules/`, `prompts/`, and `.mcp.json` sub-trees.
@@ -2962,7 +3001,8 @@ export async function runRootCommand(
 			options.hasUI = isInteractive || mode === "rpc-ui";
 			// Explicit capability: the interactive TUI (including attach) gets the
 			// session-local plugin dev lifecycle; dialogs-only hasUI does not imply it.
-			options.enableDevPlugins = isInteractive;
+			// Safe Mode disables the dev plugin runtime entirely.
+			options.enableDevPlugins = isInteractive && !safeMode.enabled;
 			options.executionHost = isProtocolMode ? "hosted" : "terminal";
 			options.consoleMode = isProtocolMode ? "hidden" : "visible";
 			options.allowSessionModelFallback = isInteractive;
@@ -3072,7 +3112,7 @@ export async function runRootCommand(
 			});
 			// Branch-only protocol runner: keep ACP server code out of normal interactive startup.
 			const runAcpMode = deps.runAcpMode ?? (await import("./modes/acp/acp-mode")).runAcpMode;
-			scheduleMarketplaceAutoUpdate(marketplaceAutoUpdateOptions);
+			if (!safeMode.enabled) scheduleMarketplaceAutoUpdate(marketplaceAutoUpdateOptions);
 			stopStartupWatchdog();
 			// Startup is over: stop recording spans, or every later session and subagent
 			// appends to the timing tree for the life of the server.
@@ -3088,7 +3128,7 @@ export async function runRootCommand(
 			// string-flag value such as `--target @notes.md` is the flag's value, not a
 			// file — and the same result is handed to createAgentSession via
 			// `preloadedExtensions` so the discovery work is not repeated.
-			if (isInteractive && !parsedArgs.trustedExtensions?.length) {
+			if (isInteractive && !safeMode.enabled && !parsedArgs.trustedExtensions?.length) {
 				// Top-level only: subagents, `/tan` forks, and worker threads never inherit the bridge.
 				startupTopLevelExtensions = sessionOptions.topLevelExtensions = [
 					...(sessionOptions.topLevelExtensions ?? []),
@@ -3107,11 +3147,12 @@ export async function runRootCommand(
 				parsedArgs.unrecognizedFlags.length === 0 &&
 				!parsedArgs.tools?.length &&
 				!(parsedArgs.continue || parsedArgs.resume || parsedArgs.fork || parsedArgs.restore || foreignSource);
-			const extensionsResult = parsedArgs.trustedExtensions?.length
-				? { ...(await loadTrustedSessionExtensions(sessionOptions, cwd, eventBus)), deferredPaths: [] }
-				: await sdk.loadSessionExtensions(sessionOptions, cwd, settingsInstance, eventBus, {
-						deferStartupSafe: deferStartupSafeExtensions,
-					});
+			const extensionsResult =
+				!safeMode.enabled && parsedArgs.trustedExtensions?.length
+					? { ...(await loadTrustedSessionExtensions(sessionOptions, cwd, eventBus)), deferredPaths: [] }
+					: await sdk.loadSessionExtensions(sessionOptions, cwd, settingsInstance, eventBus, {
+							deferStartupSafe: deferStartupSafeExtensions,
+						});
 			const extensionFlagSink: ExtensionFlagSink = {
 				getFlags: () => ExtensionRunner.aggregateFlags(extensionsResult.extensions),
 				setFlagValue: (name, value) => {
@@ -3208,7 +3249,7 @@ export async function runRootCommand(
 					{ exitOnly: true },
 				);
 				pythonEvalWarningPromise = resolveFirstLaunchPythonEvalWarning({
-					args: parsedArgs,
+					args: { ...parsedArgs, safeMode: safeMode.enabled || parsedArgs.safeMode === true },
 					lastChangelogVersion,
 					cwd: sessionOptions.cwd ?? getProjectDir(),
 					settings: settingsInstance,
@@ -3291,7 +3332,7 @@ export async function runRootCommand(
 				}
 				throw error;
 			}
-			scheduleMarketplaceAutoUpdate(marketplaceAutoUpdateOptions);
+			if (!safeMode.enabled) scheduleMarketplaceAutoUpdate(marketplaceAutoUpdateOptions);
 
 			// Cold-revive support: a `parked` subagent ref restored from disk (Agent Hub
 			// scan, collab mirror, resumed process) has a sessionFile but no in-memory

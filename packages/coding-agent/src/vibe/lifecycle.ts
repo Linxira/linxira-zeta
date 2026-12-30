@@ -59,6 +59,8 @@ export interface VibeSpawnLifecycleEvent extends VibeLifecycleBase {
 	action: "spawn";
 	cli: VibeCli;
 	agent: string;
+	/** External ACP catalog id when this worker is a third-party agent. */
+	externalAgent?: string;
 	childSessionFile: string;
 	createdAt: number;
 	/** Worker checkout cwd at spawn; restored for turn guards and cwd resolution after revival. */
@@ -70,6 +72,8 @@ export interface VibeSpawnLifecycleEvent extends VibeLifecycleBase {
 	model?: string;
 	/** Thinking selector configured for the worker (args > persona > role > cli default). */
 	thinking?: string;
+	/** Last ACP session id for an external worker, when known (best-effort resume). */
+	externalSessionId?: string;
 	/** Team worker metadata; restored so guards survive a process restart. */
 	team?: VibeWorkerTeamMetadata;
 }
@@ -80,6 +84,8 @@ export interface VibeConfigureLifecycleEvent extends VibeLifecycleBase {
 	model?: string;
 	/** Updated thinking selector; omitted keeps the previous thinking configuration. */
 	thinking?: string;
+	/** Updated external ACP session id for best-effort resume after a restart. */
+	externalSessionId?: string;
 }
 
 export interface VibeTurnLifecycleEvent extends VibeLifecycleBase {
@@ -143,6 +149,7 @@ const LifecycleEvent = type({
 	action: "'spawn'",
 	cli: "'fast' | 'good'",
 	agent: "string",
+	"externalAgent?": "string > 0",
 	childSessionFile: "string",
 	createdAt: "number",
 	"cwd?": "string > 0",
@@ -150,6 +157,7 @@ const LifecycleEvent = type({
 	"identity?": WorkerIdentity,
 	"model?": "string > 0",
 	"thinking?": "string > 0",
+	"externalSessionId?": "string > 0",
 	"team?": WorkerTeamMetadata,
 })
 	.or({
@@ -157,6 +165,7 @@ const LifecycleEvent = type({
 		action: "'configure'",
 		"model?": "string > 0",
 		"thinking?": "string > 0",
+		"externalSessionId?": "string > 0",
 	})
 	.or({
 		...lifecycleBase,

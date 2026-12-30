@@ -30,8 +30,13 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { ChannelPermissionLevel, ChannelSendOptions } from "@linxiraos/pi-channels";
-import { CHANNEL_PERMISSION, channelPermissionDeniedText, requiredPermissionForCommand } from "@linxiraos/pi-channels";
-import { isEnoent, logger } from "@linxiraos/pi-utils";
+import {
+	CHANNEL_PERMISSION,
+	channelPermissionDeniedText,
+	IM_COMMAND_HELP_TEXT,
+	requiredPermissionForCommand,
+} from "@linxiraos/pi-channels";
+import { isEnoent, logger, VERSION } from "@linxiraos/pi-utils";
 import type { PlanWorkflow } from "../plan-mode/state";
 import { imRoomModeLabel, type ImRoomMode } from "./im-config";
 import { COORDINATOR_ALIAS, type SessionRouter } from "./session-router";
@@ -69,6 +74,10 @@ export interface WorkspaceRouterDeps {
 		modelId: string,
 		scope: { threadId?: string; userId?: string },
 	) => Promise<{ ok: true; provider: string; modelId: string } | { ok: false; error: string }>;
+	/** Toggle/inspect the chat target's Personal Harness roleplay child (`!roleplay ...`). */
+	roleplay?: (action: "status" | "on" | "off") => Promise<string>;
+	/** Stop the current turn on the chat's target session (`!stop` / `!abort`). */
+	stopTurn?: (scope: { threadId?: string; userId?: string }) => Promise<string>;
 	/** Current model of the chat's target session (`!status`). */
 	getChatModel?: (scope: {
 		threadId?: string;
@@ -84,10 +93,25 @@ const HELLO_PREFIXES = ["!hello", "!helo"];
 const SESSION_PREFIXES = ["!session", "@session"];
 const LANG_PREFIXES = ["!lang", "@lang"];
 const MODEL_PREFIXES = ["!model", "@model"];
+const ROLEPLAY_PREFIXES = ["!roleplay", "!rp"];
 const WORK_PREFIXES = ["!work", "@work"];
 const DRAFT_PREFIXES = ["!draft", "@draft"];
 const STATUS_PREFIXES = ["!status", "@status"];
-const HELP_PREFIXES = ["!help", "@help"];
+const HELP_PREFIXES = ["!help", "@help", "!commands", "@commands"];
+const PING_PREFIXES = ["!ping"];
+const VERSION_PREFIXES = ["!version"];
+const STOP_PREFIXES = ["!stop", "!abort"];
+const NEW_PREFIXES = ["!new"];
+
+/** Commands intentionally not supported over IM, with the safe alternative to name. */
+const UNSUPPORTED_IM_COMMANDS: Readonly<Record<string, string>> = {
+	"!reset": "!reset is not an IM command. Use !new to start a fresh session instead of resetting this transcript.",
+	"!clear": "!clear is not an IM command. Use !new to start a fresh session instead of clearing this transcript.",
+	"!bind":
+		"!bind is not an IM command. Use !workspace bind <alias> (preview + confirm) to bind a workspace, or !session project <alias|main> to bind the active session.",
+	"!chat":
+		"!chat is not an IM command. Use !roleplay [status|on|off] for the chat-surface roleplay child; the main agent remains controller.",
+};
 
 /** Full-width punctuation typed by Chinese IMEs maps to its ASCII control form. */
 const FULL_WIDTH_MAP: Record<string, string> = {
@@ -117,7 +141,7 @@ function roomBypassMessage(room: ImRoomMode, command: string): string {
 	return (
 		`This chat is bound to ${imRoomModeLabel(room)} and always targets its bound main conversation. ` +
 		`${command} would bypass the room and is disabled. Set the binding to Main only in IM settings to change it. ` +
-		"!model, !status, !lang and !help remain available."
+		"!model, !status, !lang, !ping, !version and !help remain available."
 	);
 }
 
@@ -153,10 +177,53 @@ export async function routeWorkspaceCommand(body: string, _peer: string, deps: W
 	// touches bindings or sessions; read-only/status commands stay available.
 	const room = deps.room ?? deps.router?.imRoomModeFor(deps.channelId as never, deps.peer, commandScope(deps));
 
-	// `!help` — full command reference (zero AI).
+	// `!help` / `!commands` — full command reference (zero AI).
 	if (HELP_PREFIXES.some(prefix => lower === prefix || lower.startsWith(`${prefix} `))) {
-		await deps.sendText(HELP_TEXT);
+		await deps.sendText(IM_COMMAND_HELP_TEXT);
 		return true;
+	}
+
+	// `!ping` — member liveness check (zero AI, host only).
+	if (PING_PREFIXES.some(prefix => lower === prefix)) {
+		await deps.sendText("pong — Zeta bot is alive and responding.");
+		return true;
+	}
+
+	// `!version` — member-safe product version (zero AI, host only).
+	if (VERSION_PREFIXES.some(prefix => lower === prefix)) {
+		await deps.sendText(`Zeta v${VERSION}`);
+		return true;
+	}
+
+	// `!stop` / `!abort` — admin: stop the current turn on this chat's resolved target.
+	if (STOP_PREFIXES.some(prefix => lower === prefix || lower.startsWith(`${prefix} `))) {
+		if (!deps.stopTurn) {
+			await deps.sendText("Stopping a turn is unavailable in this host.");
+			return true;
+		}
+		await deps.sendText(await deps.stopTurn(commandScope(deps)));
+		return true;
+	}
+
+	// `!new [name] [project:<alias>]` — admin convenience: create a fresh session
+	// through the same !session new path and point only this chat/thread at it.
+	if (NEW_PREFIXES.some(prefix => lower === prefix || lower.startsWith(`${prefix} `))) {
+		if (room) {
+			await deps.sendText(roomBypassMessage(room, "!new"));
+			return true;
+		}
+		await runNewCommand(trimmed, deps);
+		return true;
+	}
+
+	// Commands that exist in the desktop/TUI grammar but deliberately have no IM
+	// equivalent: explain the safe alternative instead of forwarding them to the
+	// main agent as an unknown `!` command.
+	for (const [command, message] of Object.entries(UNSUPPORTED_IM_COMMANDS)) {
+		if (lower === command || lower.startsWith(`${command} `)) {
+			await deps.sendText(message);
+			return true;
+		}
 	}
 
 	// `!status` — local state overview (zero AI).
@@ -212,6 +279,24 @@ export async function routeWorkspaceCommand(body: string, _peer: string, deps: W
 		MODEL_PREFIXES.some(prefix => lower === prefix)
 	) {
 		await runModelCommand(trimmed, deps, room);
+		return true;
+	}
+
+	// `!roleplay [status|on|off]` — inspect/toggle the chat target's Personal
+	// Harness roleplay child; the main agent remains the controller.
+	const roleplayPrefix = ROLEPLAY_PREFIXES.find(p => lower === p || lower.startsWith(`${p} `));
+	if (roleplayPrefix) {
+		const arg = trimmed.slice(roleplayPrefix.length).trim().toLowerCase();
+		const action = arg === "" || arg === "on" ? "on" : arg === "status" ? "status" : arg === "off" ? "off" : null;
+		if (!action) {
+			await deps.sendText("Usage: !roleplay [status|on|off]");
+			return true;
+		}
+		if (!deps.roleplay) {
+			await deps.sendText("Roleplay control is unavailable in this host.");
+			return true;
+		}
+		await deps.sendText(await deps.roleplay(action));
 		return true;
 	}
 
@@ -678,34 +763,6 @@ function thisChatLine(binding: string | null): string {
 		: "This chat → relay coordinator (main)";
 }
 
-const HELP_TEXT = [
-	"Zeta bot commands (English grammar; Chinese full-width punctuation is auto-normalized):",
-	"",
-	"System commands (no tokens):",
-	"  !hello / !helo            verify this bot is connected",
-	"  !help                     this reference",
-	"  !status                   channel / routing / workspace / language / model overview",
-	"  !lang <zh|en>             set this chat's reply language",
-	"  !session list             list default-space sessions (short selector + name)",
-	"  !session new <name> [project:<alias>]  create a session bound to a repo",
-	"  !session use <selector>   switch this chat/thread to a session",
-	"  !session project <alias|main>  bind the active session to a project",
-	"  !session rename <selector> <name>",
-	"  !session delete <selector>  delete a session (relay is protected)",
-	"  !model                    list available models by number ({p-m})",
-	"  !model {p-m}              switch this chat's model (e.g. !model {1-1})",
-	"  !workspace ...            workspace management (list/open/create/close/rename/bind/unbind)",
-	"  *<alias> / *relay         shortcut to a workspace / back to relay",
-	"",
-	"AI commands:",
-	"  !work workspace:<alias> <task>   run a task in a specific workspace",
-	"  !work <task>                     run a task in the current bound workspace (or relay)",
-	"  !plan <task>                     start plan mode",
-	"  !draft <task>                    temporary default-space task",
-	"",
-	"Plain messages: bound chats go direct; unbound chats go through the relay coordinator.",
-].join("\n");
-
 /** The exact command scope: one instance/chat plus its thread/sender. */
 function commandScope(deps: WorkspaceRouterDeps): { threadId?: string; userId?: string } {
 	return {
@@ -1061,6 +1118,52 @@ async function runWorkCommand(body: string, deps: WorkspaceRouterDeps, room?: Im
 	}
 	// No workspace: prefix — route through the normal binding/relay path.
 	return false;
+}
+
+/** `!new [name] [project:<alias>]` — create a fresh session and select it for this chat. */
+async function runNewCommand(body: string, deps: WorkspaceRouterDeps): Promise<void> {
+	const router = deps.router;
+	if (!router) {
+		await deps.sendText("No workspace router in this mode.");
+		return;
+	}
+	const rest = body.replace(/^!new(?:\s+|$)/i, "").trim();
+	const tokens = rest.split(/\s+/).filter(Boolean);
+	let project: string | undefined;
+	const nameParts: string[] = [];
+	for (const token of tokens) {
+		if (project === undefined && /^project:/i.test(token)) {
+			const value = token.slice("project:".length).trim();
+			if (!value) {
+				await sendSessionReply(deps, "Usage: !new [name] [project:<alias>]");
+				return;
+			}
+			project = value;
+		} else {
+			nameParts.push(token);
+		}
+	}
+	const name = nameParts.join(" ").trim() || "New session";
+	const created = await router.createBotSession(name, "draft", project ? { alias: project } : undefined);
+	if (!created.ok) {
+		await deps.sendText(created.error);
+		return;
+	}
+	const switched = await router.setActiveBotSession(
+		deps.channelId as never,
+		deps.peer,
+		created.entry.id,
+		commandScope(deps),
+	);
+	if (!switched.ok) {
+		await deps.sendText(switched.error);
+		return;
+	}
+	const where = created.entry.workspaceAlias ?? COORDINATOR_ALIAS;
+	await sendSessionReply(
+		deps,
+		`Fresh session [${created.entry.name}] created (${created.entry.id}, project [${where}]) and selected for this chat.`,
+	);
 }
 
 /** `!draft <task>` — run a one-off task in a fresh default-space draft session. */

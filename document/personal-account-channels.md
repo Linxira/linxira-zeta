@@ -126,3 +126,62 @@ Computer-use 在 Linux 的实测路径：X11/XWayland 走 `XSendEvent` → XI2-M
 > bridge、不做 live 验收；现有 OneBot 源码保留但不承诺支持；WeCom 保持无
 > adapter；飞书为现有企业通道。重开需 owner 新裁定 + 新 ADR；详见
 > [ADR-0035](adr/0035-pause-qq-wecom-channels.md)。历史原文不改写。
+
+## 7. 2026-12-30 研究同步：个人号接入路线与边界
+
+同步公开研究仓库
+[`BoHuYeShan/personal-channel-research`](https://github.com/BoHuYeShan/personal-channel-research)
+（docs-only，MITNC-1.1；不提供可执行安装器，不含密钥/账号/聊天内容/数据库）。
+它补充并修正了上面的早期判断；Zeta 仍不发布解码器、不打包/自动安装 bridge、
+不取 root、不把桥代码复制进核心，个人号源仍走**用户自备 adapter/插件**或现有
+computer-use（ADR-0233）。
+
+### 7.1 路线矩阵
+
+| 路线 | 微信 | QQ | 注入/改客户端 | DB key | 主要风险 |
+| --- | --- | --- | --- | --- | --- |
+| 官方客户端 + DB 解密 | Linux 官方微信 SQLCipher + passphrase/key 提取 + UI 发送 | QQ NT DB key 依赖 OIDB/hook，不作主路线 | 否（需 ptrace/内存读取） | 微信是；QQ 部分研究 | 版本/权限/更新 |
+| 纯协议实现 | Agent WeChat | Lagrange.Core / Waylay protocol | 否 | 否 | 服务端指纹/风控 |
+| 无头客户端内核 | — | Waylay standalone/desktop、New-QQbot | 否（不注入外部客户端） | 否 | 内核版本/被踢 |
+| UI 无障碍树 | Qt AT-SPI / Windows UIA | Electron UIA/AT-SPI | 否 | 否 | 只读当前视口；历史/发送者受限 |
+| 截图 OCR | X11/XWayland、Wayland portal/KWin | 同理 | 否 | 否 | 只有像素，无结构，不能回补 |
+| 进程内 native hook | — | NeroNet / NapCat | 是 | 否 | 版本/检测/下架风险 |
+| DB 事件 + UI 动作 | 官方 DB 只读 + UI 发送 | NekoBot（脚手架） | 否（但需 DB/UI） | 微信是；QQ 依赖外部 | 两套系统都要稳定 |
+
+### 7.2 平台与版本策略
+
+- **Linux 微信**：推荐主路线为官方 Linux 微信 + SQLCipher 只读解密（passphrase/raw key
+  提取，`PBKDF2-HMAC-SHA512` 按 DB salt 派生 per-DB key，page-1 HMAC 校验）+ UI 发送/回补；
+  研究基线 `4.1.13`。只读打开 DB，不写客户端 DB；密钥绑定 DB salt，不跨客户端复用。
+- **Windows QQ**：用于新版本适配研究；UIA 只读当前/最近消息，基线 `9.9.31.49738`，
+  测试群约 76 条带发送者消息（窗口高度到 16,000 px 后不再增加），无 `ScrollPattern`；
+  不注入、不解密 DB；需要白名单群/成员私聊映射，不能当作完整历史源。
+- **Linux QQ**：优先 AT-SPI/Electron；需要完整消息流时再评估 Waylay 等协议端；不注入。
+- **Windows/macOS 微信**：无障碍树少暴露/零暴露趋势，不作为长期 UI 路线；Windows 与
+  Linux 的 per-DB key 20/20 不匹配，Linux ELF/ptrace 方案不能直接用于 Windows。
+- **QQ DB key**：SQLCipher + `key_meta`，登录后通过 OIDB `0xcde`/hook 取 key，偏移随
+  版本变化；不作为稳定主路线，QQ 优先 OneBot/协议 history。
+- 固定客户端版本/安装包哈希，关闭自动更新；自动更新后重新验证。
+
+### 7.3 标准事件与发送边界
+
+```text
+实时源（DB / 协议 / OneBot）
+  → 历史回补（DB history / OneBot history / UI 滚动）
+  → 去重合并（messageId/seq；UI 用 sender+time+text hash）
+  → 持久化标准事件库
+  → Agent / 发送适配器（官方 UI 或协议发送）
+```
+
+事件字段至少包含：`channel`、`accountId`、`chatType`（group/private）、`roomId`、
+`messageId`、`senderId`、`timestamp`、`parts`（text/image/voice/sticker）、`mentions`、
+`replyTo`、`source`（db/protocol/ui）。发送后应回读确认；UI 操作需串行队列，避免焦点竞争。
+
+### 7.4 合规与脱敏
+
+- 只使用测试账号、离线副本或合成数据；不把注入/内存写入/未知协议实验用于主力账号；
+- 不向仓库/日志/DB 写入密钥、wxid、QQ 号、群号、成员名单、聊天正文、token、cookie、
+  登录态或真实配置；
+- 不绕过模型/平台安全策略；非官方客户端/协议/注入可能违反服务条款并导致风控/封禁；
+- 研究仓库只作 docs-only 参考；部署需用户明确授权、固定版本、备份、回滚并验证。
+

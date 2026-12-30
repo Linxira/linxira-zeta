@@ -47,6 +47,7 @@
 
 import { logger } from "@linxiraos/pi-utils";
 import type { ChannelConversation, ChannelIdentity } from "./adapter";
+import { IM_COMMAND_HELP_TEXT } from "./command-help";
 import {
 	DEFAULT_MAX_ATTACHMENT_BYTES,
 	DEFAULT_MAX_ATTACHMENTS_PER_MESSAGE,
@@ -185,10 +186,19 @@ const CONTROL_COMMANDS: readonly { prefix: string; bare: boolean; args: boolean 
 	{ prefix: "!model", bare: true, args: true },
 	{ prefix: "!status", bare: true, args: false },
 	{ prefix: "!help", bare: true, args: true },
+	{ prefix: "!commands", bare: true, args: true },
+	{ prefix: "!ping", bare: true, args: false },
+	{ prefix: "!version", bare: true, args: false },
+	{ prefix: "!stop", bare: true, args: true },
+	{ prefix: "!abort", bare: true, args: true },
+	{ prefix: "!new", bare: true, args: true },
+	{ prefix: "!roleplay", bare: true, args: true },
+	{ prefix: "!rp", bare: true, args: true },
 	{ prefix: "!hello", bare: true, args: true },
 	{ prefix: "!helo", bare: true, args: true },
 	{ prefix: "!agent", bare: true, args: true },
 	{ prefix: "!lang", bare: false, args: true },
+	{ prefix: "!plan-ultra", bare: true, args: true },
 	{ prefix: "!plan", bare: true, args: true },
 	{ prefix: "!work", bare: true, args: true },
 	{ prefix: "!draft", bare: false, args: true },
@@ -1142,11 +1152,13 @@ export class DiscordChannel implements ChatChannel {
 		const id = text(interaction.id);
 		const token = text(interaction.token);
 		if (id === "" || token === "") return;
-		const name = text(interaction.data?.name);
+		const name = text(interaction.data?.name).toLowerCase();
 		const content =
 			name === "status"
 				? `Zeta channel: ${this.#health.state}${this.#health.detail ? ` (${this.#health.detail})` : ""}`
-				: "Zeta bot is online. Send a message here to talk to the agent.";
+				: name === "help" || name === "commands"
+					? IM_COMMAND_HELP_TEXT
+					: "Zeta bot is online. Send a message here to talk to the agent.";
 		await this.#api(`/interactions/${id}/${token}/callback`, {
 			method: "POST",
 			body: JSON.stringify({ type: 4, data: { content, flags: 64 } }),

@@ -25,6 +25,7 @@ import type { ServeIdentity } from "../server/web-gateway/identity";
 import type { DaemonStartResult, startDaemon } from "../commands/daemon";
 import { handoffBackend, restartBackend } from "./control";
 import type { HandoffIdentity } from "./handoff";
+import { clearBackendProbeCache, probeBackendIdentity } from "./client";
 import { portsFromIdentity, startOwnHost, terminateProcessTree } from "./own-host";
 
 export interface EnsureHostOptions {
@@ -65,7 +66,7 @@ export interface EnsureHostOptions {
 
 export interface EnsureHostResult {
 	action: "reused" | "started";
-	/** Present for an isolated own backend. */
+	/** Present when known (isolated own backend or a reused same-version host). */
 	identity?: import("../server/web-gateway/identity").ServeIdentity;
 	pid: number;
 	webUrl: string;
@@ -94,18 +95,56 @@ interface ProbedRegistrations {
 	readonly unresponsive: ServeRegistration[];
 }
 
-/** Probe every published registration once, newest first. */
+/** Bounded fan-out for registration probes; keeps loopback load low without serial stalls. */
+const HOST_PROBE_CONCURRENCY = 4;
+
+/**
+ * Collapse duplicate live registrations before probing: the same pid or web
+ * URL must never cost two identity probes (newest-first input keeps the first).
+ */
+function uniqueLiveRegistrations(
+	registrations: readonly ServeRegistration[],
+	isAlive: (pid: number) => boolean,
+): ServeRegistration[] {
+	const seenPids = new Set<number>();
+	const seenUrls = new Set<string>();
+	const unique: ServeRegistration[] = [];
+	for (const registration of registrations) {
+		if (!isAlive(registration.pid)) continue;
+		if (seenPids.has(registration.pid)) continue;
+		const urlKey = registration.webUrl.replace(/\/+$/, "");
+		if (seenUrls.has(urlKey)) continue;
+		seenPids.add(registration.pid);
+		seenUrls.add(urlKey);
+		unique.push(registration);
+	}
+	return unique;
+}
+
+/** Probe every published registration once, newest first, with bounded concurrency. */
 async function probeRegistrations(
 	probe: typeof probeServeIdentity,
 	timeoutMs: number,
 	registrations: readonly ServeRegistration[],
 	isAlive: (pid: number) => boolean,
 ): Promise<ProbedRegistrations> {
+	const unique = uniqueLiveRegistrations(registrations, isAlive);
+	const identities: Array<ServeIdentity | null> = new Array(unique.length).fill(null);
+	let next = 0;
+	const worker = async (): Promise<void> => {
+		for (;;) {
+			const index = next++;
+			if (index >= unique.length) return;
+			identities[index] = await probe(unique[index]!.webUrl, { timeoutMs });
+		}
+	};
+	const workers = Math.min(HOST_PROBE_CONCURRENCY, unique.length);
+	await Promise.all(Array.from({ length: workers }, () => worker()));
 	const live: Array<{ registration: ServeRegistration; identity: ServeIdentity }> = [];
 	const unresponsive: ServeRegistration[] = [];
-	for (const registration of registrations) {
-		if (!isAlive(registration.pid)) continue;
-		const identity = await probe(registration.webUrl, { timeoutMs });
+	for (let index = 0; index < unique.length; index++) {
+		const registration = unique[index]!;
+		const identity = identities[index];
 		if (identity !== null) live.push({ registration, identity });
 		else unresponsive.push(registration);
 	}
@@ -156,6 +195,25 @@ async function reapRegistration(pid: number): Promise<boolean> {
 	return true;
 }
 
+/** A started daemon's status as a ServeIdentity so callers avoid a second probe. */
+function identityFromDaemonStart(
+	result: DaemonStartResult,
+): import("../server/web-gateway/identity").ServeIdentity | null {
+	const status = result.status;
+	if (result.action !== "started" || status.pid === null || status.webUrl === null) return null;
+	const version = status.cliVersion;
+	if (typeof version === "string" && version !== VERSION) return null;
+	return {
+		app: "zeta",
+		version: VERSION,
+		pid: status.pid,
+		startedAt: status.startedAt ?? new Date().toISOString(),
+		webUrl: status.webUrl,
+		...(status.statsUrl ? { statsUrl: status.statsUrl } : {}),
+		gatewayUrl: status.gatewayUrl,
+	};
+}
+
 /** A live replacement identity as the reuse result. */
 function reusedIdentity(identity: HandoffIdentity, registration: ServeRegistration | null): EnsureHostResult {
 	return {
@@ -200,7 +258,9 @@ export async function ensureHost(options: EnsureHostOptions = {}): Promise<Ensur
 			identity: own.identity,
 		};
 	}
-	const probe = options.probe ?? probeServeIdentity;
+	// Default probes share the client discovery cache so the pre-ensure
+	// discovery pass and this registration pass do not duplicate loopback work.
+	const probe = options.probe ?? probeBackendIdentity;
 	const wanted = options.timeoutMs ?? 1_500;
 	if (!options.registrations) pruneStaleServeRegistrations();
 	// Injected registries get the same own-visibility rule as the on-disk list:
@@ -219,6 +279,7 @@ export async function ensureHost(options: EnsureHostOptions = {}): Promise<Ensur
 			gatewayUrl: identity.gatewayUrl ?? registration.gatewayUrl,
 			statsUrl: identity.statsUrl ?? (registration.statsUrl || null),
 			registration,
+			identity,
 		};
 	}
 
@@ -241,6 +302,7 @@ export async function ensureHost(options: EnsureHostOptions = {}): Promise<Ensur
 		};
 		const handedOff = await handoff(target, cwd);
 		if (handedOff.status === "ok" && handedOff.newIdentity) {
+			clearBackendProbeCache();
 			return reusedIdentity(handedOff.newIdentity, registration);
 		}
 		// A missing/broken handoff route on an idle host is recoverable with the
@@ -248,6 +310,7 @@ export async function ensureHost(options: EnsureHostOptions = {}): Promise<Ensur
 		if (handedOff.status === "failed") {
 			const restarted = await restart(target, { cwd, force: false });
 			if (restarted.status === "ok" && restarted.newIdentity) {
+				clearBackendProbeCache();
 				return reusedIdentity(restarted.newIdentity, registration);
 			}
 		}
@@ -293,8 +356,10 @@ export async function ensureHost(options: EnsureHostOptions = {}): Promise<Ensur
 	if (result.action === "failed" || result.status.pid === null || result.status.webUrl === null) {
 		throw new Error(result.message ?? "Zeta Host did not start");
 	}
+	const identity = identityFromDaemonStart(result);
 	return {
 		action: result.action === "already-running" ? "reused" : "started",
+		...(identity ? { identity } : {}),
 		pid: result.status.pid,
 		webUrl: result.status.webUrl,
 		gatewayUrl: result.status.gatewayUrl,

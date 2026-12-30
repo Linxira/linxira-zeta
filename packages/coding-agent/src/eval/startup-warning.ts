@@ -1,5 +1,6 @@
 import { sanitizeDisplayWarnings } from "../utils/render-utils";
 import type { Args } from "../cli/args";
+import { resolveSafeModeState } from "../safe-mode";
 import type { Settings } from "../config/settings";
 import type * as PythonKernel from "./py/kernel";
 import { cfgEvalJs, cfgEvalPy, cfgPythonInterpreter } from "./settings";
@@ -55,6 +56,7 @@ export async function resolveFirstLaunchPythonEvalWarning({
 }): Promise<string | undefined> {
 	if (lastChangelogVersion !== undefined) return undefined;
 	if (args.continue || args.resume || args.fromClaude || args.fromCodex) return undefined;
+	if (resolveSafeModeState({ flag: args.safeMode === true }).enabled) return undefined;
 	// An explicit --tools list wins over the restricted defaults, matching session tool selection.
 	const evalExposed = args.tools ? args.tools.includes("eval") : !(args.noTools || args.safeMode);
 	if (!evalExposed) return undefined;

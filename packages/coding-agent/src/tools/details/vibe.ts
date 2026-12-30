@@ -12,7 +12,7 @@ export interface VibeToolDetails {
 	screens: VibeScreenSnapshot[];
 	/** Sessions the director killed, left off `screens`; shown as a count. */
 	hiddenKilled?: string[];
-	spawned?: { id: string; cli: VibeCli; jobId: string };
+	spawned?: { id: string; cli: VibeCli; jobId: string; externalAgent?: string };
 	send?: VibeSendOutcome;
 	/** Per-target results of a `vibe_send` batch (`sessions`); single-target sends use `send`. */
 	sendBatch?: VibeBatchSendOutcome;
@@ -42,6 +42,8 @@ export interface VibeScreenSnapshot {
 	id: string;
 	cli: VibeCli;
 	state: VibeSessionState;
+	/** External ACP catalog id when this worker is a third-party agent. */
+	externalAgent?: string;
 	/** Terminated by the director (`vibe_kill`) or mode teardown; unset for workers that died on their own. */
 	killed?: boolean;
 	model?: string;
@@ -77,6 +79,8 @@ export interface VibeScreenSnapshot {
 export interface VibeSpawnOutcome {
 	id: string;
 	jobId: string;
+	/** External ACP catalog id when this worker is a third-party agent. */
+	externalAgent?: string;
 }
 
 /** Delivery mode and optional turn job for a worker message. */
@@ -147,6 +151,8 @@ export interface VibeKillOutcome {
 	id: string;
 	/** True when an in-flight turn job was cancelled along the way. */
 	cancelledTurn: boolean;
+	/** External ACP catalog id when the killed worker was an external agent. */
+	externalAgent?: string;
 }
 
 /** Settled and still-running worker turns observed by a wait. */

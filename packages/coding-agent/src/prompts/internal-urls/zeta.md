@@ -1,1 +1,1 @@
-`zeta://`: harness docs, AVOID unless asked.
+`zeta://`: harness docs, AVOID unless asked. Only when the user asks what Zeta can do or how to use a Zeta feature, read `zeta://feature-index.md` (curated feature + IM `!` command index); `zeta://` lists the full corpus and `zeta://<file>.md` reads one page.

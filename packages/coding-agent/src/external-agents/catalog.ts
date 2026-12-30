@@ -6,8 +6,38 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { getAgentDir } from "@linxiraos/pi-utils";
 
 export type ExternalAgentTier = "first-class-acp" | "optional-first-class-acp" | "adapter-limited";
+
+export type ExternalAgentPlatform = "linux" | "win32" | "darwin";
+
+export interface ExternalAgentNpmPackage {
+	/** npm package name installed into the managed per-agent tree. */
+	readonly name: string;
+	/** Exact version to pin; omitted only when upstream has no stable pin yet. */
+	readonly version?: string;
+}
+
+/**
+ * Explicit, user-invoked installation recipe. Detection never runs this and
+ * the launcher never invokes npx; `npm` installs go into a per-agent managed
+ * tree so the user's global toolchain is never mutated.
+ */
+export type ExternalAgentInstallSpec =
+	| {
+			readonly kind: "npm";
+			readonly packages: readonly ExternalAgentNpmPackage[];
+			readonly binary: string;
+	  }
+	| {
+			readonly kind: "official";
+			/** Binary checked after the vendor installer places it on PATH. */
+			readonly binary: string;
+			/** Human-facing download/installer reference; never executed implicitly. */
+			readonly url: string;
+			readonly scripts?: Partial<Record<ExternalAgentPlatform, string>>;
+	  };
 
 export type ExternalAgentId =
 	| "codex"
@@ -63,7 +93,11 @@ export interface ExternalAgentCatalogEntry {
 	/** Provider/model families this agent can route when a user requests a model. */
 	readonly modelProviders: readonly string[];
 	/** Platforms the ACP launcher supports. */
-	readonly platforms: readonly ("linux" | "win32" | "darwin")[];
+	readonly platforms: readonly ExternalAgentPlatform[];
+	/** First-batch agents the owner explicitly prioritized (2026-12-30). */
+	readonly firstBatch?: boolean;
+	/** Explicit install recipe exposed by `zetacode agents external`; never run automatically. */
+	readonly install?: ExternalAgentInstallSpec;
 }
 
 export const EXTERNAL_AGENT_CATALOG: readonly ExternalAgentCatalogEntry[] = [
@@ -82,6 +116,12 @@ export const EXTERNAL_AGENT_CATALOG: readonly ExternalAgentCatalogEntry[] = [
 		gatewayEnv: { baseUrlEnv: "OPENAI_BASE_URL", tokenEnv: "OPENAI_API_KEY" },
 		modelProviders: ["openai", "openai-codex"],
 		platforms: ["linux", "win32", "darwin"],
+		firstBatch: true,
+		install: {
+			kind: "npm",
+			packages: [{ name: "@agentclientprotocol/codex-acp", version: "2.18.0" }],
+			binary: "codex-acp",
+		},
 	},
 	{
 		id: "claude",
@@ -98,6 +138,12 @@ export const EXTERNAL_AGENT_CATALOG: readonly ExternalAgentCatalogEntry[] = [
 		gatewayEnv: { baseUrlEnv: "ANTHROPIC_BASE_URL", tokenEnv: "ANTHROPIC_API_KEY" },
 		modelProviders: ["anthropic"],
 		platforms: ["linux", "win32", "darwin"],
+		firstBatch: true,
+		install: {
+			kind: "npm",
+			packages: [{ name: "@agentclientprotocol/claude-agent-acp", version: "0.119.2" }],
+			binary: "claude-agent-acp",
+		},
 	},
 	{
 		id: "opencode",
@@ -125,6 +171,17 @@ export const EXTERNAL_AGENT_CATALOG: readonly ExternalAgentCatalogEntry[] = [
 		gatewayEnv: { baseUrlEnv: "GOOGLE_GEMINI_BASE_URL", tokenEnv: "GEMINI_API_KEY" },
 		modelProviders: ["google", "antigravity"],
 		platforms: ["linux", "win32", "darwin"],
+		firstBatch: true,
+		install: {
+			kind: "official",
+			binary: "agy",
+			url: "https://antigravity.google/download#antigravity-cli",
+			scripts: {
+				linux: "https://antigravity.google/cli/install.sh",
+				darwin: "https://antigravity.google/cli/install.sh",
+				win32: "https://antigravity.google/cli/install.ps1",
+			},
+		},
 	},
 	{
 		id: "omp",
@@ -138,12 +195,18 @@ export const EXTERNAL_AGENT_CATALOG: readonly ExternalAgentCatalogEntry[] = [
 		envRefs: [{ providers: ["openai", "anthropic"], envVar: "OPENAI_API_KEY", required: false }],
 		modelProviders: ["openai", "anthropic"],
 		platforms: ["linux", "win32", "darwin"],
+		firstBatch: true,
+		install: {
+			kind: "official",
+			binary: "omp",
+			url: "https://github.com/can1357/oh-my-pi/releases/latest",
+		},
 	},
 	{
 		id: "pi",
 		name: "Pi",
 		tier: "adapter-limited",
-		description: "Pi through the pi-acp adapter (limited ACP surface)",
+		description: "Pi through the pi-acp adapter (first-batch; installs Pi CLI and adapter)",
 		npmPackage: "pi-acp",
 		binaries: ["pi-acp"],
 		acpArgs: [],
@@ -152,19 +215,35 @@ export const EXTERNAL_AGENT_CATALOG: readonly ExternalAgentCatalogEntry[] = [
 		envRefs: [],
 		modelProviders: ["openai", "anthropic"],
 		platforms: ["linux", "win32", "darwin"],
+		firstBatch: true,
+		install: {
+			kind: "npm",
+			packages: [
+				{ name: "@earendil-works/pi-coding-agent", version: "1.10.0" },
+				{ name: "pi-acp", version: "0.0.36" },
+			],
+			binary: "pi-acp",
+		},
 	},
 	{
 		id: "deepseek-harness",
 		name: "DeepSeek Harness",
 		tier: "adapter-limited",
-		description: "DeepSeek Harness through its ACP adapter (limited surface)",
-		binaries: ["deepseek-harness", "dsh"],
-		acpArgs: ["acp"],
+		description: "DeepSeek Harness CLI (dsh --profile acp) through its ACP profile",
+		npmPackage: "@deepseek-ai/dsh",
+		binaries: ["dsh"],
+		acpArgs: ["--profile", "acp"],
 		pathEnv: "ZETACODE_EXTERNAL_AGENT_DEEPSEEK_HARNESS_PATH",
 		preferredAuthMethods: ["agent"],
 		envRefs: [{ providers: ["deepseek"], envVar: "DEEPSEEK_API_KEY", required: false }],
 		modelProviders: ["deepseek"],
 		platforms: ["linux", "win32", "darwin"],
+		firstBatch: true,
+		install: {
+			kind: "npm",
+			packages: [{ name: "@deepseek-ai/dsh", version: "0.3.0-rc.2" }],
+			binary: "dsh",
+		},
 	},
 	{
 		id: "gemini-cli",
@@ -209,13 +288,26 @@ export interface ExternalAgentDetection {
 	readonly installed: boolean;
 	/** Resolved absolute executable path when installed (ACP adapter preferred). */
 	readonly command?: string;
-	readonly source?: "env" | "path";
+	readonly source?: "env" | "path" | "managed";
 	/**
 	 * Resolved ACP-capable executable. Undefined when only a raw CLI was
 	 * detected: raw CLIs are reported as installed but cannot serve ACP.
 	 */
 	readonly acpCommand?: string;
-	readonly acpSource?: "env" | "path";
+	readonly acpSource?: "env" | "path" | "managed";
+}
+
+export const EXTERNAL_AGENTS_DIR_ENV = "ZETA_EXTERNAL_AGENTS_DIR";
+
+/** Root for explicit per-agent managed installs; never the user's global npm tree. */
+export function externalAgentManagedRoot(
+	options: { readonly env?: Readonly<Record<string, string | undefined>>; readonly root?: string } = {},
+): string {
+	const explicit = options.root?.trim();
+	if (explicit) return path.resolve(explicit);
+	const fromEnv = (options.env ?? process.env)[EXTERNAL_AGENTS_DIR_ENV]?.trim();
+	if (fromEnv) return path.resolve(fromEnv);
+	return path.join(getAgentDir(), "external-agents");
 }
 
 export interface ExternalAgentDetectOptions {
@@ -223,6 +315,8 @@ export interface ExternalAgentDetectOptions {
 	readonly env?: Readonly<Record<string, string | undefined>>;
 	readonly platform?: NodeJS.Platform;
 	readonly cwd?: string;
+	/** Test/lifecycle seam: override the managed per-agent install root. */
+	readonly managedRoot?: string;
 	/** Test seam: replace filesystem probing. */
 	readonly exists?: (candidate: string) => boolean;
 }
@@ -309,6 +403,27 @@ export function detectExternalAgent(
 				source: "env",
 				...(acpCapable ? { acpCommand: resolved, acpSource: "env" as const } : {}),
 			};
+		}
+	}
+	const managedRoot = externalAgentManagedRoot({
+		env,
+		...(options.managedRoot === undefined ? {} : { root: options.managedRoot }),
+	});
+	const managedBin = entry.install?.binary ?? acpBinaries[0];
+	if (managedBin) {
+		const managedDir = path.join(managedRoot, entry.id, "node_modules", ".bin");
+		for (const candidateName of executableCandidates(managedBin, platform)) {
+			const candidate = path.join(managedDir, candidateName);
+			if (exists(candidate)) {
+				return {
+					id: entry.id,
+					installed: true,
+					command: candidate,
+					source: "managed",
+					acpCommand: candidate,
+					acpSource: "managed",
+				};
+			}
 		}
 	}
 	const acpFound = findOnPath(acpBinaries, env, platform, cwd, exists);

@@ -215,7 +215,7 @@ describe("built-in groups and labels", () => {
 describe("bundled capability presets", () => {
 	beforeEach(() => clearBundledAgentsCache());
 
-	test("ships all fifteen presets with Chinese labels and group memberships", () => {
+	test("ships all sixteen presets with Chinese labels and group memberships", () => {
 		const agents = loadBundledAgents();
 		for (const slug of Object.keys(CHINESE_LABELS)) {
 			const agent = getBundledAgent(slug);

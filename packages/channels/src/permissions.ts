@@ -79,8 +79,20 @@ export function requiredPermissionForCommand(body: string): ChannelPermissionLev
 	const [head = "", ...rest] = withoutSigil.split(/\s+/);
 	const sub = rest[0]?.toLowerCase() ?? "";
 
-	if (head === "help" || head === "hello" || head === "helo" || head === "status" || head === "lang") {
+	if (
+		head === "help" ||
+		head === "commands" ||
+		head === "hello" ||
+		head === "helo" ||
+		head === "status" ||
+		head === "lang" ||
+		head === "ping" ||
+		head === "version"
+	) {
 		return CHANNEL_PERMISSION.member;
+	}
+	if (head === "stop" || head === "abort" || head === "new") {
+		return CHANNEL_PERMISSION.admin;
 	}
 	if (head === "roleplay" || head === "rp") {
 		return sub === "status" ? CHANNEL_PERMISSION.member : CHANNEL_PERMISSION.admin;

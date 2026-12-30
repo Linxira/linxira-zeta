@@ -1513,6 +1513,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	readonly settings: Settings;
 	/** Tools are exactly the explicit list (`--no-tools`, structured children): no goal or plan mode. */
 	readonly restrictToolNames: boolean;
+	/** Safe Mode session: core-only surface with no dev plugin runtime. */
+	readonly safeMode: boolean;
 	/** Session-start policy, independent of the selected project memory backend. */
 	readonly memoryEnabled: boolean;
 	#costGate: CostGateApi;
@@ -4103,6 +4105,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#skillDescriptions = config.skillDescriptions ?? new SkillDescriptionCatalog();
 		this.#mcpNamespaces = config.mcpNamespaces;
 		this.restrictToolNames = config.restrictToolNames === true;
+		this.safeMode = config.safeMode === true;
 		this.memoryEnabled = config.memoryEnabled ?? true;
 		this.#modelRegistry = config.modelRegistry;
 		this.#allowSessionModelFallback = config.allowSessionModelFallback === true;
@@ -4647,6 +4650,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			agent: this.agent,
 			sessionManager: this.sessionManager,
 			settings: this.settings,
+			safeMode: this.safeMode,
 			effectiveExtensionRoots: () => this.effectiveExtensionRoots,
 			modelRegistry: this.#modelRegistry,
 			mcpToolFilter: tool => this.#mcpToolFilter?.(tool) ?? true,
@@ -21012,6 +21016,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * persona session.
 	 */
 	getDevPluginRuntime(): DevPluginRuntime {
+		if (this.safeMode) {
+			throw new Error("Development plugins are disabled in Safe Mode.");
+		}
 		this.#devPluginRuntime ??= this.#teamPersona
 			? createPersonaDevPluginRuntime({
 					teamRoot: this.#teamPersona.teamRoot,

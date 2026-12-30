@@ -8,7 +8,10 @@ import { createInteractiveModeContext } from "../helpers/interactive-mode-contex
 const windows = process.platform === "win32";
 const scratch = path.resolve(import.meta.dir, "../../../../temp");
 
-async function withCompanion(run: (root: TempDir) => Promise<void>): Promise<void> {
+async function withCompanion(
+	run: (root: TempDir) => Promise<void>,
+	helpText = "Usage: zetaide [--ide] [--no-restore] [--view-markdown=PATH]",
+): Promise<void> {
 	await fs.mkdir(scratch, { recursive: true });
 	await using root = await TempDir.create(path.join(scratch, "ide-handoff-"));
 	const bin = root.join("suite bin");
@@ -17,8 +20,8 @@ async function withCompanion(run: (root: TempDir) => Promise<void>): Promise<voi
 	await Bun.write(
 		command,
 		windows
-			? '@echo off\r\nif "%~1"=="--ide" (\r\n> observed.txt echo %~4\r\nexit /b 0\r\n)\r\n> observed.txt echo %~1\r\nexit /b 23\r\n'
-			: '#!/bin/sh\nif [ "$1" = --ide ]; then\n  printf "%s\\n" "$4" > observed.txt\n  exit 0\nfi\nprintf "%s\\n" "$1" > observed.txt\nexit 23\n',
+			? `@echo off\r\nif "%~1"=="--help" (\r\n echo ${helpText}\r\n exit /b 0\r\n)\r\nif "%~1"=="--ide" (\r\n> observed.txt echo %~4\r\nexit /b 0\r\n)\r\n> observed.txt echo %~1\r\nexit /b 23\r\n`
+			: `#!/bin/sh\nif [ "$1" = --help ]; then\n  echo "${helpText}"\n  exit 0\nfi\nif [ "$1" = --ide ]; then\n  printf "%s\\n" "$4" > observed.txt\n  exit 0\nfi\nprintf "%s\\n" "$1" > observed.txt\nexit 23\n`,
 	);
 	if (!windows) await fs.chmod(command, 0o755);
 	const prior = process.env.ZETA_BIN_DIR;
@@ -63,5 +66,27 @@ describe("Agent to IDE handoff", () => {
 			expect((await Bun.file(root.join("observed.txt")).text()).trim()).toBe("--view-markdown=-my notes.md");
 			expect(events).toEqual(["suspended", "resumed", expect.stringContaining("23")]);
 		});
+	});
+
+	it("refuses an old zetaide without suspending the terminal", async () => {
+		await withCompanion(async root => {
+			const events: string[] = [];
+			const ctx = createInteractiveModeContext({
+				sessionManager: { getCwd: () => root.absolute() },
+				async suspend<R>(run: () => Promise<R>): Promise<R> {
+					events.push("suspended");
+					return run();
+				},
+				showError: error => {
+					events.push(String(error));
+				},
+			});
+			await executeBuiltinSlashCommand("/ide src/file.ts", { ctx });
+			expect(events.some(event => event === "suspended")).toBe(false);
+			expect(
+				events.some(event => event.includes("does not support required flags") && event.includes("--ide")),
+			).toBe(true);
+			expect(await Bun.file(root.join("observed.txt")).exists()).toBe(false);
+		}, "Usage: zetaide [OPTIONS] <FILE>");
 	});
 });
