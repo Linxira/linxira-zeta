@@ -37,6 +37,12 @@ function props(node: UiNode): ReadProps {
 	return node.props() as ReadProps;
 }
 
+function textOf(node: UiNode): string {
+	const text = props(node).text;
+	if (typeof text === "string") return text;
+	return (text as unknown as { t: string }[]).map(span => span.t).join("");
+}
+
 function findAll(node: UiNode, role: string, out: UiNode[] = []): UiNode[] {
 	if (props(node).role === role) out.push(node);
 	for (const child of node.children()) findAll(child, role, out);
@@ -95,6 +101,15 @@ describe("sidebar git panel", () => {
 		const rows = findAll(build(sidebar), "zeta.sidebar.git.commit");
 		expect(rows).toHaveLength(2);
 		for (const row of rows) expect(props(row).actions).toBeUndefined();
+	});
+
+	it("labels staged, unstaged and untracked work with +, - and ?", () => {
+		const sidebar = new SidebarComponent({
+			session: { getTodoPhases: () => [] },
+			git: () => ({ ...SNAPSHOT, staged: 2, unstaged: 178, untracked: 55 }),
+		});
+		const counts = findAll(build(sidebar), "zeta.sidebar.git.count");
+		expect(counts.map(textOf)).toEqual(["+2 -178 ?55"]);
 	});
 
 	it("renders no git panel without a repository", () => {

@@ -2479,7 +2479,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	#handleMcpConnectionStatusEvent(event: McpConnectionStatusEvent): void {
-		if (cfgStartupQuiet.get(this.settings)) return;
 		if (event.type === "connecting") {
 			this.#mcpStatusOrder = [];
 			this.#mcpPendingServers.clear();
@@ -2499,6 +2498,10 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#mcpPendingServers.delete(event.serverName);
 			this.#mcpFailedServers.delete(event.serverName);
 			this.#mcpConnectedServers.add(event.serverName);
+		} else if (event.type === "disconnected") {
+			this.#mcpPendingServers.delete(event.serverName);
+			this.#mcpConnectedServers.delete(event.serverName);
+			this.#mcpFailedServers.delete(event.serverName);
 		} else {
 			this.#trackMcpStatusServer(event.serverName);
 			this.#mcpPendingServers.delete(event.serverName);
@@ -2515,10 +2518,11 @@ export class InteractiveMode implements InteractiveModeContext {
 			failedServers: this.#orderedMcpStatusFailures(),
 		});
 		this.#frame.refreshSidebar();
-		// Progress of every server connecting or failing: a toast per change
-		// is noise on a native terminal (Tern), so it stays in the ANSI transcript.
-		// Keyed so the line updates in place across notices shown meanwhile.
-		if (message) this.showStatus(message, { toast: false, key: "mcp-status" });
+		// The sidebar tracks live state even under `startup.quiet`; only the
+		// transcript/status line is muted there. Progress of every server
+		// connecting or failing is a toast per change on a native terminal, so
+		// it stays in the ANSI transcript, keyed so the line updates in place.
+		if (message && !cfgStartupQuiet.get(this.settings)) this.showStatus(message, { toast: false, key: "mcp-status" });
 	}
 
 	#trackMcpStatusServer(serverName: string): void {

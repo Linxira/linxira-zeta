@@ -138,6 +138,27 @@ describe("InteractiveMode MCP connection status", () => {
 		]);
 	});
 
+	it("drops a disconnected server from the live status before the next update", () => {
+		const showStatusSpy = vi.spyOn(mode, "showStatus").mockImplementation(() => {});
+		eventBus.emit(MCP_CONNECTION_STATUS_EVENT_CHANNEL, {
+			type: "connected",
+			serverName: "stylekit",
+		} satisfies McpConnectionStatusEvent);
+		eventBus.emit(MCP_CONNECTION_STATUS_EVENT_CHANNEL, {
+			type: "disconnected",
+			serverName: "stylekit",
+		} satisfies McpConnectionStatusEvent);
+		eventBus.emit(MCP_CONNECTION_STATUS_EVENT_CHANNEL, {
+			type: "connected",
+			serverName: "other",
+		} satisfies McpConnectionStatusEvent);
+
+		// The last line names only the live server; the removed one is gone.
+		const last = showStatusSpy.mock.calls.at(-1)?.[0];
+		expect(last).toBe("Connected to MCP server: other.");
+		expect(last).not.toContain("stylekit");
+	});
+
 	it("retries one server without erasing other startup outcomes", () => {
 		const showStatusSpy = vi.spyOn(mode, "showStatus").mockImplementation(() => {});
 

@@ -234,7 +234,7 @@ function mcpPanel(
 	};
 }
 
-/** One Git working-tree count (`+staged`, `*unstaged`, `?untracked`). */
+/** One Git working-tree count (`+staged`, `-unstaged`, `?untracked`). */
 interface GitCount {
 	label: string;
 	tone: TspTone;
@@ -251,7 +251,7 @@ function gitPanel(snapshot: SidebarGitSnapshot): {
 	if (snapshot.behind > 0) header.push(`↓${snapshot.behind}`);
 	const counts: GitCount[] = [];
 	if (snapshot.staged > 0) counts.push({ label: `+${snapshot.staged}`, tone: "success" });
-	if (snapshot.unstaged > 0) counts.push({ label: `*${snapshot.unstaged}`, tone: "warning" });
+	if (snapshot.unstaged > 0) counts.push({ label: `-${snapshot.unstaged}`, tone: "warning" });
 	if (snapshot.untracked > 0) counts.push({ label: `?${snapshot.untracked}`, tone: "muted" });
 	return { header: header.join(" "), counts, commits: snapshot.commits };
 }

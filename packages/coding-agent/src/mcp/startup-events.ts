@@ -15,6 +15,7 @@ export type McpConnectionStatusEvent =
 	| { type: "connecting"; serverNames: string[] }
 	| { type: "reconnecting"; serverName: string }
 	| { type: "connected"; serverName: string }
+	| { type: "disconnected"; serverName: string }
 	| ({ type: "failed" } & McpConnectionFailure);
 
 export type McpConnectionStatusSnapshot = {
@@ -88,7 +89,7 @@ export function formatMCPConnectionStatusMessage(snapshot: McpConnectionStatusSn
 }
 
 const McpConnectionStatusEventShape = type({ type: "'connecting'", serverNames: "string[]" })
-	.or({ type: "'reconnecting' | 'connected'", serverName: "string" })
+	.or({ type: "'reconnecting' | 'connected' | 'disconnected'", serverName: "string" })
 	.or({ type: "'failed'", serverName: "string", error: "string", "sourcePath?": "string | undefined" });
 
 /**

@@ -1765,6 +1765,7 @@ export class MCPManager implements MCPManagerApi {
 
 		// Notify prompt consumers so stale commands are cleared
 		if (connection?.prompts?.length) this.#onPromptsChanged?.(name);
+		this.#emitConnectionStatus({ type: "disconnected", serverName: name });
 	}
 
 	/**
@@ -1778,8 +1779,10 @@ export class MCPManager implements MCPManagerApi {
 		this.#epoch++;
 		this.#connectAbort.abort();
 		this.#connectAbort = new AbortController();
+		const disconnected = [...new Set([...this.#connections.keys(), ...this.#pendingConnections.keys()])];
 		const promises = Array.from(this.#connections, ([name, connection]) => this.#discardConnection(name, connection));
 		await Promise.allSettled(promises);
+		for (const name of disconnected) this.#emitConnectionStatus({ type: "disconnected", serverName: name });
 
 		this.#pendingConnections.clear();
 		this.#pendingToolLoads.clear();

@@ -53,6 +53,27 @@ describe("MCPManager connection status events", () => {
 		}
 	});
 
+	it("emits disconnected when a live server is torn down", async () => {
+		const manager = new MCPManager(workDir);
+		const events: McpConnectionStatusEvent[] = [];
+		const stop = manager.addConnectionStatusListener(event => events.push(event));
+		const success: MCPServerConfig = {
+			type: "stdio",
+			command: BUN_EXEC,
+			args: [FIXTURE_PATH],
+		};
+
+		try {
+			await manager.connectServers({ alpha: success }, {}, undefined, 0);
+			events.length = 0;
+			await manager.disconnectServer("alpha");
+			expect(events).toContainEqual({ type: "disconnected", serverName: "alpha" });
+		} finally {
+			stop();
+			await manager.disconnectAll();
+		}
+	});
+
 	it("includes the originating config path when a discovered server fails to start", async () => {
 		const manager = new MCPManager(workDir);
 		const events: McpConnectionStatusEvent[] = [];
