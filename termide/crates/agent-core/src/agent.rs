@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::ask::UserAsker;
 use crate::cancel::{CancelToken, PauseGate};
 use crate::checklist::ChecklistItem;
-use crate::classifier::{IntentEntry, IntentLog, SessionView, SideModels};
+use crate::classifier::{ChoiceCell, IntentEntry, IntentLog, ModelChoice, SessionView, SideModels};
 use crate::compaction::{
     context_tokens, is_context_overflow_error, should_compact, split_point, CompactionCall,
     CompactionPolicy, CompactionPrompts, CompactionReason, MIN_SUMMARY_CHARS, REJECTED_REPLY_CHARS,
@@ -59,6 +59,67 @@ struct Queues {
     /// The model (with its reasoning level) the next step runs on, set while
     /// a run is in flight; the loop takes it at the step boundary.
     next_model: Option<ModelSpec>,
+    /// The prompt and tools to take where the prompt cache is lost anyway;
+    /// see [`QueueHandle::set_refit`].
+    refit: Option<Refit>,
+    /// The connection the next step runs on, set while a run is in flight;
+    /// see [`QueueHandle::set_reconnect`].
+    reconnect: Option<Reconnect>,
+}
+
+/// What the agent runs on from a connection it is moved to: its endpoint,
+/// the model there, and the side models and reviewer it names. Taken at a
+/// step boundary as a model switch is, so a run in flight moves without
+/// stopping; the conversation goes on as it stands, and the prompt cache,
+/// which the new endpoint does not hold, is lost.
+#[derive(Clone)]
+pub struct Reconnect {
+    /// The setter's own number for it, given back in
+    /// [`AgentEvent::Reconnected`] so it knows which one was taken.
+    pub id: u64,
+    pub provider: Arc<dyn Provider>,
+    pub model: ModelSpec,
+    pub side_models: SideModels,
+    /// Who reviews the calls in `auto` mode from then on; see
+    /// [`Agent::with_reviewer_cell`].
+    pub reviewer: ModelChoice,
+}
+
+impl std::fmt::Debug for Reconnect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reconnect")
+            .field("id", &self.id)
+            .field("provider", &self.provider.name())
+            .field("model", &self.model.id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The system prompt and tools the agent is to run on once its prompt cache
+/// is lost anyway — at a compaction, or on a switch to another model — so
+/// that what the user switched off leaves the context without costing the
+/// cache. Until then the agent keeps what it has — unless it is `now`.
+#[derive(Clone)]
+pub struct Refit {
+    /// The setter's own number for it, given back in
+    /// [`AgentEvent::Refitted`] so it knows which one was taken.
+    pub id: u64,
+    pub system_prompt: String,
+    pub tools: ToolRegistry,
+    /// Taken at the next step whatever becomes of the cache: another
+    /// agent's prompt and tools, picked knowing the cache goes with them.
+    pub now: bool,
+}
+
+impl std::fmt::Debug for Refit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Refit")
+            .field("id", &self.id)
+            .field("system_prompt", &self.system_prompt.len())
+            .field("tools", &self.tools.len())
+            .field("now", &self.now)
+            .finish()
+    }
 }
 
 /// Thread-safe handle to the steering and follow-up queues.
@@ -133,6 +194,36 @@ impl QueueHandle {
 
     fn take_next_model(&self) -> Option<ModelSpec> {
         self.lock().next_model.take()
+    }
+
+    /// Have the agent take `refit` at its next compaction or switch to
+    /// another model, in a run or a later one; `None` withdraws one not
+    /// taken yet. A later call replaces an earlier one.
+    pub fn set_refit(&self, refit: Option<Refit>) {
+        self.lock().refit = refit;
+    }
+
+    fn take_refit(&self) -> Option<Refit> {
+        self.lock().refit.take()
+    }
+
+    /// Whether the refit waiting is one to take at the next step.
+    fn refit_now(&self) -> bool {
+        self.lock().refit.as_ref().is_some_and(|refit| refit.now)
+    }
+
+    /// Have the next step run on another connection: the loop takes
+    /// `reconnect` at the step boundary, with its model. A model picked
+    /// before it is dropped, being one of the endpoint left; one picked
+    /// after it applies on top of it.
+    pub fn set_reconnect(&self, reconnect: Reconnect) {
+        let mut queues = self.lock();
+        queues.next_model = None;
+        queues.reconnect = Some(reconnect);
+    }
+
+    fn take_reconnect(&self) -> Option<Reconnect> {
+        self.lock().reconnect.take()
     }
 
     fn take_steering(&self, mode: QueueMode) -> Vec<UserMessage> {
@@ -716,6 +807,27 @@ pub enum AgentEvent {
     /// the reply's calls, tells the model and calls it once more. Emitted
     /// only then: a second failure of the turn ends the run with the error.
     MalformedToolCall,
+    /// The model (or reasoning level) picked during the run took over at
+    /// this step: the requests from here on go to `model`. Not emitted for a
+    /// switch made between runs, nor for one the run ended before reaching:
+    /// the next run starts on it.
+    ModelAdopted {
+        model: ModelSpec,
+    },
+    /// The agent took the prompt and tools set aside with
+    /// [`QueueHandle::set_refit`], where its prompt cache was lost anyway:
+    /// after a compaction (or a fitting), or on a switch to another model.
+    /// `id` is the [`Refit::id`] it was set aside under.
+    Refitted {
+        id: u64,
+    },
+    /// The agent moved to the connection set with
+    /// [`QueueHandle::set_reconnect`] at this step: the requests from here
+    /// on go to its endpoint, on the model of the `ModelAdopted` that
+    /// follows. `id` is the [`Reconnect::id`] it was set under.
+    Reconnected {
+        id: u64,
+    },
     /// The loop stopped early on a pause request with work still pending, so
     /// the run can be resumed. Not emitted on a natural finish.
     Paused,
@@ -786,6 +898,9 @@ pub struct Agent {
     /// Notes for the model at each call, about the session's state; see
     /// [`ContextNote`].
     context_notes: Vec<ContextNote>,
+    /// The reviewer's model, which a [`Reconnect`] changes; `None` when no
+    /// reviewer shares it.
+    reviewer: Option<ChoiceCell>,
 }
 
 /// What the model is told at each of its calls about the state of the
@@ -845,6 +960,26 @@ impl Agent {
             panel: None,
             pause_gate: None,
             context_notes: Vec::new(),
+            reviewer: None,
+        }
+    }
+
+    /// Share `cell` with the reviewer of this loop's calls, so a
+    /// [`Reconnect`] moves the reviewer to the connection's own as well.
+    #[must_use]
+    pub fn with_reviewer_cell(mut self, cell: ChoiceCell) -> Self {
+        self.reviewer = Some(cell);
+        self
+    }
+
+    /// Run on the connection `reconnect` describes from now on — between
+    /// runs; [`QueueHandle::set_reconnect`] does it in the middle of one.
+    pub fn reconnect(&mut self, reconnect: Reconnect) {
+        self.provider = reconnect.provider;
+        self.model = reconnect.model;
+        self.side_models = reconnect.side_models;
+        if let Some(cell) = &self.reviewer {
+            cell.set(reconnect.reviewer);
         }
     }
 
@@ -953,6 +1088,7 @@ impl Agent {
         self
     }
 
+    #[cfg(test)]
     pub fn set_compaction(&mut self, policy: CompactionPolicy) {
         self.compaction = policy;
     }
@@ -1031,15 +1167,25 @@ impl Agent {
     }
 
     /// Take up the model a run in flight was switched to
-    /// ([`QueueHandle::set_next_model`]), if any.
-    pub fn adopt_next_model(&mut self) {
-        if let Some(model) = self.queues.take_next_model() {
-            self.model = model;
+    /// ([`QueueHandle::set_next_model`]), if any; whether there was one.
+    pub fn adopt_next_model(&mut self) -> bool {
+        match self.queues.take_next_model() {
+            Some(model) => {
+                self.model = model;
+                true
+            }
+            None => false,
         }
     }
 
-    pub fn set_cwd(&mut self, cwd: PathBuf) {
-        self.cwd = cwd;
+    /// Take the prompt and tools set aside for where the cache is lost
+    /// anyway ([`QueueHandle::set_refit`]), if any, and say so.
+    fn take_up_refit(&mut self, emit: &mut dyn FnMut(AgentEvent)) {
+        if let Some(refit) = self.queues.take_refit() {
+            self.system_prompt = refit.system_prompt;
+            self.tools = refit.tools;
+            emit(AgentEvent::Refitted { id: refit.id });
+        }
     }
 
     pub fn set_config(&mut self, config: AgentConfig) {
@@ -1079,13 +1225,6 @@ impl Agent {
     #[must_use]
     pub fn queues(&self) -> QueueHandle {
         self.queues.clone()
-    }
-
-    /// Drop the transcript; queued messages are kept.
-    pub fn clear_messages(&mut self) {
-        self.messages.clear();
-        self.intent.clear();
-        self.intent_seeded = true;
     }
 
     /// Clear a plan's exploration from the transcript, see
@@ -1249,8 +1388,30 @@ impl Agent {
         for message in pending {
             self.push(Message::User(message), emit);
         }
-        // A model or reasoning level picked during the run applies from here.
-        self.adopt_next_model();
+        // A connection, model, reasoning level or agent picked during the
+        // run applies from here; another endpoint or model has no cache of
+        // this prompt, so a refit goes with it.
+        let before = self.model.id.clone();
+        let reconnected = match self.queues.take_reconnect() {
+            Some(reconnect) => {
+                let id = reconnect.id;
+                self.reconnect(reconnect);
+                emit(AgentEvent::Reconnected { id });
+                true
+            }
+            None => false,
+        };
+        if self.adopt_next_model() || reconnected {
+            emit(AgentEvent::ModelAdopted {
+                model: self.model.clone(),
+            });
+            if reconnected || self.model.id != before {
+                self.take_up_refit(emit);
+            }
+        }
+        if self.queues.refit_now() {
+            self.take_up_refit(emit);
+        }
 
         if should_compact(&self.messages, self.model.context_window, &self.compaction) {
             // A failed compaction is reported through events, and the
@@ -1449,9 +1610,8 @@ impl Agent {
             let results = if together > 1 {
                 self.run_together(&calls[start..end], hooks, cancel, emit)
             } else {
-                let call = &calls[start];
-                let result = self.execute_call(call, hooks, cancel, emit);
-                let result = hooks.after_tool_call(call, result);
+                let (judged, result) = self.execute_call(&calls[start], hooks, cancel, emit);
+                let result = hooks.after_tool_call(&judged, result);
                 emit(AgentEvent::ToolExecutionEnd {
                     result: result.clone(),
                 });
@@ -1490,6 +1650,9 @@ impl Agent {
             })
             .collect();
         let mut results: Vec<Option<ToolResultMessage>> = vec![None; calls.len()];
+        // What `after_tool_call` sees: the call as the hooks let it run, with
+        // the arguments they settled on, or as the model made it.
+        let mut judged_calls: Vec<ToolCall> = calls.to_vec();
         let tools = &self.tools;
         std::thread::scope(|scope| {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -1499,6 +1662,7 @@ impl Agent {
                         let _ = tx.send(Report::Done(index, result));
                     }
                     Judgment::Run(judged) => {
+                        judged_calls[index] = judged.call.clone();
                         let (tx, ctx) = (tx.clone(), ctx.clone());
                         let id = calls[index].id.clone();
                         scope.spawn(move || {
@@ -1522,7 +1686,7 @@ impl Agent {
                         });
                     }
                     Report::Done(index, result) => {
-                        let result = hooks.after_tool_call(&calls[index], result);
+                        let result = hooks.after_tool_call(&judged_calls[index], result);
                         emit(AgentEvent::ToolExecutionEnd {
                             result: result.clone(),
                         });
@@ -1544,13 +1708,15 @@ impl Agent {
         unanswered_calls(&self.messages)
     }
 
+    /// Run `call`; returns it as the hooks let it run — with the arguments
+    /// they settled on — and its result.
     fn execute_call(
         &self,
         call: &ToolCall,
         hooks: &mut dyn Hooks,
         cancel: &CancelToken,
         emit: &mut dyn FnMut(AgentEvent),
-    ) -> ToolResultMessage {
+    ) -> (ToolCall, ToolResultMessage) {
         emit(AgentEvent::ToolExecutionStart { call: call.clone() });
         let tool_call_id = call.id.clone();
         let mut on_update = |update: ToolUpdate| {
@@ -1560,7 +1726,14 @@ impl Agent {
             });
         };
         let ctx = self.tool_context();
-        execute_tool(&self.tools, call, hooks, &ctx, cancel, &mut on_update)
+        match judge_tool_call(&self.tools, call, hooks, &ctx, cancel) {
+            Judgment::Run(judged) => {
+                let effective = judged.call.clone();
+                let result = run_judged_call(&self.tools, judged, &ctx, cancel, &mut on_update);
+                (effective, result)
+            }
+            Judgment::Done(result) => (call.clone(), result),
+        }
     }
 
     /// What the loop's tools run in.
@@ -1799,6 +1972,7 @@ impl Agent {
             tokens_after: context_tokens(&self.messages),
             call,
         });
+        self.take_up_refit(emit);
         Ok(())
     }
 
@@ -1828,6 +2002,7 @@ impl Agent {
             tokens_before,
             tokens_after: context_tokens(&self.messages),
         });
+        self.take_up_refit(emit);
         Ok(())
     }
 
@@ -2151,130 +2326,9 @@ pub(crate) mod test_support {
     use serde_json::{json, Value};
 
     use super::*;
-    use crate::message::AssistantContent;
     use crate::tool::Tool;
 
-    /// Replays scripted assistant messages and records every request's
-    /// transcript, so tests can assert what the model would have seen.
-    #[derive(Default)]
-    pub struct ScriptedProvider {
-        responses: Mutex<VecDeque<AssistantMessage>>,
-        pub seen: Mutex<Vec<Vec<Message>>>,
-        /// Cancel the run from inside the stream on the n-th call (0-based).
-        pub cancel_on_call: Option<usize>,
-        /// The reasoning level each call asked for.
-        pub thinking_seen: Mutex<Vec<ThinkingLevel>>,
-        /// The reasoning levels it says the model accepts.
-        pub levels: Vec<ThinkingLevel>,
-    }
-
-    impl ScriptedProvider {
-        pub fn new(responses: Vec<AssistantMessage>) -> Self {
-            Self {
-                responses: Mutex::new(responses.into()),
-                ..Self::default()
-            }
-        }
-
-        pub fn seen_requests(&self) -> Vec<Vec<Message>> {
-            self.seen.lock().unwrap().clone()
-        }
-    }
-
-    impl Provider for ScriptedProvider {
-        fn name(&self) -> &str {
-            "scripted"
-        }
-
-        fn thinking_levels(&self, _model: &str) -> Vec<ThinkingLevel> {
-            self.levels.clone()
-        }
-
-        fn stream(
-            &self,
-            request: &Request<'_>,
-            on_event: &mut dyn FnMut(StreamEvent),
-            cancel: &CancelToken,
-        ) -> AssistantMessage {
-            let call_index = {
-                let mut seen = self.seen.lock().unwrap();
-                seen.push(request.messages.to_vec());
-                seen.len() - 1
-            };
-            self.thinking_seen.lock().unwrap().push(request.thinking);
-            if self.cancel_on_call == Some(call_index) {
-                cancel.cancel();
-            }
-            let scripted = self.responses.lock().unwrap().pop_front();
-            let Some(message) = scripted else {
-                return AssistantMessage::failed(
-                    "scripted",
-                    &request.model.id,
-                    StopReason::Error,
-                    "script exhausted",
-                );
-            };
-            for block in &message.content {
-                match block {
-                    AssistantContent::Text { text } => {
-                        on_event(StreamEvent::TextDelta(text.clone()))
-                    }
-                    AssistantContent::Thinking { text, .. } => {
-                        on_event(StreamEvent::ThinkingDelta(text.clone()))
-                    }
-                    AssistantContent::ToolCall(call) => {
-                        on_event(StreamEvent::ToolCallStart {
-                            id: call.id.clone(),
-                            name: call.name.clone(),
-                        });
-                        on_event(StreamEvent::ToolCallEnd {
-                            id: call.id.clone(),
-                        });
-                    }
-                }
-            }
-            message
-        }
-    }
-
-    pub fn text_reply(text: &str) -> AssistantMessage {
-        AssistantMessage {
-            content: vec![AssistantContent::Text { text: text.into() }],
-            stop_reason: StopReason::Stop,
-            usage: Usage::default(),
-            provider: "scripted".into(),
-            model: "test".into(),
-            error_message: None,
-            failure: None,
-            timestamp: 0,
-        }
-    }
-
-    pub fn tool_reply(
-        calls: Vec<(&str, &str, Value)>,
-        stop_reason: StopReason,
-    ) -> AssistantMessage {
-        AssistantMessage {
-            content: calls
-                .into_iter()
-                .map(|(id, name, arguments)| {
-                    AssistantContent::ToolCall(ToolCall {
-                        id: id.into(),
-                        name: name.into(),
-                        arguments,
-                        extra_content: None,
-                    })
-                })
-                .collect(),
-            stop_reason,
-            usage: Usage::default(),
-            provider: "scripted".into(),
-            model: "test".into(),
-            error_message: None,
-            failure: None,
-            timestamp: 0,
-        }
-    }
+    pub use crate::test_support::{text_reply, tool_reply, ScriptedProvider};
 
     pub fn model() -> ModelSpec {
         ModelSpec {

@@ -1,9 +1,10 @@
 //! Mermaid diagram viewer panel (read-only, experimental).
 //!
 //! Opened for `.mmd` files via `F3` (view); `Enter`/`F4` open the source in the
-//! editor. Sequence and flowchart diagrams render as text pseudographics (via
-//! the `termide-mermaid` crate); other kinds show an informative placeholder
-//! over the source until their layout lands. `Ctrl+E` (or the `Edit` status
+//! editor. Sequence, flowchart, state, pie, class, ER, Gantt, journey,
+//! mindmap, timeline, git graph and quadrant diagrams render as text
+//! pseudographics (via the `termide-mermaid` crate); any other kind shows its
+//! source under a one-line note. `Ctrl+E` (or the `Edit` status
 //! chip) swaps the panel in place for the editable source. `y`/`Ctrl+C` (or the
 //! `Copy diagram` entry in the panel `[≡]` menu) copies the rendered diagram to
 //! the system clipboard. `Ctrl+S` (or the `Save diagram as…` menu entry) exports
@@ -17,11 +18,12 @@ use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEven
 use ratatui::{buffer::Buffer, layout::Rect, style::Modifier, style::Style};
 
 use termide_core::{
-    CommandResult, Config, HotkeyTable, KeyChord, Panel, PanelCommand, PanelEvent, PanelState,
-    RenderContext, ScrollAxis, SegmentKind, StatusSegment, Theme, ThemeColors, WidthPreference,
+    edit_source_event, CommandResult, Config, HotkeyTable, KeyChord, Panel, PanelCommand,
+    PanelEvent, PanelState, RenderContext, ScrollAxis, SegmentKind, StatusSegment, Theme,
+    ThemeColors, WidthPreference,
 };
 use termide_mermaid::parser::{self, DiagramKind};
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// Mermaid diagram viewer.
@@ -92,7 +94,14 @@ impl MermaidPanel {
         self.file_path = path;
         self.scroll_x = 0;
         self.scroll_y = 0;
-        match std::fs::read_to_string(&self.file_path) {
+        let read = std::fs::read_to_string(&self.file_path);
+        self.set_content(read);
+    }
+
+    /// Take `read` as the source (the text, or the error reading it) and
+    /// render it.
+    fn set_content(&mut self, read: std::io::Result<String>) {
+        match read {
             Ok(s) => {
                 self.source = s;
                 self.error = None;
@@ -103,6 +112,30 @@ impl MermaidPanel {
             }
         }
         self.rebuild();
+    }
+
+    /// Take `read` as the source, keeping the scroll position as far as the
+    /// new canvas reaches.
+    fn replace_keeping_scroll(&mut self, read: std::io::Result<String>) {
+        let (sx, sy) = (self.scroll_x, self.scroll_y);
+        self.set_content(read);
+        self.scroll_x = sx.min(self.max_scroll_x());
+        self.scroll_y = sy.min(self.max_scroll_y());
+    }
+
+    /// Re-read the source if it changed on disk, keeping the scroll
+    /// position; whether it did.
+    fn reload_if_changed(&mut self) -> bool {
+        let read = std::fs::read_to_string(&self.file_path);
+        let unchanged = match &read {
+            Ok(s) => self.error.is_none() && *s == self.source,
+            Err(e) => self.error.as_deref() == Some(e.to_string().as_str()),
+        };
+        if unchanged {
+            return false;
+        }
+        self.replace_keeping_scroll(read);
+        true
     }
 
     /// Parse + lay out the current source into `canvas`. Supported kinds render
@@ -127,11 +160,10 @@ impl MermaidPanel {
             .unwrap_or(0);
     }
 
-    /// Source view with a one-line note for kinds without a layout yet.
+    /// Source view with a one-line note for kinds without a layout.
     fn placeholder(&self) -> Vec<String> {
         let t = termide_i18n::t();
         let note = match self.kind {
-            DiagramKind::Flowchart => t.mermaid_flowchart_not_laid_out(),
             DiagramKind::Other => t.mermaid_kind_not_rendered(),
             _ => t.mermaid_not_recognized(),
         };
@@ -264,6 +296,8 @@ impl Panel for MermaidPanel {
                 }
                 CommandResult::NeedsRedraw(true)
             }
+            // A watcher rescan or a git pull: re-read the source if it changed.
+            PanelCommand::Reload => CommandResult::NeedsRedraw(self.reload_if_changed()),
             _ => CommandResult::None,
         }
     }
@@ -334,9 +368,7 @@ impl Panel for MermaidPanel {
             ctx.border_right_x.unwrap_or(area.x + area.width - 1),
             area.y,
             area.height,
-            self.scroll_y,
-            self.viewport_h(),
-            self.canvas.len(),
+            ScrollMetrics::new(self.scroll_y, self.viewport_h(), self.canvas.len()),
             &self.colors,
             ctx.is_focused,
         );
@@ -349,9 +381,7 @@ impl Panel for MermaidPanel {
             area.x,
             ctx.border_bottom_y.unwrap_or(area.y + area.height - 1),
             self.viewport_w() as u16,
-            self.scroll_x,
-            self.viewport_w(),
-            self.canvas_width,
+            ScrollMetrics::new(self.scroll_x, self.viewport_w(), self.canvas_width),
             &self.colors,
             ctx.is_focused,
         );
@@ -376,10 +406,8 @@ impl Panel for MermaidPanel {
         // Ctrl+R: re-read the source from disk (pick up external edits), keeping
         // the scroll position.
         if key.code == KeyCode::Char('r') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            let (sx, sy) = (self.scroll_x, self.scroll_y);
-            self.set_file(self.file_path.clone());
-            self.scroll_x = sx.min(self.max_scroll_x());
-            self.scroll_y = sy.min(self.max_scroll_y());
+            let read = std::fs::read_to_string(&self.file_path);
+            self.replace_keeping_scroll(read);
             return vec![PanelEvent::NeedsRedraw];
         }
         let page = (self.viewport_h() as i32 - 1).max(1);
@@ -423,27 +451,24 @@ impl Panel for MermaidPanel {
         if self.error.is_some() {
             return vec![];
         }
-        let sep = || StatusSegment::new(" │ ", SegmentKind::Label);
-        vec![
-            StatusSegment::new(" ", SegmentKind::Label),
-            StatusSegment::new(format!("{} ", t.status_view()), SegmentKind::Label),
-            StatusSegment::new(t.status_view_rendered(), SegmentKind::Value),
-            sep(),
-            StatusSegment::clickable(
-                format!("{} ", t.status_edit()),
-                SegmentKind::Label,
-                "edit_source",
-            ),
-            StatusSegment::clickable(t.ui_no(), SegmentKind::Active, "edit_source"),
-            sep(),
+        let mut segs = StatusSegment::viewer_fields(
+            t.status_view(),
+            t.status_view_rendered(),
+            t.status_edit(),
+            t.ui_no(),
+        );
+        segs.extend([
             StatusSegment::new(format!("{} ", t.status_type()), SegmentKind::Label),
             StatusSegment::new(self.type_label(), SegmentKind::Value),
-        ]
+        ]);
+        segs
     }
 
     fn handle_status_action(&mut self, action: &str) -> Vec<PanelEvent> {
+        if let Some(events) = edit_source_event(action, &self.file_path) {
+            return events;
+        }
         match action {
-            "edit_source" => vec![PanelEvent::SwapActiveToText(self.file_path.clone())],
             "copy_diagram" => self.copy_to_clipboard(),
             "save_diagram" => self.save_as_event(),
             _ => vec![],
@@ -459,12 +484,6 @@ impl Panel for MermaidPanel {
             (t.menu_copy_diagram().to_string(), "copy_diagram".into()),
             (t.menu_save_diagram_as().to_string(), "save_diagram".into()),
         ]
-    }
-
-    fn reload(&mut self) -> anyhow::Result<()> {
-        let path = self.file_path.clone();
-        self.set_file(path);
-        Ok(())
     }
 
     fn to_state(&self, _project_dir: &Path) -> Option<PanelState> {
@@ -540,6 +559,24 @@ mod tests {
         };
         p.rebuild();
         p
+    }
+
+    #[test]
+    fn reload_rereads_a_changed_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("d.mmd");
+        std::fs::write(&path, "sequenceDiagram\nA->>B: hi").unwrap();
+        let mut p = MermaidPanel::new(path.clone()).unwrap();
+        assert!(matches!(
+            p.handle_command(PanelCommand::Reload),
+            CommandResult::NeedsRedraw(false)
+        ));
+        std::fs::write(&path, "sequenceDiagram\nA->>B: bye").unwrap();
+        assert!(matches!(
+            p.handle_command(PanelCommand::Reload),
+            CommandResult::NeedsRedraw(true)
+        ));
+        assert!(p.canvas.iter().any(|l| l.contains("bye")), "{:?}", p.canvas);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Runs: the bell, turns, the model and its context window, the live footer, compaction, scrolling and the reasoning chip.
 
 use super::*;
+use termide_agent_core::Refit;
 
 #[test]
 fn a_finished_run_asks_for_attention_until_the_panel_is_shown_focused() {
@@ -15,6 +16,65 @@ fn a_finished_run_asks_for_attention_until_the_panel_is_shown_focused() {
     assert!(panel.needs_attention());
     render_buf(&mut panel, 40, 12);
     assert!(!panel.needs_attention());
+}
+
+#[test]
+fn a_run_between_agents_that_hands_the_turn_on_waits_for_no_one() {
+    let call = |name: &str, arguments: serde_json::Value| AgentEvent::ToolExecutionStart {
+        call: termide_agent_core::ToolCall {
+            id: "t1".into(),
+            name: name.into(),
+            arguments,
+            extra_content: None,
+        },
+    };
+    let run = |hops: u32, calls: Vec<AgentEvent>| {
+        let mut panel = AgentPanel::new(setup(vec![]));
+        panel.agent_hops = hops;
+        panel.apply(AgentEvent::AgentStart);
+        for event in calls {
+            panel.apply(event);
+        }
+        panel.apply(AgentEvent::AgentEnd);
+        panel.needs_attention()
+    };
+    let message = || {
+        call(
+            "send_message",
+            serde_json::json!({ "to": "ab4c6d83", "kind": "info" }),
+        )
+    };
+    // Another agent's message started it and it answered on: no bell, as
+    // an external agent's call (the MCP name) as a built-in one.
+    assert!(!run(1, vec![message()]));
+    assert!(!run(
+        1,
+        vec![call(
+            "mcp__termide__send_message",
+            serde_json::json!({ "kind": "reply" })
+        )]
+    ));
+    assert!(!run(
+        1,
+        vec![call(
+            "start_session",
+            serde_json::json!({ "show": "panel" })
+        )]
+    ));
+    // An answer that came back within the call leaves the turn here.
+    assert!(run(
+        1,
+        vec![call(
+            "start_session",
+            serde_json::json!({ "reply": "wait" })
+        )]
+    ));
+    // The user's request, or an agent's run that hands nothing on, waits.
+    assert!(run(0, vec![message()]));
+    assert!(run(
+        1,
+        vec![call("read", serde_json::json!({ "path": "board.png" }))]
+    ));
 }
 
 #[test]
@@ -381,9 +441,12 @@ fn an_external_agent_stopped_before_its_first_reply_is_restarted() {
     let mut panel = panel(vec![]);
     panel.external = true;
     panel.apply(AgentEvent::AgentStart);
+    panel.set_input("typed meanwhile");
     stopped(&mut panel);
     assert!(restarted(&panel));
     assert!(!panel.restart_due);
+    // The restart keeps what the prompt box holds.
+    assert_eq!(panel.input_text(), "typed meanwhile");
 
     let mut panel = self::panel(vec![]);
     panel.external = true;
@@ -396,6 +459,78 @@ fn an_external_agent_stopped_before_its_first_reply_is_restarted() {
     )));
     stopped(&mut panel);
     assert!(!restarted(&panel));
+}
+
+/// An external agent that queues what it is sent during its run, and can
+/// die with the queue untaken.
+#[derive(Default)]
+struct Dies {
+    queue: Mutex<Vec<UserMessage>>,
+    dead: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Backend for Dies {
+    termide_agent_core::null_backend!(except prompt, steer, queue_lens, is_busy);
+    fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+    fn steer(&self, message: UserMessage) {
+        self.queue.lock().unwrap().push(message);
+    }
+    fn queue_lens(&self) -> (usize, usize) {
+        (self.queue.lock().unwrap().len(), 0)
+    }
+    fn take_queued(&self) -> Vec<UserMessage> {
+        std::mem::take(&mut *self.queue.lock().unwrap())
+    }
+    fn is_busy(&self) -> bool {
+        !self.has_stopped()
+    }
+    fn has_stopped(&self) -> bool {
+        self.dead.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// The messages queued for an external agent that dies are not lost with
+/// it: they go back into the prompt box, ahead of what is typed there, and
+/// stay there over the agent's restart; nothing is sent again by itself.
+#[test]
+fn messages_queued_for_an_agent_that_dies_go_back_to_the_prompt() {
+    let mut panel = panel(vec![]);
+    panel.external = true;
+    let backend = Dies::default();
+    let dead = Arc::clone(&backend.dead);
+    panel.runtime = Box::new(backend);
+    panel.apply(AgentEvent::AgentStart);
+    panel.send("fix the test".to_string());
+    panel.send("and the docs".to_string());
+    panel.set_input("half typed");
+
+    dead.store(true, std::sync::atomic::Ordering::SeqCst);
+    panel.apply(AgentEvent::MessageEnd(Message::Assistant(
+        AssistantMessage::failed(
+            "acp",
+            "fake",
+            StopReason::Error,
+            "session/prompt: the agent closed the connection",
+        ),
+    )));
+    panel.apply(AgentEvent::AgentEnd);
+    let back = "fix the test\n\nand the docs\n\nhalf typed";
+    assert_eq!(panel.input_text(), back);
+    assert!(panel.queued_texts.is_empty());
+    let said = notices(&panel);
+    let wanted = termide_i18n::t().agent_notice_queue_returned();
+    assert!(said.iter().any(|n| n == wanted), "{said:?}");
+
+    // The dead agent is started anew on the next tick; the prompt stays,
+    // and so does the notice saying why it holds the messages.
+    panel.tick();
+    assert!(panel.restarted, "the agent was not restarted");
+    assert_eq!(panel.input_text(), back);
+    assert!(panel.queued_texts.is_empty());
+    let said = notices(&panel);
+    assert!(said.iter().any(|n| n == wanted), "{said:?}");
 }
 
 #[test]
@@ -951,4 +1086,187 @@ fn a_model_that_cannot_be_asked_to_reason_has_no_chip() {
         .iter()
         .any(|s| s.action == Some(REASONING_ACTION)));
     assert!(panel.handle_status_action(REASONING_ACTION).is_empty());
+}
+
+/// A run that never ends, taking model switches and refits for its next
+/// step.
+#[derive(Default)]
+struct Running(Arc<Mutex<Vec<ModelSpec>>>, Arc<Mutex<Vec<Option<Refit>>>>);
+
+impl Backend for Running {
+    termide_agent_core::null_backend!(except prompt, is_busy, update, compact);
+    fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+    fn is_busy(&self) -> bool {
+        true
+    }
+    fn set_model(&self, model: ModelSpec) -> Result<(), PromptError> {
+        self.0.lock().unwrap().push(model);
+        Ok(())
+    }
+    fn set_refit(&self, refit: Option<Refit>) {
+        self.1.lock().unwrap().push(refit);
+    }
+    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+}
+
+/// Another agent picked during a run takes over at the run's next step:
+/// its prompt and tools go with a refit taken whatever becomes of the
+/// cache, its model and mode with them, the chip saying it waits until then.
+#[test]
+fn an_agent_picked_during_a_run_takes_over_from_the_next_step() {
+    let mut panel = panel(vec![]);
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    let running = Running::default();
+    let (asked, refits) = (Arc::clone(&running.0), Arc::clone(&running.1));
+    panel.runtime = Box::new(running);
+    panel.apply(AgentEvent::AgentStart);
+
+    assert!(panel.switch_agent("review"));
+    assert_eq!(panel.agent, "review");
+    assert_eq!(chip(&panel, AGENT_ACTION), "→ review");
+    assert_eq!(chip(&panel, MODEL_ACTION), "→ big");
+    assert_eq!(asked.lock().unwrap().last().unwrap().id, "big");
+    assert_eq!(panel.mode.get(), Mode::Edit);
+    let said = notices(&panel);
+    assert!(
+        said.iter()
+            .any(|n| n == "agent: review — from the next step"),
+        "{said:?}"
+    );
+    let refit = refits.lock().unwrap().last().cloned().flatten();
+    let refit = refit.expect("the new agent's prompt is handed over");
+    assert!(refit.now, "taken at the next step, not at a cache loss");
+    assert_eq!(refit.system_prompt, "You review diffs.");
+    // The panel still shows what the run has until it takes it.
+    assert_ne!(panel.system_prompt, "You review diffs.");
+
+    // The step that takes it up ends the wait.
+    panel.apply(AgentEvent::Refitted { id: refit.id });
+    assert_eq!(chip(&panel, AGENT_ACTION), "review");
+    assert_eq!(panel.system_prompt, "You review diffs.");
+
+    // One the run ends before reaching waits no longer: the panel hands
+    // it over itself once the run is over.
+    assert!(panel.switch_agent("default"));
+    assert_eq!(chip(&panel, AGENT_ACTION), "→ default");
+    panel.apply(AgentEvent::AgentEnd);
+    assert_eq!(chip(&panel, AGENT_ACTION), "default");
+    assert!(panel.context_stale);
+}
+
+#[test]
+fn a_switch_picked_during_a_run_shows_as_waiting_until_its_step() {
+    let mut panel = panel(vec![]);
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    panel.runtime = Box::new(Running(Arc::clone(&asked), Arc::default()));
+    panel.apply(AgentEvent::AgentStart);
+    assert_eq!(chip(&panel, MODEL_ACTION), "m");
+
+    // Picked during the run: the run takes it from its next step, and the
+    // chips and the notices say it waits.
+    assert!(panel.switch_model("big", None));
+    assert!(panel.set_thinking(ThinkingLevel::High));
+    assert_eq!(chip(&panel, MODEL_ACTION), "→ big");
+    assert_eq!(chip(&panel, REASONING_ACTION), "→ high");
+    let said = notices(&panel);
+    assert!(
+        said.iter().any(|n| n == "model: big — from the next step"),
+        "{said:?}"
+    );
+    assert!(
+        said.iter()
+            .any(|n| n == "reasoning: high — from the next step"),
+        "{said:?}"
+    );
+    assert_eq!(asked.lock().unwrap().last().unwrap().id, "big");
+
+    // The step that takes it up ends the wait.
+    let model = panel.model.clone();
+    panel.apply(AgentEvent::ModelAdopted { model });
+    assert_eq!(chip(&panel, MODEL_ACTION), "big");
+    assert_eq!(chip(&panel, REASONING_ACTION), "high");
+
+    // A pick back to what the run is on leaves nothing waiting.
+    assert!(panel.switch_model("m", None));
+    assert_eq!(chip(&panel, MODEL_ACTION), "→ m");
+    assert!(panel.switch_model("big", None));
+    assert_eq!(chip(&panel, MODEL_ACTION), "big");
+
+    // A switch the run ends before reaching is the next run's: no wait.
+    assert!(panel.switch_model("m", None));
+    panel.apply(AgentEvent::AgentEnd);
+    assert_eq!(chip(&panel, MODEL_ACTION), "m");
+}
+
+/// A model picked past the first request loses the prompt cache: a card
+/// says so, with what the next request sends again, and only "Switch"
+/// makes the switch. Before the first request nothing is cached, and the
+/// pick goes ahead.
+#[test]
+fn a_pick_that_loses_the_prompt_cache_asks_first() {
+    let mut panel = panel(vec![]);
+    let typed = |panel: &mut AgentPanel, id: &str| {
+        panel.handle_command(PanelCommand::InputSubmitted {
+            action: MODEL_INPUT_ACTION.to_string(),
+            text: id.to_string(),
+        });
+    };
+    typed(&mut panel, "early");
+    assert_eq!(panel.model.id, "early");
+    assert!(raised_choice(&mut panel, CACHE_LOSS_ACTION).is_none());
+
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    panel.context_tokens = 12_300;
+    typed(&mut panel, "big");
+    assert_eq!(panel.model.id, "early", "held for the answer");
+    let (title, message, buttons) = raised_choice(&mut panel, CACHE_LOSS_ACTION).expect("the card");
+    assert_eq!(title, "Switch to big? The prompt cache is lost");
+    assert_eq!(
+        message,
+        format!(
+            "The next request sends the whole conversation, {} tokens, again",
+            format_tokens(12_300)
+        )
+    );
+    assert_eq!(buttons, ["Switch", "Cancel"]);
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CACHE_LOSS_ACTION.to_string(),
+        index: 1,
+    });
+    assert_eq!(panel.model.id, "early", "cancelled");
+
+    typed(&mut panel, "big");
+    assert!(raised_choice(&mut panel, CACHE_LOSS_ACTION).is_some());
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CACHE_LOSS_ACTION.to_string(),
+        index: 0,
+    });
+    assert_eq!(panel.model.id, "big");
+    assert!(
+        raised_choice(&mut panel, CACHE_LOSS_ACTION).is_none(),
+        "asked once"
+    );
 }

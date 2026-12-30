@@ -36,7 +36,7 @@ use termide_core::{
     RenderContext, SegmentKind, StatusSegment, Theme, ThemeColors, WidthPreference,
 };
 use termide_modal::FindBar;
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 
 mod edit;
 mod io;
@@ -409,9 +409,7 @@ impl Panel for BinaryPanel {
                         border_x,
                         hex_area.y,
                         hex_area.height,
-                        (self.top_byte / bpr) as usize,
-                        viewport,
-                        total_rows,
+                        ScrollMetrics::new((self.top_byte / bpr) as usize, viewport, total_rows),
                         &self.theme,
                         ctx.is_focused,
                     );
@@ -542,7 +540,11 @@ impl Panel for BinaryPanel {
                 self.close_find();
                 return vec![PanelEvent::NeedsRedraw];
             }
-            let action = self.find_bar.as_mut().unwrap().handle_key(key);
+            let action = self
+                .find_bar
+                .as_mut()
+                .expect("checked open above")
+                .handle_key(key);
             return match action {
                 Some(a) => self.handle_find_action(a),
                 None => vec![PanelEvent::NeedsRedraw],

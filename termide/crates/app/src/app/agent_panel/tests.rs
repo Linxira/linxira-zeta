@@ -1,4 +1,5 @@
 use super::*;
+use termide_agent_core::test_support::{text_reply, tool_reply, ScriptedProvider};
 use termide_agent_core::{AGENT_FILE, DEFAULT_AGENT_FILE, SEED_TOOLS};
 
 /// What a project brings that runs programs waits for the user: its
@@ -519,6 +520,7 @@ struct FakeCli {
 }
 
 impl Backend for FakeCli {
+    termide_agent_core::null_backend!(except prompt, abort, is_busy, drain);
     fn prompt(&self, message: UserMessage) -> Result<(), termide_agent_core::PromptError> {
         use termide_agent_core::StopReason;
         self.prompted.lock().unwrap().push(message.model_text());
@@ -585,10 +587,6 @@ impl Backend for FakeCli {
         ]);
         Ok(())
     }
-    fn steer(&self, _message: UserMessage) {}
-    fn queue_lens(&self) -> (usize, usize) {
-        (0, 0)
-    }
     fn abort(&self) {
         self.events.lock().unwrap().push_back(AgentEvent::AgentEnd);
     }
@@ -602,15 +600,6 @@ impl Backend for FakeCli {
         }
         events
     }
-    fn update(
-        &self,
-        _update: Box<dyn FnOnce(&mut Agent) + Send>,
-    ) -> Result<(), termide_agent_core::PromptError> {
-        Err(termide_agent_core::PromptError::Unsupported)
-    }
-    fn compact(&self, _focus: Option<String>) -> Result<(), termide_agent_core::PromptError> {
-        Err(termide_agent_core::PromptError::Unsupported)
-    }
     fn available_models(&self) -> Vec<termide_agent_core::BackendModel> {
         ["claude-opus-5", "claude-haiku-5"]
             .map(|id| termide_agent_core::BackendModel {
@@ -622,9 +611,6 @@ impl Backend for FakeCli {
     fn select_model(&self, model_id: String) -> Result<(), String> {
         *self.picked.lock().unwrap() = Some(model_id);
         Ok(())
-    }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
     }
 }
 
@@ -682,6 +668,7 @@ fn a_subagent_on_a_cli_agent_runs_its_task_to_the_end() {
         permission_rx: Some(&permission_rx),
         refusal: "nobody to ask",
         max_turns: SUBAGENT_MAX_TURNS,
+        call: "call-7",
         cwd: Path::new("/proj"),
         budget: &budget,
         cancel: &cancel,
@@ -784,6 +771,7 @@ fn a_paused_subagent_on_a_cli_agent_carries_on_in_its_session() {
         permission_rx: None,
         refusal: "nobody to ask",
         max_turns: SUBAGENT_MAX_TURNS,
+        call: "call-7",
         cwd: Path::new("/proj"),
         budget: &budget,
         cancel: &cancel,
@@ -917,6 +905,59 @@ fn a_log_without_a_connection_reopens_on_one_of_its_provider() {
     settings.connections.remove("claude");
     let reopened = session_connection(&settings, Some(&session)).map(|(name, _)| name);
     assert_eq!(reopened.as_deref(), Some("local"));
+}
+
+/// A log's model survives the connection being read anew: a model picked by
+/// hand, and a window the log recorded, reach the panel and what runs on it —
+/// while an id of another provider, and an empty one (a connection left to the
+/// provider's choice), leave the configured model to stand.
+#[test]
+fn a_session_reopens_on_the_model_it_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = Session::create(dir.path(), dir.path()).unwrap();
+    let mut settings = with_cloud();
+    let on = |settings: &AiSettings, session: &Session| {
+        session_connection(settings, Some(session)).map(|(_, connection)| connection)
+    };
+    // Nothing recorded: the connection's own model and window.
+    let connection = on(&settings, &session).unwrap();
+    assert_eq!(connection.model, "local-model");
+    session
+        .append_connection_change("cloud")
+        .and_then(|_| {
+            session.append_model_change("anthropic_compatible", "claude-y", Some(500_000))
+        })
+        .unwrap();
+    // The model the connection names today is `claude-x`; the log ran on
+    // `claude-y` at its own window, and that is what the panel gets.
+    let connection = on(&settings, &session).unwrap();
+    assert_eq!(connection.model, "claude-y");
+    assert_eq!(connection.context_window_fallback, Some(500_000));
+    assert_eq!(connection.effective_context_window(), 500_000);
+    // The endpoint still answers: the provider is the connection's.
+    assert_eq!(connection.provider, settings.connections["cloud"].provider);
+    // A recorded model of another provider — a log naming no connection
+    // takes the provider's first connection, which may have moved — is not
+    // an id that endpoint serves: the configured model stands.
+    session
+        .append_model_change("openai_compatible", "qwen", None)
+        .unwrap();
+    let connection = on(&settings, &session).unwrap();
+    assert_eq!(connection.model, "claude-x");
+    // An empty one leaves the provider to choose.
+    settings.connections.get_mut("cloud").unwrap().model = String::new();
+    session
+        .append_model_change("anthropic_compatible", "", Some(400_000))
+        .unwrap();
+    let connection = on(&settings, &session).unwrap();
+    assert!(connection.model.is_empty());
+    // A window the log recorded without one keeps the connection's.
+    session
+        .append_model_change("anthropic_compatible", "claude-z", None)
+        .unwrap();
+    let connection = on(&settings, &session).unwrap();
+    assert_eq!(connection.model, "claude-z");
+    assert_eq!(connection.context_window_fallback, Some(200_000));
 }
 
 #[test]
@@ -1136,7 +1177,7 @@ fn a_cli_agents_window_limit_reaches_it_in_its_environment() {
         assert_eq!(zeta.command, "zetacode");
         assert_eq!(zeta.args, ["acp"]);
     }
-    assert_eq!(zeta.flavor, AcpFlavor::Generic);
+    assert_eq!(zeta.flavor, termide_agent_core::AcpFlavor::Generic);
     assert!(zeta.env.is_empty());
     assert_eq!(zeta.context_limit, None);
     let unset = Connection {
@@ -1298,33 +1339,8 @@ fn a_saved_setup_seeds_the_fresh_session_of_a_restore() {
 }
 
 /// A provider listing `ids`.
-struct Lists(Vec<&'static str>);
-
-impl Provider for Lists {
-    fn name(&self) -> &str {
-        "lists"
-    }
-
-    fn stream(
-        &self,
-        _: &termide_agent_core::Request<'_>,
-        _: &mut dyn FnMut(termide_agent_core::StreamEvent),
-        _: &CancelToken,
-    ) -> termide_agent_core::AssistantMessage {
-        unreachable!("only asked for its models")
-    }
-
-    fn list_models(&self) -> Result<Vec<termide_agent_core::ModelInfo>, String> {
-        Ok(self
-            .0
-            .iter()
-            .map(|id| termide_agent_core::ModelInfo {
-                id: (*id).to_string(),
-                name: None,
-                context_window: None,
-            })
-            .collect())
-    }
+fn lists(ids: &[&str]) -> ScriptedProvider {
+    ScriptedProvider::never_called().named("lists").listing(ids)
 }
 
 /// A provider that answers with the model it was asked for, counting how
@@ -1395,10 +1411,10 @@ fn a_side_call_with_no_model_named_asks_the_first_listed_once() {
 
 #[test]
 fn a_model_left_to_the_provider_is_its_first() {
-    let provider = Lists(vec!["first", "second"]);
+    let provider = lists(&["first", "second"]);
     assert_eq!(resolve_model(&provider, "").as_deref(), Some("first"));
     assert_eq!(resolve_model(&provider, "named").as_deref(), Some("named"));
-    assert_eq!(resolve_model(&Lists(vec![]), ""), None);
+    assert_eq!(resolve_model(&lists(&[]), ""), None);
 }
 
 #[test]
@@ -1521,60 +1537,6 @@ fn a_stopped_parent_stops_its_subagent_at_once() {
         .filter(|kind| !kind.is_empty())
         .collect();
     assert_eq!(kinds, vec!["start", "end"]);
-}
-
-/// A model that reads a file, then says what it was told.
-struct ReadsThenTells(std::sync::Mutex<Vec<String>>);
-
-impl Provider for ReadsThenTells {
-    fn name(&self) -> &str {
-        "reads"
-    }
-
-    fn stream(
-        &self,
-        request: &termide_agent_core::Request<'_>,
-        _: &mut dyn FnMut(termide_agent_core::StreamEvent),
-        _: &CancelToken,
-    ) -> AssistantMessage {
-        use termide_agent_core::{AssistantContent, StopReason};
-        let results: Vec<String> = request
-            .messages
-            .iter()
-            .filter_map(|message| match message {
-                Message::ToolResult(result) => Some(result.plain_text()),
-                _ => None,
-            })
-            .collect();
-        let first = results.is_empty();
-        self.0.lock().unwrap().extend(results);
-        let content = if first {
-            AssistantContent::ToolCall(ToolCall {
-                id: "r1".into(),
-                name: "read".into(),
-                arguments: serde_json::json!({ "path": "notes.txt" }),
-                extra_content: None,
-            })
-        } else {
-            AssistantContent::Text {
-                text: "done".into(),
-            }
-        };
-        AssistantMessage {
-            content: vec![content],
-            stop_reason: if first {
-                StopReason::ToolUse
-            } else {
-                StopReason::Stop
-            },
-            usage: termide_agent_core::Usage::default(),
-            provider: "reads".into(),
-            model: request.model.id.clone(),
-            error_message: None,
-            failure: None,
-            timestamp: 0,
-        }
-    }
 }
 
 /// A model that switches its panel to plan mode, as the user does mid-task,
@@ -1711,7 +1673,23 @@ fn a_subagents_calls_go_through_the_command_hooks() {
     std::fs::write(tmp.path().join("notes.txt"), "the notes").unwrap();
     let dirs = AgentDirs::new(tmp.path(), Some(tmp.path()), None);
     let settings = with_cloud();
-    let provider = Arc::new(ReadsThenTells(std::sync::Mutex::new(Vec::new())));
+    // A model that reads a file, then says what it was told; once for each
+    // of the two runs below.
+    let reads_then_tells = || {
+        [
+            tool_reply(
+                vec![("r1", "read", serde_json::json!({ "path": "notes.txt" }))],
+                termide_agent_core::StopReason::ToolUse,
+            ),
+            text_reply("done"),
+        ]
+    };
+    let provider = Arc::new(ScriptedProvider::new(
+        reads_then_tells()
+            .into_iter()
+            .chain(reads_then_tells())
+            .collect(),
+    ));
     let mut active = active_on(&settings, "local");
     active.provider = provider.clone();
     let subagents = Subagents {
@@ -1751,7 +1729,7 @@ fn a_subagents_calls_go_through_the_command_hooks() {
     );
     assert_eq!(result.answer, Ok("done".to_string()));
     {
-        let seen = provider.0.lock().unwrap();
+        let seen = provider.tool_results_seen();
         assert!(
             seen.iter().any(|text| text.contains("held by a hook")),
             "{seen:?}"
@@ -1763,7 +1741,7 @@ fn a_subagents_calls_go_through_the_command_hooks() {
     }
 
     // The guards the delegating panel's run hands down hold its calls too.
-    provider.0.lock().unwrap().clear();
+    provider.seen.lock().unwrap().clear();
     let subagents = Subagents {
         hooks: None,
         ..subagents
@@ -1790,7 +1768,7 @@ fn a_subagents_calls_go_through_the_command_hooks() {
         &mut |_| {},
     );
     assert_eq!(result.answer, Ok("done".to_string()));
-    let seen = provider.0.lock().unwrap();
+    let seen = provider.tool_results_seen();
     assert!(
         seen.iter().any(|text| text.contains("held by a hook")),
         "{seen:?}"
@@ -1950,6 +1928,82 @@ fn a_fork_out_of_sight_runs_its_copy_on_the_sessions_model() {
     );
 }
 
+/// A subagent stopped at its step limit is carried on by its task's id: its
+/// own agent goes on in the same log, with all it did, told what remains.
+#[test]
+fn a_task_stopped_at_its_step_limit_is_carried_on_by_its_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let worker = tmp.path().join(".termide/ai/agents/worker");
+    std::fs::create_dir_all(&worker).unwrap();
+    std::fs::write(
+        worker.join(AGENT_FILE),
+        "---\ndescription: Works\nmax_turns: 1\n---\nYou work.\n",
+    )
+    .unwrap();
+    std::fs::write(tmp.path().join("a.txt"), "the first half").unwrap();
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        tool_reply(
+            vec![("r1", "read", serde_json::json!({ "path": "a.txt" }))],
+            termide_agent_core::StopReason::ToolUse,
+        ),
+        text_reply("past the limit"),
+        text_reply("all done"),
+    ]));
+    let starter = SessionStarter {
+        runner: Some(subagents_on(tmp.path(), provider.clone())),
+        project_root: tmp.path().to_path_buf(),
+        caller: "lead".into(),
+        external: false,
+    };
+    let request = |carry_on: Option<&'static str>, call| SessionRequest {
+        agent: carry_on.is_none().then_some("worker"),
+        prompt: "do both halves",
+        title: None,
+        context: SessionContext::Fresh,
+        focus: None,
+        reply: SessionReply::Wait,
+        show: SessionShow::Background,
+        call,
+        carry_on,
+    };
+    let ctx = ToolContext::new(tmp.path().to_path_buf());
+    let start =
+        |request: &SessionRequest| starter.start(request, &ctx, &CancelToken::new(), &mut |_| {});
+
+    let stopped = start(&request(None, "s1"));
+    // What it last said, and how to carry it on.
+    let answer = stopped.answer.unwrap();
+    assert!(answer.contains("`continue` set to s1"), "{answer}");
+    let log = stopped.session.expect("the task kept a log");
+
+    let carried = start(&request(Some("s1"), "s2"));
+    assert!(carried.answer.is_ok(), "{:?}", carried.answer);
+    assert_eq!(carried.session.as_deref(), Some(log.as_path()));
+    // It went on with what it had read, told to carry on.
+    let told = provider.seen_requests().last().unwrap().clone();
+    let text: Vec<String> = told
+        .iter()
+        .map(|message| match message {
+            Message::User(user) => user.plain_text(),
+            Message::ToolResult(result) => result.plain_text(),
+            _ => String::new(),
+        })
+        .collect();
+    assert!(
+        text.iter().any(|t| t.contains("the first half")),
+        "{text:?}"
+    );
+    assert!(
+        text.last().unwrap().contains("Carry this task on")
+            && text.last().unwrap().contains("do both halves"),
+        "{text:?}"
+    );
+
+    // A task this session never handed over is not found.
+    let unknown = start(&request(Some("s9"), "s3"));
+    assert!(unknown.answer.unwrap_err().contains("no task s9"));
+}
+
 /// A fork runs on termide's loop, so a session that does not run on it is
 /// not forked out of sight, nor is a fork asked of another agent.
 #[test]
@@ -1979,6 +2033,7 @@ fn a_fork_out_of_sight_is_refused_where_the_loop_cannot_run_it() {
         reply: SessionReply::Wait,
         show: SessionShow::Background,
         call: "s1",
+        carry_on: None,
     };
     let outcome = starter.start(
         &request,
@@ -2172,7 +2227,7 @@ fn a_delegate_stopped_by_a_limit_is_parked_rather_than_answered() {
         "it goes on from its own log"
     );
     assert_eq!(parked[0].attempts, 1);
-    assert!(parked[0].wake_at > unix_now(), "it waits, not runs");
+    assert!(parked[0].wake_at > now_secs(), "it waits, not runs");
 
     // Answered at last: nothing is parked any longer.
     let done = park_or_answer(
@@ -2208,7 +2263,7 @@ fn a_stopped_policy_ends_a_parked_task_with_words_that_point_forward() {
         fork: None,
     };
     let report = {
-        let mut report = SubagentReport::new(4, "claude-code");
+        let mut report = SubagentReport::new(4, "claude-code", "call-1");
         let mut reply = AssistantMessage::failed(
             "m",
             "m",
@@ -2324,7 +2379,7 @@ fn a_task_parked_past_its_tries_is_given_up() {
         let parked = termide_panel_agent::live::parked_of(panel);
         assert_eq!(parked[0].attempts, attempt);
         // The wait it sleeps by grows with the tries.
-        assert!(parked[0].wake_at >= unix_now(), "try {attempt} waits");
+        assert!(parked[0].wake_at >= now_secs(), "try {attempt} waits");
     }
     let outcome = park_or_answer(
         LimitPolicy::Wait,
@@ -2385,7 +2440,7 @@ fn a_subagent_is_cut_off_past_its_turn_limit() {
         message.content = vec![termide_agent_core::AssistantContent::Text { text: text.into() }];
         message
     };
-    let mut report = SubagentReport::new(2, "local");
+    let mut report = SubagentReport::new(2, "local", "call-1");
     assert!(!report.turn());
     assert!(!report.turn());
     report.said(&said("half done"), &mut |_| {});
@@ -2394,22 +2449,33 @@ fn a_subagent_is_cut_off_past_its_turn_limit() {
         Ok("half done")
     );
 
-    let mut report = SubagentReport::new(2, "local");
+    let mut report = SubagentReport::new(2, "local", "call-1");
     for _ in 0..2 {
         report.turn();
     }
     assert!(report.turn());
     report.said(&said("half done"), &mut |_| {});
-    assert_eq!(
-        report.into_outcome(false).answer.as_deref(),
-        Ok("half done\n\n(subagent stopped after 2 steps)")
+    let answer = report.into_outcome(false).answer.unwrap();
+    assert!(
+        answer.starts_with("half done\n\n(the subagent stopped after 2 steps"),
+        "{answer}"
     );
+    // The delegating agent is told how to carry it on, by the task's id.
+    assert!(answer.contains("`continue` set to call-1"), "{answer}");
+
+    // Cut off before it said anything: the same way on, as the error.
+    let mut report = SubagentReport::new(2, "local", "call-1");
+    for _ in 0..3 {
+        report.turn();
+    }
+    let error = report.into_outcome(false).answer.unwrap_err();
+    assert!(error.contains("`continue` set to call-1"), "{error}");
 }
 
 #[test]
 fn a_waiting_subagent_says_so_under_what_it_said() {
     let t = termide_i18n::t();
-    let mut report = SubagentReport::new(SUBAGENT_MAX_TURNS, "local");
+    let mut report = SubagentReport::new(SUBAGENT_MAX_TURNS, "local", "call-1");
     let mut shown = Vec::new();
     report.waiting(Some(2), &mut |ToolUpdate::Output(text)| shown.push(text));
     assert_eq!(

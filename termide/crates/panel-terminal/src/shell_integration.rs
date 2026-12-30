@@ -64,7 +64,7 @@ else
   if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
     PROMPT_COMMAND=(__termide_precmd "${PROMPT_COMMAND[@]}" __termide_prompt)
   else
-    PROMPT_COMMAND="__termide_precmd${PROMPT_COMMAND:+;$PROMPT_COMMAND};__termide_prompt"
+    PROMPT_COMMAND="__termide_precmd${PROMPT_COMMAND:+$'\n'$PROMPT_COMMAND}"$'\n'"__termide_prompt"
   fi
 fi
 fi
@@ -216,13 +216,15 @@ pub(crate) fn integrate(cmd: &mut CommandBuilder, shell_path: &str, env: &[(Stri
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use std::path::Path;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use crate::terminal::marks::ShellCommand;
     use crate::Terminal;
+    use termide_test_support::poll_until;
 
     /// A terminal of `program` in a scratch home with `files` written there;
     /// `None` when the shell is not installed.
@@ -258,19 +260,29 @@ mod tests {
 
     /// Wait until the terminal's commands pass `test`, or fail with them.
     fn wait_for(term: &Terminal, what: &str, test: impl Fn(&[ShellCommand]) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            let seen = commands(term);
-            if test(&seen) {
-                return;
-            }
-            assert!(Instant::now() < deadline, "{what}: {seen:?}");
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        let mut seen = Vec::new();
+        let held = poll_until(Duration::from_secs(20), || {
+            seen = commands(term);
+            test(&seen)
+        });
+        assert!(held, "{what}: {seen:?}");
     }
 
     fn screen_text(term: &Terminal) -> String {
         crate::clipboard::tail_text(&term.screen, 100).0
+    }
+
+    /// Wait until the screen's text passes `test`, or fail with it. A
+    /// prompt's mark comes before the prompt it draws, so the screen can be
+    /// behind the marks [`wait_for`] waited on.
+    fn wait_for_screen(term: &Terminal, what: &str, test: impl Fn(&str) -> bool) -> String {
+        let mut text = String::new();
+        let held = poll_until(Duration::from_secs(20), || {
+            text = screen_text(term);
+            test(&text)
+        });
+        assert!(held, "{what}: {text}");
+        text
     }
 
     /// Each shell reads the user's startup files, keeps the user's `$?`
@@ -301,9 +313,13 @@ mod tests {
             let Some(mut term) = shell_in(program, home.path(), files) else {
                 continue;
             };
+            // Typed before the shell draws its prompt, a line is echoed by
+            // the terminal ahead of it, a row the marks then count in.
             wait_for(&term, program, |c| c.len() == 1 && c[0].is_pending());
+            wait_for_screen(&term, program, |t| t.ends_with("[0] $"));
             term.send_command("").unwrap();
             wait_for(&term, program, |c| c.len() == 1 && c[0].prompt > 0);
+            wait_for_screen(&term, program, |t| t.ends_with("[0] $\n[0] $"));
             term.send_command("echo \"$RC $ENV $PROFILE\"; false")
                 .unwrap();
             wait_for(&term, program, |c| c.len() == 2 && c[0].end.is_some());
@@ -312,7 +328,7 @@ mod tests {
             assert_eq!(c[0].output, Some(c[0].prompt + 1), "{program}");
             assert_eq!(c[0].end, Some(c[0].prompt + 2), "{program}");
             assert_eq!(c[1].prompt, c[0].prompt + 2, "{program}");
-            let text = screen_text(&term);
+            let text = wait_for_screen(&term, program, |t| t.ends_with("[1] $"));
             assert!(
                 text.lines().any(|l| l.starts_with("ran")),
                 "{program}: {text}"
@@ -321,6 +337,27 @@ mod tests {
             if program == "zsh" {
                 assert!(text.contains("\nran ran ran\n"), "{program}: {text}");
             }
+        }
+    }
+
+    /// A user's `PROMPT_COMMAND` that ends in `;`, as pyenv-virtualenv
+    /// leaves it, still runs, and the marks around it too (issue #68).
+    #[test]
+    fn bash_takes_a_prompt_command_ending_in_a_semicolon() {
+        let rc = "hook() { HOOKED=yes; }\nPROMPT_COMMAND=\"hook;$PROMPT_COMMAND\"\nPS1='[$?] $ '\n";
+        for program in ["/bin/bash", "bash"] {
+            let home = tempfile::tempdir().unwrap();
+            let Some(mut term) = shell_in(program, home.path(), &[(".bashrc", rc)]) else {
+                continue;
+            };
+            wait_for(&term, program, |c| c.len() == 1 && c[0].is_pending());
+            term.send_command("echo \"hook=$HOOKED\"; false").unwrap();
+            wait_for(&term, program, |c| c.len() == 2 && c[0].end.is_some());
+            assert_eq!(commands(&term)[0].exit, Some(1), "{program}");
+            let text = wait_for_screen(&term, program, |t| t.ends_with("[1] $"));
+            assert!(text.contains("\nhook=yes\n"), "{program}: {text}");
+            assert!(!text.contains("syntax error"), "{program}: {text}");
+            assert!(text.ends_with("[1] $"), "{program}: {text}");
         }
     }
 }

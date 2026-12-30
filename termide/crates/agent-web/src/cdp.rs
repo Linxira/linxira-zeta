@@ -10,11 +10,16 @@
 // The pipe transport is Unix-only: `spawn_with_pipe` on Windows returns
 // "not supported" without ever constructing a `Cdp`, so the reader below is
 // dead code there and the Windows clippy gate (-D warnings) fails on it.
-#![cfg_attr(not(unix), allow(dead_code))]
+#![cfg_attr(
+    not(unix),
+    allow(dead_code, reason = "the pipe transport is Unix-only")
+)]
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
+#[cfg(unix)]
+use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -37,7 +42,9 @@ pub struct Cdp {
 
 impl Cdp {
     /// Speak over the parent's ends of the two pipes: `commands` is written,
-    /// `replies` is read on a thread of its own.
+    /// `replies` is read on a thread of its own. Unix only: the browser is
+    /// started with its pipes on descriptors 3 and 4.
+    #[cfg(unix)]
     pub fn new(commands: File, replies: File) -> Self {
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
         let closed = Arc::new(AtomicBool::new(false));
@@ -124,6 +131,7 @@ impl Cdp {
     }
 }
 
+#[cfg(unix)]
 fn read_loop(replies: File, pending: Pending, closed: Arc<AtomicBool>) {
     let mut reader = BufReader::new(replies);
     let mut buffer = Vec::new();
@@ -168,18 +176,18 @@ fn read_loop(replies: File, pending: Pending, closed: Arc<AtomicBool>) {
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 mod tests {
     // The unix-gated cases below build `Cdp`, `File`, `BufReader`, `Value` and
     // the timeout types from this module's own prelude; without this line the
     // Linux leg (`--all-targets`) fails with `cannot find type Cdp` while the
     // Windows leg compiles clean, because `#[cfg(unix)]` removes the only code
     // that would have missed it.
-    #[cfg_attr(not(unix), allow(unused_imports))]
+    #[cfg_attr(not(unix), allow(unused_imports, reason = "the Unix tests use these"))]
     use super::*;
 
     /// A fake browser on the far end of two pipes: answers every command with
     /// its method name, and an error for `Fail.me`.
-    #[cfg(unix)]
     fn fake_browser() -> Cdp {
         use std::io::Read;
         use std::os::fd::FromRawFd;
@@ -220,7 +228,6 @@ mod tests {
         Cdp::new(commands, replies)
     }
 
-    #[cfg(unix)]
     #[test]
     fn replies_are_matched_to_requests_and_events_skipped() {
         let cdp = fake_browser();
@@ -239,7 +246,6 @@ mod tests {
         assert_eq!(error, "no such thing");
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_cancelled_call_returns_promptly() {
         let cdp = fake_browser();
@@ -262,7 +268,6 @@ mod tests {
     /// A panic while the reply reader holds the pending map poisons it. The
     /// channel outlives that panic and still has to answer the agents that use
     /// it, so locking hands back the guarded map instead of panic-chaining.
-    #[cfg(unix)]
     #[test]
     fn a_poisoned_pending_map_still_answers() {
         let cdp = fake_browser();

@@ -6,13 +6,32 @@ resolver = "2"
 unicode-width = { path = "crates/unicode-width-fix" }
 
 [workspace.package]
-version = "0.51.0"
+version = "0.52.2"
 edition = "2021"
-# The oldest toolchain the code builds with: the one rust-toolchain.toml pins.
-rust-version = "1.91"
+# The oldest toolchain the code builds with, for packagers' own rustc; CI's
+# MSRV job checks it. sqlx 0.9 sets the floor. rust-toolchain.toml pins the
+# newer one development uses.
+rust-version = "1.94"
 authors = ["Nick Nizovtsev"]
 license = "MIT"
 repository = "https://github.com/termide/termide"
+
+# Every crate inherits these with `[lints] workspace = true`; CI and the
+# pre-commit hook run clippy with `-D warnings`, so a `warn` here gates.
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+# A lint is silenced with `#[expect(lint, reason = "...")]`, which fails once
+# the lint stops firing. `#[allow]` is left for code where the lint fires on
+# some targets only, and says why.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+todo = "warn"
+# Outside tests (see `allow-unwrap-in-tests` in clippy.toml) a value that
+# cannot fail says why with `.expect("...")`; one that can is handled.
+unwrap_used = "warn"
 
 [workspace.dependencies]
 # Core dependencies
@@ -20,8 +39,8 @@ anyhow = "1.0"
 crossterm = "0.29"
 ratatui = "0.30.0"
 serde = { version = "1.0", features = ["derive"] }
-toml = "0.8"
-toml_edit = "0.22"
+toml = "1"
+toml_edit = "0.25"
 dirs = "6.0"
 dunce = "1.0"
 ropey = { version = "1.6", default-features = false, features = ["simd", "cr_lines"] }
@@ -77,7 +96,7 @@ nix = "0.31"
 image = { version = "0.25", default-features = false }
 zeroize = "1"
 zip = { version = "9.1", default-features = false }
-sqlx = { version = "0.8", default-features = false }
+sqlx = { version = "0.9", default-features = false }
 open = "5"
 percent-encoding = "2"
 webpki-roots = "1"
@@ -97,6 +116,76 @@ tree-sitter-python = "0.23"
 tree-sitter-ruby = "0.23"
 tree-sitter-rust = "0.23"
 tree-sitter-typescript = "0.23"
+
+# Workspace crates, so a manifest names one by `termide-x.workspace = true`.
+termide-agent-acp = { path = "crates/agent-acp" }
+termide-agent-core = { path = "crates/agent-core" }
+termide-agent-hooks = { path = "crates/agent-hooks" }
+termide-agent-mcp = { path = "crates/agent-mcp" }
+termide-agent-providers = { path = "crates/agent-providers" }
+termide-agent-recall = { path = "crates/agent-recall" }
+termide-agent-tools = { path = "crates/agent-tools" }
+termide-agent-web = { path = "crates/agent-web" }
+termide-app = { path = "crates/app" }
+termide-app-core = { path = "crates/app-core" }
+termide-buffer = { path = "crates/buffer" }
+termide-clipboard = { path = "crates/clipboard" }
+termide-config = { path = "crates/config" }
+termide-core = { path = "crates/core" }
+termide-db = { path = "crates/db" }
+termide-debug = { path = "crates/debug" }
+termide-detach = { path = "crates/detach" }
+termide-fetch = { path = "crates/fetch" }
+termide-file-ops = { path = "crates/file-ops" }
+termide-fsutil = { path = "crates/fsutil" }
+termide-git = { path = "crates/git" }
+termide-highlight = { path = "crates/highlight" }
+termide-html = { path = "crates/html" }
+termide-html-markdown = { path = "crates/html-markdown" }
+termide-http = { path = "crates/http" }
+termide-i18n = { path = "crates/i18n" }
+termide-keyboard = { path = "crates/keyboard" }
+termide-layout = { path = "crates/layout" }
+termide-logger = { path = "crates/logger" }
+termide-lsp = { path = "crates/lsp" }
+termide-mermaid = { path = "crates/mermaid" }
+termide-modal = { path = "crates/modal" }
+termide-panel-agent = { path = "crates/panel-agent" }
+termide-panel-binary = { path = "crates/panel-binary" }
+termide-panel-csv = { path = "crates/panel-csv" }
+termide-panel-db = { path = "crates/panel-db" }
+termide-panel-debug = { path = "crates/panel-debug" }
+termide-panel-diagnostics = { path = "crates/panel-diagnostics" }
+termide-panel-editor = { path = "crates/panel-editor" }
+termide-panel-file-manager = { path = "crates/panel-file-manager" }
+termide-panel-git-diff = { path = "crates/panel-git-diff" }
+termide-panel-git-log = { path = "crates/panel-git-log" }
+termide-panel-git-status = { path = "crates/panel-git-status" }
+termide-panel-html = { path = "crates/panel-html" }
+termide-panel-ide = { path = "crates/panel-ide" }
+termide-panel-image = { path = "crates/panel-image" }
+termide-panel-markdown = { path = "crates/panel-markdown" }
+termide-panel-mermaid = { path = "crates/panel-mermaid" }
+termide-panel-misc = { path = "crates/panel-misc" }
+termide-panel-operations = { path = "crates/panel-operations" }
+termide-panel-outline = { path = "crates/panel-outline" }
+termide-panel-plugin-list = { path = "crates/panel-plugin-list" }
+termide-panel-terminal = { path = "crates/panel-terminal" }
+termide-plugin-perforce = { path = "crates/plugin-perforce" }
+termide-plugins = { path = "crates/plugins" }
+termide-project = { path = "crates/project" }
+termide-richtext = { path = "crates/richtext" }
+termide-secrets = { path = "crates/secrets" }
+termide-state = { path = "crates/state" }
+termide-system-monitor = { path = "crates/system-monitor" }
+termide-test-support = { path = "crates/test-support" }
+termide-theme = { path = "crates/theme" }
+termide-ui = { path = "crates/ui" }
+termide-ui-render = { path = "crates/ui-render" }
+termide-vfs = { path = "crates/vfs" }
+termide-viewer = { path = "crates/viewer" }
+termide-walk = { path = "crates/walk" }
+termide-watcher = { path = "crates/watcher" }
 
 [package]
 name = "termide"
@@ -161,6 +250,9 @@ auto-req = "no"
 [package.metadata.generate-rpm.requires]
 "libc.so.6(GLIBC_2.34)(64bit)" = "*"
 
+[lints]
+workspace = true
+
 [dependencies]
 # The root binary is a thin shell: CLI parsing, terminal setup, config load and
 # the app event loop. Everything else lives in the workspace crates, so only
@@ -174,23 +266,21 @@ log.workspace = true
 ratatui.workspace = true
 
 # Workspace crates referenced directly from main.rs / ui.rs
-termide-agent-core = { path = "crates/agent-core" }
-termide-app = { path = "crates/app" }
-termide-config = { path = "crates/config" }
-termide-core = { path = "crates/core" }
-termide-detach = { path = "crates/detach" }
-termide-git = { path = "crates/git" }
-termide-highlight = { path = "crates/highlight" }
-termide-i18n = { path = "crates/i18n" }
-termide-keyboard = { path = "crates/keyboard" }
-termide-layout = { path = "crates/layout" }
-termide-logger = { path = "crates/logger" }
-termide-plugin-perforce = { path = "crates/plugin-perforce" }
-termide-plugins = { path = "crates/plugins" }
-termide-project = { path = "crates/project" }
-termide-theme = { path = "crates/theme" }
-termide-ui-render = { path = "crates/ui-render" }
-
+termide-agent-core.workspace = true
+termide-app.workspace = true
+termide-config.workspace = true
+termide-core.workspace = true
+termide-git.workspace = true
+termide-highlight.workspace = true
+termide-i18n.workspace = true
+termide-keyboard.workspace = true
+termide-layout.workspace = true
+termide-logger.workspace = true
+termide-plugin-perforce.workspace = true
+termide-plugins.workspace = true
+termide-project.workspace = true
+termide-theme.workspace = true
+termide-ui-render.workspace = true
 [build-dependencies]
 # Used only when the target is Windows, which a build script, compiled for
 # the host, can tell only at run time.
@@ -202,6 +292,7 @@ tempfile.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 nix = { workspace = true, features = ["signal", "process"] }
+termide-detach.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_SystemInformation"] }

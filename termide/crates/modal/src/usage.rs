@@ -24,7 +24,7 @@ use termide_config::constants::{
 use termide_core::ThemeColors;
 use termide_i18n as i18n;
 use termide_theme::Theme;
-use termide_ui::scrollbar::ScrollBar;
+use termide_ui::scrollbar::{ScrollBar, ScrollMetrics};
 
 use crate::base::render_modal_block;
 use crate::info::InfoModal;
@@ -460,7 +460,11 @@ impl Modal for UsageModal {
     type Result = PathBuf;
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a share of a u16 width is a non-negative value within u16"
+        )]
         let max_width = (f32::from(area.width) * MODAL_MAX_WIDTH_PERCENTAGE_WIDE) as u16;
         let wanted = (self.content_width() as u16).saturating_add(4);
         let width = wanted.max(self.floor.0).min(max_width).min(area.width);
@@ -513,9 +517,7 @@ impl Modal for UsageModal {
                 modal.x + modal.width - 1,
                 body.y,
                 body.height,
-                self.scroll,
-                self.visible,
-                self.total_lines,
+                ScrollMetrics::new(self.scroll, self.visible, self.total_lines),
                 &ThemeColors::from(theme),
                 true,
             );

@@ -3,12 +3,50 @@
 | 项         | 值                                                         |
 | ---------- | ---------------------------------------------------------- |
 | 上游仓库   | https://github.com/termide/termide                         |
-| 来源 commit | tag `0.51.0` = `3a176eadf408b7fbfd71fe61fc42918cb2cc1b0b`（annotated tag object `05a9063617b08badddc19621d42ef0d05b328c41`，release 2026-11-30；前一快照 `0.49.0` = `057eb55e0a7c4ee969982fab62dc83bde028e052`） |
-| 引入方式   | `git archive 0.51.0`（无上游 git 历史；上游 `.github/` 需显式删除，见「bump 流程」） |
+| 来源 commit | tag `0.52.2` = `d5f95e163e4766ac9d57f6e72d40ebd51b012b8c`（annotated tag object `81d20f7b0c2a765571084ade863b7cdc44f12928`，release 2026-12-17；前一快照 `0.51.0` = `3a176eadf408b7fbfd71fe61fc42918cb2cc1b0b`；`0.52.0` = `20d976d09d43421a2130c0e2d1d751aae9f238d3`，`0.52.1` = `29dd09b088e5f52aba3a8780fd3be6b8abee5871`） |
+| 引入方式   | `git archive 0.52.2`（无上游 git 历史；上游 `.github/` 需显式删除，见「bump 流程」） |
 | 协议       | MIT(`LICENSE` 追加 Linxira-OS/Zeta 版权行)              |
-| 引入日期   | 2026-09-28（0.41.0 bump 2026-10-15；0.46.0 bump 2026-10-29；0.49.0 bump 2026-11-12；0.51.0 bump 2026-12-07） |
+| 引入日期   | 2026-09-28（0.41.0 bump 2026-10-15；0.46.0 bump 2026-10-29；0.49.0 bump 2026-11-12；0.51.0 bump 2026-12-07；0.52.2 bump 2026-12-30） |
 | npm 包     | `@linxiraos/ide`(bin `zetaide`,Rust 二进制分发,版本对齐 Zeta 产品线;2026-09-30 由未发布的 `@linxiraos/work` 更名) |
 | 角色       | 工作台/壳:可视化文件管理器(最底层入口)+ 内嵌虚拟终端 pane;`zetacode`/`zetaide` 作为 pane 内子进程经 PTY 组合,编辑器为进程内面板,零代码耦合。产品愿景:把完整 Linux 无图形界面运维迁移到 Agent 流程的 TUI 底座 |
+
+## 0.52.2 同步（2026-12-17 上游发布，2026-12-30 同步）
+
+- 上游：<https://github.com/termide/termide>，tag `0.52.2`（annotated `81d20f7b0c2a765571084ade863b7cdc44f12928`，peeled commit `d5f95e163e4766ac9d57f6e72d40ebd51b012b8c`，release 2026-12-17T09:01:33Z）。中间版本：`0.52.0` = `20d976d09d43421a2130c0e2d1d751aae9f238d3`（release 2026-12-09）、`0.52.1` = `29dd09b088e5f52aba3a8780fd3be6b8abee5871`（release 2026-12-10）。`git ls-remote --tags` 另见 `0.53.0`/`0.54.0`，按 tag-only 钉死 `0.52.2` 未采用。开始前已复核 `0.52.2` 与 `0.52.2^{}`。
+- 窗口：本地逐树 diff（base `0.51.0` → `0.52.2`，LF 树）= **496 改 + 70 仅新 + 3 仅旧**（共 569 个路径条目）。3 条仅旧：`crates/agent-acp/src/tests.rs`、`crates/agent-core/src/permissions/tests.rs`（拆分到 `tests/` 目录）、`crates/state/src/layout.rs`（上游删除）。
+- 重放方法：`temp/termide-bases/0.51.0` = base、当前 Zeta 0.51 树 = ours、`temp/termide-bases/0.52.2` = theirs，在独立三提交树（`temp/termide-merge`）内 `git merge --no-commit --no-ff`；21 个冲突逐项解决，其余自动合并。Zeta-only 文件（`VENDOR.md`、`npm/`、`rustfmt.toml`、`crates/panel-ide/`、`cli_args.rs`、`hyperlink.rs`、`kitty.rs`、`reports.rs`、`lsp.rs`/`lsp_servers_generated.rs`、`hub.rs`、`zeta-{dark,light}.toml`、编辑入口、Windows 图标等）全部保留。
+- **安全修复（0.52.0 / 0.52.1 / 0.52.2）**：
+  - **sqlx 0.9（0.52.0）**：`sqlx` 由 `0.8.6` 升到 `0.9.1`，MySQL 的 RSA 登录改由显式 feature 开启；`rsa` 0.9 退出依赖树（`Cargo.lock` 仅剩 `rsa 0.10.0`），清掉 RSA 解密计时侧信道 **CVE-2023-49092（GHSA-c38w-74pg-36hr）**。
+  - **SQLite 3.54.1（0.52.0）**：sqlx 0.9 允许当前 `libsqlite3-sys`，锁到 `libsqlite3-sys 0.40.0`（bundled SQLite 3.54.1），清掉跨 page-size `-wal` 页缓存泄漏 **RUSTSEC-2026-0459**。
+  - **p521 0.14.1 / ecdsa 0.17.1（0.52.1）**：清掉 prehash ≥66 字节复用 nonce 泄漏 P-521 私钥的 **RUSTSEC-2026-0662**。
+- 冲突处置（21）：
+  - **取上游并重放 Zeta 补丁**：`crates/agent-acp/src/lib.rs`（0.52 把 `impl Shared` 拆到 `session/serve/rpc/turns/...` 并拆测试到 `tests/`；保留 `mod terminal`、`AgentHub`/`Terminals` 字段与 `Backend::agent_hub`，在 `session.rs::handshake` 重放 `clientCapabilities.terminal=true`、`clientInfo=zetaide`、`_meta.zetaAgentHub`，在 `serve.rs::serve_request` 重放 `terminal/*` handler，在 `tests/turns.rs` 重放握手断言与 terminal 生命周期测试；删除旧的 `tests.rs`）、`crates/app/src/app/agent_panel.rs`（0.52 把 provider 构造移到 `agent_panel/providers.rs`；在 `providers.rs` 的 `cli_acp_config`/`build_provider` 重放 `provider="zeta"/"zetacode"` 分支与占位，`agent_panel/hub.rs` 原样保留）、`crates/config/src/settings.rs`（保留 `zeta` provider 文档/`is_cli_provider`、`LspCandidate`/`candidates` 与 `crate::lsp::default_servers`，采用 0.52 新的 `provider` 反序列化签名）、`crates/config/src/keybindings/sections.rs`（采用 `set_default!(self.…)` 新宏形态并保留 Zeta 的 `open_ide`/`open_notepad`/`open_colors` 默认键）、`crates/agent-core/src/acp.rs`（同时保留 `AgentHubLink` 与 0.52 的 `THOUGHT_LEVEL_OPTION`）。
+  - **双方合并**：`Cargo.toml` / `crates/{app,modal}/Cargo.toml`（采用 0.52 的 `[workspace.dependencies]` + `[lints] workspace = true` 结构，补入 `termide-panel-ide` 工作区项与根 `termide-logger` 依赖，保留 `modal` 的 `windows-sys` 目标依赖与 `[patch.crates-io] unicode-width`）、`crates/app/src/app/event_handler/navigation.rs`（保留 Zeta 的 overlay 粘贴目标并采用 0.52 的菜单打开时丢弃粘贴）、`crates/app/src/app/mod.rs`（采用 0.52 的 `keyboard_caps` `expect(dead_code)`，去掉旧 `#[cfg(unix)]` 初始化门）、`crates/panel-terminal/src/lib.rs`（保留 `try_wait`/`set_cell_pixels`/`cell_pixels`/`graphics`/`take_sidebar_apc`/`sync_pixel_size` 等 Zeta 方法，采用 0.52 的 `get_terminal_info` 文档）、`crates/panel-terminal/src/shell_utils.rs`（采用 0.52 的 `as_chunks` 写法，保留 Zeta Windows shell 链）、`crates/panel-agent/src/events.rs`（同时保留 Zeta 的 `report_artifact` 与 0.52 的 `hands_on`）、`CHANGELOG.md`（保留顶部 `[Unreleased]` Zeta 段并接入 0.52.2/0.52.1/0.52.0 段）。
+  - **取上游**：`crates/agent-acp/src/{calls,compaction,rpc,serve,session,side,steer,turns,updates}.rs` 与 `tests/`、`crates/i18n/src/{lib,runtime}.rs`（0.52 改为由 `build.rs` 从 `i18n/en.toml` 生成 trait/impl；Zeta 键均在合并后的 TOML `[strings]` 中，自动生成）、`crates/detach/src/registry.rs`、`crates/app/src/app/menu_actions/direnv.rs`、`crates/panel-terminal/src/agent_shell.rs`（0.52 自行用 `cfg(unix)`/`expect` 覆盖了 Zeta 的 `allow(dead_code)` 门，并把静态断言移到测试模块之前）。
+- 上游 0.52 主要变化：0.52.0 的 `sqlx 0.9`/SQLite 3.54.1、后台化 git/图像/路径提示/资源窗口/远程文件操作、编辑器非 UTF-8 只读打开、数据库查看器编辑/过滤、代理并发问题修复；0.52.1 的模型显示名、默认 agent 提示词、子代理/审查模型设置、bash `PROMPT_COMMAND` 换行拼接、FTPS 系统证书、预览文件刷新、p521/ecdsa 安全升级；0.52.2 的 `e` 求值展开、`start_session continue`、`max_agent_messages` 默认 100、Rust 1.94 MSRV、提问多选点击、代理交接/图片/卡片/编辑器 LSP 只读与保存/诊断/git 通配符与分支/git graph/终端 cwd/scrollback 上限 1,000,000/菜单粘贴/日志文件保持打开等。
+- `rust-toolchain.toml` 保持 Zeta 固定 `1.97.1`（上游写 `1.100.1`；上游 `[workspace.package] rust-version` 升到 `1.94`，为 sqlx 0.9 下限，1.97.1 满足）。
+- 验证与叶二进制：见下方「0.52.2 验证」与「0.52.2 叶二进制」小节。
+
+### 0.52.2 验证（2026-12-30，Windows GNU `1.97.1-x86_64-pc-windows-gnu`，`CARGO_TARGET_DIR=F:/zeta-target-termide-052`）
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo check --workspace --all-targets`：通过（无 warning；1.97.1 下两处上游 `#[expect(deprecated)]`（`agent-mcp/src/server.rs`、`agent-acp/src/turns.rs`，针对 1.100 的 `try_update` 重命名）在 MSRV 1.97.1 下 unfulfilled，本树删掉该 expect 以通过 `-D warnings`）。
+- `cargo clippy --workspace --all-targets -- -D warnings`：通过。0.52 新 `[workspace.lints]`（`allow_attributes`/`allow_attributes_without_reason`/`unwrap_used` 等）驱动下，Zeta 遗留在 0.52 已不再需要的 crate 级 `#![allow(unknown_lints, clippy::items_after_test_module)]`（`core`/`file-ops`/`ui-render`）与 `file-ops/src/types.rs` 的模块 `allow` 已删除；`core/src/wide_cells.rs` 偏离 5 已在 0.52 上游用 `CellDiffOption::Skip` 消除弃用 API，整文件取上游；`modal/src/directory_picker.rs` 的 `allow(clippy::needless_return)` 在 1.97.1 下不再触发（上游 0.52 的 `go_parent` 结构变化），已删；`agent-web/src/cdp.rs` 的 `allow(dead_code)`/`allow(unused_imports)` 补 `reason`。
+- 聚焦测试（`cargo test ... --lib`）：
+  - `termide-config` 170 passed / 0 failed；
+  - `termide-i18n` 27 passed / 0 failed；
+  - `termide-panel-ide` 56 passed / 0 failed；
+  - `termide-panel-terminal` 159 passed / 0 failed（含 Zeta OSC 8/OSC 0/2/kitty/APC/cell_px/faint/CSI-u 测试）；
+  - `termide-core` 49 passed、`termide-file-ops` 67 passed；
+  - `termide-modal` 286 passed / 4 failed——4 个均为上游 0.52 在 Windows 上的已知路径分隔符断言（`editable_select`×3、`save_as`×1，期望 `C:\.../docs/...` vs 实际混合分隔符；0.49 bump 已登记为 known upstream Windows red，与 0.52.2 base 一致）；
+  - `termide-agent-acp` 83 passed / 1 failed——`tests::permissions::search_delete_and_move_requests_follow_the_read_and_edit_rules` 在 Windows 独立重跑仍 10s 超时；该测试文件与 `agent-core/src/permissions.rs` 均与 0.52.2 上游逐字节相同，记录为上游 Windows/环境问题，不冒充通过；Zeta 的 `terminal::tests` 与 `tests::turns`（terminal 生命周期、握手 `terminal=true`/`clientInfo=zetaide` 断言）通过；
+  - `termide-app` 聚焦 Zeta 测试：`cli_providers_get_an_acp_backend`（含 zeta provider）、`a_cli_agents_window_limit_reaches_it_in_its_environment`、`agent_panel::hub::tests::hub_replaces_styled_rows_without_leaving_stale_cells`、`cli_args::tests` 12/12 全通过；`termide-ui-render` `theme_dropdown` 3/3 通过；根 `tests/editor_entry.rs` 4/4 通过。
+- 未做的检查：完整 `cargo test --workspace`（按 focused 约定只跑受影响 crate）；Linux 侧未跑（本轮在 Windows GNU 完成 check/clippy/focused tests）；未做 `cargo deny check`/machete/nextest。
+
+### 0.52.2 叶二进制（pending）
+
+- **未重编/未拷贝/未提交**：`termide/npm/ide-{windows,linux}-x64/bin/` 与 `editor/npm/editor-*/bin/` 仍是旧快照（stamp 1.5.12/0.49.0 级），按「两个平台叶子二进制的重编配方」在发布步骤单独构建；stamp 要求 `0.52.2`，免执行核对 `grep -a -o -E '0\.52\.2 \([0-9a-f]{8}(-dirty)?\)' <leaf binary>`。
+- `Cargo.lock` 版本由上游 0.52.2 锁文件带来（`sqlx 0.9.1`、`libsqlite3-sys 0.40.0`、`p521 0.14.1`、`ecdsa 0.17.1`、`rsa 0.10.0` 唯一），本地 cargo 仅按 workspace 版本把 69 个 `termide-*` 包从 `0.51.0` 改写为 `0.52.2`；`[patch.crates-io] unicode-width` 仍指向 `crates/unicode-width-fix`（lock 中 `unicode-width 0.2.2` 无 `source` 行）。
 
 ## 0.51.0 同步（2026-11-30 上游发布，2026-12-07 同步）
 

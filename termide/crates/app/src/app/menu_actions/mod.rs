@@ -245,6 +245,7 @@ impl App {
         if menu_index == INDICATOR_DISK_INDEX {
             use crate::state::ResourceModalKind;
             let t = termide_i18n::t();
+            let collections = self.state.system_monitor.collections();
             let lines = self.build_disk_modal_lines();
             // Use terminal width as anchor — clamping in render will right-align the modal
             let anchor_x = self.state.terminal.width;
@@ -256,6 +257,7 @@ impl App {
             self.state.active_modal = Some(termide_modal::ActiveModal::Info(Box::new(modal)));
             self.state.resource_modal_kind = Some(ResourceModalKind::Disk);
             self.state.last_resource_modal_refresh = Some(std::time::Instant::now());
+            self.state.resource_modal_collections = collections;
             self.state.needs_redraw = true;
             return;
         }
@@ -299,7 +301,10 @@ impl App {
         }
 
         // Check if there's an active batch file operation
-        #[allow(clippy::collapsible_match)]
+        #[expect(
+            clippy::collapsible_match,
+            reason = "the match lists the pending actions that count; a collapsed pattern reads worse"
+        )]
         if let Some(pending) = &self.state.pending_action {
             match pending {
                 PendingAction::BatchFileOperation { .. }

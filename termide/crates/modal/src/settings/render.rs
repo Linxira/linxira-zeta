@@ -256,12 +256,7 @@ impl SettingsModal {
 
         // Regular tab: title + grouped fields. A connection's or a server's
         // page names what it has open.
-        let open = match self.field_tab() {
-            SettingsTab::Connection => self.open_connection_name(),
-            SettingsTab::LspServer => self.open_lsp_server_name(),
-            SettingsTab::DebuggerPage => self.open_debugger_name(),
-            _ => None,
-        };
+        let open = self.shown_page().map(|page| page.key.as_str());
         let title = match open {
             Some(name) => format!("{} › {name}", self.active_tab.label()),
             None => self.active_tab.label(),
@@ -393,11 +388,10 @@ impl SettingsModal {
                         );
                     }
                 }
-                ContentRow::ConnectionButtons
-                | ContentRow::LspServerButtons
-                | ContentRow::DebuggerButtons => {
-                    let (labels, chosen) = self.page_buttons();
-                    let spans = super::connection::page_button_spans(&labels, area.x as usize + 2);
+                ContentRow::PageButtons => {
+                    // Listed only on a page, which has its buttons.
+                    let (labels, chosen) = self.page_buttons().unwrap_or_default();
+                    let spans = super::page::page_button_spans(&labels, area.x as usize + 2);
                     for (index, (label, (x, _))) in labels.iter().zip(spans).enumerate() {
                         let style = if is_focused {
                             let style = Style::default().fg(theme.selected_fg);
@@ -406,7 +400,7 @@ impl SettingsModal {
                             } else {
                                 style
                             }
-                        } else if index == super::connection::DELETE {
+                        } else if index == super::page::DELETE {
                             Style::default().fg(theme.error)
                         } else {
                             Style::default().fg(theme.accented_fg)
@@ -1003,7 +997,8 @@ mod label_column_tests {
     fn a_wide_label_stops_short_of_its_value() {
         use crate::Modal;
         use termide_config::Config;
-        termide_i18n::init_with_language("zh").unwrap();
+        // On this thread only: the tests beside it keep drawing English.
+        let _zh = termide_i18n::use_language_on_this_thread("zh").unwrap();
         let mut modal = SettingsModal::new(Config::default(), Config::default(), false);
         let area = Rect::new(0, 0, 48, 40);
         let mut buf = Buffer::empty(area);

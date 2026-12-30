@@ -4,15 +4,45 @@
 use std::sync::Arc;
 
 use termide_agent_core::{
-    BackendOption, Mode, ModelInfo, ModelSpec, ReviewerSetup, ThinkingLevel, MODEL_OPTION,
+    BackendOption, Mode, ModelInfo, ModelSpec, PromptError, Reconnect, ReviewerSetup,
+    ThinkingLevel, MODEL_OPTION,
 };
+use termide_core::model_label::model_labels;
 use termide_core::{InputAction, PanelEvent, SelectAction};
 
+use crate::pending::Pending;
 use crate::runtime::spawn_model_list;
 use crate::{
-    AgentPanel, NoticeKind, AGENT_ACTION, MODEL_ACTION, MODEL_INPUT_ACTION, MODE_ACTION,
-    OPTIONS_ACTION, OPTION_VALUE_ACTION, PROMPTS_ACTION, REASONING_ACTION,
+    format_tokens, provider_label, AgentPanel, ConnectionChoice, NoticeKind, AGENT_ACTION,
+    CACHE_LOSS_ACTION, CONNECTION_ACTION, CONNECTION_WHEN_ACTION, MODEL_ACTION, MODEL_INPUT_ACTION,
+    MODE_ACTION, OPTIONS_ACTION, OPTION_VALUE_ACTION, PROMPTS_ACTION, REASONING_ACTION,
 };
+
+/// A switch the user picked that loses the prompt cache, held while the
+/// card asks whether to make it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CacheLoss {
+    Model {
+        id: String,
+        window: Option<u64>,
+    },
+    /// An external agent's model, taken over ACP.
+    AgentModel(String),
+    /// `retry`: picked from a failure card, the request goes again there.
+    Connection {
+        name: String,
+        retry: bool,
+    },
+    Agent(String),
+}
+
+/// A switch that restarts the session, which a run in flight cannot take
+/// over: the card asking when holds it, the run's end makes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RunSwitch {
+    Connection(String),
+    Agent(String),
+}
 
 /// Picker prefix: `●` on the current entry, blank otherwise.
 pub(crate) fn current_mark(current: bool) -> &'static str {
@@ -63,17 +93,18 @@ impl AgentPanel {
                 },
             );
         }
-        let mut options: Vec<String> = models
+        let listed: Vec<(&str, Option<&str>)> = models
             .iter()
-            .map(|m| {
-                let mark = current_mark(m.id == self.model.id);
-                match &m.name {
-                    Some(name) => format!("{mark}{name} · {}", m.id),
-                    None => format!("{mark}{}", m.id),
-                }
-            })
+            .map(|m| (m.id.as_str(), m.name.as_deref()))
+            .collect();
+        let mut options: Vec<String> = model_labels(&listed)
+            .into_iter()
+            .zip(&models)
+            .map(|(label, m)| format!("{}{label}", current_mark(m.id == self.model.id)))
             .collect();
         options.push(format!("  {}", t.agent_model_other()));
+        // The chip names the model from this list until the connection changes.
+        self.model_names = models.clone();
         self.model_choices = models;
         PanelEvent::ShowSelect {
             title: t.agent_change_model().to_string(),
@@ -99,15 +130,16 @@ impl AgentPanel {
             return vec![PanelEvent::NeedsRedraw];
         }
         let current = self.runtime.current_model();
-        let options = models
+        let listed: Vec<(&str, Option<&str>)> = models
             .iter()
-            .map(|m| {
+            .map(|m| (m.id.as_str(), Some(m.name.as_str())))
+            .collect();
+        let options = model_labels(&listed)
+            .into_iter()
+            .zip(&models)
+            .map(|(label, m)| {
                 let mark = current_mark(current.as_deref() == Some(m.id.as_str()));
-                if m.name == m.id {
-                    format!("{mark}{}", m.id)
-                } else {
-                    format!("{mark}{} · {}", m.name, m.id)
-                }
+                format!("{mark}{label}")
             })
             .collect();
         self.acp_models = models;
@@ -123,6 +155,11 @@ impl AgentPanel {
     /// An agent that is waited on is asked off the UI thread: the tick takes
     /// the outcome (see [`Self::take_choice_outcomes`]).
     pub(crate) fn select_acp_model(&mut self, id: &str) {
+        if id != self.model.id
+            && self.hold_for_cache(CacheLoss::AgentModel(id.to_string()), &self.model_name(id))
+        {
+            return;
+        }
         if let Some(result) = self
             .runtime
             .choose(MODEL_OPTION.to_string(), id.to_string())
@@ -169,7 +206,7 @@ impl AgentPanel {
         if !self.external {
             return Vec::new();
         }
-        let mapped = self.runtime.follows_mode();
+        let mapped = self.runtime.capabilities().follows_mode;
         self.acp_options
             .iter()
             .filter(|option| !option.is("thought_level"))
@@ -449,10 +486,15 @@ impl AgentPanel {
     }
 
     /// Continue the session as another agent: its prompt and tools, and its
-    /// model and mode when the definition names them. Refused while a run
-    /// is in flight.
+    /// model and mode when the definition names them. A run of the built-in
+    /// loop in flight takes them at its next step; a switch to or from an
+    /// external agent, which restarts the session, asks whether to wait for
+    /// the run's end or stop it.
     pub(crate) fn switch_agent(&mut self, name: &str) -> bool {
         if name == self.agent {
+            // A pick back to the one in use drops a switch waiting for the
+            // run's end.
+            self.deferred_agent = None;
             return true;
         }
         let Some(profile) = self.catalog.resolve_without(name, &self.toolset_off) else {
@@ -465,9 +507,17 @@ impl AgentPanel {
         // An external agent, or leaving one: the runtime is rebuilt on the
         // same session log, which is replayed into the transcript only.
         if profile.backend.is_some() || self.external {
-            if self.rebuild_refused() {
+            // A run in flight cannot be handed over: asked whether the
+            // switch waits for its end or stops it.
+            if self.is_busy() {
+                self.ask_when_to_switch(RunSwitch::Agent(name.into()), name);
                 return false;
             }
+            if self.rebuild_refused() || self.hold_for_cache(CacheLoss::Agent(name.into()), name) {
+                return false;
+            }
+            // Whichever agent the run waited to restart on, this one wins.
+            self.deferred_agent = None;
             if let Some(session) = &mut self.session {
                 if let Err(error) = session.append_agent_change(name) {
                     log::warn!("agent session write failed: {error}");
@@ -477,7 +527,9 @@ impl AgentPanel {
             self.system_prompt = profile.system_prompt;
             self.tools = profile.tools;
             self.late_tools = profile.late_tools;
-            self.backend = profile.backend;
+            // The connection's CLI agent wins over the definition's, as
+            // when a session opens: a switch on it stays on it.
+            self.backend = self.provider_backend.clone().or(profile.backend);
             if let Some(mode) = profile.mode {
                 self.rules.mode = mode;
                 self.log_mode(mode);
@@ -501,21 +553,41 @@ impl AgentPanel {
             },
             _ => self.model.clone(),
         };
+        if self.hold_for_cache(CacheLoss::Agent(name.into()), name) {
+            return false;
+        }
+        self.deferred_agent = None;
         let mode_after = profile.mode.unwrap_or(self.mode.get());
         let prompt = if mode_after == Mode::Plan {
-            self.plan_prompt.apply(&profile.system_prompt)
+            self.runtime_config
+                .plan_prompt
+                .apply(&profile.system_prompt)
         } else {
             profile.system_prompt.clone()
         };
         let tools = profile.tools.clone();
         let worker_model = model.clone();
-        if let Err(error) = self.runtime.update(Box::new(move |agent| {
+        let update = self.runtime.update(Box::new(move |agent| {
             agent.set_system_prompt(prompt);
             *agent.tools_mut() = tools;
             agent.set_model(worker_model);
-        })) {
+        }));
+        // A run in flight takes the agent at its next step.
+        let in_run = matches!(update, Err(PromptError::Busy));
+        if in_run && model.id != self.model.id {
+            if let Err(error) = self.runtime.set_model(model.clone()) {
+                self.notice(
+                    termide_i18n::t()
+                        .agent_notice_cannot_switch_agent_fmt(&Self::prompt_error_text(error)),
+                    NoticeKind::Warn,
+                );
+                return false;
+            }
+        }
+        if let Err(error) = update.or_else(|error| if in_run { Ok(()) } else { Err(error) }) {
             self.notice(
-                termide_i18n::t().agent_notice_cannot_switch_agent_fmt(&error.to_string()),
+                termide_i18n::t()
+                    .agent_notice_cannot_switch_agent_fmt(&Self::prompt_error_text(error)),
                 NoticeKind::Warn,
             );
             return false;
@@ -531,9 +603,7 @@ impl AgentPanel {
                 }
             }
         }
-        self.model = model;
-        self.system_prompt = profile.system_prompt;
-        self.tools = profile.tools;
+        self.queue_model(model, in_run);
         self.late_tools = profile.late_tools;
         self.waiting_tools.clear();
         self.leaving_tools.clear();
@@ -542,8 +612,6 @@ impl AgentPanel {
         self.mcp_arrived.clear();
         self.offered_tools = profile.offered;
         self.offered_skills = profile.skills;
-        self.context_off = self.toolset_off.clone();
-        self.sync_blocked();
         if let Some(session) = &mut self.session {
             if let Err(error) = session.append_agent_change(name) {
                 log::warn!("agent session write failed: {error}");
@@ -555,12 +623,29 @@ impl AgentPanel {
             self.catalog.set_mode(mode);
             self.log_mode(mode);
         }
+        let t = termide_i18n::t();
+        if in_run {
+            // The run keeps the prompt and tools it has until its next step
+            // takes the refit, which carries the new agent's whatever
+            // becomes of the cache; at the run's end the panel hands them
+            // over itself.
+            if self.running_agent.is_none() {
+                self.running_agent = Some(self.agent.clone());
+            }
+            self.agent = name.to_string();
+            self.context_stale = true;
+            self.restage_refit();
+            self.notice(t.agent_notice_agent_next_step_fmt(name), NoticeKind::Info);
+            return true;
+        }
+        self.system_prompt = profile.system_prompt;
+        self.tools = profile.tools;
+        self.context_off = self.toolset_off.clone();
+        self.sync_blocked();
+        self.restage_refit();
         self.agent = name.to_string();
         if !self.is_fresh() {
-            self.notice(
-                termide_i18n::t().agent_notice_agent_fmt(name),
-                NoticeKind::Info,
-            );
+            self.notice(t.agent_notice_agent_fmt(name), NoticeKind::Info);
         }
         true
     }
@@ -569,23 +654,58 @@ impl AgentPanel {
     /// model, the rest of the session kept. The agent restarts on the same
     /// log, so a built-in loop carries the conversation over, and a CLI
     /// agent is told a recap of it, as on an agent switch.
+    ///
+    /// The built-in loop moving to another built-in connection is not
+    /// restarted when that would lose something: a run in flight moves at
+    /// its next step, and a paused run or one with tasks handed over in the
+    /// background moves where it stands.
     pub(crate) fn switch_connection(&mut self, name: &str) -> bool {
         if name == self.connection {
+            // A pick back to the one in use drops a switch waiting for the
+            // run's end.
+            self.deferred_connection = None;
             return true;
         }
         let t = termide_i18n::t();
         let Some(connections) = self.connections.clone() else {
             return false;
         };
-        if self.rebuild_refused() {
-            return false;
-        }
+        let holding =
+            self.is_busy() || self.paused || !crate::live::background_of(self.panel_id).is_empty();
         let Some(choice) = connections.build(name, &self.agent) else {
             self.notice(t.agent_notice_no_connection_fmt(name), NoticeKind::Warn);
             return false;
         };
+        let backend = choice.backend.clone().or_else(|| {
+            self.catalog
+                .resolve(&self.agent)
+                .and_then(|profile| profile.backend)
+        });
+        let in_place = holding && !self.external && backend.is_none();
+        // One that restarts the session cannot take over a run in flight:
+        // asked whether it waits for the run's end or stops the run.
+        if !in_place && self.is_busy() {
+            self.ask_when_to_switch(RunSwitch::Connection(name.to_string()), name);
+            return false;
+        }
+        if !in_place && self.rebuild_refused() {
+            return false;
+        }
+        let change = CacheLoss::Connection {
+            name: name.to_string(),
+            retry: self.retry_after_switch,
+        };
+        if self.hold_for_cache(change, name) {
+            return false;
+        }
         connections.activate(&choice);
+        // Whichever connection the run waited to restart on, this one wins.
+        self.deferred_connection = None;
+        let in_run = in_place && self.runtime.is_busy();
+        let left = self.connection.clone();
         self.provider = Arc::clone(&choice.provider);
+        // Another endpoint names its models its own way.
+        self.model_names.clear();
         self.provider_kind = choice.kind.clone();
         self.connection = choice.name.clone();
         // What a later settings edit is measured against.
@@ -600,7 +720,11 @@ impl AgentPanel {
             ..self.model.clone()
         };
         self.configured_model = model.clone();
-        self.model = model;
+        if in_place {
+            self.queue_model(model.clone(), in_run);
+        } else {
+            self.model = model.clone();
+        }
         self.model_choices.clear();
         self.provider_backend = choice.backend.clone();
         // The meter stays the panel's: a reviewer still at work on the old
@@ -610,11 +734,7 @@ impl AgentPanel {
             ..choice.reviewer.clone()
         };
         self.side_models = choice.side_models.clone();
-        self.backend = self.provider_backend.clone().or_else(|| {
-            self.catalog
-                .resolve(&self.agent)
-                .and_then(|profile| profile.backend)
-        });
+        self.backend = backend;
         if let Some(session) = &mut self.session {
             let written = session.append_connection_change(name).and_then(|_| {
                 session.append_model_change(
@@ -628,13 +748,255 @@ impl AgentPanel {
             }
         }
         let fresh = self.is_fresh();
-        self.rebuild_keeping_prompt();
+        if in_place {
+            self.reconnect_in_place(&choice, model, left, in_run);
+        } else {
+            self.rebuild_keeping_prompt();
+        }
         // The silent window probe asks the new endpoint.
         self.context_probe = (!self.external).then(|| spawn_model_list(Arc::clone(&self.provider)));
-        if !fresh {
+        if in_run {
+            self.notice(
+                t.agent_notice_connection_next_step_fmt(name),
+                NoticeKind::Info,
+            );
+        } else if !fresh {
             self.notice(t.agent_notice_connection_fmt(name), NoticeKind::Info);
         }
         true
+    }
+
+    /// The connection picker: each connection with its protocol and model,
+    /// the one in use marked.
+    pub(crate) fn connection_picker(&mut self) -> Vec<PanelEvent> {
+        if self.connections.is_none() {
+            return Vec::new();
+        }
+        // An external agent is restarted on any switch, which its tasks in
+        // the background hold back: refused before the list rather than
+        // after the pick. A run in flight is asked about after it instead.
+        if self.external && !self.is_busy() && self.delegates_refuse_rebuild() {
+            return vec![PanelEvent::NeedsRedraw];
+        }
+        let Some(connections) = &self.connections else {
+            return Vec::new();
+        };
+        self.connection_choices = connections.list();
+        let options = self
+            .connection_choices
+            .iter()
+            .map(|entry| {
+                let mark = current_mark(entry.name == self.connection);
+                let model = if entry.model.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", entry.model)
+                };
+                format!(
+                    "{mark}{} — {}{model}",
+                    entry.name,
+                    provider_label(&entry.kind)
+                )
+            })
+            .collect();
+        vec![PanelEvent::ShowSelect {
+            title: termide_i18n::t().agent_pick_connection().to_string(),
+            options,
+            on_select: SelectAction::Custom(CONNECTION_ACTION.to_string()),
+        }]
+    }
+
+    /// Ask when `switch` to `name`, which restarts the session, takes over
+    /// the run in flight: once it is over, or now, stopping it.
+    fn ask_when_to_switch(&mut self, switch: RunSwitch, name: &str) {
+        let t = termide_i18n::t();
+        self.switch_ask = Some(switch);
+        let title = self.switch_title(name);
+        self.pending_events.push(PanelEvent::ShowSelect {
+            title,
+            options: vec![
+                t.agent_connection_after_run().to_string(),
+                t.agent_connection_stop_run().to_string(),
+            ],
+            on_select: SelectAction::Custom(CONNECTION_WHEN_ACTION.to_string()),
+        });
+    }
+
+    /// The title of a card about switching to `name`: past the first
+    /// request it says the prompt cache goes.
+    fn switch_title(&self, name: &str) -> String {
+        let t = termide_i18n::t();
+        if self.is_fresh() {
+            t.agent_connection_when_title_fmt(name)
+        } else {
+            t.agent_cache_loss_fmt(name)
+        }
+    }
+
+    /// Hold `change` for the card asking about the prompt cache it loses;
+    /// `false` when it goes ahead: no conversation yet, nothing cached, or
+    /// not a pick of the user's ([`Self::pick`]).
+    fn hold_for_cache(&mut self, change: CacheLoss, name: &str) -> bool {
+        if !self.ask_before_cache_loss || self.is_fresh() {
+            return false;
+        }
+        self.ask_before_cache_loss = false;
+        let t = termide_i18n::t();
+        let title = self.switch_title(name);
+        // The card says what switching costs: the conversation sent again
+        // uncached, its size when known.
+        let message = if self.context_tokens > 0 {
+            t.agent_cache_loss_resend_tokens_fmt(&format_tokens(self.context_tokens))
+        } else {
+            t.agent_cache_loss_resend().to_string()
+        };
+        self.pending_events.push(PanelEvent::ShowChoice {
+            title,
+            message,
+            buttons: vec![
+                t.agent_cache_loss_switch().to_string(),
+                t.agent_cache_loss_cancel().to_string(),
+            ],
+            on_select: SelectAction::Custom(CACHE_LOSS_ACTION.to_string()),
+        });
+        self.cache_loss = Some(change);
+        true
+    }
+
+    /// Make a switch the user picked, asking first where it would lose the
+    /// prompt cache.
+    pub(crate) fn pick(&mut self, switch: impl FnOnce(&mut Self) -> bool) -> bool {
+        self.ask_before_cache_loss = true;
+        let done = switch(self);
+        self.ask_before_cache_loss = false;
+        done
+    }
+
+    /// The card asking about the cache answered: make the switch it held,
+    /// or drop it.
+    pub(crate) fn cache_loss_answered(&mut self, go: bool) {
+        let Some(change) = self.cache_loss.take() else {
+            return;
+        };
+        if !go {
+            return;
+        }
+        match change {
+            CacheLoss::Model { id, window } => {
+                self.switch_model(&id, window);
+            }
+            CacheLoss::AgentModel(id) => self.select_acp_model(&id),
+            CacheLoss::Connection { name, retry } => self.connection_picked(&name, retry),
+            CacheLoss::Agent(name) => {
+                self.switch_agent(&name);
+            }
+        }
+    }
+
+    /// Connection `name` picked from the list: switch to it, and when the
+    /// list was raised from a failure card (`retry`), try the request
+    /// again there.
+    pub(crate) fn connection_picked(&mut self, name: &str, retry: bool) {
+        // Read by a hold for the cache, which keeps it for the answer.
+        self.retry_after_switch = retry;
+        let switched = self.switch_connection(name);
+        self.retry_after_switch = false;
+        if retry
+            && switched
+            && self.cache_loss.is_none()
+            && matches!(self.pending, Some(Pending::Failure { .. }))
+        {
+            self.pending = None;
+            self.retry_now();
+        }
+    }
+
+    /// Make `switch` once the run in flight is over, stopping it first when
+    /// `stop`; at once when it is already over.
+    pub(crate) fn defer_switch(&mut self, switch: RunSwitch, stop: bool) {
+        if !self.is_busy() {
+            match switch {
+                RunSwitch::Connection(name) => self.switch_connection(&name),
+                RunSwitch::Agent(name) => self.switch_agent(&name),
+            };
+            return;
+        }
+        let t = termide_i18n::t();
+        let notice = match switch {
+            RunSwitch::Connection(name) => {
+                let notice = t.agent_notice_connection_after_run_fmt(&name);
+                self.deferred_connection = Some(name);
+                notice
+            }
+            RunSwitch::Agent(name) => {
+                let notice = t.agent_notice_agent_after_run_fmt(&name);
+                self.deferred_agent = Some(name);
+                notice
+            }
+        };
+        if stop {
+            self.abort();
+        } else {
+            self.notice(notice, NoticeKind::Info);
+        }
+    }
+
+    /// Take the switches of connection and agent left for the run's end,
+    /// once nothing is under way: the run, and a `/goal` or `/loop` judging
+    /// it. A goal or loop carries on on the new connection and agent.
+    pub(crate) fn apply_deferred_switches(&mut self) -> bool {
+        let judging = self.loop_judging || self.goal_task.as_ref().is_some_and(|t| t.judging);
+        let waiting = self.deferred_connection.is_some() || self.deferred_agent.is_some();
+        if !waiting || self.is_busy() || judging {
+            return false;
+        }
+        let (goal, task) = (self.goal_task.take(), self.loop_task.take());
+        let mut switched = false;
+        if let Some(name) = self.deferred_connection.take() {
+            switched |= self.switch_connection(&name);
+        }
+        if let Some(name) = self.deferred_agent.take() {
+            switched |= self.switch_agent(&name);
+        }
+        if switched {
+            // The new agent starts afresh: an early stop needs no restart.
+            self.restart_due = false;
+        }
+        if self.goal_task.is_none() {
+            self.goal_task = goal;
+        }
+        if self.loop_task.is_none() {
+            self.loop_task = task;
+        }
+        true
+    }
+
+    /// Move the built-in loop to `choice`'s endpoint without restarting
+    /// it: during a run from its next step, the connection it runs on
+    /// shown as left until then; otherwise at once.
+    fn reconnect_in_place(
+        &mut self,
+        choice: &ConnectionChoice,
+        model: ModelSpec,
+        left: String,
+        in_run: bool,
+    ) {
+        self.reconnect_seq += 1;
+        let reconnect = Reconnect {
+            id: self.reconnect_seq,
+            provider: Arc::clone(&choice.provider),
+            model,
+            side_models: choice.side_models.clone(),
+            reviewer: choice.reviewer.model.clone(),
+        };
+        if let Err(error) = self.runtime.reconnect(reconnect) {
+            log::warn!("agent connection switch failed: {error}");
+            return;
+        }
+        if in_run {
+            let running = self.running_connection.take().unwrap_or(left);
+            self.running_connection = (running != self.connection).then_some(running);
+        }
     }
 
     /// Take the current settings of the connection the panel runs on, so a
@@ -685,6 +1047,8 @@ impl AgentPanel {
             connections.activate(&choice);
         }
         self.provider = Arc::clone(&choice.provider);
+        // Another endpoint names its models its own way.
+        self.model_names.clear();
         self.provider_kind = choice.kind.clone();
         self.provider_backend = choice.backend.clone();
         // The meter stays the panel's, as on a switch.
@@ -740,20 +1104,29 @@ impl AgentPanel {
         if !id_changed && new_window == self.model.context_window {
             return true;
         }
+        let change = CacheLoss::Model {
+            id: id.to_string(),
+            window: context_window,
+        };
+        if id_changed && self.hold_for_cache(change, id) {
+            return false;
+        }
         let model = ModelSpec {
             id: id.to_string(),
             context_window: new_window,
             ..self.model.clone()
         };
         // During a run the switch applies from its next step.
+        let in_run = self.runtime.is_busy();
         if let Err(error) = self.runtime.set_model(model.clone()) {
             self.notice(
-                termide_i18n::t().agent_notice_cannot_switch_model_fmt(&error.to_string()),
+                termide_i18n::t()
+                    .agent_notice_cannot_switch_model_fmt(&Self::prompt_error_text(error)),
                 NoticeKind::Warn,
             );
             return false;
         }
-        self.model = model;
+        self.queue_model(model, in_run);
         if let Some(session) = &mut self.session {
             if let Err(error) = session.append_model_change(
                 self.provider_kind.as_str(),
@@ -766,10 +1139,13 @@ impl AgentPanel {
         // A silent window adoption (same id) leaves no notice; nor does a fresh
         // session, where the banner shows the new model instead.
         if id_changed && !self.is_fresh() {
-            self.notice(
-                termide_i18n::t().agent_notice_model_fmt(id),
-                NoticeKind::Info,
-            );
+            let t = termide_i18n::t();
+            let text = if self.running_model.is_some() {
+                t.agent_notice_model_next_step_fmt(id)
+            } else {
+                t.agent_notice_model_fmt(id)
+            };
+            self.notice(text, NoticeKind::Info);
         }
         // Another model has no cache of this prompt: what is refused can
         // leave the context for free.
@@ -882,14 +1258,16 @@ impl AgentPanel {
         let mut model = self.model.clone();
         model.thinking = level;
         // During a run the level applies from its next step.
+        let in_run = self.runtime.is_busy();
         if let Err(error) = self.runtime.set_model(model.clone()) {
             self.notice(
-                termide_i18n::t().agent_notice_cannot_change_reasoning_fmt(&error.to_string()),
+                termide_i18n::t()
+                    .agent_notice_cannot_change_reasoning_fmt(&Self::prompt_error_text(error)),
                 NoticeKind::Warn,
             );
             return false;
         }
-        self.model = model;
+        self.queue_model(model, in_run);
         if let Some(session) = &mut self.session {
             if let Err(error) = session.append_thinking_change(level) {
                 log::warn!("agent session write failed: {error}");
@@ -897,11 +1275,31 @@ impl AgentPanel {
         }
         let levels = self.thinking_levels();
         let label = Self::thinking_label(self.effective_thinking(&levels), &levels);
-        self.notice(
-            termide_i18n::t().agent_notice_reasoning_fmt(&label),
-            NoticeKind::Info,
-        );
+        let t = termide_i18n::t();
+        let text = if self.running_model.is_some() {
+            t.agent_notice_reasoning_next_step_fmt(&label)
+        } else {
+            t.agent_notice_reasoning_fmt(&label)
+        };
+        self.notice(text, NoticeKind::Info);
         true
+    }
+
+    /// Make `model` the one the session goes on with. Picked during a run
+    /// (`in_run`), it waits for the run's next step: the model the run is on
+    /// is kept for the chips until the run takes the new one up, and a pick
+    /// back to it leaves nothing waiting.
+    fn queue_model(&mut self, model: ModelSpec, in_run: bool) {
+        if in_run {
+            let running = self
+                .running_model
+                .take()
+                .unwrap_or_else(|| self.model.clone());
+            if running.id != model.id || running.thinking != model.thinking {
+                self.running_model = Some(running);
+            }
+        }
+        self.model = model;
     }
 }
 

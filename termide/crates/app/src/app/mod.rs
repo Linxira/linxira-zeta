@@ -63,6 +63,7 @@ mod project_layout;
 mod project_transfer;
 mod recent_destinations;
 mod stop_editing;
+mod tasks;
 pub(crate) mod usage;
 mod vault;
 mod watcher;
@@ -108,6 +109,9 @@ pub struct App {
     /// Agents' checks of the files they changed, waiting for the language
     /// servers.
     lsp_checks: agent_panel::LspChecks,
+    /// Destinations on servers of copies and moves being resolved in the
+    /// background, and what waits for each.
+    destination_resolves: modal::DestinationResolves,
     /// The editor, terminal and agent panel last used, for the text the
     /// user hands an agent.
     snippet_sources: agent_panel::SnippetSources,
@@ -142,16 +146,20 @@ pub struct App {
     restore_projects: Option<bool>,
     /// Terminal capabilities this process was started with. Kept so that a
     /// reattach can re-enter exactly the modes startup entered.
-    #[cfg(unix)]
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "only a Unix detached instance is reattached")
+    )]
     keyboard_caps: termide_keyboard::KeyboardCaps,
     /// Focus signature (group index, active panel name) from the previous
     /// input, used to detect when focus moves to a git panel so it can be
     /// refreshed automatically (no manual Ctrl+R).
     last_focus_sig: Option<(usize, String)>,
     /// Off-thread `list_models` started when the settings modal opens, polled
-    /// each loop so the AI model field's dropdown fills in once it arrives.
+    /// each loop so the AI model field's dropdown (and a CLI agent's
+    /// reasoning levels) fills in once it arrives.
     settings_model_fetch:
-        Option<std::sync::mpsc::Receiver<Result<Vec<termide_agent_core::ModelInfo>, String>>>,
+        Option<std::sync::mpsc::Receiver<Result<agent_panel::SettingsModels, String>>>,
     /// A change the settings modal made, taken from it right after the event
     /// that made it and saved before the event handling returns.
     settings_save: Option<termide_modal::SettingsSave>,
@@ -275,11 +283,11 @@ impl App {
             debug_revealed: None,
             debug_waiters: Vec::new(),
             lsp_checks: Default::default(),
+            destination_resolves: Default::default(),
             snippet_sources: Default::default(),
             debug_terminal_pid: None,
             debug_last_launch: None,
             normalizer: termide_keyboard::KeyNormalizer::default(),
-            #[cfg(unix)]
             keyboard_caps: termide_keyboard::KeyboardCaps::default(),
             persist_layout: true,
             saved_open_projects: None,
@@ -365,11 +373,11 @@ impl App {
             debug_revealed: None,
             debug_waiters: Vec::new(),
             lsp_checks: Default::default(),
+            destination_resolves: Default::default(),
             snippet_sources: Default::default(),
             debug_terminal_pid: None,
             debug_last_launch: None,
             normalizer: termide_keyboard::KeyNormalizer::new(caps),
-            #[cfg(unix)]
             keyboard_caps: caps,
             persist_layout: true,
             saved_open_projects: None,
@@ -1086,7 +1094,8 @@ impl App {
     where
         B::Error: Send + Sync + 'static,
     {
-        let result = self.run_loop(terminal, render_fn);
+        termide_panel_terminal::shell_utils::discover_shells_early();
+        let result = self.run_loop(terminal, &render_fn);
         crate::termination::loop_stopped();
         if let Some(signal) = crate::termination::ended_by() {
             log::warn!(
@@ -1098,6 +1107,23 @@ impl App {
             log::error!("The event loop failed: {e:?}");
         }
         let quit = self.state.should_quit;
+        // A plugin that does not stop is waited for for seconds; the screen
+        // says so rather than freezing on the last frame.
+        if self.plugins_running() {
+            let now = std::time::Instant::now();
+            let started = now
+                .checked_sub(crate::state::BUSY_SHOW_AFTER)
+                .unwrap_or(now);
+            self.state.busy_shown = crate::state::busy_text(
+                [(termide_i18n::t().busy_stopping_plugins(), started)],
+                now,
+            );
+            let _ = terminal.draw(|frame| {
+                render_fn(frame, &mut self.state, &mut self.layout_manager);
+                termide_core::mark_variation_selector_tails(frame.buffer_mut());
+                termide_core::pin_graphics_anchor_width(frame.buffer_mut());
+            });
+        }
         self.shut_down(quit);
         result
     }
@@ -1233,9 +1259,12 @@ impl App {
                     // Keep the frame diff from emitting the spacer after a
                     // VS16-widened emoji, which shifts the row on Ghostty.
                     termide_core::mark_variation_selector_tails(frame.buffer_mut());
+                    // Graphics anchors are one column wide, whatever their symbol.
+                    termide_core::pin_graphics_anchor_width(frame.buffer_mut());
                 })?;
                 self.state.needs_redraw = false;
             }
+            self.answer_slow_vault_prompt();
         }
         Ok(())
     }
@@ -1415,11 +1444,13 @@ impl App {
                 self.state.needs_redraw = true;
             }
 
-            // Files the editors wrote, for the plugins that watch saves.
-            self.emit_plugin_saves();
+            // Files the editors wrote: `didSave` to the language servers,
+            // and the save event to the plugins that watch saves.
+            self.announce_saves();
 
             // Check channel for directory size calculation results
             self.check_dir_size_update();
+            self.check_file_git_update();
 
             // The usage window's counting of the session logs.
             self.poll_usage();
@@ -1452,6 +1483,7 @@ impl App {
             // Check background git operation result (push/pull)
             self.check_git_operation_result();
             self.check_git_jobs();
+            self.poll_tasks();
 
             // Check background command operation result (.report. commands)
             self.check_command_operation_result();
@@ -1461,6 +1493,8 @@ impl App {
             // Poll unified operation manager for events (new system)
             self.poll_operation_manager();
             self.check_remote_move_deletes();
+            self.check_remote_stats();
+            self.check_destination_resolves();
             self.check_batch_size_scan();
 
             // Sync active operations data to the operations panel

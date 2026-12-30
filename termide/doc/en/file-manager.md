@@ -38,7 +38,8 @@ to go to, so `..` and `Backspace` open the switcher there instead.
 | Shortcut           | Action                                     |
 |-------------------|--------------------------------------------|
 | `Insert`          | Toggle selection of current file           |
-| `Shift + ↑ / ↓`   | Select multiple consecutive files          |
+| `Shift + ↑ / ↓`, `Shift + PgUp / PgDn` | Select files as the cursor moves |
+| `Ctrl + ↑ / ↓`, `Ctrl + PgUp / PgDn`   | Toggle the selection of files as the cursor moves, so going back over selected files unselects them |
 | `Ctrl+A`          | Select all files and directories in panel  |
 | `+` / `-`         | Select / unselect by mask                  |
 | `*`               | Invert selection                           |
@@ -48,6 +49,12 @@ to go to, so `..` and `Backspace` open the switcher there instead.
 separated by spaces, commas or semicolons, matched against names without
 regard to case (`*.rs *.md`). A pattern matches files; end it with `/` to
 match directories instead (`*/` for all of them, `target/` for one).
+
+A Mac keyboard has no `Insert`: toggle files with `Ctrl + ↑ / ↓`, or bind
+`toggle_selection` to another key (see [keybindings.md](keybindings.md)).
+macOS takes `Ctrl + ↑ / ↓` for Mission Control and App Exposé by default, so
+they reach termide only once those are turned off or moved in **System
+Settings → Keyboard → Keyboard Shortcuts → Mission Control**.
 
 In tree view, selecting a directory with `Insert` cascades the selection to all files within it. Collapsing a selected directory keeps the selection on its children.
 
@@ -107,7 +114,11 @@ copy stops with an error naming the entry. Sent to a server, a selected
 pipe, socket or device is refused the same way, and those inside a folder
 are left out, as links are. A file whose name is not valid
 UTF-8 is not sent to a server, since the name could not be kept there; it
-is reported instead. Creating a file under a name that is taken fails with
+is reported instead, and inside a folder it is left out as links are. A
+move to a server leaves what it did not send in place and says how many
+entries stayed. Fetched from an SMB or NFS server, a folder's links and
+special files are not downloaded either: the rest comes down, the
+operation reports them, and a move leaves the folder on the server. Creating a file under a name that is taken fails with
 "already exists" and leaves the existing entry alone.
 
 When a copy of several items is cancelled, **Delete copied** removes only
@@ -215,7 +226,10 @@ Press `Enter` in the `Repl:` field (or activate the **Replace** button) to
 replace every match in the **selected** files — after a confirmation showing how
 many occurrences in how many files (nothing selected shows a hint instead). With
 `[.*] Regex` on, the replacement supports `$1` / `${name}` capture groups;
-otherwise it is inserted verbatim. Replacements are written to disk.
+otherwise it is inserted verbatim. Replacements are written to disk in the
+background — the status bar shows `✻ Replacing…` meanwhile — and a window
+reports how many files changed and which failed. A second replace started
+before the first ends is refused with a note.
 
 ## Clipboard
 
@@ -327,6 +341,7 @@ The file manager can preview images and videos using console image viewers.
 | Videos (MP4, MKV, AVI, MOV, WebM, FLV, WMV, M4V) | xdg-open (system player) |
 | Binary files | xdg-open (system default) |
 | Text files | Editor panel |
+| Text that is not valid UTF-8 | Editor panel, read-only, invalid bytes shown as `�`; `F4` opens a local one in the hex editor |
 | Executable files | Run in terminal |
 
 **Shortcuts:**

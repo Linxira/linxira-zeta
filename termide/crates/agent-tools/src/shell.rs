@@ -406,7 +406,10 @@ impl ShellTool {
     /// Run `command` in terminal session `session` of the caller's agent
     /// session — or in a new one, named after nothing in particular, when it
     /// goes to the background unnamed — waiting `wait` for it at most.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the command's parameters are passed as the tool call has them"
+    )]
     fn run_in_terminal(
         &self,
         call: &ToolCall,
@@ -1233,26 +1236,11 @@ mod tests {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+    use termide_agent_core::test_support::ScriptedProvider;
     use termide_agent_core::{
-        AssistantMessage, IntentLog, ModelSpec, Provider, Request, SessionView, StreamEvent,
-        TerminalEntry, TerminalOutput, TerminalRunOutcome, ThinkingLevel,
+        IntentLog, ModelSpec, SessionView, TerminalEntry, TerminalOutput, TerminalRunOutcome,
+        ThinkingLevel,
     };
-
-    struct NoProvider;
-
-    impl Provider for NoProvider {
-        fn name(&self) -> &str {
-            "none"
-        }
-        fn stream(
-            &self,
-            _request: &Request<'_>,
-            _on_event: &mut dyn FnMut(StreamEvent),
-            _cancel: &CancelToken,
-        ) -> AssistantMessage {
-            unreachable!("no model is called")
-        }
-    }
 
     /// Prints the command back and ends as told by `end`.
     struct Echo {
@@ -1316,7 +1304,7 @@ mod session_tests {
             ctx.session = Some(SessionView {
                 id: Some("s1".into()),
                 intent: IntentLog::new(),
-                provider: Arc::new(NoProvider),
+                provider: Arc::new(ScriptedProvider::never_called().named("none")),
                 model: ModelSpec {
                     reasoning_budget: None,
                     provider: "none".into(),

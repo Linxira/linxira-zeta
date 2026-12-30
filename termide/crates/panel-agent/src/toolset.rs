@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::{mpsc, Arc, PoisonError, RwLock};
 
 use termide_agent_core::{
-    companion_tools, Hooks, LateTools, McpStatus, Mode, PromptError, SkillInfo, ToolCall,
-    ToolContext, ToolDecision,
+    companion_tools, Hooks, LateTools, McpStatus, Mode, PromptError, Refit, SkillInfo, ToolCall,
+    ToolContext, ToolDecision, ToolRegistry,
 };
 use termide_core::{ChecklistGroup, ChecklistItem, ChecklistRefresh, PanelEvent};
 
@@ -20,6 +20,20 @@ pub(crate) type Blocked = Arc<RwLock<BTreeSet<String>>>;
 
 /// The checklist of the session's tools, skills and MCP tools.
 pub(crate) const TOOLSET_ACTION: &str = "agent_toolset";
+
+/// How many refits set aside stay known until the agent reports one taken.
+const STAGED_REFITS_KEPT: usize = 4;
+
+/// A refit handed to the agent ([`AgentPanel::restage_refit`]), with what
+/// the panel takes on once the agent reports it taken.
+pub(crate) struct StagedRefit {
+    id: u64,
+    /// What the session had switched off when it was set aside.
+    off: BTreeSet<String>,
+    /// The agent's prompt as its definition gives it, without plan mode.
+    system_prompt: String,
+    tools: ToolRegistry,
+}
 
 /// The skills of `offered` the context holds (`off` names those it was built
 /// without), as the catalog describes them: what an external agent on its
@@ -66,14 +80,14 @@ impl AgentPanel {
     /// agent in place of its own, or it is served the tools of termide's MCP
     /// servers beside its own and some have come.
     pub(crate) fn has_toolset(&self) -> bool {
-        self.runtime.runs_host_tools()
-            || (self.runtime.takes_mcp_tools() && !self.mcp_arrived.is_empty())
+        self.runtime.capabilities().runs_host_tools
+            || (self.runtime.capabilities().takes_mcp_tools && !self.mcp_arrived.is_empty())
     }
 
     /// Whether the toolset lists termide's built-in tools and skills, and not
     /// only its MCP servers' tools.
     fn toolset_lists_own(&self) -> bool {
-        self.runtime.runs_host_tools()
+        self.runtime.capabilities().runs_host_tools
     }
 
     /// Whether switching something off still takes it out of the context:
@@ -119,7 +133,7 @@ impl AgentPanel {
     /// instructions while that mode is on.
     pub(crate) fn effective_system_prompt(&self) -> String {
         if self.mode.get() == Mode::Plan {
-            self.plan_prompt.apply(&self.system_prompt)
+            self.runtime_config.plan_prompt.apply(&self.system_prompt)
         } else {
             self.system_prompt.clone()
         }
@@ -138,6 +152,10 @@ impl AgentPanel {
             // An external agent has no prompt of ours to update.
             Err(_) => self.prompt_stale = false,
         }
+        // A refit set aside must not bring the old prompt back.
+        if !self.staged_refits.is_empty() {
+            self.restage_refit();
+        }
     }
 
     /// Refuse what is switched off but still in the model's context.
@@ -149,22 +167,12 @@ impl AgentPanel {
             .collect();
     }
 
-    /// Rebuild the prompt and the registry without what the session switched
-    /// off, so it leaves the model's context. Only worth it where the prompt
-    /// cache is lost anyway (before the first request, after a compaction,
-    /// on an agent or model switch): elsewhere it would cost the cache.
-    /// During a run it waits for the run to end.
-    pub(crate) fn refresh_context(&mut self) {
-        if self.external {
-            return;
-        }
-        if self.is_busy() {
-            self.context_stale = true;
-            return;
-        }
-        let Some(profile) = self.catalog.resolve_without(&self.agent, &self.toolset_off) else {
-            return;
-        };
+    /// The agent's prompt, as its definition gives it, and its tools without
+    /// what the session switched off.
+    fn context_without_off(&self) -> Option<(String, ToolRegistry)> {
+        let profile = self
+            .catalog
+            .resolve_without(&self.agent, &self.toolset_off)?;
         let mut tools = profile.tools;
         // The MCP tools that already arrived stay, save those switched off;
         // the profile's own subscription is not taken, so they do not arrive
@@ -174,46 +182,159 @@ impl AgentPanel {
                 tools.insert(Arc::clone(tool));
             }
         }
-        let prompt = if self.mode.get() == Mode::Plan {
-            self.plan_prompt.apply(&profile.system_prompt)
+        Some((profile.system_prompt, tools))
+    }
+
+    /// `prompt` as the worker runs it: with the plan-mode instructions while
+    /// that mode is on.
+    fn worker_prompt(&self, prompt: &str) -> String {
+        if self.mode.get() == Mode::Plan {
+            self.runtime_config.plan_prompt.apply(prompt)
         } else {
-            profile.system_prompt.clone()
+            prompt.to_string()
+        }
+    }
+
+    /// Rebuild the prompt and the registry without what the session switched
+    /// off, so it leaves the model's context. Only worth it where the prompt
+    /// cache is lost anyway (before the first request, after a compaction,
+    /// on an agent or model switch): elsewhere it would cost the cache.
+    /// During a run the agent takes it at its next compaction or model
+    /// switch ([`Self::restage_refit`]), else when the run ends.
+    pub(crate) fn refresh_context(&mut self) {
+        if self.external {
+            return;
+        }
+        if self.is_busy() {
+            self.context_stale = true;
+            self.restage_refit();
+            return;
+        }
+        let Some((system_prompt, tools)) = self.context_without_off() else {
+            return;
         };
+        let prompt = self.worker_prompt(&system_prompt);
         let worker_tools = tools.clone();
         match self.runtime.update(Box::new(move |agent| {
             agent.set_system_prompt(prompt);
             *agent.tools_mut() = worker_tools;
         })) {
             Ok(()) => {
-                self.system_prompt = profile.system_prompt;
+                self.system_prompt = system_prompt;
                 self.tools = tools;
                 self.waiting_tools.clear();
                 self.leaving_tools.clear();
                 self.context_off = self.toolset_off.clone();
                 self.context_stale = false;
+                self.running_agent = None;
                 self.sync_blocked();
+                self.withdraw_refit();
             }
-            Err(PromptError::Busy) => self.context_stale = true,
+            Err(PromptError::Busy) => {
+                self.context_stale = true;
+                self.restage_refit();
+            }
             // A stopped worker takes no change; the panel keeps showing what
             // the agent really has, and the journal says why.
             Err(error) => log::warn!("The agent's tools and prompt were not updated: {error}"),
         }
     }
 
+    /// Keep the agent's refit in step with what the session switched off:
+    /// while something switched off is still in the context, the agent is
+    /// handed the prompt and tools without it, to take where its prompt cache
+    /// is lost anyway — a compaction, a switch to another model — in this run
+    /// or a later one. Called wherever what it is built from changes.
+    pub(crate) fn restage_refit(&mut self) {
+        if self.external {
+            return;
+        }
+        // An agent picked during the run is handed over whatever the
+        // session switched off.
+        if self.toolset_off == self.context_off && self.running_agent.is_none() {
+            if !self.staged_refits.is_empty() {
+                self.runtime.set_refit(None);
+            }
+            return;
+        }
+        let Some((system_prompt, tools)) = self.context_without_off() else {
+            return;
+        };
+        self.refit_seq += 1;
+        let id = self.refit_seq;
+        self.runtime.set_refit(Some(Refit {
+            id,
+            system_prompt: self.worker_prompt(&system_prompt),
+            tools: tools.clone(),
+            now: self.running_agent.is_some(),
+        }));
+        // The agent may have taken an earlier one just before this replaced
+        // it, so the few before stay known until one is reported taken.
+        if self.staged_refits.len() >= STAGED_REFITS_KEPT {
+            self.staged_refits.remove(0);
+        }
+        self.staged_refits.push(StagedRefit {
+            id,
+            off: self.toolset_off.clone(),
+            system_prompt,
+            tools,
+        });
+    }
+
+    /// Withdraw the refit set aside: the agent has what it would bring.
+    fn withdraw_refit(&mut self) {
+        if !self.staged_refits.is_empty() {
+            self.runtime.set_refit(None);
+            self.staged_refits.clear();
+        }
+    }
+
+    /// The agent took refit `id` ([`AgentEvent::Refitted`]): the panel now
+    /// shows what it runs on, and what was switched off with it has left the
+    /// context.
+    pub(crate) fn refitted(&mut self, id: u64) {
+        let Some(at) = self.staged_refits.iter().position(|staged| staged.id == id) else {
+            return;
+        };
+        let staged = self.staged_refits.remove(at);
+        self.staged_refits.retain(|other| other.id > id);
+        // Each refit set aside since an agent was picked carries that agent.
+        self.running_agent = None;
+        // MCP tools that came or went after it was set aside are still to be
+        // handed over; those it brought or dropped are done.
+        self.waiting_tools
+            .retain(|tool| staged.tools.get(tool.name()).is_none());
+        self.leaving_tools
+            .retain(|name| staged.tools.get(name).is_some());
+        self.system_prompt = staged.system_prompt;
+        self.tools = staged.tools;
+        self.context_off = staged.off;
+        if self.context_off == self.toolset_off {
+            self.context_stale = false;
+        }
+        self.sync_blocked();
+    }
+
     /// The checklist of what the session may use: the built-in tools, the
     /// skills, each MCP server's tools. Before the first request anything
     /// toggles freely; after it, what is in the context toggles between
-    /// allowed and refused, and what is out of it stays out.
+    /// allowed and refused, and what is out of it is switched back on for the
+    /// built-in loop to return where the prompt cache is lost anyway; an
+    /// external agent's stays out until a new session.
     pub(crate) fn toolset_items(&self) -> Vec<ChecklistItem> {
         let t = termide_i18n::t();
         let fresh = self.toolset_fresh();
         let item = |key: String, label: String, group: String| {
             let off = self.toolset_off.contains(&key);
             let in_context = !self.context_off.contains(&key);
-            let enabled = fresh || in_context;
+            let enabled = fresh || in_context || !self.external;
             let note = if !enabled {
                 t.agent_toolset_note_new_session()
-            } else if off && !fresh {
+            } else if fresh {
+                ""
+            } else if !in_context && !off {
+                t.agent_toolset_note_returning()
+            } else if off && in_context {
                 t.agent_toolset_note_refused()
             } else {
                 ""
@@ -321,6 +442,7 @@ impl AgentPanel {
             self.refresh_context();
         } else {
             self.sync_blocked();
+            self.restage_refit();
         }
         self.announce_toolset(&before);
     }
@@ -543,7 +665,7 @@ impl AgentPanel {
         if pending && !self.is_busy() {
             let batch = std::mem::take(&mut self.waiting_tools);
             let leaving = std::mem::take(&mut self.leaving_tools);
-            let handed = if self.external && self.runtime.runs_host_tools() {
+            let handed = if self.external && self.runtime.capabilities().runs_host_tools {
                 // One on termide's tools is served the whole set anew.
                 let mut served = self.tools.clone();
                 for name in &leaving {
@@ -553,7 +675,7 @@ impl AgentPanel {
                     served.insert(Arc::clone(tool));
                 }
                 self.runtime.update_host_tools(served)
-            } else if self.external && self.runtime.takes_mcp_tools() {
+            } else if self.external && self.runtime.capabilities().takes_mcp_tools {
                 self.runtime.update_host_tools(self.companions_served())
             } else if self.external {
                 // One on its own tools alone takes none of ours.
@@ -584,6 +706,10 @@ impl AgentPanel {
                 }
             }
         }
+        // The refit set aside brings the tools as they now stand.
+        if changed && (self.toolset_off != self.context_off || !self.staged_refits.is_empty()) {
+            self.restage_refit();
+        }
         self.tell_mcp_settled();
         changed
     }
@@ -597,7 +723,7 @@ impl AgentPanel {
             || !self.external
             || !self.waiting_tools.is_empty()
             || !self.leaving_tools.is_empty()
-            || !self.runtime.takes_mcp_tools()
+            || !self.runtime.capabilities().takes_mcp_tools
         {
             return;
         }

@@ -76,7 +76,7 @@ rules may make the agent ask or refuse but never let a call through: every
 **Layout and icons** (General section, `[general]` in `config.toml`):
 - **Icon mode** (`icon_mode`) — icons in panel titles: `auto` (default) shows emoji when the terminal draws them, `emoji` always, `unicode` none
 - **Auto stack threshold** (`auto_stack_threshold`, default `80`) — a new panel goes under the active one instead of into a new column when a column would be narrower than this many characters
-- **Min panel width** (`min_panel_width`, default `20`) — resizing a panel stops at this width
+- **Min panel width** (`min_panel_width`, default `20`) — resizing a panel stops at this width; no panel gets narrower than 20 columns, so a smaller value works as `20`
 
 **Navigation:**
 
@@ -169,7 +169,7 @@ Clicking the same indicator again closes the window it opened (toggle); the same
 
 Color coding (CPU / RAM): green < 50%, yellow 50–75%, red > 75%. Battery uses the same scale inverted (green when charging or above 50%, red below 25%). The battery reading is cached for 5 seconds so the per-frame render path never touches `/sys`.
 
-The indicators, and a details window while it is open, are sampled every `resource_monitor_interval` milliseconds under `[general]` (default `2000`; **General → Resource monitor interval (ms)** in the settings).
+The indicators, and a details window while it is open, are sampled every `resource_monitor_interval` milliseconds under `[general]` (default `2000`, at least `100`; **General → Resource monitor interval (ms)** in the settings). The clock turns over on the minute whatever the interval.
 
 **Network activity modal** shows:
 - **Application** — process name
@@ -411,6 +411,21 @@ Depending on the type of active panel, corresponding data is displayed.
 The progress of background file operations and the disk space indicator sit
 flush right; on a narrow terminal the panel's own text is cut, ending in `…`,
 so these stay visible.
+
+Work you started that takes a moment — a commit, a branch switch, staging or
+discarding a change, keeping or rejecting an agent's change, working out a
+debug launch, a content replace in the file manager — runs in the background
+while the interface stays live, and the status bar names it before those
+indicators: `| ✻ Switching branch… 3s`. It appears once the work has run for
+150 ms (quicker work would only flicker), shows a clock after a second, and
+counts any other work running beside it as `+N`. Pressing the same action
+again while it runs does nothing. Opening the password vault and stopping
+plugins at quit hold the interface for a moment; the status bar names them
+too.
+
+The resource windows (network, CPU/RAM, disks) gather their figures in the
+background: a window opened before the first reading shows a loading line
+and fills in when it lands.
 
 ### Disk Space Indicator
 

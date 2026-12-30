@@ -15,14 +15,25 @@ use termide_ui::ChoiceForm;
 use crate::pending::Pending;
 use crate::runtime::{
     acp_choices, checkpoint_store, preferred_acp_model, session_agent, session_model,
-    spawn_runtime, start_session, Spawned,
+    spawn_runtime, start_session, SpawnRequest, Spawned,
 };
 use crate::toolset::served_skills;
+use crate::unfinished::Restored;
 use crate::{
     format_tokens, shorten_path, truncate_title, AgentPanel, Item, NoticeKind, COMPACT_COMMAND,
     DELETE_RECENT_ACTION, DELETE_SESSION_ACTION, FORK_COMMANDS_GRACE, FORK_SESSION_ACTION,
     RENAME_RECENT_ACTION,
 };
+
+/// The pause a rebuild on the same session carries over to the new agent.
+struct CarriedPause {
+    /// How a pause taken up from the log was to go on, if it was one.
+    restored: Option<Restored>,
+    /// When the pause began, while its line ticks.
+    since: Option<std::time::Instant>,
+    /// The paused run's start, so its clock goes on from the request.
+    run_start: Option<std::time::Instant>,
+}
 
 /// Delete a session the panel is leaving when it holds no conversation, so
 /// empty sessions do not clutter the list or the disk. A session with any
@@ -144,37 +155,29 @@ impl AgentPanel {
             mode,
             external,
         } = spawn_runtime(
-            &self.provider,
-            &tools,
-            &model,
-            &self.cwd,
-            &system_prompt,
-            self.effective_rules(),
-            self.compaction,
-            &self.compaction_prompts,
-            &self.plan_prompt,
-            &self.goal_prompt,
-            &self.handoff_prompt,
-            &self.loop_prompt,
-            &self.reviewer,
-            &self.side_models,
-            &self.refusals,
-            self.persist_rule.clone(),
-            self.hooks.as_ref(),
-            self.backend.as_ref(),
-            self.checkpoints.clone(),
-            self.fold,
-            session.as_ref(),
-            &blocked,
-            self.shell_run.clone(),
-            self.terminals.as_ref(),
-            served_skills(
-                self.catalog.as_ref(),
-                &self.offered_skills,
-                &self.context_off,
-            ),
-            self.panel_id,
-            None,
+            &self.runtime_config,
+            SpawnRequest {
+                provider: &self.provider,
+                tools: &tools,
+                model: &model,
+                cwd: &self.cwd,
+                system_prompt: &system_prompt,
+                rules: self.effective_rules(),
+                reviewer: &self.reviewer,
+                side_models: &self.side_models,
+                backend: self.backend.as_ref(),
+                checkpoints: self.checkpoints.clone(),
+                fold: self.fold,
+                session: session.as_ref(),
+                blocked: &blocked,
+                skills: served_skills(
+                    self.catalog.as_ref(),
+                    &self.offered_skills,
+                    &self.context_off,
+                ),
+                panel: self.panel_id,
+                fork: None,
+            },
         );
         // Dropping the old runtime cancels it and asks its worker to stop.
         self.runtime = runtime;
@@ -204,6 +207,11 @@ impl AgentPanel {
         }
         self.session = session;
         self.model = model;
+        self.running_model = None;
+        self.running_connection = None;
+        self.running_agent = None;
+        // A new worker has no refit set aside.
+        self.staged_refits.clear();
         self.agent = agent;
         self.system_prompt = system_prompt;
         self.tools = tools;
@@ -227,8 +235,9 @@ impl AgentPanel {
         self.retry_wait = None;
         self.retry_attempts = 0;
         self.retry_ready = false;
-        // A paused run belonged to the runtime just dropped: it cannot be
-        // resumed, so the pause and the loop or goal it was part of end here.
+        // A paused run belonged to the runtime just dropped: the pause and the
+        // loop or goal it was part of end here, unless a rebuild on the same
+        // session carries them over ([`Self::rebuild_keeping_prompt`]).
         self.paused = false;
         self.run_paused = false;
         self.pause_start = None;
@@ -262,6 +271,7 @@ impl AgentPanel {
         self.pending_acp_choices = acp_choices(
             self.external,
             agent_model.or_else(|| preferred_acp_model(&self.model)),
+            &self.connection_settings.reasoning,
             self.session.as_ref(),
         );
         self.refresh_recent_sessions();
@@ -278,6 +288,12 @@ impl AgentPanel {
             self.notice(termide_i18n::t().agent_notice_busy(), NoticeKind::Warn);
             return true;
         }
+        self.delegates_refuse_rebuild()
+    }
+
+    /// Whether tasks handed over in the background hold back a rebuild,
+    /// saying so in a notice; their sessions run on the runtime it ends.
+    pub(crate) fn delegates_refuse_rebuild(&mut self) -> bool {
         let delegates = crate::live::background_of(self.panel_id).len();
         if delegates > 0 {
             self.notice(
@@ -294,30 +310,33 @@ impl AgentPanel {
     /// pastes and its cursor: the switch changes who answers, not the request.
     pub(crate) fn rebuild_keeping_prompt(&mut self) -> bool {
         self.end_session_search();
-        let prompt = self.input.multiline(0).cloned();
-        let pastes = std::mem::take(&mut self.pastes);
-        let paste_seq = self.paste_seq;
         // What the failed request holds is kept over this rebuild: the switch
         // changes who answers, not what was asked. See [`Self::switch_session`].
         let held = self.pending.take();
         let (wait, attempts, ready) = (self.retry_wait, self.retry_attempts, self.retry_ready);
         let waiting = matches!(held, Some(Pending::Failure { .. })) || wait.is_some();
-        let (goal, task) = if waiting {
+        // A paused run moves to the new agent where it stands, as a reopen
+        // takes it up from the log: `/continue` carries it on there.
+        let pause = self.paused.then_some(CarriedPause {
+            restored: self.restored,
+            since: self.pause_start,
+            run_start: self.run_start,
+        });
+        let (goal, task) = if waiting || pause.is_some() {
             (self.goal_task.take(), self.loop_task.take())
         } else {
             (None, None)
         };
-        let session = self.session.take();
-        let rebuilt = self.switch_session(session);
-        if let (Some(prompt), Some(area)) = (prompt, self.input.multiline_mut(0)) {
-            *area = prompt;
-        }
-        self.pastes = pastes;
-        self.paste_seq = paste_seq;
+        let rebuilt = self.switch_keeping_prompt();
         if rebuilt && waiting {
             self.pending = held;
+        }
+        if rebuilt && (waiting || pause.is_some()) {
             self.goal_task = goal;
             self.loop_task = task;
+        }
+        if let Some(pause) = pause.filter(|_| rebuilt) {
+            self.carry_pause(pause);
         }
         if rebuilt {
             self.retry_wait = wait;
@@ -327,14 +346,75 @@ impl AgentPanel {
         rebuilt
     }
 
+    /// Start the external agent anew on the session it runs, after it died
+    /// or was stopped before its first reply: the prompt box stays (see
+    /// [`Self::switch_keeping_prompt`]), and so do the notices that ended
+    /// the transcript, which the log it is rebuilt from does not hold — why
+    /// the agent restarts, and where the messages it left waiting went.
+    pub(crate) fn restart_on_session(&mut self) -> bool {
+        let items = self.transcript.items();
+        let notices = items
+            .iter()
+            .rev()
+            .take_while(|item| matches!(item, Item::Notice { .. }))
+            .count();
+        let notices = items[items.len() - notices..].to_vec();
+        let restarted = self.switch_keeping_prompt();
+        for notice in notices {
+            self.transcript.push(notice);
+        }
+        restarted
+    }
+
+    /// Start the agent anew on the session it runs, keeping what is typed
+    /// in the prompt box, its large pastes and its cursor: the new agent
+    /// changes who answers, not the request, and the messages a dead agent
+    /// left waiting were put back there ([`Self::return_queued`]).
+    fn switch_keeping_prompt(&mut self) -> bool {
+        let prompt = self.input.multiline(0).cloned();
+        let pastes = std::mem::take(&mut self.pastes);
+        let paste_seq = self.paste_seq;
+        let session = self.session.take();
+        let restarted = self.switch_session(session);
+        if let (Some(prompt), Some(area)) = (prompt, self.input.multiline_mut(0)) {
+            *area = prompt;
+        }
+        self.pastes = pastes;
+        self.paste_seq = paste_seq;
+        restarted
+    }
+
+    /// Take up on the rebuilt agent the pause the dropped one stood at: its
+    /// line back at the transcript's end — ticking on from when it began if
+    /// it was ticking —, and `/continue` resuming the run on the built-in
+    /// loop or telling an external agent to carry on.
+    fn carry_pause(&mut self, pause: CarriedPause) {
+        let restored = match pause.restored {
+            Some(Restored::Autorun) => Restored::Autorun,
+            _ if self.runtime.capabilities().can_pause => Restored::Resume,
+            _ => Restored::Prompt,
+        };
+        if pause.since.is_some() {
+            self.transcript.end_run(0, "", true, true);
+            self.pause_start = pause.since;
+            self.run_paused = true;
+        } else if let Some(mark) = self.session.as_ref().and_then(Session::unfinished_run) {
+            self.mark_run_end(mark);
+        }
+        self.run_start = pause.run_start;
+        self.paused = true;
+        self.restored = Some(restored);
+    }
+
     /// Re-read the sessions the welcome banner offers, the cursor back on the
     /// newest: while the session is fresh, this directory's others that hold
     /// a conversation (or a name) and no panel has open, newest first;
-    /// nothing once there is a conversation to show instead.
+    /// nothing once there is a conversation to show instead. They are read
+    /// on a worker and land on a later tick.
     pub(crate) fn refresh_recent_sessions(&mut self) {
-        self.load_recent_sessions();
         self.recent_selected = 0;
         self.banner_top = 0;
+        self.load_recent_sessions(None);
     }
 
     /// Re-read the banner's sessions once another panel opened or released
@@ -349,37 +429,8 @@ impl AgentPanel {
             .recent_sessions
             .get(self.recent_selected)
             .map(|summary| summary.path.clone());
-        self.load_recent_sessions();
-        let last = self.recent_sessions.len().saturating_sub(1);
-        self.recent_selected = selected
-            .and_then(|path| self.recent_sessions.iter().position(|s| s.path == path))
-            .unwrap_or(self.recent_selected.min(last));
-        if self.recent_sessions.is_empty() {
-            self.chat_focus = false;
-        }
-        true
-    }
-
-    fn load_recent_sessions(&mut self) {
-        self.recent_generation = Session::open_generation();
-        self.recent_all = if self.is_fresh() {
-            let current = self.session.as_ref().map(Session::path);
-            self.session_list()
-                .into_iter()
-                .filter(|summary| {
-                    Some(summary.path.as_path()) != current
-                        && (summary.message_count > 0 || summary.name.is_some())
-                        && !Session::is_open(&summary.path)
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        // With nothing left to search, the search ends.
-        if self.recent_all.is_empty() {
-            self.end_session_search();
-        }
-        self.apply_session_filter();
+        self.load_recent_sessions(selected);
+        false
     }
 
     /// Whether the welcome banner is up and lists recent sessions, so `Tab`
@@ -421,6 +472,7 @@ impl AgentPanel {
     }
 
     /// Sessions of this project, newest first.
+    #[cfg(test)]
     #[must_use]
     pub fn session_list(&self) -> Vec<SessionSummary> {
         self.session_dir
@@ -441,7 +493,7 @@ impl AgentPanel {
                 self.notice(termide_i18n::t().agent_notice_busy(), NoticeKind::Warn)
             }
             Err(error) => self.notice(
-                termide_i18n::t().agent_notice_cannot_handoff_fmt(&error.to_string()),
+                termide_i18n::t().agent_notice_cannot_handoff_fmt(&Self::prompt_error_text(error)),
                 NoticeKind::Warn,
             ),
         }
@@ -655,12 +707,8 @@ impl AgentPanel {
             return vec![];
         };
         let result = Session::open_exclusive(&path).and_then(Session::discard);
-        let selected = self.recent_selected;
-        self.load_recent_sessions();
-        self.recent_selected = selected.min(self.recent_sessions.len().saturating_sub(1));
-        if self.recent_sessions.is_empty() {
-            self.chat_focus = false;
-        }
+        // The cursor stays on its row once the list is read again.
+        self.load_recent_sessions(None);
         match result {
             Ok(()) => vec![PanelEvent::NeedsRedraw],
             Err(error) => {
@@ -708,16 +756,7 @@ impl AgentPanel {
             }
             Ok(())
         });
-        let selected = self.recent_selected;
-        self.load_recent_sessions();
-        self.recent_selected = self
-            .recent_sessions
-            .iter()
-            .position(|summary| summary.path == path)
-            .unwrap_or_else(|| selected.min(self.recent_sessions.len().saturating_sub(1)));
-        if self.recent_sessions.is_empty() {
-            self.chat_focus = false;
-        }
+        self.load_recent_sessions(Some(path.clone()));
         match result {
             Ok(_) => vec![PanelEvent::NeedsRedraw],
             Err(error) => {
@@ -813,7 +852,7 @@ impl AgentPanel {
                 false
             }
             Err(error) => {
-                self.notice(error.to_string(), NoticeKind::Warn);
+                self.notice(Self::prompt_error_text(error), NoticeKind::Warn);
                 false
             }
         }
@@ -993,7 +1032,7 @@ impl AgentPanel {
             breakdown.extend(crate::spending::spending_rows(&spending, |id| {
                 self.model_name(id)
             }));
-            let load = ContextLoad::of(session, &self.compaction_prompts);
+            let load = ContextLoad::of(session, &self.runtime_config.compaction_prompts);
             let (system, tools) = self.context_head();
             // An external agent's fill, when it told it, holds its own part
             // too; the built-in loop's is all the parts above.
@@ -1032,14 +1071,14 @@ impl AgentPanel {
     /// model does not have from termide: an external agent's own prompt.
     fn context_head(&self) -> (Option<u64>, Option<u64>) {
         let estimate = |chars: usize| Some((chars / 4) as u64);
-        let system = if self.runtime.takes_system_prompt() {
+        let system = if self.runtime.capabilities().takes_system_prompt {
             estimate(self.effective_system_prompt().chars().count())
         } else {
             None
         };
-        let served = if !self.external || self.runtime.runs_host_tools() {
+        let served = if !self.external || self.runtime.capabilities().runs_host_tools {
             Some(self.tools.specs())
-        } else if self.runtime.takes_mcp_tools() {
+        } else if self.runtime.capabilities().takes_mcp_tools {
             Some(self.companions_served().specs())
         } else {
             None

@@ -56,15 +56,20 @@ pub mod shell;
 pub mod spend;
 pub mod suggest;
 pub mod terminals;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod tool;
 pub mod tool_text;
 pub mod usage;
 
-pub use acp::{companion_tools, AcpConfig, AcpFlavor, ACP_PROVIDER, COMPANION_TOOLS, MODEL_OPTION};
+pub use acp::{
+    companion_tools, AcpConfig, AcpFlavor, ACP_PROVIDER, COMPANION_TOOLS, MODEL_OPTION,
+    THOUGHT_LEVEL_OPTION,
+};
 pub use agent::{
     execute_tool, judge_tool_call, panic_is_contained, run_judged_call, unanswered_calls, Agent,
     AgentConfig, AgentEvent, ChainedHooks, ContextNote, Hooks, JudgedCall, Judgment, NoHooks,
-    QueueHandle, QueueMode, ToolDecision,
+    QueueHandle, QueueMode, Reconnect, Refit, ToolDecision,
 };
 pub use ask::{
     question_channel, Question, QuestionAnswer, QuestionEnvelope, QuestionOption, QuestionReply,
@@ -74,8 +79,9 @@ pub use cancel::{CancelToken, PauseGate};
 pub use checklist::{ChecklistItem, ChecklistStatus};
 pub use checkpoints::{Checkpoint, CheckpointHooks, CheckpointStore, SavedFile, Undone};
 pub use classifier::{
-    parse_classification, Classifier, ClassifyPrompt, IntentEntry, IntentLog, ModelChoice,
-    ModelClassifier, ReviewerSetup, SessionView, SideModels, SpentMeter, Verdict, SEED_CLASSIFY,
+    parse_classification, ChoiceCell, Classifier, ClassifyPrompt, IntentEntry, IntentLog,
+    ModelChoice, ModelClassifier, ReviewerSetup, SessionView, SideModels, SpentMeter, Verdict,
+    SEED_CLASSIFY,
 };
 pub use commands::{CommandScript, COMMANDS_DIR};
 pub use compaction::{CompactionCall, CompactionPolicy, CompactionPrompts, CompactionReason};
@@ -104,8 +110,8 @@ pub use mcp::{
     McpSignIn, McpStatus, McpTarget, MCP_FILE, MCP_JSON_FILE,
 };
 pub use message::{
-    now_millis, AssistantContent, AssistantMessage, Message, MessageOrigin, OriginKind, StopReason,
-    ToolCall, ToolResultContent, ToolResultMessage, Usage, UserContent, UserMessage,
+    now_millis, now_secs, AssistantContent, AssistantMessage, Message, MessageOrigin, OriginKind,
+    StopReason, ToolCall, ToolResultContent, ToolResultMessage, Usage, UserContent, UserMessage,
     SUBAGENT_SESSION_KEY,
 };
 pub use permissions::{
@@ -126,7 +132,7 @@ pub use recap::{handoff, recap, RECAP_LIMIT};
 pub use refusals::{Refusals, SEED_PERMISSIONS};
 pub use runtime::{
     choice_wanted, AgentCommand, AgentRuntime, Backend, BackendModel, BackendOption, BackendSetup,
-    BackgroundCall, ChoiceOutcome, ForkSource, HostTools, PromptError,
+    BackgroundCall, Capabilities, ChoiceOutcome, ForkSource, HostTools, PromptError,
 };
 pub use session::{
     Autorun, Entry, EntryKind, ExternalSessionRef, GoalRecord, HistoryStep, LastRun, LoggedMessage,

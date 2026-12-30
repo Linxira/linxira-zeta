@@ -29,7 +29,7 @@ use crate::app::App;
 
 /// How many messages agents may pass one another before the user writes
 /// again, until the settings say otherwise.
-pub(super) const MAX_HOPS: u32 = 10;
+pub(super) const MAX_HOPS: u32 = 100;
 
 /// The applied `ai.max_agent_messages`; zero sets no limit.
 static HOP_LIMIT: AtomicU32 = AtomicU32::new(MAX_HOPS);
@@ -342,7 +342,7 @@ pub(super) fn clear_to_pass(
         ],
         multi_select: false,
     };
-    match asker.ask(vec![question]) {
+    match asker.ask_for_call(vec![question], ctx.withdrawn.as_ref()) {
         QuestionReply::Answered(answers) => {
             let answer = answers.into_iter().next().unwrap_or_default();
             if answer.chosen.contains(&allow) {

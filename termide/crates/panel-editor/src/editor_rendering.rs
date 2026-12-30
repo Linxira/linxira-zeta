@@ -8,7 +8,7 @@ use ratatui::{buffer::Buffer, layout::Rect};
 
 use termide_config::Config;
 use termide_theme::Theme;
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 
 use crate::word_wrap::WrapLayout;
 use crate::{rendering, word_wrap};
@@ -72,23 +72,27 @@ impl Editor {
         let cursor_screen_pos = rendering::render_editor_content(
             buf,
             area,
-            &self.buffer,
-            &self.viewport,
-            &self.cursor,
-            &self.git.diff_cache,
-            self.config.syntax_highlighting,
+            rendering::EditorContent {
+                buffer: &self.buffer,
+                viewport: &self.viewport,
+                cursor: &self.cursor,
+                selection: &self.selection,
+                search_state: &self.search.state,
+                diagnostics: &self.lsp.diagnostics,
+                git_diff_cache: &self.git.diff_cache,
+                show_git_diff: config.editor.show_git_diff,
+                syntax_highlighting_enabled: self.config.syntax_highlighting,
+            },
+            rendering::ContentLayout {
+                content_width,
+                content_height,
+                tab_size: self.config.tab_size,
+                word_wrap_enabled: self.config.word_wrap,
+                use_smart_wrap,
+            },
             highlighter,
-            &self.search.state,
-            &self.selection,
-            &self.lsp.diagnostics,
             theme,
             is_focused,
-            config.editor.show_git_diff,
-            self.config.word_wrap,
-            use_smart_wrap,
-            self.config.tab_size,
-            content_width,
-            content_height,
         );
         self.render_cache.cursor_screen_pos = cursor_screen_pos;
 
@@ -339,23 +343,27 @@ impl Editor {
         let cursor_screen_pos = rendering::render_editor_content(
             buf,
             area,
-            &self.buffer,
-            &self.viewport,
-            &self.cursor,
-            &self.git.diff_cache,
-            self.config.syntax_highlighting,
+            rendering::EditorContent {
+                buffer: &self.buffer,
+                viewport: &self.viewport,
+                cursor: &self.cursor,
+                selection: &self.selection,
+                search_state: &self.search.state,
+                diagnostics: &self.lsp.diagnostics,
+                git_diff_cache: &self.git.diff_cache,
+                show_git_diff: config.editor.show_git_diff,
+                syntax_highlighting_enabled: self.config.syntax_highlighting,
+            },
+            rendering::ContentLayout {
+                content_width,
+                content_height,
+                tab_size: self.config.tab_size,
+                word_wrap_enabled: self.config.word_wrap,
+                use_smart_wrap,
+            },
             &mut self.render_cache.highlight,
-            &self.search.state,
-            &self.selection,
-            &self.lsp.diagnostics,
             theme,
             is_focused,
-            config.editor.show_git_diff,
-            self.config.word_wrap,
-            use_smart_wrap,
-            self.config.tab_size,
-            content_width,
-            content_height,
         );
         self.render_cache.cursor_screen_pos = cursor_screen_pos;
 
@@ -378,9 +386,11 @@ impl Editor {
                 border_x,
                 area.y,
                 area.height,
-                self.visible_index(self.viewport.top_line),
-                content_height,
-                virtual_lines_total,
+                ScrollMetrics::new(
+                    self.visible_index(self.viewport.top_line),
+                    content_height,
+                    virtual_lines_total,
+                ),
                 &theme_colors,
                 is_focused,
             );

@@ -5,7 +5,6 @@
 
 mod ai_section;
 mod batch;
-mod layout;
 mod operations;
 mod pending_action;
 mod ui;
@@ -16,8 +15,9 @@ pub use batch::{
     BatchOperation, BatchOperationType, ConflictMode, DirSizeResult, PauseState, RenamePattern,
     SourceLocation,
 };
-pub use layout::{LayoutInfo, LayoutMode};
-pub use operations::{ActiveOperation, OperationProgress, OperationType, SpeedTracker};
+pub use operations::{
+    ActiveOperation, OperationProgress, OperationType, SpeedTracker, TrackedOperation,
+};
 pub use pending_action::{PendingAction, ProjectsOrigin, UnpackPlan, WorkerConflict};
 pub use ui::{
     DragState, PanelActionMenuState, PanelDragSource, PanelDragState, ProjectActionMenuState,

@@ -54,6 +54,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/html-skill-slash` | feat | HTML report skill/slash copy；worktree `temp/html-skill-slash`（待整合） | subagent | 2026-12-27 | 合入 main 后删 |
 | `fix/composer-dup-tui` | fix | TUI composer/status cleanup；worktree `temp/fix-composer-dup-tui`（待 review） | parent | 2026-12-27 | 合入或确认放弃后删 |
 | `docs/plugin-shape-disambiguation` | docs | Clarify plugin shapes vs layers, root plugin.json overload, marketplace source/default catalog docs；worktree `temp/plugin-docs-shape` | PluginDocsShape | 2026-12-28 | 合入 main 后删 |
+| `sync/termide-0.52` | sync | TermIDE `0.52.2` sync (sqlx 0.9 / SQLite 3.54.1 / p521+ecdsa security fixes + Zeta deviation replay)；worktree `temp/termide-sync` | TermIdeSyncEngineer | 2026-12-30 | 合入 main 后删 |
 
 
 

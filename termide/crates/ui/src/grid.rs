@@ -23,7 +23,7 @@ use ratatui::style::{Modifier, Style};
 use termide_core::{ScrollBars, ThemeColors};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::{ScrollBar, TextInput};
+use crate::{ScrollBar, ScrollMetrics, TextInput};
 
 /// Widest a column grows, in display cells, before its values are cut.
 pub const MAX_COL_WIDTH: usize = 40;
@@ -75,6 +75,9 @@ pub struct GridWindow {
     /// Rows in the whole table; `None` while unknown, which hides the bar.
     pub total: Option<usize>,
 }
+
+/// The mark after a filtered column's name: a funnel's outline.
+pub const FILTER_MARK: &str = "▽";
 
 /// Sort direction marked in a column's header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -251,6 +254,7 @@ pub struct Grid<'a, R: GridRows + ?Sized> {
     rows: &'a R,
     window: GridWindow,
     sort: Option<(usize, ColumnSort)>,
+    filtered: &'a [usize],
     show_cursor: bool,
     editor: Option<GridEditor<'a>>,
     border_right_x: Option<u16>,
@@ -269,6 +273,7 @@ impl<'a, R: GridRows + ?Sized> Grid<'a, R> {
                 total: Some(rows.row_count()),
             },
             sort: None,
+            filtered: &[],
             show_cursor: false,
             editor: None,
             border_right_x: None,
@@ -285,6 +290,12 @@ impl<'a, R: GridRows + ?Sized> Grid<'a, R> {
     /// Mark column `col` as sorted.
     pub fn sort(mut self, sort: Option<(usize, ColumnSort)>) -> Self {
         self.sort = sort;
+        self
+    }
+
+    /// Mark columns `cols` as filtered.
+    pub fn filtered(mut self, cols: &'a [usize]) -> Self {
+        self.filtered = cols;
         self
     }
 
@@ -310,7 +321,10 @@ impl<'a, R: GridRows + ?Sized> Grid<'a, R> {
     }
 
     /// Draw into `area`: the header on its first row, data below.
-    #[allow(clippy::needless_range_loop)]
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the column index addresses names, widths and each row's cells"
+    )]
     pub fn render(
         mut self,
         area: Rect,
@@ -328,9 +342,10 @@ impl<'a, R: GridRows + ?Sized> Grid<'a, R> {
         let names = self.columns;
         let total_cols = names.len();
 
-        // Room for the sort arrow in the sorted column's header.
+        // Room for the sort arrow and the filter mark in their headers.
         let mut widths = self.column_widths();
-        if let Some((idx, _)) = self.sort {
+        let marked = self.sort.map(|(idx, _)| idx).into_iter();
+        for idx in marked.chain(self.filtered.iter().copied()) {
             if let Some(w) = widths.get_mut(idx) {
                 *w = (*w + 2).min(MAX_COL_WIDTH);
             }
@@ -366,6 +381,10 @@ impl<'a, R: GridRows + ?Sized> Grid<'a, R> {
                     label.push(' ');
                     label.push_str(dir.arrow());
                 }
+            }
+            if self.filtered.contains(&j) {
+                label.push(' ');
+                label.push_str(FILTER_MARK);
             }
             let slot = format!(" {} ", pad(&label, widths[j]));
             let slot_start = x;
@@ -441,9 +460,7 @@ impl<'a, R: GridRows + ?Sized> Grid<'a, R> {
                 vx,
                 area.y + 1,
                 data_height as u16,
-                offset,
-                data_height,
-                total,
+                ScrollMetrics::new(offset, data_height, total),
                 theme,
                 is_focused,
             );
@@ -467,9 +484,7 @@ impl<'a, R: GridRows + ?Sized> Grid<'a, R> {
                 area.x,
                 hy,
                 content_width,
-                state.col_scroll,
-                visible_cols.max(1),
-                total_cols,
+                ScrollMetrics::new(state.col_scroll, visible_cols.max(1), total_cols),
                 theme,
                 is_focused,
             );
@@ -544,7 +559,10 @@ fn pad(s: &str, w: usize) -> String {
 /// stays editable; the cursor cell and the selection are inverse video, as in
 /// any other text field. While the value is being saved the text is dimmed and
 /// no cursor is drawn.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "draws one cell at a moving x up to max_x, the position every cell writer of the grid takes, with the row's style; the editor state is already one struct"
+)]
 fn render_cell_editor(
     buf: &mut Buffer,
     x: u16,
@@ -723,6 +741,21 @@ mod tests {
             .render(area, &mut buf, &mut state, &ThemeColors::default(), true);
         // Two cells are kept for the arrow on top of the name's width.
         assert!(line(&buf, 0).starts_with(" id ↓  │"));
+    }
+
+    #[test]
+    fn a_filtered_column_carries_its_mark_after_the_sort_arrow() {
+        let cols = names(&["id", "name"]);
+        let rows = Rows(vec![vec!["1", "alpha"]]);
+        let area = Rect::new(0, 0, 30, 2);
+        let mut buf = Buffer::empty(area);
+        let mut state = GridState::default();
+        Grid::new(&cols, &rows)
+            .sort(Some((1, ColumnSort::Ascending)))
+            .filtered(&[0, 1])
+            .render(area, &mut buf, &mut state, &ThemeColors::default(), true);
+        let header = line(&buf, 0);
+        assert!(header.starts_with(" id ▽  │ name ↑ ▽  │"), "{header:?}");
     }
 
     #[test]

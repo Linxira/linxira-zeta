@@ -38,6 +38,15 @@ impl Editor {
                 return vec![PanelEvent::StopEditingUnsaved(path.to_path_buf())];
             }
         }
+        if let Some(message) = self.status_message.take() {
+            return vec![
+                PanelEvent::SetStatusMessage {
+                    message,
+                    is_error: true,
+                },
+                PanelEvent::NeedsRedraw,
+            ];
+        }
         vec![PanelEvent::NeedsRedraw]
     }
 
@@ -287,7 +296,15 @@ impl Panel for Editor {
         vec![]
     }
 
+    fn busy(&self) -> Option<(&str, std::time::Instant)> {
+        self.git.line_op.as_ref().map(|op| (op.label, op.started))
+    }
+
     fn tick(&mut self) -> Vec<PanelEvent> {
+        // A line action the user started lands even in a collapsed panel.
+        if let Some(events) = self.poll_line_op() {
+            return events;
+        }
         // Skip background work when panel is collapsed (stale)
         if self.is_stale {
             return vec![];
@@ -825,9 +842,9 @@ impl Editor {
         let key = chord.raw;
 
         // The syntax-language picker owns input while open.
-        if self.syntax_picker.is_some() {
+        if let Some(picker) = self.syntax_picker.as_mut() {
             use crate::syntax_picker::PickerAction;
-            match self.syntax_picker.as_mut().unwrap().handle_key(key) {
+            match picker.handle_key(key) {
                 PickerAction::Select(lang) => self.apply_syntax(&lang),
                 PickerAction::Cancel => self.syntax_picker = None,
                 PickerAction::None => {}
@@ -1035,9 +1052,9 @@ impl Editor {
         panel_area: Rect,
     ) -> Vec<PanelEvent> {
         // The language picker owns the mouse while open (scroll / click / click-away).
-        if self.syntax_picker.is_some() {
+        if let Some(picker) = self.syntax_picker.as_mut() {
             use crate::syntax_picker::PickerAction;
-            match self.syntax_picker.as_mut().unwrap().handle_mouse(mouse) {
+            match picker.handle_mouse(mouse) {
                 PickerAction::Select(lang) => self.apply_syntax(&lang),
                 PickerAction::Cancel => self.syntax_picker = None,
                 PickerAction::None => {}

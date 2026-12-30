@@ -344,7 +344,10 @@ impl LayoutManager {
     }
 
     /// Get reference to active panel.
-    #[allow(clippy::borrowed_box)]
+    #[expect(
+        clippy::borrowed_box,
+        reason = "panels are stored boxed and callers need the Box itself"
+    )]
     pub fn active_panel(&self) -> Option<&Box<dyn Panel>> {
         self.panel_groups
             .get(self.focus)
@@ -366,6 +369,11 @@ impl LayoutManager {
     /// Get active group index.
     pub fn active_group_index(&self) -> Option<usize> {
         Some(self.focus)
+    }
+
+    /// Iterator over all panels.
+    pub fn iter_all_panels(&self) -> impl Iterator<Item = &Box<dyn Panel>> {
+        self.panel_groups.iter().flat_map(|g| g.panels().iter())
     }
 
     /// Iterator over all panels (mutable).

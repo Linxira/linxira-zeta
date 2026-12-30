@@ -81,12 +81,45 @@ pub use types::{
 };
 pub use url::{encode_url_path, is_vfs_url, parse_vfs_url, UrlComponents};
 
+/// Whether an entry inside a folder sent to a server is sent: a name that
+/// is not valid UTF-8 could not be kept there — `a\xff` and `a\xfe` would
+/// both land as `a\u{fffd}`, one overwriting the other — so the walks
+/// leave it out, as they leave out links, and a move leaves it in place.
+pub fn uploadable_name(name: &std::ffi::OsStr) -> bool {
+    name.to_str().is_some()
+}
+
+#[cfg(all(test, unix))]
+mod uploadable_name_tests {
+    use std::os::unix::ffi::OsStrExt;
+
+    #[test]
+    fn a_name_that_is_not_utf8_is_not_uploaded() {
+        assert!(super::uploadable_name("café.txt".as_ref()));
+        assert!(!super::uploadable_name(std::ffi::OsStr::from_bytes(
+            b"a\xff"
+        )));
+    }
+}
+
 /// Maximum directory nesting depth for recursive operations (safety guard).
 pub const MAX_RECURSION_DEPTH: usize = 100;
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
+
+/// Run each provider's disconnect on a thread of its own, off every lock.
+fn disconnect_in_background(providers: Vec<Box<dyn VfsProvider>>) {
+    for mut provider in providers {
+        let spawned = std::thread::Builder::new()
+            .name("vfs-disconnect".into())
+            .spawn(move || provider.disconnect());
+        if let Err(e) = spawned {
+            log::warn!("VfsManager: could not spawn a disconnect thread: {e}");
+        }
+    }
+}
 
 /// Central manager for VFS providers.
 ///
@@ -99,8 +132,6 @@ pub struct VfsManager {
     remote_providers: Arc<RwLock<HashMap<String, Box<dyn VfsProvider>>>>,
     /// Directory cache for all providers.
     cache: DirCache,
-    /// Pending authentication requests.
-    pending_auth: Arc<RwLock<Vec<AuthRequest>>>,
     /// The connection each view (a panel sharing this manager) shows, by
     /// view id: a panel cloned from a remote one shares its manager, so a
     /// connection is only closed when no other view still shows it.
@@ -119,17 +150,6 @@ impl std::fmt::Debug for VfsManager {
     }
 }
 
-/// Authentication request for user interaction.
-#[derive(Debug, Clone)]
-pub struct AuthRequest {
-    /// The path that requires authentication.
-    pub path: VfsPath,
-    /// Message to display to user.
-    pub message: String,
-    /// Whether password is required.
-    pub needs_password: bool,
-}
-
 impl Default for VfsManager {
     fn default() -> Self {
         Self::new()
@@ -143,7 +163,6 @@ impl VfsManager {
             local: LocalFileSystem::new(),
             remote_providers: Arc::new(RwLock::new(HashMap::new())),
             cache: DirCache::new(),
-            pending_auth: Arc::new(RwLock::new(Vec::new())),
             views: std::sync::Mutex::new(HashMap::new()),
             next_view: std::sync::atomic::AtomicU64::new(0),
         }
@@ -179,6 +198,16 @@ impl VfsManager {
             self.disconnect(connection_key);
         }
         !shared
+    }
+
+    /// Register a provider that is already connected for `path`'s
+    /// connection, replacing any there: what a `connect_*` call does once
+    /// its provider has connected. Lets a caller (or a test) bring its own
+    /// provider.
+    pub fn insert_provider(&self, path: &VfsPath, provider: Box<dyn VfsProvider>) {
+        if let Ok(mut providers) = self.remote_providers.write() {
+            providers.insert(path.connection_key(), provider);
+        }
     }
 
     /// Get the local filesystem provider.
@@ -403,41 +432,23 @@ impl VfsManager {
     }
 
     /// Disconnect and remove a provider for the given connection key.
+    ///
+    /// The provider leaves the map at once; its own disconnect (a goodbye
+    /// to the server, which may wait for a transfer in flight or a dead
+    /// peer) runs on a background thread, so neither the caller nor anyone
+    /// waiting for the providers lock is held up by it.
     pub fn disconnect(&self, connection_key: &str) {
-        if let Ok(mut providers) = self.remote_providers.write() {
-            if let Some(mut provider) = providers.remove(connection_key) {
-                provider.disconnect();
-            }
+        let removed = self
+            .remote_providers
+            .write()
+            .ok()
+            .and_then(|mut providers| providers.remove(connection_key));
+        if let Some(provider) = removed {
+            disconnect_in_background(vec![provider]);
         }
 
         // Invalidate cache for this connection
         self.cache.invalidate_connection(connection_key);
-    }
-
-    /// Disconnect all remote providers.
-    pub fn disconnect_all(&self) {
-        if let Ok(mut providers) = self.remote_providers.write() {
-            for (_, mut provider) in providers.drain() {
-                provider.disconnect();
-            }
-        }
-
-        self.cache.clear();
-    }
-
-    /// Check for pending authentication requests.
-    pub fn pending_auth_requests(&self) -> Vec<AuthRequest> {
-        self.pending_auth
-            .read()
-            .map(|v| v.clone())
-            .unwrap_or_default()
-    }
-
-    /// Clear pending authentication requests.
-    pub fn clear_pending_auth(&self) {
-        if let Ok(mut pending) = self.pending_auth.write() {
-            pending.clear();
-        }
     }
 
     /// Get list of active connections.
@@ -822,6 +833,102 @@ mod tests {
 
         let remote = VfsPath::remote(VfsProtocol::Sftp, "host", "/path");
         assert!(!manager.is_connected(&remote));
+    }
+
+    /// A provider whose disconnect waits until the test lets it go, as an
+    /// FTP goodbye waits behind a transfer or a dead server.
+    struct StuckOnDisconnect {
+        release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+        disconnected: std::sync::mpsc::Sender<()>,
+    }
+
+    impl VfsProvider for StuckOnDisconnect {
+        fn name(&self) -> &'static str {
+            "stuck"
+        }
+        fn connection_state(&self) -> ConnectionState {
+            ConnectionState::Connected
+        }
+        fn connect(&mut self, _: ConnectOptions) -> VfsOperation<()> {
+            VfsOperation::ready(Ok(()))
+        }
+        fn disconnect(&mut self) {
+            let _ = self.release.lock().unwrap().recv();
+            let _ = self.disconnected.send(());
+        }
+        fn list_dir(&self, _: &VfsPath) -> VfsOperation<Vec<VfsEntry>> {
+            VfsOperation::ready(Ok(Vec::new()))
+        }
+        fn create_dir(&self, _: &VfsPath) -> VfsOperation<()> {
+            VfsOperation::ready(Ok(()))
+        }
+        fn create_dir_all(&self, _: &VfsPath) -> VfsOperation<()> {
+            VfsOperation::ready(Ok(()))
+        }
+        fn exists(&self, _: &VfsPath) -> VfsOperation<bool> {
+            VfsOperation::ready(Ok(false))
+        }
+        fn metadata(&self, p: &VfsPath) -> VfsOperation<VfsMetadata> {
+            VfsOperation::error(VfsError::NotFound {
+                path: p.path.clone(),
+            })
+        }
+        fn read_file(&self, _: &VfsPath) -> VfsOperation<Vec<u8>> {
+            VfsOperation::ready(Ok(Vec::new()))
+        }
+        fn write_file(&self, _: &VfsPath, _: &[u8]) -> VfsOperation<()> {
+            VfsOperation::ready(Ok(()))
+        }
+        fn create_file(&self, _: &VfsPath) -> VfsOperation<()> {
+            VfsOperation::ready(Ok(()))
+        }
+        fn delete(&self, _: &VfsPath) -> VfsOperation<()> {
+            VfsOperation::ready(Ok(()))
+        }
+        fn delete_recursive(&self, _: &VfsPath) -> VfsOperation<()> {
+            VfsOperation::ready(Ok(()))
+        }
+        fn rename(&self, _: &VfsPath, _: &VfsPath) -> VfsOperation<()> {
+            VfsOperation::ready(Ok(()))
+        }
+        fn copy(&self, _: &VfsPath, _: &VfsPath) -> VfsOperation<()> {
+            VfsOperation::ready(Ok(()))
+        }
+        fn download(&self, _: &VfsPath, l: &Path) -> VfsOperation<std::path::PathBuf> {
+            VfsOperation::ready(Ok(l.to_path_buf()))
+        }
+        fn upload(&self, _: &Path, _: &VfsPath) -> VfsOperation<()> {
+            VfsOperation::ready(Ok(()))
+        }
+    }
+
+    #[test]
+    fn disconnect_returns_and_frees_the_lock_before_the_provider_says_goodbye() {
+        let manager = VfsManager::new();
+        let path = VfsPath::remote(VfsProtocol::Ftp, "host", "/");
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        manager.insert_provider(
+            &path,
+            Box::new(StuckOnDisconnect {
+                release: std::sync::Mutex::new(release_rx),
+                disconnected: done_tx,
+            }),
+        );
+        assert!(manager.is_connected(&path));
+
+        // The provider's disconnect is still stuck, yet this returns and
+        // the providers lock is free for others.
+        manager.disconnect(&path.connection_key());
+        assert!(!manager.is_connected(&path));
+        assert!(manager.active_connections().is_empty());
+        assert!(done_rx.try_recv().is_err());
+
+        // The disconnect still runs, once the provider is let go.
+        release_tx.send(()).unwrap();
+        done_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the provider's disconnect ran");
     }
 
     #[test]

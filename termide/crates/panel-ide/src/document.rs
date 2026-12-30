@@ -118,13 +118,6 @@ impl Panel for DocumentPanel {
     fn status_segments(&self) -> Vec<termide_core::panel::StatusSegment> {
         self.editor.status_segments()
     }
-
-    fn reload(&mut self) -> anyhow::Result<()> {
-        if self.path.is_some() {
-            self.editor.reload_from_disk()?;
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]

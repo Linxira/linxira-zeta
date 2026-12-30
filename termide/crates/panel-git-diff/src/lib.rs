@@ -5,6 +5,7 @@
 mod load;
 mod model;
 mod navigation;
+mod op;
 mod render;
 mod review;
 mod stage;
@@ -93,6 +94,8 @@ pub struct GitDiffPanel {
     /// The review of an agent's changes the panel shows instead of the
     /// working tree's diff.
     review: Option<review::ReviewMode>,
+    /// The git command a key started that still runs, if any.
+    op: Option<op::DiffOp>,
 }
 
 /// What a panel showing a handed-over diff keeps of it.
@@ -201,6 +204,7 @@ impl GitDiffPanel {
             is_loading: false,
             given: None,
             review: None,
+            op: None,
         }
     }
 
@@ -450,10 +454,15 @@ impl Panel for GitDiffPanel {
         }
     }
 
+    fn busy(&self) -> Option<(&str, std::time::Instant)> {
+        self.op.as_ref().map(|op| (op.label, op.started))
+    }
+
     fn tick(&mut self) -> Vec<PanelEvent> {
         // Fold in the async refresh once the worker is done. Until then the
         // panel shows the previous diff with a loading marker in the title.
-        if self.poll_refresh() {
+        let landed = self.poll_op();
+        if self.poll_refresh() || landed {
             return vec![PanelEvent::NeedsRedraw];
         }
         // Keep the title's spinner animating while a refresh is in flight.
@@ -678,6 +687,7 @@ mod tests {
     use std::time::Duration;
 
     use tempfile::TempDir;
+    use termide_test_support::wait_until;
 
     /// A directory that is deliberately *not* a git repository: every command
     /// the worker runs fails, so it returns an empty diff quickly and without
@@ -690,13 +700,11 @@ mod tests {
     /// Drain the worker, polling until it delivers. Returns once the result
     /// has been applied.
     fn wait_for_result(panel: &mut GitDiffPanel) {
-        for _ in 0..500 {
-            if panel.poll_refresh() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("the refresh worker never delivered a result");
+        wait_until(
+            Duration::from_secs(5),
+            "the refresh worker delivers",
+            || panel.poll_refresh(),
+        );
     }
 
     /// Hand a result straight to the panel, bypassing the worker, so the

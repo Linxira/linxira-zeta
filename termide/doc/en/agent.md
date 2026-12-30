@@ -25,7 +25,7 @@ fold_blocks = "immediately"        # immediately (default) | on-finish | never
 bell_on_attention = true           # default; ring the bell when a panel out of sight waits for you
 on_limit = "ask"                   # default; ask | ask_else_wait | wait | stop — see "When a run fails"
 max_terminal_sessions = 10         # default; terminals one agent session keeps open at most — see "Terminal sessions"
-max_agent_messages = 10            # default; messages agents pass one another without you, 0 for no limit — see "Talking to other panels"
+max_agent_messages = 100           # default; messages agents pass one another without you, 0 for no limit — see "Talking to other panels"
 
 [ai.connections.local]
 provider = "openai_compatible"     # openai_compatible (default), anthropic_compatible, claude_code, codex, gemini_cli, zeta
@@ -49,7 +49,7 @@ provider = "codex"                 # a CLI agent needs nothing else
 ```
 
 A connection carries `provider`, `base_url`, `model`, `api_key_env`,
-`context_window_fallback`, `context_window_limit`, `subagents` (see [Subagents](#subagents)),
+`context_window_fallback`, `context_window_limit`, `reasoning`, `subagents` (see [Subagents](#subagents)),
 `reviewer` (see [Auto mode](#auto-mode)), `max_concurrent_requests`,
 `reasoning_budget` and `app_attribution`; what it leaves out takes that field's default.
 
@@ -172,7 +172,7 @@ provider and model, the one new sessions start on marked `●`. `Enter` or a
 click opens a connection on a page of its own — name, provider, base URL, API
 key, API key variable, **Identify as Termide** (only for an endpoint that keeps
 a breakdown of usage by app, see `app_attribution` above), model, context window (for a CLI agent, **Context window
-limit**, see below), **Requests at once** and **Reasoning budget, tokens** (not for a CLI agent), **Subagents**, **Auto mode reviewer** and **Use by default** (new sessions start
+limit**, see below), **Requests at once** and **Reasoning budget, tokens** (not for a CLI agent), **Subagents** and **Subagent model**, **Auto mode reviewer** and **Reviewer model** (left empty, they read the AI tab's default they fall to: `(default cloud · haiku)`) and **Use by default** (new sessions start
 on it) — and **[ Back to list ]**, `Esc` or `Backspace` returns to the list;
 **+ Add connection** adds an OpenAI-compatible one, and
 **[ Delete connection ]** on the page, or `Del` on its row, removes one.
@@ -254,6 +254,26 @@ first request, as a switch of [agent](#external-agents) does. The session log re
 reconnects to it while it is still in the config, and to the one new sessions
 start on otherwise.
 
+A switch between two connections of termide's own loop does not wait for the
+task: the model call in progress finishes on the connection it started on, and
+the next step goes to the new one, on its model, with the conversation as it
+stands — the way past a subscription limit coming up, or a connection picked by
+mistake. Until that step starts the Connection and Model chips show the new
+ones after an arrow (`→ cloud`, `→ claude-x`) and the notice says `— from the
+next step`. The new endpoint holds no cache of the conversation, so that step
+reads the whole of it anew. The `auto` reviewer and the side models move with
+it. A paused run, or one whose delegated tasks still run in the background, moves where it stands and
+goes on there. A switch onto or off a CLI agent restarts the session, which
+cannot happen in the middle of a task: picked during one, a card asks **After
+the current task** — the chip shows `→ codex` and the session restarts there
+once the task is over, a `/goal` or `/loop` carrying on — or **Stop the task
+and switch now**. `Esc` leaves the connection as it is, and picking the one in
+use drops a switch that waits. A paused run outlives the restart: the pause
+stands and goes on counting, a `/goal` or `/loop` with it, and `/continue`
+carries the run on with the new agent — a CLI agent is told to go on, and
+termide's own loop resumes it where it stopped. Background tasks still hold such a switch back
+until they finish.
+
 For a hosted OpenAI-compatible endpoint, keep `provider = "openai_compatible"` and point
 the connection's `base_url` and `api_key_env` at it, for example OpenAI itself
 (`https://api.openai.com/v1`, `OPENAI_API_KEY`) or OpenRouter
@@ -299,7 +319,13 @@ agent compacts its conversation at that window, and the panel shows
 `Context:` no larger than it. `model` is
 kept: it is the model **pre-selected** on the agent — applied over ACP once the
 session starts — and at runtime the **Model** chip lists and switches the
-agent's own models. The
+agent's own models. `reasoning` (**Reasoning level** in the modal, under **Model**)
+likewise pre-selects the agent's reasoning level in each new session, as the
+agent names it (Claude Code's `low` … `max`); the modal lists the levels the
+chosen model offers, and empty — **Default — the agent's choice** — leaves the
+agent's own. A level the model does not offer is skipped, a model changed to
+one without it resets the field, and a resumed session keeps the level picked
+in it with the **Reasoning** chip. The
 tool must be installed and signed in first (`npx` on `PATH`); termide does
 not run a sign-in itself, so start Gemini CLI once on its own
 (`npx @google/gemini-cli`) and choose how it signs in.
@@ -429,7 +455,9 @@ defined twice — follows the fields, past a dashed rule. Further down, under
 the sessions heading with their count in brackets (during a `Ctrl+F` search,
 matched/all), the list of this directory's other sessions, newest
 first, each with the local date and time of its last change, starting from
-the logo's column so the titles get the panel's width. The banner scrolls as
+the logo's column so the titles get the panel's width. The list is read in
+the background, so the banner shows at once; when reading takes a moment, a
+`Loading sessions…` line stands in for it. The banner scrolls as
 one page with the wheel or its scrollbar, so on a short panel the fields make
 way for the list. A session open in another panel is left out, and comes back
 once that panel lets it go. A click selects a session, and a click on the
@@ -483,7 +511,10 @@ never sent, which saves tokens and takes the capability away. Later in the
 session an unchecked item stays in the context, so as not to throw away the
 provider's prompt cache, but every call to it is refused; it leaves the
 context at the next moment the cache is lost anyway — a compaction, an agent
-or model switch — and cannot be switched back on in that session. The set is
+or model switch, in the middle of a run too. Checked again after that, it is
+marked *back at the next compaction or switch* and returns at the next such
+moment, so turning it back on costs no cache either; on an external agent it
+stays out until a new session. The set is
 kept in the session log, so a reopened session comes back with it, and a new
 session started in the panel begins with it, out of the context. Claude Code
 has the checklist too, and it works the same: the agent takes termide's tools
@@ -666,12 +697,12 @@ while the call is folded, and one you pasted, inside your message. A picture
 is drawn with the terminal's graphics (Kitty, Sixel, iTerm2, or half blocks
 where there are none), no larger than itself, as wide as the panel and at
 most as tall as half its height or half its width, whichever is more, centred
-across the panel. It is drawn only while all of it is on screen; a picture
-cut by the panel's edge shows its placeholder, `PNG 1280×800`, where terminal
-graphics would leave debris. With Sixel or iTerm2, which send a picture
-again wherever it moves, a picture that is moving — scrolled, or pushed up by
-what the agent writes — is an empty frame of its size until it has stood
-still for 150 ms; with Kitty it moves as text does. Folding its block by hand
+across the panel. A picture cut by the panel's edge shows the part of it in
+sight. With Sixel or iTerm2, which send a picture again wherever it moves, a
+picture that is moving — scrolled, or pushed up by what the agent writes —
+is an empty frame of its size until it has stood still for 150 ms, and then
+the part in sight is sent as a picture of its own; with Kitty it moves as
+text does. Folding its block by hand
 folds it to `▸ PNG 1280×800`; unfold the block to see it again.
 
 A click on a picture picks its block, as a click anywhere on the block does;
@@ -830,15 +861,23 @@ again unanswered:
 - **Keep trying until it goes through** — a network outage or a limit without
   a stated reset: the waits grow from 15 seconds (a minute for a limit) up to
   5 minutes (30 for a limit).
+- **Another connection…** — a limit, an outage or a rejected key, when there
+  is another connection: picks one and tries the request again there at once,
+  which is how a subscription limit is got past. `Esc` on the list leaves the
+  card up.
 - **Compact the context and try again** — a full context, built-in agent only.
 - **Restart the agent and try again** — an external agent that stopped.
 - **Stop** (`Esc`) — gives the request up, and a `/loop` or `/goal` with it.
 
-The card switches nothing itself: the status strip's agent and connection
-chips stay clickable while it is up, so you can move the session to another
-endpoint — past a subscription limit, which only another endpoint gets round —
-and then answer the card, still open, with **Try again now**. The request is
-tried there with the backoff its earlier tries have grown.
+The status strip's agent and connection chips stay clickable while the card is
+up too: a session moved from there to another agent or endpoint keeps the
+card, still open, to be answered with **Try again now**. The request is tried
+there with the backoff its earlier tries have grown.
+
+A sign-in card says what to sign in to: on the built-in agent, the
+connection's API key, in the settings or its variable; on a connection's CLI
+agent, the command that signs it in (`claude /login`, `npx @openai/codex
+login`, `npx @google/gemini-cli`); on another external agent, its account.
 
 Under `ask_else_wait` the detail names one more moment: when the request is
 tried again unanswered. Any answer, `Esc` included, takes it back.
@@ -946,7 +985,12 @@ nothing queued is sent or lost by a stop. An external agent that takes
 messages in the middle of its turn — Claude Code, Codex — is offered each one
 at once: its row then reads `› Sent  …`, without a `✕`, until the message
 shows in the conversation, and neither `↑` nor a stop takes it back, since the
-agent already has it.
+agent already has it. An external agent whose process dies takes nothing
+more: what is still queued for it, a message it was offered and never
+answered included, goes back into the input the same way, with a notice
+saying so, and stays there when the agent is started anew — nothing is sent
+again by itself. The built-in agent keeps its queue over a failed request,
+and the queue goes with the request when it is tried again.
 
 The system prompt in effect is shown as a folded `# ` block at the start of a
 session and again whenever it changes before your next message (switching agent
@@ -1010,6 +1054,9 @@ it shows: without the `›` mark, the indent and the bars of code blocks and
 quotes, and with a line the panel wrapped joined back into one, so a command
 copied from a code block runs as written. A click without a drag (acting on
 release) selects the block under it instead and clears the text selection.
+The panel keeps one mouse selection: a click anywhere in it — the prompt, an
+answer to a question, a button — or typing in the prompt clears the
+transcript's, while switching to another panel and back keeps it.
 
 What the agent runs is captured cleanly for the model: colour and cursor
 escapes, progress-bar redraws, spinner frames and long runs of near-identical
@@ -1081,7 +1128,8 @@ Claude Code, Codex and Gemini CLI both come from what the agent reports, and the
 shows once it has.
 Agent, mode, reasoning, connection and model are buttons. Clicking **Reasoning** lists
 the levels the model offers (an on/off model just flips) and applies the one
-picked from the next request — during a run, from its next step; the choice is remembered in the session, so a
+picked from the next request — during a run, from its next step, the chip
+showing `→ high` until the run gets there; the choice is remembered in the session, so a
 resume comes back with it, and stays when the model changes, falling to the
 nearest level the new one has. What the agent is doing right now is
 not repeated in the status bar: each chat block carries it in its byline.
@@ -1147,15 +1195,31 @@ pasted pictures, the model has to read images: a text-only model's server
 refuses the request.
 
 **Model** asks the endpoint for the models it serves and lists them, the
-current one marked `●` and each by the name the endpoint gives it beside its
-id (OpenRouter's `Anthropic: Claude Sonnet 5 · anthropic/claude-sonnet-5`); the last entry lets you type an id instead, which is
+current one marked `●` and each by the name the endpoint gives it
+(OpenRouter's `Anthropic: Claude Sonnet 5`, Anthropic's `Claude Opus 5`); a
+model it gives no name shows its id (OpenAI gives none), and two models of
+the same name show their ids after it, `Opus · opus[1m]`. The Model chip
+then shows the name too; the settings and the session keep the id. The last
+entry lets you type an id instead, which is
 also what you get when the endpoint cannot list its models. The switch takes
 effect on your next request and stays with the session: it is written to the
 session log — with the provider it runs on — so reopening that session brings
 its model and provider back, and a new session starts on whatever model the
 panel is on. During a run the switch applies from the run's next step: the
-model call in progress finishes on the old model. Switching the connection
-waits for the current task, like switching sessions.
+model call in progress finishes on the old model, and until the next step
+starts the Model chip shows the new one after an arrow, `→ big`, and the
+notice says `— from the next step`. Switching the
+[connection](#configuring-a-model) during a run works the same way between
+connections of termide's own loop.
+
+Once the conversation has begun, a pick that loses the prompt cache asks
+first: another model, connection or agent has no cache of the conversation,
+so the next request sends all of it again. The card names the switch and
+says, over its **Switch** and **Cancel** buttons, how many tokens go again;
+**Cancel** or `Esc` keeps what you have. The reasoning level keeps the cache
+and switches without asking, and so does anything picked before the first
+request. A connection that restarts the session in the middle of a task says
+the same on the card asking when to switch.
 
 **Context window.** When the endpoint reports a model's window (vLLM and omlx
 report `max_model_len`, OpenRouter `context_length`), the panel always adopts it — at startup and on every
@@ -1315,8 +1379,10 @@ something. How many delegated tasks think at once is the
   Errors only, 20 at most; warnings and hints are left out. A file no
   editor has open is opened in its server for the check and closed again,
   the server started first if it is not running yet, as opening the file
-  in an editor would. The result waits for the server at most 5 seconds,
-  and says nothing when the server has not answered by then, when there is
+  in an editor would. The result waits for the server at most 5 seconds —
+  past its first report while it still has work in progress, such as the
+  `cargo check` rust-analyzer runs on save for rustc's errors — and says
+  nothing when the server has not answered by then, when there is
   no server for the language, or when an editor holds unsaved changes to
   the file. Claude Code on termide's tools gets the same; without language
   servers (`--no-lsp`, `lsp.enabled = false`) the results carry no errors.
@@ -1359,7 +1425,8 @@ The title says the agent asks, with the question's topic and, when there are
 several, its number (`Agent asks: Approach (1/2)`); the question itself sits
 dim under it, then the choices, each with a dim note on what it means. A
 question offers one choice to pick, or several: then each choice has a
-checkbox that `Space`, `Enter` or its digit toggles, and **Submit** sends them.
+checkbox that `Space`, `Enter`, its digit or a single click toggles, and
+**Submit** sends them.
 **Type your own answer** always follows the choices — a line you type instead,
 or, where several can be picked, alongside them. `↑`/`↓`, digits and clicks
 work as on a permission card; **Decline and stop the run**, or `Esc`, tells the
@@ -1681,7 +1748,9 @@ with **debug** as the user does in the debug panel (see
 
 Each answer is the session as text: where it stands, the file and line it
 stopped at, the call stack with the selected frame marked `*`, the variables
-of the frame's scopes that are open, and the last 30 lines of output. A wait
+of the frame's scopes that are open, the evaluated values with members at
+this stop (with the members opened in the panel), and the last 30 lines of
+output. A wait
 that runs out says the program still runs; `state` or `pause` follow it up.
 A session the agent starts opens the debug panel beside the others without
 taking the focus, and is the same session the user sees there: either can
@@ -2142,7 +2211,7 @@ default the session's own model reviews; on a Claude Code or Codex
 connection it is the cheapest model the subscription offers instead — the
 first whose name has `haiku` for Claude Code, `luna` or else `mini` for Codex
 — or, when the CLI offers none, the model the agent runs on. `[ai.auto_reviewer]` (in the
-settings modal, **Auto mode reviewer** and **Reviewer model** under
+settings modal, **Default auto mode reviewer** and **Reviewer model** under
 Permissions) names another connection, another model, or both, a small fast
 model being the usual choice. A review is one more model call before each
 action it decides; reads, edits inside the project and look-only commands
@@ -2155,9 +2224,14 @@ model = "haiku"         # a model of it; empty: the connection's model
 ```
 
 A connection can name its own reviewer: `reviewer` in its table (**Auto mode
-reviewer** on its settings page) is a connection whose model reviews the calls
-of sessions on it, wherever its subagents run — or, in the file, a table with
-a model of it too; left empty, `[ai.auto_reviewer]` does. So a local connection can be reviewed by a small local model and a
+reviewer** and **Reviewer model** on its settings page) is a connection whose
+model reviews the calls of sessions on it, wherever its subagents run — or a
+table with a model of it too; left empty, `[ai.auto_reviewer]` does, and the
+page says which with its model, `(default claude · haiku)`. Set there, it
+takes the place of `[ai.auto_reviewer]` whole: a connection named without a
+model reviews on that connection's own model. A model typed on a page left
+to the default goes with the default's connection; the default entry of the
+connection dropdown drops both. So a local connection can be reviewed by a small local model and a
 Claude Code one by Haiku through the subscription, and switching the session's
 connection switches its reviewer with it. The choice follows a renamed
 connection, and a deleted one hands the review back to the default.
@@ -2317,7 +2391,7 @@ YAML list of `- name` lines under `tools:`),
 `start_session` included; without it the agent has them all, and `tools: []` leaves
 none. Skills and MCP servers' tools are not governed by
 it: they come with what you configured. `max_turns` is how many model calls
-a task delegated to the agent may take before it is cut off (fifty when
+a task delegated to the agent may take before it is stopped (a hundred when
 absent; see [Subagents](#subagents)). `icon` is what the panel's header,
 the agent picker and the agents menu show in place of 🤖 (with emoji icons
 on). Only its first character is kept, an emoji sequence counting as one, and
@@ -2339,6 +2413,15 @@ log; define those agents in the configuration's `agents/`.
 Switching agents mid-session swaps the prompt and the tools for the next
 request; the model and the mode change only when the definition names them,
 and the session log records the switch, as it does for the **Model** chip.
+During a run of termide's own loop the switch applies from the run's next
+step, like a model's: the Agent chip shows the new agent after an arrow,
+`→ review`, until then, and the notice says `— from the next step`. That step
+starts the prompt cache anew, the new prompt and tools being another
+conversation start to the model. A switch to or from an external agent
+restarts the session, which a run cannot be handed over to, so a card asks
+when, as for a connection: **After the current task** marks the chip
+(`→ outside`) and switches once the run is over, and **Stop the task and
+switch now** stops the run first.
 A reopened session comes back as the agent it last ran as, and a saved layout
 remembers it too.
 
@@ -2394,7 +2477,8 @@ in the panel that delegated the task, on the usual permission card headed
 `& <delegate> ·`; so are its `question` cards. In `auto` the reviewer
 decides those calls first, as for the panel's own agent. Delegates working
 side by side ask in turn: one card at a time, the next once it is
-answered. What you grant a delegate for the session holds for its task
+answered; a card stays up while the calls beside it end, and comes down only
+when the call that put it up is stopped. What you grant a delegate for the session holds for its task
 alone, not for the panel's agent, and "always" is not offered it. External agents (those with a `command`)
 are delegates too: one runs its own program for the task, with its own
 tools, as it does in a panel, and its permission requests reach you the same
@@ -2402,8 +2486,13 @@ way. A subagent gets no `start_session` of its own, so delegation does not nest;
 cannot delegate. Besides its own tools, a built-in-loop delegate gets those of the MCP
 servers connected when its task starts — like the panel's agent, whatever
 its `tools` list says; a server still connecting then is left out of that
-task. A run that will not stop is cut off after fifty
-model calls (the delegate's `max_turns` changes that), and one that fails reports why, the endpoint's error included.
+task. A delegate is stopped after a hundred model calls (its `max_turns`
+changes that): a check-in, not the end of its task. The agent that delegated
+it reads what it last said and the task's id, and `start_session` with
+`continue` set to that id carries the task on in the delegate's own session,
+with all it did so far, `prompt` saying what remains — rather than a new
+session starting it over. The same id carries it on after a later stop, and
+after termide restarted. A run that fails reports why, the endpoint's error included.
 A limit is not among those failures: a delegate stopped by one that passes on
 its own — a usage limit, a rate limit, an outage — answers nothing and is
 **parked**. Its own session stays where it stopped, marked `⏸`, and the panel
@@ -2466,9 +2555,11 @@ session in a panel.
 
 A delegate runs on the connection the session's connection names under
 **Subagents** on its settings page (`subagents` in the file), else on the one
-`[ai.subagents]` names (**Subagents** on the AI tab), or on the session's own
-when neither names one; a model named with it runs in place of the
-connection's. On a connection termide talks to a model on,
+`[ai.subagents]` names (**Default subagents** on the AI tab), or on the
+session's own when neither names one; a model named with it (**Subagent
+model**) runs in place of the connection's. What the page names takes the
+place of the default whole, the default's model too; left empty, the page
+says what the default is, `(default this connection)`. On a connection termide talks to a model on,
 it runs termide's own loop, on that connection's model; the `model` its
 `AGENT.md` names applies on the session's connection, whose endpoint the id is
 for. On a Claude Code connection it is a copy of Claude Code: a session of its
@@ -2557,7 +2648,7 @@ gets `jobs` only by naming it. Subagents have neither.
 
 | Work | Set going by | Its row above the input | Stopped by | What comes back | Bounded by |
 |---|---|---|---|---|---|
-| A subagent waited for | the agent's `start_session`, a fork run out of sight among them | `& Delegating to · agent` | `✕`, `Esc` | its answer, as the call's result | 50 model calls (`max_turns`) |
+| A subagent waited for | the agent's `start_session`, a fork run out of sight among them | `& Delegating to · agent` | `✕`, `Esc` | its answer, as the call's result | 100 model calls (`max_turns`), then carried on with `continue` |
 | A task in the background | `start_session` with `reply` `later` or `none`, or `show` `panel` (shown in a panel of its own), or a message typed while a task was waited for | the same; `· paused` while the panel pauses | `✕`, `jobs`, `Esc`, closing the panel | its answer, later, as a message; nothing with `reply` `none` | the messages agents pass without you (`max_agent_messages`) |
 | A parked task | a limit that passes on its own | `↻ Parked at a limit · agent 21:50` | `✕`, `jobs` (both give it up) | its answer once it goes again and ends | six tries |
 | A task left unfinished | termide closing while it ran | `& Delegating to · agent · left unfinished` | its session's carry-on card | its answer once carried on | — |
@@ -2605,7 +2696,7 @@ agent opens with `&` in the transcript, the verb saying which way it goes:
 for a message sent, `& Listing agent sessions` for `sessions`. `send_message` acts outside the
 panel, so it asks as such tools do: in `ask` mode you confirm each message,
 seeing whom it goes to and all it says, and no answer outlasts it — what it
-asks for is in its text, which no rule reads; in plan mode none goes; `sessions` only reads. Agents may pass ten messages to
+asks for is in its text, which no rule reads; in plan mode none goes; `sessions` only reads. Agents may pass a hundred messages to
 one another without you — `max_agent_messages` under `[ai]`, also on the
 settings window's AI page, sets how many, `0` for no limit, and open panels
 take a change at once. Before the next, the agent asks you on a card whether
@@ -2860,7 +2951,7 @@ default:
 ```toml
 [ai.compaction]
 enabled = true              # compact automatically near the window
-reserve_tokens = 16384      # start when the context passes the window minus this
+reserve_tokens = 16384      # start when the context passes the window minus this (at most a quarter of the window)
 keep_recent_tokens = 4096   # recent messages kept verbatim (at most a quarter of the window)
 ```
 
@@ -3260,11 +3351,13 @@ mode's permission prompt (your `deny` rules still refuse it, and an `ask`
 rule or an edit under `.git` still asks, as in Claude Code), or `{"arguments": {…}}` to run it with other arguments;
 no decision, or `"ask"`, leaves the permission rules to decide. Exiting with
 code 2 blocks too, with standard error as the reason. After a call the input
+holds the arguments the call ran with, as a hook before it rewrote them, and
 also carries `"result": {"text", "is_error"}`, and `{"text": "…"}` rewrites
 what the model sees; exit code 2 turns the result into an error with
 standard error as its text. Hooks run in name order before the permission
 rules; a hook that fails in any other way, or exceeds its timeout, is logged
-and ignored, so a broken hook never stops the agent. A hook runs in a process
+and ignored, so a broken hook never stops the agent; so is an answer on
+standard output longer than 1 MiB, and standard error past 1 MiB is dropped. A hook runs in a process
 group of its own, killed at its timeout, or half a second after the hook exits
 if something it left running still holds its output. Arguments a hook
 rewrites go back through plan mode and the tools switched off in the

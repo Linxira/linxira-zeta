@@ -12,7 +12,7 @@ use ratatui::{
 
 use crate::base::render_modal_block;
 use termide_core::ThemeColors;
-use termide_ui::scrollbar::ScrollBar;
+use termide_ui::scrollbar::{ScrollBar, ScrollMetrics};
 use unicode_width::UnicodeWidthStr;
 
 use termide_config::constants::{
@@ -458,9 +458,7 @@ impl Modal for InfoModal {
                 modal_area.x + modal_area.width - 1,
                 chunks[1].y,
                 chunks[1].height,
-                self.scroll_offset,
-                visible,
-                total_lines,
+                ScrollMetrics::new(self.scroll_offset, visible, total_lines),
                 &theme_colors,
                 true,
             );
@@ -600,15 +598,6 @@ mod tests {
     use crossterm::event::{KeyEvent, KeyEventKind, KeyEventState, KeyModifiers, MouseEvent};
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
-    use std::sync::Once;
-
-    static INIT_I18N: Once = Once::new();
-
-    fn setup_i18n() {
-        INIT_I18N.call_once(|| {
-            let _ = i18n::init();
-        });
-    }
 
     fn many_lines(n: usize) -> Vec<(String, String)> {
         (0..n)
@@ -637,7 +626,6 @@ mod tests {
 
     #[test]
     fn keys_are_divided_from_values_by_spaces() {
-        setup_i18n();
         let mut modal = InfoModal::new("Info", vec![("Model".into(), "gpt".into())]);
         let theme = Theme::default();
         let area = Rect::new(0, 0, 80, 24);
@@ -662,7 +650,6 @@ mod tests {
         // Construct a modal with more lines than the render window can show,
         // render once so cached_total_lines / cached_visible are populated,
         // then dispatch ScrollDown and verify scroll_offset moved.
-        setup_i18n();
         let mut modal = InfoModal::new("Report", many_lines(200));
         let theme = Theme::default();
         let area = Rect::new(0, 0, 80, 24);
@@ -702,7 +689,6 @@ mod tests {
 
     #[test]
     fn keyboard_and_mouse_wheel_agree() {
-        setup_i18n();
         let mut modal = InfoModal::new("Report", many_lines(200));
         let theme = Theme::default();
         let area = Rect::new(0, 0, 80, 24);

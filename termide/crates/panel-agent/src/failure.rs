@@ -5,15 +5,15 @@
 //! left unanswered runs out of time.
 
 use std::sync::PoisonError;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use chrono::{Local, TimeZone};
-use termide_agent_core::{Failure, FailureKind, LimitPolicy, PromptError, Session};
+use termide_agent_core::{now_secs, Failure, FailureKind, LimitPolicy, PromptError, Session};
 use termide_core::PanelEvent;
 use termide_ui::ChoiceForm;
 
 use crate::pending::Pending;
-use crate::{transcript, AgentPanel, NoticeKind};
+use crate::{provider_label, transcript, AgentPanel, NoticeKind};
 
 /// The state strip's mark for a request waiting to be tried again.
 pub(crate) const WAIT_GLYPH: &str = "↻";
@@ -32,24 +32,22 @@ pub(crate) struct RetryWait {
     pub(crate) restart: bool,
 }
 
-/// A row of the card shown after a failure. Switching the agent or the
-/// connection is not among them: the status strip does that, and the card is
-/// still up afterwards to be answered with [`RetryNow`](Self::RetryNow).
+/// A row of the card shown after a failure. Switching the agent is not among
+/// them: the status strip does that, and the card is still up afterwards to
+/// be answered with [`RetryNow`](Self::RetryNow).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FailureChoice {
     RetryNow,
+    /// Pick another connection, then try again on it: the way past a limit
+    /// or an outage of the endpoint in use. The card stays up under the
+    /// picker, for a pick that is cancelled.
+    Connection,
     /// Wait for the reset, or back off, then try again.
     Wait,
     /// Start the external agent anew, then try again.
     Restart,
     /// Compact the context, then try again (the built-in loop).
     Compact,
-}
-
-pub(crate) fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
 }
 
 /// `21:50` today, or `2026-10-09 17:00` on another day, local time.
@@ -69,7 +67,7 @@ pub fn clock(wall: u64) -> String {
 
 /// How long until `wall`, as the transcript writes durations.
 pub(crate) fn left_until(wall: u64) -> String {
-    let secs = wall.saturating_sub(unix_now());
+    let secs = wall.saturating_sub(now_secs());
     transcript::fmt_dur(u32::try_from(secs.saturating_mul(1000)).unwrap_or(u32::MAX))
 }
 
@@ -103,7 +101,7 @@ impl AgentPanel {
             );
             self.retry_wait = Some(RetryWait {
                 at: Instant::now(),
-                wall: unix_now(),
+                wall: now_secs(),
                 since: Instant::now(),
                 failure,
                 restart: true,
@@ -129,7 +127,7 @@ impl AgentPanel {
     /// the log left held; see [`crate::unfinished`].
     pub(crate) fn offer_failure(&mut self, failure: Failure) {
         let t = termide_i18n::t();
-        let now = unix_now();
+        let now = now_secs();
         // Unanswered, the card does what a wait would: tries again at the
         // reset, or after the backoff when none is stated.
         let auto_at = if self.on_limit == LimitPolicy::AskElseWait {
@@ -194,6 +192,12 @@ impl AgentPanel {
                 FailureChoice::Wait,
             ));
         }
+        if self.offers_other_connection(failure.kind) {
+            rows.push((
+                t.agent_failure_other_connection().to_string(),
+                FailureChoice::Connection,
+            ));
+        }
         if failure.kind == FailureKind::ContextExhausted && !self.external {
             rows.push((
                 t.agent_failure_compact().to_string(),
@@ -224,10 +228,45 @@ impl AgentPanel {
             );
         }
         if failure.kind == FailureKind::Auth {
-            line(&mut detail, t.agent_failure_auth_hint());
+            line(&mut detail, &self.auth_hint());
         }
         let (labels, choices): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
         (labels, choices, detail)
+    }
+
+    /// What the sign-in card says to do, for what refused: a CLI agent of a
+    /// connection signs in with its own command, another external agent in
+    /// its own way, and the built-in loop's endpoint takes an API key.
+    fn auth_hint(&self) -> String {
+        let t = termide_i18n::t();
+        // The connection's CLI runs over an agent's own `command`.
+        let command = match self.provider_kind.as_str() {
+            _ if self.provider_backend.is_none() => None,
+            "claude_code" => Some("claude /login"),
+            "codex" => Some("npx @openai/codex login"),
+            "gemini_cli" => Some("npx @google/gemini-cli"),
+            _ => None,
+        };
+        match command {
+            Some(command) if self.external => {
+                t.agent_failure_auth_cli_fmt(provider_label(&self.provider_kind), command)
+            }
+            _ if self.external => t.agent_failure_auth_hint().to_string(),
+            _ => t.agent_failure_auth_key_hint().to_string(),
+        }
+    }
+
+    /// Whether the card after a failure of `kind` offers another connection:
+    /// one of the endpoint, not of the request — a limit, an outage, a key —
+    /// when there is another to go to, and the panel's own to choose (not a
+    /// delegate's, whose connection its parent picks).
+    fn offers_other_connection(&self, kind: FailureKind) -> bool {
+        (kind.passes() || kind == FailureKind::Auth)
+            && !self.is_delegate()
+            && self
+                .connections
+                .as_ref()
+                .is_some_and(|connections| connections.list().len() > 1)
     }
 
     /// Keep an open failure card true as time goes by: its countdown moves,
@@ -239,7 +278,7 @@ impl AgentPanel {
         }
         // The text moves by whole seconds, so it is rebuilt once a second at
         // most, however often the panel ticks.
-        let now = unix_now();
+        let now = now_secs();
         if self.failure_card_shown.is_some_and(|shown| shown >= now) {
             return false;
         }
@@ -270,7 +309,7 @@ impl AgentPanel {
     fn retry_unanswered(&mut self) -> bool {
         let due = matches!(
             &self.pending,
-            Some(Pending::Failure { auto_at: Some(at), .. }) if *at <= unix_now()
+            Some(Pending::Failure { auto_at: Some(at), .. }) if *at <= now_secs()
         );
         if !due || self.is_busy() {
             return false;
@@ -296,6 +335,8 @@ impl AgentPanel {
             FailureChoice::RetryNow => {
                 self.retry_now();
             }
+            // Taken where the card is answered, which keeps it up.
+            FailureChoice::Connection => {}
             FailureChoice::Wait => {
                 self.schedule_retry(failure);
             }
@@ -309,7 +350,8 @@ impl AgentPanel {
                         self.retry_now();
                     }
                     Err(error) => self.notice(
-                        termide_i18n::t().agent_notice_cannot_retry_fmt(&error.to_string()),
+                        termide_i18n::t()
+                            .agent_notice_cannot_retry_fmt(&Self::prompt_error_text(error)),
                         NoticeKind::Warn,
                     ),
                 }
@@ -337,7 +379,7 @@ impl AgentPanel {
     /// Wait as `failure` says — for its reset, or a backoff that grows with
     /// each try — then try again. `false` when waiting does not cure it.
     pub(crate) fn schedule_retry(&mut self, failure: Failure) -> bool {
-        let now = unix_now();
+        let now = now_secs();
         let Some(delay) = failure.retry_delay(self.retry_attempts, now) else {
             return false;
         };
@@ -406,7 +448,8 @@ impl AgentPanel {
             }
             Err(error) => {
                 self.notice(
-                    termide_i18n::t().agent_notice_cannot_retry_fmt(&error.to_string()),
+                    termide_i18n::t()
+                        .agent_notice_cannot_retry_fmt(&Self::prompt_error_text(error)),
                     NoticeKind::Warn,
                 );
                 false
@@ -425,8 +468,7 @@ impl AgentPanel {
             self.loop_task.take(),
             self.retry_attempts,
         );
-        let session = self.session.take();
-        self.switch_session(session);
+        self.restart_on_session();
         self.goal_task = goal;
         self.loop_task = task;
         self.retry_attempts = attempts;
@@ -439,7 +481,7 @@ impl AgentPanel {
         // while the machine sleeps, which would put the try off by as long.
         let due = self
             .retry_wait
-            .filter(|wait| wait.at <= Instant::now() || wait.wall <= unix_now());
+            .filter(|wait| wait.at <= Instant::now() || wait.wall <= now_secs());
         if let Some(wait) = due.filter(|_| !self.is_busy() && self.pending.is_none()) {
             if wait.restart {
                 self.restart_and_retry();

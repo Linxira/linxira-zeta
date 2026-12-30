@@ -348,7 +348,7 @@ impl AgentPanel {
             return;
         }
         let restored = match mark {
-            Some(_) if self.runtime.can_pause() => Restored::Resume,
+            Some(_) if self.runtime.capabilities().can_pause => Restored::Resume,
             Some(_) if self.external => Restored::Prompt,
             _ if !autorun.is_empty() => Restored::Autorun,
             // Nothing of the panel's own is left unfinished. Its delegated
@@ -570,7 +570,7 @@ impl AgentPanel {
             );
             // An external agent keeps its own context, which its resume
             // brings back.
-            if !self.runtime.can_pause() {
+            if !self.runtime.capabilities().can_pause {
                 continue;
             }
             let delivered = self.runtime.update(Box::new(move |agent: &mut Agent| {
@@ -585,7 +585,7 @@ impl AgentPanel {
     /// Close the restored transcript with the run's line, as a run that
     /// ended would have left it: `‖` for a pause, `✻ … cut off` for a run
     /// cut off, with how long it ran and when it stopped.
-    fn mark_run_end(&mut self, mark: RunMark) {
+    pub(crate) fn mark_run_end(&mut self, mark: RunMark) {
         let elapsed = u32::try_from(mark.stopped.saturating_sub(mark.started)).unwrap_or(u32::MAX);
         let paused = mark.state == LastRun::Paused;
         self.transcript.push(Item::RunEnd {

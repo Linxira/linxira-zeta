@@ -102,8 +102,8 @@ impl App {
                 self.state.set_info(t.editor_file_opened(filename));
             }
             Err(e) => {
-                let error_msg = t.status_error_open_file(filename, &e.to_string());
-                log::error!("Error opening '{}': {}", filename, e);
+                let error_msg = t.status_error_open_file(filename, &format!("{e:#}"));
+                log::error!("Error opening '{}': {:#}", filename, e);
                 self.show_error_modal(error_msg);
             }
         }
@@ -528,12 +528,9 @@ impl App {
 
         // The server's time before the download, so a change made there
         // while the file is open — or while it downloads — is asked about
-        // before a save overwrites it.
-        let remote_mtime = vfs_manager
-            .metadata(&vfs_path)
-            .recv()
-            .ok()
-            .and_then(|metadata| metadata.modified);
+        // before a save overwrites it. Asked ahead of the download, and
+        // read once it answers: the download does not wait for it.
+        let remote_stat = vfs_manager.metadata(&vfs_path);
 
         // Create download request via OperationManager
         let request =
@@ -545,11 +542,13 @@ impl App {
                 // Track the operation in the operations panel
                 self.state.track_operation(
                     operation_id,
-                    crate::state::OperationType::CopyDownload,
-                    vfs_path.to_url_string(),
-                    temp_path.display().to_string(),
-                    1,
-                    0,
+                    crate::state::TrackedOperation {
+                        op_type: crate::state::OperationType::CopyDownload,
+                        source: vfs_path.to_url_string(),
+                        dest: temp_path.display().to_string(),
+                        total_files: 1,
+                        total_bytes: 0,
+                    },
                 );
 
                 // Store pending editor download metadata for post-processing
@@ -559,7 +558,7 @@ impl App {
                     temp_path,
                     config: self.state.editor_config(),
                     vfs_manager,
-                    remote_mtime,
+                    remote_stat,
                 });
 
                 // Open operations panel to show progress
@@ -605,7 +604,8 @@ fn remote_edit_copy(filename: &str) -> std::io::Result<std::path::PathBuf> {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 

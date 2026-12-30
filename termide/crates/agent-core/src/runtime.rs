@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use crate::agent::{Agent, AgentEvent, Hooks, QueueHandle};
+use crate::agent::{Agent, AgentEvent, Hooks, QueueHandle, Reconnect, Refit};
 use crate::cancel::CancelToken;
 use crate::classifier::ReviewerSetup;
 use crate::compaction::CompactionReason;
@@ -244,6 +244,30 @@ pub struct BackgroundCall {
     pub elapsed: std::time::Duration,
 }
 
+/// What a [`Backend`] can do of what the panel offers. The default — an
+/// external agent on its own loop, tools, prompt and configuration — can
+/// do none of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Capabilities {
+    /// Whether the session's permission mode means something to it: the
+    /// built-in loop, or an external agent whose calls termide judges or
+    /// whose own modes the panel's are mapped onto.
+    pub follows_mode: bool,
+    /// Whether the model calls termide's tools: the built-in loop's, or
+    /// those served to an external agent in place of its own. Without it the
+    /// session has no toolset of termide's to show or switch.
+    pub runs_host_tools: bool,
+    /// Whether the model works under termide's system prompt: the built-in
+    /// loop's, or an external agent's that takes it in place of its own.
+    pub takes_system_prompt: bool,
+    /// Whether an external agent on its own tools is served the tools of
+    /// termide's MCP servers beside them, through termide's checks.
+    pub takes_mcp_tools: bool,
+    /// Whether a run can pause at a step boundary: the built-in loop can; an
+    /// external agent, which runs its own loop, cannot.
+    pub can_pause: bool,
+}
+
 /// What the panel drives: the built-in agent on its worker thread, or an
 /// external agent speaking ACP. Events come out through [`Backend::drain`]
 /// from the panel's `tick()` either way.
@@ -269,10 +293,12 @@ pub trait Backend: Send {
     }
     /// Ask the active run to stop.
     fn abort(&self);
-    /// Whether a run can pause at a step boundary: the built-in loop can; an
-    /// external agent, which runs its own loop, cannot.
-    fn can_pause(&self) -> bool {
-        false
+    /// What it can do of what the panel offers, as of now: an external
+    /// agent's can change while it runs (its tool server starting or
+    /// failing), so callers ask again rather than keep the answer. The
+    /// default can do none of it.
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
     /// Ask the active run to pause gracefully at the next step boundary; the
     /// default is a no-op (an external agent has no such control).
@@ -290,12 +316,29 @@ pub trait Backend: Send {
         Err(PromptError::Unsupported)
     }
     fn is_busy(&self) -> bool;
+    /// Whether the backend takes no more requests: an external agent whose
+    /// process ended. What it still holds queued is only to be taken back
+    /// with [`Self::take_queued`]. The built-in loop never stops.
+    fn has_stopped(&self) -> bool {
+        false
+    }
     /// Everything that happened since the last call, without blocking.
     fn drain(&self) -> Vec<AgentEvent>;
     /// Run on `model` (an id or a reasoning level changed): between runs at
     /// once, during one from its next step. [`PromptError::Unsupported`] for
     /// an external agent, whose model goes through [`Self::select_model`].
     fn set_model(&self, _model: ModelSpec) -> Result<(), PromptError> {
+        Err(PromptError::Unsupported)
+    }
+    /// Set aside the prompt and tools the agent takes where its prompt
+    /// cache is lost anyway ([`QueueHandle::set_refit`]); `None` withdraws
+    /// them. Nothing for an external agent, whose prompt is its own.
+    fn set_refit(&self, _refit: Option<Refit>) {}
+    /// Move the built-in agent to another connection: at once between
+    /// runs, during one from its next step ([`QueueHandle::set_reconnect`]).
+    /// [`PromptError::Unsupported`] for an external agent, which is
+    /// restarted on the connection instead.
+    fn reconnect(&self, _reconnect: Reconnect) -> Result<(), PromptError> {
         Err(PromptError::Unsupported)
     }
     /// Change the built-in agent between runs; [`PromptError::Unsupported`]
@@ -342,37 +385,13 @@ pub trait Backend: Send {
     fn context_usage(&self) -> Option<(u64, u64)> {
         None
     }
-    /// Whether the session's permission mode means something to this backend:
-    /// the built-in loop, or an external agent whose calls termide judges or
-    /// whose own modes the panel's are mapped onto. The default — an external
-    /// agent answering only to its own configuration — does not follow it.
-    fn follows_mode(&self) -> bool {
-        false
-    }
     /// The session's permission mode is now `mode`. The built-in loop reads
     /// the shared handle; an external agent maps it onto its own modes.
     fn set_mode(&self, _mode: Mode) {}
-    /// Whether the model calls termide's tools: the built-in loop's, or those
-    /// served to an external agent in place of its own. The default — an
-    /// external agent on its own tools — does not, so the session has no
-    /// toolset of termide's to show or switch.
-    fn runs_host_tools(&self) -> bool {
-        false
-    }
-    /// Whether the model works under termide's system prompt: the built-in
-    /// loop's, or an external agent's that takes it in place of its own. The
-    /// default — an external agent on its own prompt — does not.
-    fn takes_system_prompt(&self) -> bool {
-        false
-    }
-    /// Whether an external agent on its own tools is served the tools of
-    /// termide's MCP servers beside them, through termide's checks. The
-    /// default takes none.
-    fn takes_mcp_tools(&self) -> bool {
-        false
-    }
     /// Serve `tools` in place of the termide tools the external agent has
-    /// (all of them, or its MCP servers' alone, as the two above say), so
+    /// (all of them, or its MCP servers' alone, as
+    /// [`Capabilities::runs_host_tools`] and
+    /// [`Capabilities::takes_mcp_tools`] say), so
     /// that a change of the set, such as an MCP server of termide's
     /// connecting or going, reaches it. The built-in loop changes its tools through
     /// [`Backend::update`] instead; the default here says it is unsupported.
@@ -481,21 +500,16 @@ impl Backend for AgentRuntime {
         AgentRuntime::prompt(self, message)
     }
 
-    /// The loop's hooks read the shared mode handle.
-    fn follows_mode(&self) -> bool {
-        true
-    }
-
-    fn runs_host_tools(&self) -> bool {
-        true
-    }
-
-    fn takes_system_prompt(&self) -> bool {
-        true
-    }
-
-    fn can_pause(&self) -> bool {
-        true
+    /// The loop's hooks read the shared mode handle; its tools and prompt are
+    /// termide's own.
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            follows_mode: true,
+            runs_host_tools: true,
+            takes_system_prompt: true,
+            takes_mcp_tools: false,
+            can_pause: true,
+        }
     }
     fn steer(&self, message: UserMessage) {
         AgentRuntime::steer(self, message);
@@ -534,6 +548,12 @@ impl Backend for AgentRuntime {
     }
     fn set_model(&self, model: ModelSpec) -> Result<(), PromptError> {
         AgentRuntime::set_model(self, model)
+    }
+    fn set_refit(&self, refit: Option<Refit>) {
+        self.queues.set_refit(refit);
+    }
+    fn reconnect(&self, reconnect: Reconnect) -> Result<(), PromptError> {
+        AgentRuntime::reconnect(self, reconnect)
     }
     fn compact(&self, focus: Option<String>) -> Result<(), PromptError> {
         AgentRuntime::compact(self, focus)
@@ -701,6 +721,19 @@ impl AgentRuntime {
         self.update(move |agent| agent.set_model(model))
     }
 
+    /// Move the agent to another connection: between runs at once, during
+    /// one from its next step, as [`Self::set_model`] does a model.
+    pub fn reconnect(&self, reconnect: Reconnect) -> Result<(), PromptError> {
+        if self.worker.is_none() {
+            return Err(PromptError::Stopped);
+        }
+        if self.is_busy() {
+            self.queues.set_reconnect(reconnect);
+            return Ok(());
+        }
+        self.update(move |agent| agent.reconnect(reconnect))
+    }
+
     /// Compact the transcript between runs; refused while a run is active,
     /// like [`AgentRuntime::update`]. Progress arrives as `CompactionStart`,
     /// `Compacted` or `CompactionFailed` events.
@@ -823,12 +856,6 @@ impl AgentRuntime {
         &self.queues
     }
 
-    /// The token `abort` sets; shared with prompters that block the run.
-    #[must_use]
-    pub fn cancel_token(&self) -> CancelToken {
-        self.cancel.clone()
-    }
-
     /// Non-blocking: the next event, if any. Call from `tick()` until it
     /// returns `None`.
     #[must_use]
@@ -875,14 +902,14 @@ impl std::fmt::Debug for AgentRuntime {
 mod tests {
     use std::path::PathBuf;
     use std::sync::mpsc;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     use super::*;
     use crate::agent::test_support::*;
     use crate::agent::NoHooks;
-    use crate::message::{AssistantMessage, StopReason};
-    use crate::provider::{Provider, Request, StreamEvent};
+    use crate::message::StopReason;
+    use crate::provider::StreamEvent;
     use crate::tool::ToolRegistry;
 
     fn wait_for_end(runtime: &AgentRuntime) -> Vec<AgentEvent> {
@@ -930,16 +957,6 @@ mod tests {
         assert_eq!(roles(agent.messages()), vec!["user", "assistant"]);
     }
 
-    /// Blocks inside `stream` until the test releases it, so the runtime is
-    /// observably busy.
-    struct GatedProvider {
-        gate: Mutex<Option<mpsc::Receiver<()>>>,
-        cancelled: Arc<AtomicBool>,
-        /// Set once `stream` is entered, so a test can steer only after the
-        /// loop has passed its pre-call queue check.
-        entered: Arc<AtomicBool>,
-    }
-
     fn wait_until(flag: &AtomicBool) {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !flag.load(Ordering::Acquire) {
@@ -948,45 +965,14 @@ mod tests {
         }
     }
 
-    impl Provider for GatedProvider {
-        fn name(&self) -> &str {
-            "gated"
-        }
-        fn stream(
-            &self,
-            request: &Request<'_>,
-            _on_event: &mut dyn FnMut(StreamEvent),
-            cancel: &CancelToken,
-        ) -> AssistantMessage {
-            self.entered.store(true, Ordering::Release);
-            if let Some(gate) = self.gate.lock().unwrap().take() {
-                let _ = gate.recv();
-            }
-            if cancel.is_cancelled() {
-                self.cancelled.store(true, Ordering::Release);
-                return AssistantMessage::failed(
-                    "gated",
-                    &request.model.id,
-                    StopReason::Aborted,
-                    "aborted",
-                );
-            }
-            text_reply("released")
-        }
-    }
-
     #[test]
     fn second_prompt_while_busy_is_rejected_and_abort_reaches_the_provider() {
+        // Blocks inside `stream` until the test releases it, so the runtime
+        // is observably busy.
         let (release, gate) = mpsc::channel::<()>();
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let entered = Arc::new(AtomicBool::new(false));
-        let provider = Arc::new(GatedProvider {
-            gate: Mutex::new(Some(gate)),
-            cancelled: cancelled.clone(),
-            entered: entered.clone(),
-        });
+        let provider = Arc::new(ScriptedProvider::new(vec![text_reply("released")]).gated(gate));
         let agent = Agent::new(
-            provider,
+            provider.clone(),
             ToolRegistry::new(),
             model(),
             PathBuf::from("/tmp"),
@@ -1002,7 +988,7 @@ mod tests {
 
         // Steering before the model call would be delivered at once; the
         // queue is only observable once the provider blocks.
-        wait_until(&entered);
+        wait_until(&provider.entered);
         runtime.steer(UserMessage::text("queued"));
         assert_eq!(runtime.queues().lens(), (1, 0));
         let (steering, _) = runtime.clear_queue();
@@ -1013,7 +999,7 @@ mod tests {
         let events = wait_for_end(&runtime);
         wait_until_idle(&runtime);
 
-        assert!(cancelled.load(Ordering::Acquire));
+        assert!(provider.aborted.load(Ordering::Acquire));
         assert!(events.iter().any(|e| matches!(
             e,
             AgentEvent::MessageEnd(crate::Message::Assistant(a)) if a.stop_reason == StopReason::Aborted
@@ -1042,53 +1028,23 @@ mod tests {
             AgentEvent::MessageEnd(crate::Message::Assistant(a)) if a.stop_reason == StopReason::Stop
         )));
     }
-    /// Holds its first call until released, answers it with a call of an
-    /// unknown tool so the run takes another step, and records the model and
-    /// reasoning level each call ran on.
-    struct TwoStepProvider {
-        gate: Mutex<Option<mpsc::Receiver<()>>>,
-        entered: Arc<AtomicBool>,
-        seen: Arc<Mutex<Vec<(String, crate::provider::ThinkingLevel)>>>,
-    }
-
-    impl Provider for TwoStepProvider {
-        fn name(&self) -> &str {
-            "two-step"
-        }
-        fn stream(
-            &self,
-            request: &Request<'_>,
-            _on_event: &mut dyn FnMut(StreamEvent),
-            _cancel: &CancelToken,
-        ) -> AssistantMessage {
-            self.seen
-                .lock()
-                .unwrap()
-                .push((request.model.id.clone(), request.thinking));
-            self.entered.store(true, Ordering::Release);
-            if let Some(gate) = self.gate.lock().unwrap().take() {
-                let _ = gate.recv();
-                return tool_reply(
-                    vec![("c1", "missing", serde_json::json!({}))],
-                    StopReason::ToolUse,
-                );
-            }
-            text_reply("done")
-        }
-    }
-
     #[test]
     fn set_model_applies_from_the_next_step_of_a_run_and_between_runs() {
+        // Holds its first call until released, answering it with a call of
+        // an unknown tool so the run takes another step.
         let (release, gate) = mpsc::channel::<()>();
-        let entered = Arc::new(AtomicBool::new(false));
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let provider = Arc::new(TwoStepProvider {
-            gate: Mutex::new(Some(gate)),
-            entered: Arc::clone(&entered),
-            seen: Arc::clone(&seen),
-        });
+        let provider = Arc::new(
+            ScriptedProvider::new(vec![
+                tool_reply(
+                    vec![("c1", "missing", serde_json::json!({}))],
+                    StopReason::ToolUse,
+                ),
+                text_reply("done"),
+            ])
+            .gated(gate),
+        );
         let agent = Agent::new(
-            provider,
+            provider.clone(),
             ToolRegistry::new(),
             model(),
             PathBuf::from("/tmp"),
@@ -1103,13 +1059,32 @@ mod tests {
         // During the run: the step in flight keeps its model, the next one
         // runs on the new model and level.
         runtime.prompt(UserMessage::text("first")).unwrap();
-        wait_until(&entered);
+        wait_until(&provider.entered);
         runtime.set_model(other.clone()).unwrap();
         release.send(()).unwrap();
-        wait_for_end(&runtime);
+        let events = wait_for_end(&runtime);
         wait_until_idle(&runtime);
+        // The panel is told when the switch took over, once.
+        let adopted: Vec<&AgentEvent> = events
+            .iter()
+            .filter(|e| matches!(e, AgentEvent::ModelAdopted { .. }))
+            .collect();
         assert_eq!(
-            *seen.lock().unwrap(),
+            adopted,
+            vec![&AgentEvent::ModelAdopted {
+                model: other.clone()
+            }]
+        );
+        let seen: Vec<_> = provider
+            .models_seen
+            .lock()
+            .unwrap()
+            .iter()
+            .cloned()
+            .zip(provider.thinking_seen.lock().unwrap().iter().copied())
+            .collect();
+        assert_eq!(
+            seen,
             vec![
                 ("test".to_string(), crate::provider::ThinkingLevel::Off),
                 ("other".to_string(), crate::provider::ThinkingLevel::High),

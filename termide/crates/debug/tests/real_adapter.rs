@@ -2,24 +2,30 @@
 //! adapter installed and, for lldb, the right to debug processes. Run with
 //! `cargo test -p termide-debug --test real_adapter -- --ignored --nocapture`.
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers outside `#[test]` functions panic on setup failure"
+)]
+
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use termide_debug::dap::{Adapter, Console, LaunchSpec, Session, Status};
 use termide_debug::Breakpoint;
+use termide_test_support::poll_until;
 
 fn wait_until(session: &mut Session, what: &str, done: impl Fn(&Session) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !done(session) {
-        session.poll();
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for {what}; status {:?}, output {:#?}",
-            session.status,
-            session.output
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let held = poll_until(Duration::from_secs(30), || {
+        done(session) || {
+            session.poll();
+            false
+        }
+    });
+    assert!(
+        held,
+        "timed out waiting for {what}; status {:?}, output {:#?}",
+        session.status, session.output
+    );
 }
 
 fn run(adapter: Adapter, dir: &Path, program: &str, source: &Path, line: usize) {

@@ -1,6 +1,7 @@
 //! Connections, the toolset guard, the queue, and permission grants.
 
 use super::*;
+use termide_agent_core::Reconnect;
 
 /// A connection edited in the settings reaches the panel already open on it,
 /// without a reopen — and asks for nothing while a run is going on, which
@@ -201,6 +202,62 @@ fn a_cli_agent_connection_is_taken_on_mid_conversation_and_left_again() {
     assert_eq!(panel.reviewer.spent.take().input, 9);
 }
 
+/// A paused run is not given up by a switch onto or off a CLI agent, which
+/// restarts the session: the pause stands, ticking on, and `/continue`
+/// carries the run on with whoever now answers.
+#[test]
+fn a_paused_run_keeps_its_pause_across_a_cli_agent_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut panel = connected_panel(dir.path());
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    panel.apply(AgentEvent::AgentStart);
+    let start = panel.run_start;
+    panel.apply(AgentEvent::Paused);
+    panel.apply(AgentEvent::AgentEnd);
+    let since = panel.pause_start.expect("the pause ticks");
+    let paused_line = |panel: &AgentPanel| {
+        // The switch's notice follows the pause, which stands above it.
+        matches!(
+            panel
+                .transcript
+                .items()
+                .iter()
+                .rfind(|item| !matches!(item, Item::Notice { .. })),
+            Some(Item::RunEnd {
+                paused: true,
+                live: true,
+                ..
+            })
+        )
+    };
+
+    // Onto the CLI agent: told to carry on at `/continue`.
+    assert!(panel.switch_connection("cli"));
+    assert!(panel.external);
+    assert!(panel.paused);
+    assert_eq!(panel.restored, Some(unfinished::Restored::Prompt));
+    assert_eq!(panel.pause_start, Some(since));
+    assert_eq!(panel.run_start, start);
+    assert!(paused_line(&panel));
+    assert_eq!(
+        panel.run_buttons(),
+        vec![RunButton::Continue, RunButton::Stop]
+    );
+
+    // Back on the built-in loop: the run resumes there.
+    assert!(panel.switch_connection("local"));
+    assert!(!panel.external);
+    assert!(panel.paused);
+    assert_eq!(panel.restored, Some(unfinished::Restored::Resume));
+    assert_eq!(panel.pause_start, Some(since));
+    assert!(paused_line(&panel));
+}
+
 #[test]
 fn the_toolset_guard_refuses_what_is_switched_off_in_context() {
     let blocked: Blocked = Arc::new(RwLock::new(
@@ -319,15 +376,114 @@ fn switching_off_mid_session_refuses_until_a_compaction_takes_it_out() {
     panel.tick();
     assert!(panel.context_off.contains("shell"));
     assert!(panel.blocked.read().unwrap().is_empty());
-    // Out of the context now, it cannot come back in this session.
+    // Out of the context now, it can be switched back on: it returns where
+    // the prompt cache is lost anyway, not at once.
     let items = panel.toolset_items();
     let bash = items.iter().find(|i| i.key == "shell").unwrap();
-    assert!(!bash.enabled);
+    assert!(
+        bash.enabled && !bash.checked && bash.note.is_empty(),
+        "{bash:?}"
+    );
+    let staged = panel.staged_refits.len();
+    panel.apply_toolset(&["read".to_string(), "shell".to_string()]);
+    assert!(panel.toolset_off.is_empty());
+    assert!(panel.context_off.contains("shell"), "the cache is kept");
+    assert!(panel.blocked.read().unwrap().is_empty());
+    assert!(
+        panel.staged_refits.len() > staged,
+        "set aside for the agent"
+    );
+    let items = panel.toolset_items();
+    let bash = items.iter().find(|i| i.key == "shell").unwrap();
+    assert!(bash.enabled && bash.checked, "{bash:?}");
+    assert_eq!(
+        bash.note,
+        termide_i18n::t().agent_toolset_note_returning(),
+        "{bash:?}"
+    );
+    // The next compaction brings it back.
+    panel.apply(AgentEvent::Compacted {
+        summary: "later".into(),
+        kept: 1,
+        tokens_before: 1000,
+        tokens_after: 200,
+        call: summary_call(),
+    });
+    panel.tick();
+    assert!(panel.context_off.is_empty());
+}
+
+#[test]
+fn an_external_agent_keeps_what_left_its_context_out() {
+    let mut panel = panel(vec![]);
+    panel.external = true;
+    panel.offered_tools = vec!["read".into(), "shell".into()];
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    panel.toolset_off.insert("shell".into());
+    panel.context_off.insert("shell".into());
+    let items = panel.toolset_items();
+    let bash = items.iter().find(|i| i.key == "shell").unwrap();
+    assert!(!bash.enabled, "{bash:?}");
+    assert_eq!(
+        bash.note,
+        termide_i18n::t().agent_toolset_note_new_session()
+    );
     panel.apply_toolset(&["read".to_string(), "shell".to_string()]);
     assert!(
         panel.toolset_off.contains("shell"),
         "a locked item keeps its state"
     );
+}
+
+#[test]
+fn what_is_switched_off_leaves_the_context_with_the_compaction_of_a_run() {
+    let mut panel = panel(vec![]);
+    panel.offered_tools = vec!["read".into(), "shell".into()];
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    // Switched off: refused at once, and set aside for where the cache is
+    // lost anyway, which may come in the middle of a run.
+    panel.apply_toolset(&["read".to_string()]);
+    assert!(panel.context_off.is_empty());
+    assert_eq!(panel.staged_refits.len(), 1);
+    let first = panel.refit_seq;
+    // Switched off further before the agent took it: it is set aside anew.
+    panel.offered_skills = vec!["review".into()];
+    panel.apply_toolset(&["read".to_string()]);
+    let second = panel.refit_seq;
+    assert!(second > first);
+    // An id the panel never handed over changes nothing.
+    panel.apply(AgentEvent::Refitted { id: second + 1 });
+    assert!(panel.context_off.is_empty());
+    // The agent took the first one as it compacted, before the second
+    // replaced it: what that one left out is out of the context, the rest
+    // is still refused and waits for the next one.
+    panel.apply(AgentEvent::Compacted {
+        summary: "earlier".into(),
+        kept: 1,
+        tokens_before: 1000,
+        tokens_after: 200,
+        call: summary_call(),
+    });
+    panel.apply(AgentEvent::Refitted { id: first });
+    assert_eq!(panel.context_off, ["shell".to_string()].into());
+    assert!(panel.context_stale, "the rest waits for the run's end");
+    assert!(panel.blocked.read().unwrap().contains("skill:review"));
+    // Then the second: everything switched off is out, nothing waits.
+    panel.apply(AgentEvent::Refitted { id: second });
+    assert_eq!(panel.context_off, panel.toolset_off);
+    assert!(!panel.context_stale);
+    assert!(panel.blocked.read().unwrap().is_empty());
+    assert!(panel.staged_refits.is_empty());
 }
 
 #[test]
@@ -560,4 +716,306 @@ fn a_grant_reaches_the_panel_rules_so_it_survives_a_rebuild() {
             .evaluate_session("shell", "cat x"),
         None
     );
+}
+
+/// A runtime in a run until told otherwise, which keeps the connections it
+/// is moved to and counts the stops asked of it.
+#[derive(Clone, Default)]
+struct Reconnecting {
+    moved: Arc<Mutex<Vec<Reconnect>>>,
+    idle: Arc<std::sync::atomic::AtomicBool>,
+    stops: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Reconnecting {
+    fn end_run(&self) {
+        self.idle.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl Backend for Reconnecting {
+    termide_agent_core::null_backend!(except prompt, abort, is_busy, update, compact);
+    fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+    fn abort(&self) {
+        self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    fn is_busy(&self) -> bool {
+        !self.idle.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn set_model(&self, _model: ModelSpec) -> Result<(), PromptError> {
+        Ok(())
+    }
+    fn reconnect(&self, reconnect: Reconnect) -> Result<(), PromptError> {
+        self.moved.lock().unwrap().push(reconnect);
+        Ok(())
+    }
+    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+}
+
+/// A connection picked in the middle of a run is not refused: the loop moves
+/// to it at its next step, the chips saying so until then. One the loop
+/// cannot move to — a CLI agent's — still waits for the run's end.
+#[test]
+fn a_connection_picked_during_a_run_takes_over_from_the_next_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut panel = connected_panel(dir.path());
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    let runtime = Reconnecting::default();
+    let moved = Arc::clone(&runtime.moved);
+    panel.runtime = Box::new(runtime);
+    panel.apply(AgentEvent::AgentStart);
+
+    assert!(panel.switch_connection("cloud"));
+    assert_eq!(panel.connection, "cloud");
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "→ cloud");
+    assert_eq!(chip(&panel, MODEL_ACTION), "→ claude-x");
+    let said = notices(&panel);
+    assert!(
+        said.iter()
+            .any(|n| n == "connection: cloud — from the next step"),
+        "{said:?}"
+    );
+    {
+        let moved = moved.lock().unwrap();
+        let reconnect = moved.last().expect("the loop is moved, not restarted");
+        assert_eq!(reconnect.model.id, "claude-x");
+        assert_eq!(reconnect.model.context_window, 200_000);
+        assert_eq!(
+            reconnect.reviewer.session_model.as_deref(),
+            Some("cloud-reviewer")
+        );
+    }
+    // The log keeps it for a reopen.
+    let session = Session::open(panel.session_path().unwrap()).unwrap();
+    assert_eq!(session.current_connection(), Some("cloud".to_string()));
+
+    // A CLI agent's connection does not take over the run: it asks when.
+    assert!(!panel.switch_connection("cli"));
+    assert_eq!(panel.connection, "cloud");
+    assert!(!panel.external);
+    panel.switch_ask = None;
+
+    // The step that takes it up ends the wait.
+    panel.apply(AgentEvent::Reconnected { id: 1 });
+    let model = panel.model.clone();
+    panel.apply(AgentEvent::ModelAdopted { model });
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "cloud");
+    assert_eq!(chip(&panel, MODEL_ACTION), "claude-x");
+
+    // A pick the loop has not taken yet stays marked through the report of
+    // an earlier one, and the run's end leaves nothing waiting.
+    assert!(panel.switch_connection("local"));
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "→ local");
+    panel.apply(AgentEvent::Reconnected { id: 1 });
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "→ local");
+    panel.apply(AgentEvent::AgentEnd);
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "local");
+    assert_eq!(moved.lock().unwrap().len(), 2);
+}
+
+/// Tasks handed over in the background no longer hold a switch between
+/// built-in connections back: the loop moves where it stands.
+#[test]
+fn background_tasks_do_not_hold_back_a_switch_between_built_in_connections() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut panel = connected_panel(dir.path());
+    let background = crate::live::register(crate::live::LiveTask {
+        panel: Some(panel.panel_id()),
+        call: "call-bg-2",
+        from: "default",
+        agent: "search",
+        task: "find the loader",
+        session: None,
+        background: true,
+        in_panel: false,
+    });
+    assert!(panel.switch_connection("cloud"));
+    assert_eq!(panel.connection, "cloud");
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "cloud");
+    assert_eq!(panel.provider_kind, "anthropic_compatible");
+    assert_eq!(panel.model.id, "claude-x");
+    // Onto a CLI agent the session restarts, which the task still holds back.
+    assert!(!panel.switch_connection("cli"));
+    drop(background);
+}
+
+/// A pause holding a task handed over in the background is left whole by a
+/// switch onto a CLI agent, which the task holds back: the run stays paused
+/// and the task stays held.
+#[test]
+fn a_held_background_task_keeps_the_pause_from_a_cli_agent_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut panel = connected_panel(dir.path());
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    let background = crate::live::register(crate::live::LiveTask {
+        panel: Some(panel.panel_id()),
+        call: "call-bg-held",
+        from: "default",
+        agent: "search",
+        task: "find the loader",
+        session: None,
+        background: true,
+        in_panel: false,
+    });
+    panel.apply(AgentEvent::AgentStart);
+    crate::live::pause_all(panel.panel_id());
+    panel.apply(AgentEvent::Paused);
+    panel.apply(AgentEvent::AgentEnd);
+    assert!(!panel.switch_connection("cli"));
+    assert_eq!(panel.connection, "local");
+    assert!(panel.paused);
+    assert!(panel.pause_start.is_some());
+    assert!(crate::live::is_paused(panel.panel_id(), "call-bg-held"));
+    drop(background);
+}
+
+/// A CLI agent picked while a pause is asked for, to take over after the
+/// run: the run ends at the pause, and the switch keeps it.
+#[test]
+fn a_switch_waiting_for_the_run_keeps_the_pause_it_ends_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime) = running_panel(dir.path());
+    assert!(!panel.switch_connection("cli"));
+    when_card(&mut panel);
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 0,
+    });
+    panel.apply(AgentEvent::Paused);
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+    assert!(panel.external);
+    assert!(panel.paused);
+    assert_eq!(panel.restored, Some(unfinished::Restored::Prompt));
+    assert!(panel.pause_start.is_some());
+}
+
+/// A run in flight on the built-in loop, and a session in the panel.
+fn running_panel(dir: &std::path::Path) -> (AgentPanel, Reconnecting) {
+    let mut panel = connected_panel(dir);
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    let runtime = Reconnecting::default();
+    panel.runtime = Box::new(runtime.clone());
+    panel.apply(AgentEvent::AgentStart);
+    (panel, runtime)
+}
+
+/// The card asking when the switch happens: its title and choices.
+fn when_card(panel: &mut AgentPanel) -> (String, Vec<String>) {
+    let events = std::mem::take(&mut panel.pending_events);
+    events
+        .into_iter()
+        .find_map(|event| match event {
+            PanelEvent::ShowSelect {
+                title,
+                options,
+                on_select: SelectAction::Custom(action),
+            } if action == CONNECTION_WHEN_ACTION => Some((title, options)),
+            _ => None,
+        })
+        .expect("the card asking when")
+}
+
+/// A connection that restarts the session — a CLI agent's — asks whether it
+/// waits for the run in flight; waiting, it takes over once the run is over.
+#[test]
+fn a_cli_agent_picked_during_a_run_takes_over_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime) = running_panel(dir.path());
+    assert!(!panel.switch_connection("cli"));
+    let (title, options) = when_card(&mut panel);
+    // The card says what the switch costs as well.
+    assert_eq!(title, "Switch to cli? The prompt cache is lost");
+    assert_eq!(
+        options,
+        ["After the current task", "Stop the task and switch now"]
+    );
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 0,
+    });
+    assert_eq!(panel.connection, "local");
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "→ cli");
+    let said = notices(&panel);
+    assert!(
+        said.iter()
+            .any(|n| n == "connection: cli — after the current task"),
+        "{said:?}"
+    );
+    assert_eq!(runtime.stops.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    // Nothing moves while the run goes on.
+    panel.tick();
+    assert_eq!(panel.connection, "local");
+
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+    assert!(panel.external);
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "cli");
+}
+
+/// Stopping the run is the other choice: the switch follows the stop.
+#[test]
+fn a_cli_agent_picked_during_a_run_can_stop_it_and_take_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime) = running_panel(dir.path());
+    assert!(!panel.switch_connection("cli"));
+    when_card(&mut panel);
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 1,
+    });
+    assert_eq!(runtime.stops.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "→ cli");
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+    assert!(panel.external);
+}
+
+/// A pick back to the connection in use drops the switch that waited.
+#[test]
+fn a_pick_back_drops_a_switch_waiting_for_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime) = running_panel(dir.path());
+    panel.switch_connection("cli");
+    when_card(&mut panel);
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 0,
+    });
+    assert!(panel.switch_connection("local"));
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "local");
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "local");
+    assert!(!panel.external);
 }

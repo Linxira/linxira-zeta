@@ -7,7 +7,7 @@ use std::sync::mpsc;
 use termide_vfs::{VfsManager, VfsPath};
 
 use super::OperationWorker;
-use crate::retry::{is_retryable_error, RetryPolicy, RetryState};
+use crate::retry::{with_retry, RetryPolicy};
 use crate::types::{
     OperationControl, OperationError, OperationPhase, OperationProgress, OperationResult,
 };
@@ -63,7 +63,6 @@ impl UploadWorker {
     }
 
     /// Scan local directory to count files and total size with progress reporting.
-    #[allow(clippy::only_used_in_recursion)]
     fn scan_local_directory(
         &self,
         path: &Path,
@@ -77,6 +76,9 @@ impl UploadWorker {
         for entry in fs::read_dir(path)? {
             control.check_cancelled()?;
             let entry = entry?;
+            if !termide_vfs::uploadable_name(&entry.file_name()) {
+                continue;
+            }
             let metadata = fs::symlink_metadata(entry.path())?;
 
             if metadata.is_dir() && !metadata.is_symlink() {
@@ -215,12 +217,8 @@ impl OperationWorker for UploadWorker {
             });
 
             // Upload this file with retry
-            let result = self.upload_single_with_retry(
-                source,
-                &dest_path,
-                control,
-                progress_tx,
-                |sub_progress| {
+            let result =
+                self.upload_single_with_retry(source, &dest_path, control, |sub_progress| {
                     // Combine outer batch progress with VFS-level file progress.
                     // For directory sources: files_completed=0 (outer) + sub_progress.files_completed (VFS tracks inner files).
                     // For file sources: files_completed=N (outer) + sub_progress.files_completed=0 (single file in progress).
@@ -247,8 +245,7 @@ impl OperationWorker for UploadWorker {
                         individual_file_bytes: sub_progress.individual_file_bytes,
                         individual_file_total: sub_progress.individual_file_total,
                     });
-                },
-            );
+                });
 
             match result {
                 OperationResult::Success | OperationResult::SuccessWithPath(_) => {
@@ -316,8 +313,8 @@ fn refuse_special_file(source: &Path) -> Result<(), OperationError> {
 
 /// Remove the source of a move once it has been uploaded: the file, or of a
 /// directory the regular files and the directories they leave empty. An
-/// upload skips symbolic links and special files inside a directory, so
-/// those stay, with the directories that hold them, and the move reports
+/// upload skips symbolic links, special files and names that are not UTF-8
+/// inside a directory, so those stay, with the directories that hold them, and the move reports
 /// them instead of losing them.
 fn remove_uploaded(source: &Path) -> std::io::Result<()> {
     let kept = if fs::symlink_metadata(source)?.is_dir() {
@@ -328,7 +325,7 @@ fn remove_uploaded(source: &Path) -> std::io::Result<()> {
     };
     if kept > 0 {
         return Err(std::io::Error::other(format!(
-            "{kept} entries were not uploaded (symbolic links or special files) and stay"
+            "{kept} entries were not uploaded (symbolic links, special files or names that are not UTF-8) and stay"
         )));
     }
     Ok(())
@@ -340,6 +337,10 @@ fn remove_uploaded_dir(dir: &Path) -> std::io::Result<usize> {
     let mut kept = 0;
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
+        if !termide_vfs::uploadable_name(&entry.file_name()) {
+            kept += 1;
+            continue;
+        }
         let file_type = entry.file_type()?;
         if file_type.is_dir() {
             kept += remove_uploaded_dir(&entry.path())?;
@@ -375,10 +376,9 @@ impl UploadWorker {
             self.dest_base.join(file_name)
         };
 
-        let result =
-            self.upload_single_with_retry(source, &dest_path, control, progress_tx, |progress| {
-                let _ = progress_tx.send(progress);
-            });
+        let result = self.upload_single_with_retry(source, &dest_path, control, |progress| {
+            let _ = progress_tx.send(progress);
+        });
 
         // Handle move cleanup for single file or directory
         if self.is_move && result.is_success() {
@@ -399,7 +399,6 @@ impl UploadWorker {
         source: &Path,
         dest: &VfsPath,
         control: &OperationControl,
-        _progress_tx: &mpsc::Sender<OperationProgress>,
         on_progress: F,
     ) -> OperationResult
     where
@@ -409,31 +408,13 @@ impl UploadWorker {
             return OperationResult::Failed(e.to_string());
         }
 
-        let mut retry_state = RetryState::new(self.retry_policy.clone());
-
-        loop {
-            if control.is_cancelled() {
-                return OperationResult::Cancelled;
-            }
-
-            // Wait for retry delay if this is a retry attempt
-            if retry_state.attempt() > 0 {
-                let delay = retry_state.next_delay();
-                std::thread::sleep(delay);
-            }
-
-            let result = self.execute_upload_attempt(source, dest, control, &on_progress);
-
-            match &result {
-                OperationResult::Failed(error_msg) => {
-                    if is_retryable_error(error_msg) && retry_state.record_failure(error_msg) {
-                        continue; // Retry
-                    }
-                    return result;
-                }
-                _ => return result,
-            }
-        }
+        with_retry(
+            &self.retry_policy,
+            control,
+            || OperationResult::Cancelled,
+            super::failure_message,
+            || self.execute_upload_attempt(source, dest, control, &on_progress),
+        )
     }
 
     /// Execute a single upload attempt.
@@ -447,68 +428,31 @@ impl UploadWorker {
     where
         F: Fn(OperationProgress),
     {
-        // Use VFS upload_with_progress
         let operation = self.vfs_manager.upload_with_progress(source, dest);
-
-        // Speed/ETA tracking
-        let mut speed_tracker = super::SpeedTracker::new();
-
-        loop {
-            // Check for cancellation
-            if control.is_cancelled() {
-                operation.cancel();
-                return OperationResult::Cancelled;
-            }
-
-            // Handle pause
-            if control.is_paused() {
-                operation.set_paused(true);
-            } else {
-                operation.set_paused(false);
-            }
-
-            // Check for completion
-            if let Some(result) = operation.try_recv() {
-                return match result {
-                    Ok(()) => OperationResult::Success,
-                    Err(e) => {
-                        if matches!(e, termide_vfs::VfsError::Cancelled) {
-                            OperationResult::Cancelled
-                        } else {
-                            OperationResult::Failed(e.to_string())
-                        }
-                    }
-                };
-            }
-
-            // Forward progress with speed/ETA calculation
-            if let Some(progress) = operation.drain_progress() {
-                let bytes_transferred = progress.bytes_uploaded;
-                let total_bytes = progress.total_bytes;
-
-                let current_speed = speed_tracker.update(bytes_transferred);
-                let eta_seconds = speed_tracker.eta(bytes_transferred, total_bytes);
-
+        super::poll_transfer(
+            &operation,
+            control,
+            |progress, speed_bps, eta_seconds| {
                 on_progress(OperationProgress {
                     phase: OperationPhase::Transferring,
-                    bytes_transferred,
-                    total_bytes,
+                    bytes_transferred: progress.bytes_uploaded,
+                    total_bytes: progress.total_bytes,
                     files_completed: progress.files_uploaded,
                     total_files: progress.total_files,
-                    current_item: progress.current_file.clone(),
-                    speed_bps: current_speed,
+                    current_item: progress.current_file,
+                    speed_bps,
                     eta_seconds,
                     individual_file_bytes: progress.current_file_bytes,
                     individual_file_total: progress.current_file_total,
-                });
-            }
-
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
+                })
+            },
+            |()| OperationResult::Success,
+        )
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 
@@ -559,6 +503,26 @@ mod tests {
         assert!(!source.join("plain").exists());
         assert!(!source.join("links/c.txt").exists());
         assert!(fs::symlink_metadata(source.join("links/to-a")).is_ok());
+    }
+
+    /// macOS refuses such names, so Linux shows it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_move_keeps_the_names_that_are_not_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("src");
+        let bad = std::ffi::OsStr::from_bytes(b"a\xff");
+        fs::create_dir_all(source.join("sub")).unwrap();
+        fs::write(source.join(bad), "kept").unwrap();
+        fs::write(source.join("sub").join(bad), "kept").unwrap();
+        fs::write(source.join("sub/ok.txt"), "sent").unwrap();
+
+        let error = remove_uploaded(&source).unwrap_err();
+        assert!(error.to_string().contains("2 entries"), "{error}");
+        assert!(source.join(bad).exists());
+        assert!(source.join("sub").join(bad).exists());
+        assert!(!source.join("sub/ok.txt").exists());
     }
 
     #[test]

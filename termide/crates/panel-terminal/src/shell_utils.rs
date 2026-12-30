@@ -15,7 +15,37 @@ pub struct ShellInfo {
 /// Discover all available shells on the system.
 ///
 /// Returns a list of shells with friendly names, ordered by preference.
+/// On Windows the search starts several programs (`where`, `wsl`), so it
+/// runs once — on the worker [`discover_shells_early`] starts — and its
+/// answer is kept; a call before it lands waits for it.
 pub fn discover_shells() -> Vec<ShellInfo> {
+    #[cfg(windows)]
+    {
+        KNOWN_SHELLS.get_or_init(find_shells).clone()
+    }
+    #[cfg(not(windows))]
+    {
+        find_shells()
+    }
+}
+
+#[cfg(windows)]
+static KNOWN_SHELLS: std::sync::OnceLock<Vec<ShellInfo>> = std::sync::OnceLock::new();
+
+/// Start the search of [`discover_shells`] on a worker where it is slow,
+/// so that the shell menu finds it done; nothing elsewhere.
+pub fn discover_shells_early() {
+    #[cfg(windows)]
+    {
+        let _ = std::thread::Builder::new()
+            .name("shell-discovery".into())
+            .spawn(|| {
+                KNOWN_SHELLS.get_or_init(find_shells);
+            });
+    }
+}
+
+fn find_shells() -> Vec<ShellInfo> {
     let mut shells = Vec::new();
 
     #[cfg(windows)]
@@ -91,13 +121,12 @@ pub fn discover_shells() -> Vec<ShellInfo> {
                     Ok(s) => s,
                     Err(e) => {
                         let bytes = e.into_bytes();
-                        // Try UTF-16LE decoding; truncate trailing odd byte if present
-                        let len = bytes.len() & !1;
-                        let u16s: Vec<u16> = bytes[..len]
+                        // Try UTF-16LE decoding; a trailing odd byte is dropped
+                        let u16s: Vec<u16> = bytes
                             .as_chunks::<2>()
                             .0
                             .iter()
-                            .map(|c| u16::from_le_bytes(*c))
+                            .map(|&pair| u16::from_le_bytes(pair))
                             .collect();
                         String::from_utf16(&u16s).unwrap_or_default()
                     }

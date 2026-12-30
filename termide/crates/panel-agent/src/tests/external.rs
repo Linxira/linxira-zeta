@@ -527,6 +527,26 @@ fn an_external_agent_spins_in_place_of_its_model_while_starting() {
 }
 
 #[test]
+fn an_external_agents_model_picker_lists_names_alone() {
+    let mut panel = AgentPanel::new(AgentPanelSetup {
+        backend: Some(Arc::new(|_setup: BackendSetup| {
+            Ok(Box::new(ModelBackend {
+                picked: Arc::default(),
+                starting: Arc::default(),
+            }) as Box<dyn Backend>)
+        })),
+        ..setup(vec![])
+    });
+    panel.tick();
+    let events = panel.handle_status_action(MODEL_ACTION);
+    let Some(PanelEvent::ShowSelect { options, .. }) = events.first() else {
+        panic!("no picker: {events:?}");
+    };
+    assert_eq!(options, &["● Fast", "  Slow"]);
+    assert_eq!(chip(&panel, MODEL_ACTION), "Fast");
+}
+
+#[test]
 fn an_external_agents_settings_change_during_a_run_and_outlive_a_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -731,28 +751,13 @@ struct ForkCopy {
 }
 
 impl Backend for ForkCopy {
+    termide_agent_core::null_backend!(except prompt, steer);
     fn prompt(&self, message: UserMessage) -> Result<(), PromptError> {
         self.asked.lock().unwrap().push(message.plain_text());
         Ok(())
     }
     fn steer(&self, message: UserMessage) {
         self.asked.lock().unwrap().push(message.plain_text());
-    }
-    fn queue_lens(&self) -> (usize, usize) {
-        (0, 0)
-    }
-    fn abort(&self) {}
-    fn is_busy(&self) -> bool {
-        false
-    }
-    fn drain(&self) -> Vec<AgentEvent> {
-        Vec::new()
-    }
-    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
     }
     fn is_starting(&self) -> bool {
         self.starting.load(Ordering::SeqCst)
@@ -769,9 +774,6 @@ impl Backend for ForkCopy {
             description: "compact it".into(),
             hint: String::new(),
         }]
-    }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
     }
 }
 
@@ -860,4 +862,90 @@ fn a_fork_told_the_conversation_anew_stays_whole() {
         .items()
         .iter()
         .any(|item| matches!(item, Item::Notice { .. })));
+}
+
+/// On a connection that drives a CLI agent (Claude Code, Codex, Gemini CLI)
+/// another agent picked in the panel runs on that CLI agent too, as one the
+/// panel opens with does: the connection's backend wins over the
+/// definition's, and a definition with none leaves it in place.
+#[test]
+fn an_agent_picked_on_a_cli_connection_stays_on_its_cli_agent() {
+    let served = Arc::new(Mutex::new(Vec::new()));
+    let mut panel = external_with_server(External::on_termides_tools, &served, None);
+    assert!(panel.external);
+    assert!(panel.switch_agent("review"));
+    panel.tick();
+    assert!(panel.external, "the connection's CLI agent runs it");
+    assert_eq!(chip(&panel, AGENT_ACTION), "review");
+}
+
+/// An external agent is restarted on any agent switch, which a run in
+/// flight cannot take over: the list opens, and a pick asks when.
+#[test]
+fn a_busy_external_agent_opens_the_agent_list_and_asks_when() {
+    let mut panel = panel(vec![]);
+    assert!(panel.switch_agent("outside"));
+    panel.apply(AgentEvent::AgentStart);
+    let events = panel.handle_status_action(AGENT_ACTION);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, PanelEvent::ShowSelect { .. })),
+        "{events:?}"
+    );
+    // Leaving it restarts the session, which the run cannot take over.
+    assert!(!panel.switch_agent("default"));
+    assert!(panel.external);
+    let (title, _) = raised(&mut panel, CONNECTION_WHEN_ACTION).expect("asked when");
+    assert_eq!(title, "Switch to default");
+}
+
+/// An external agent picked while the built-in loop runs restarts the
+/// session: the card asks whether it waits for the run's end, marked on
+/// the chip meanwhile, or stops the run and switches at once.
+#[test]
+fn an_external_agent_picked_during_a_run_asks_when_and_waits_for_the_end() {
+    let mut panel = panel(vec![]);
+    panel.apply(AgentEvent::AgentStart);
+    assert!(!panel.switch_agent("outside"));
+    assert!(!panel.external);
+    let (title, rows) = raised(&mut panel, CONNECTION_WHEN_ACTION).expect("asked when");
+    assert_eq!(title, "Switch to outside");
+    assert_eq!(rows.len(), 2);
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 0,
+    });
+    assert!(!panel.external, "the run goes on as it was");
+    assert_eq!(chip(&panel, AGENT_ACTION), "→ outside");
+    let said = notices(&panel);
+    assert_eq!(
+        said.last().map(String::as_str),
+        Some("agent: outside — after the current task")
+    );
+    // A pick back to the agent in use drops the wait.
+    assert!(panel.switch_agent("default"));
+    assert_eq!(chip(&panel, AGENT_ACTION), "default");
+    assert!(!panel.switch_agent("outside"));
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 0,
+    });
+    // The run's end makes the switch.
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert!(panel.external);
+    assert_eq!(chip(&panel, AGENT_ACTION), "outside");
+
+    // "Stop now" stops the run and switches once it has stopped.
+    panel.apply(AgentEvent::AgentStart);
+    assert!(!panel.switch_agent("default"));
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 1,
+    });
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert!(!panel.external);
+    assert_eq!(chip(&panel, AGENT_ACTION), "default");
 }

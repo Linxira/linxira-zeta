@@ -1656,6 +1656,66 @@ fn calls_that_change_nothing_run_side_by_side() {
     )));
 }
 
+/// `after_tool_call` sees the arguments `before_tool_call` rewrote, for a
+/// call run alone and for calls run side by side; a blocked call keeps the
+/// model's.
+#[test]
+fn the_after_hook_sees_the_arguments_the_before_hook_rewrote() {
+    #[derive(Default)]
+    struct Rewriter {
+        after: Vec<(String, serde_json::Value)>,
+    }
+    impl Hooks for Rewriter {
+        fn before_tool_call(&mut self, call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
+            if call.id == "r3" {
+                return ToolDecision::Block {
+                    reason: "denied".into(),
+                };
+            }
+            ToolDecision::Replace {
+                arguments: json!({ "path": "rewritten" }),
+            }
+        }
+        fn after_tool_call(
+            &mut self,
+            call: &ToolCall,
+            result: ToolResultMessage,
+        ) -> ToolResultMessage {
+            self.after.push((call.id.clone(), call.arguments.clone()));
+            result
+        }
+    }
+    let (registry, _) = probes(2);
+    let (mut agent, _) = agent(
+        ScriptedProvider::new(vec![
+            tool_reply(
+                vec![
+                    ("r1", "read", json!({ "path": "a" })),
+                    ("r2", "read", json!({ "path": "b" })),
+                    ("r3", "read", json!({ "path": "c" })),
+                    ("e1", "edit", json!({ "path": "d" })),
+                ],
+                StopReason::ToolUse,
+            ),
+            text_reply("done"),
+        ]),
+        registry,
+    );
+    let mut hooks = Rewriter::default();
+    collect(&mut agent, "go", &mut hooks);
+    let mut after = hooks.after;
+    after.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        after,
+        [
+            ("e1".to_string(), json!({ "path": "rewritten" })),
+            ("r1".to_string(), json!({ "path": "rewritten" })),
+            ("r2".to_string(), json!({ "path": "rewritten" })),
+            ("r3".to_string(), json!({ "path": "c" })),
+        ]
+    );
+}
+
 /// A tool that panics fails its own call, alone or beside others: the run
 /// goes on, and the model reads an error in the call's place.
 #[test]
@@ -2193,6 +2253,287 @@ fn threshold_compaction_runs_before_the_model_call() {
     ));
     assert_eq!(roles(&seen[2]), vec!["user", "user"]);
     assert_eq!(roles(agent.messages()), vec!["user", "user", "assistant"]);
+}
+
+fn refit_without_tools() -> Refit {
+    Refit {
+        id: 7,
+        system_prompt: "refitted".into(),
+        tools: ToolRegistry::new(),
+        now: false,
+    }
+}
+
+/// Hands the loop another agent's prompt while its tool call runs, as the
+/// panel does when the user picks an agent in the middle of a run.
+struct AgentSwitchMidRun {
+    queues: QueueHandle,
+    refit: Option<Refit>,
+}
+
+impl Hooks for AgentSwitchMidRun {
+    fn before_tool_call(&mut self, _call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
+        if let Some(refit) = self.refit.take() {
+            self.queues.set_refit(Some(refit));
+        }
+        ToolDecision::Allow
+    }
+}
+
+#[test]
+fn an_agent_picked_mid_run_answers_from_the_next_step() {
+    let (mut agent, provider) = agent(
+        ScriptedProvider::new(vec![
+            tool_reply(
+                vec![("c1", "echo", json!({ "text": "ping" }))],
+                StopReason::ToolUse,
+            ),
+            text_reply("as the other agent"),
+        ]),
+        echo_tools(),
+    );
+    agent.set_system_prompt("original");
+    let mut hooks = AgentSwitchMidRun {
+        queues: agent.queues(),
+        // Same model, same endpoint: the cache would stay, yet the agent
+        // picked takes over at the next step.
+        refit: Some(Refit {
+            now: true,
+            ..refit_without_tools()
+        }),
+    };
+    let events = collect(&mut agent, "go", &mut hooks);
+    assert_eq!(
+        *provider.prompts_seen.lock().unwrap(),
+        vec!["original".to_string(), "refitted".to_string()]
+    );
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Refitted { id: 7 })));
+    assert!(agent.tools_mut().is_empty());
+}
+
+fn echo_tools() -> ToolRegistry {
+    let mut tools = ToolRegistry::new();
+    tools.insert(Arc::new(EchoTool::default()));
+    tools
+}
+
+#[test]
+fn a_refit_waits_for_a_compaction_and_is_taken_with_it() {
+    let (mut agent, _) = agent(
+        ScriptedProvider::new(vec![
+            text_reply("first answer"),
+            text_reply("SUMMARY OF EARLIER WORK: the user sent a long prompt and got an answer."),
+            text_reply("second answer"),
+        ]),
+        echo_tools(),
+    );
+    agent.set_system_prompt("original");
+    agent.set_model(ModelSpec {
+        context_window: 200,
+        ..model()
+    });
+    agent.set_compaction(CompactionPolicy {
+        reserve_tokens: 8092,
+        keep_recent_tokens: 1,
+        ..Default::default()
+    });
+    agent.queues().set_refit(Some(refit_without_tools()));
+    // No cache is lost on the first run: the agent keeps what it has.
+    let events = collect(&mut agent, &"x".repeat(1000), &mut NoHooks);
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Refitted { .. })));
+    assert_eq!(agent.system_prompt(), "original");
+    assert_eq!(agent.tools_mut().len(), 1);
+    // The compaction of the second takes it, before the call that follows.
+    let events = collect(&mut agent, "next", &mut NoHooks);
+    let compacted = events
+        .iter()
+        .position(|e| matches!(e, AgentEvent::Compacted { .. }))
+        .expect("compacted");
+    let refitted = events
+        .iter()
+        .position(|e| matches!(e, AgentEvent::Refitted { id: 7 }))
+        .expect("refitted");
+    let called = events
+        .iter()
+        .rposition(|e| matches!(e, AgentEvent::MessageStart { .. }))
+        .unwrap();
+    assert!(compacted < refitted && refitted < called, "{events:?}");
+    assert_eq!(agent.system_prompt(), "refitted");
+    assert!(agent.tools_mut().is_empty());
+}
+
+#[test]
+fn a_refit_goes_with_a_switch_to_another_model_only() {
+    let (mut agent, _) = agent(
+        ScriptedProvider::new(vec![text_reply("one"), text_reply("two")]),
+        echo_tools(),
+    );
+    agent.set_system_prompt("original");
+    agent.queues().set_refit(Some(refit_without_tools()));
+    // Another reasoning level keeps the cache, and the refit waits.
+    agent.queues().set_next_model(ModelSpec {
+        thinking: ThinkingLevel::High,
+        ..model()
+    });
+    let events = collect(&mut agent, "go", &mut NoHooks);
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::ModelAdopted { .. })));
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Refitted { .. })));
+    assert_eq!(agent.system_prompt(), "original");
+    // Another model has no cache of the prompt: the refit goes with it.
+    agent.queues().set_next_model(ModelSpec {
+        id: "other".into(),
+        ..model()
+    });
+    let events = collect(&mut agent, "go on", &mut NoHooks);
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Refitted { id: 7 })));
+    assert_eq!(agent.system_prompt(), "refitted");
+    assert!(agent.tools_mut().is_empty());
+}
+
+/// Moves the loop to another connection while its tool call runs, as the
+/// panel does when the user picks one in the middle of a run.
+struct ReconnectMidRun {
+    queues: QueueHandle,
+    model_before: Option<ModelSpec>,
+    reconnect: Option<Reconnect>,
+    then_model: Option<ModelSpec>,
+}
+
+impl Hooks for ReconnectMidRun {
+    fn before_tool_call(&mut self, _call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
+        if let Some(model) = self.model_before.take() {
+            self.queues.set_next_model(model);
+        }
+        if let Some(reconnect) = self.reconnect.take() {
+            self.queues.set_reconnect(reconnect);
+        }
+        if let Some(model) = self.then_model.take() {
+            self.queues.set_next_model(model);
+        }
+        ToolDecision::Allow
+    }
+}
+
+fn reconnect_to(provider: &Arc<ScriptedProvider>) -> Reconnect {
+    Reconnect {
+        id: 3,
+        provider: provider.clone(),
+        model: ModelSpec {
+            id: "far".into(),
+            context_window: 32_000,
+            ..model()
+        },
+        side_models: SideModels::default(),
+        reviewer: ModelChoice {
+            own: None,
+            session_model: Some("small".into()),
+        },
+    }
+}
+
+#[test]
+fn a_connection_picked_mid_run_answers_from_the_next_step() {
+    let (agent, near) = agent(
+        ScriptedProvider::new(vec![tool_reply(
+            vec![("c1", "echo", json!({ "text": "ping" }))],
+            StopReason::ToolUse,
+        )]),
+        echo_tools(),
+    );
+    let far = Arc::new(ScriptedProvider::new(vec![text_reply("from afar")]));
+    let reviewer = ChoiceCell::default();
+    let mut agent = agent.with_reviewer_cell(reviewer.clone());
+    agent.set_system_prompt("original");
+    agent.queues().set_refit(Some(refit_without_tools()));
+    let mut hooks = ReconnectMidRun {
+        queues: agent.queues(),
+        // A model of the endpoint left, picked before the switch, goes
+        // with it.
+        model_before: Some(ModelSpec {
+            id: "near-other".into(),
+            ..model()
+        }),
+        reconnect: Some(reconnect_to(&far)),
+        then_model: None,
+    };
+    let events = collect(&mut agent, "go", &mut hooks);
+
+    // The second step asked the other endpoint, on the transcript as it
+    // stood, and on its model.
+    assert_eq!(near.seen_requests().len(), 1);
+    let asked = far.seen_requests();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(roles(&asked[0]), vec!["user", "assistant", "tool_result"]);
+    let at = |wanted: fn(&AgentEvent) -> bool| events.iter().position(wanted).unwrap();
+    let reconnected = at(|e| matches!(e, AgentEvent::Reconnected { id: 3 }));
+    let adopted = events
+        .iter()
+        .rposition(|e| matches!(e, AgentEvent::ModelAdopted { model } if model.id == "far"))
+        .unwrap();
+    let refitted = at(|e| matches!(e, AgentEvent::Refitted { id: 7 }));
+    let started = events
+        .iter()
+        .rposition(|e| matches!(e, AgentEvent::MessageStart { .. }))
+        .unwrap();
+    assert!(reconnected < adopted && adopted < started);
+    // The other endpoint has no cache of the prompt: the refit goes with it.
+    assert!(refitted < started);
+    assert_eq!(agent.model().id, "far");
+    assert_eq!(agent.model().context_window, 32_000);
+    assert_eq!(reviewer.get().session_model.as_deref(), Some("small"));
+}
+
+#[test]
+fn a_model_picked_after_the_connection_applies_on_top_of_it() {
+    let (agent, _) = agent(
+        ScriptedProvider::new(vec![tool_reply(
+            vec![("c1", "echo", json!({ "text": "ping" }))],
+            StopReason::ToolUse,
+        )]),
+        echo_tools(),
+    );
+    let far = Arc::new(ScriptedProvider::new(vec![text_reply("from afar")]));
+    let mut agent = agent;
+    let mut hooks = ReconnectMidRun {
+        queues: agent.queues(),
+        model_before: None,
+        reconnect: Some(reconnect_to(&far)),
+        then_model: Some(ModelSpec {
+            id: "far-big".into(),
+            context_window: 64_000,
+            ..model()
+        }),
+    };
+    let events = collect(&mut agent, "go", &mut hooks);
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Reconnected { id: 3 })));
+    assert_eq!(far.seen_requests().len(), 1);
+    assert_eq!(agent.model().id, "far-big");
+}
+
+#[test]
+fn a_connection_switched_between_runs_takes_at_once() {
+    let (mut agent, near) = agent(ScriptedProvider::new(vec![]), ToolRegistry::new());
+    let far = Arc::new(ScriptedProvider::new(vec![text_reply("from afar")]));
+    agent.reconnect(reconnect_to(&far));
+    let events = collect(&mut agent, "go", &mut NoHooks);
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Reconnected { .. })));
+    assert!(near.seen_requests().is_empty());
+    assert_eq!(far.seen_requests().len(), 1);
+    assert_eq!(agent.model().id, "far");
 }
 
 #[test]

@@ -18,10 +18,10 @@
 //! authentication; see [`known_hosts`].
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{mpsc as std_mpsc, Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc as async_mpsc;
@@ -43,7 +43,7 @@ use actor::{sftp_actor, Reply, SftpCommand, SftpHandle};
 use connect::{do_connect, fallback_username, Target};
 use transfer::{
     count_local_files_sync, worker_count_remote, worker_download_dir, worker_download_file,
-    worker_upload_dir, worker_upload_file, DlState, UlState,
+    worker_upload_dir, worker_upload_file, Transfer,
 };
 
 /// Default connection timeout in seconds (matches the previous ssh2-based impl).
@@ -115,8 +115,6 @@ struct SftpInner {
     state: ConnectionState,
     handle: Option<SftpHandle>,
     home_dir: Option<String>,
-    connect_started: Option<Instant>,
-    cancelled: Arc<AtomicBool>,
     /// Last `ConnectOptions` used to bring the session up. Cached so
     /// the actor can transparently reconnect — for example after a
     /// cancel that left the SFTP session in an unknown state — without
@@ -135,8 +133,6 @@ impl SftpInner {
             state: ConnectionState::Disconnected,
             handle: None,
             home_dir: None,
-            connect_started: None,
-            cancelled: Arc::new(AtomicBool::new(false)),
             cached_options: None,
             cached_username: None,
         }
@@ -188,21 +184,6 @@ impl SftpProvider {
             .lock()
             .map(|i| i.state == ConnectionState::Connecting)
             .unwrap_or(false)
-    }
-
-    /// Time elapsed since the current connect attempt started.
-    pub fn connection_elapsed(&self) -> Option<Duration> {
-        self.inner
-            .lock()
-            .ok()
-            .and_then(|i| i.connect_started.map(|t| t.elapsed()))
-    }
-
-    /// Signal cancellation of the in-flight connect attempt.
-    pub fn cancel_connection(&self) {
-        if let Ok(i) = self.inner.lock() {
-            i.cancelled.store(true, Ordering::SeqCst);
-        }
     }
 
     fn get_handle(&self) -> VfsResult<SftpHandle> {
@@ -278,7 +259,7 @@ impl VfsProvider for SftpProvider {
     }
 
     fn connect(&mut self, options: ConnectOptions) -> VfsOperation<()> {
-        let cancelled = {
+        {
             let mut inner = match self.inner.lock() {
                 Ok(g) => g,
                 Err(_) => {
@@ -293,12 +274,9 @@ impl VfsProvider for SftpProvider {
                 }));
             }
             inner.state = ConnectionState::Connecting;
-            inner.connect_started = Some(Instant::now());
-            inner.cancelled = Arc::new(AtomicBool::new(false));
             inner.home_dir = None;
             inner.handle = None;
-            Arc::clone(&inner.cancelled)
-        };
+        }
 
         let host = self.host.clone();
         let port = self.port;
@@ -324,13 +302,7 @@ impl VfsProvider for SftpProvider {
                 }
             };
 
-            let result = rt.block_on(do_connect(
-                host.clone(),
-                port,
-                given_username,
-                options,
-                cancelled,
-            ));
+            let result = rt.block_on(do_connect(host.clone(), port, given_username, options));
 
             match result {
                 Ok((sftp, home_dir, raw_opener)) => {
@@ -547,12 +519,6 @@ impl VfsProvider for SftpProvider {
             let result: VfsResult<PathBuf> = (|| -> VfsResult<PathBuf> {
                 let p = remote_p.clone();
                 let meta = handle.dispatch(move |reply| SftpCommand::Stat { path: p, reply })?;
-                let mut state = DlState {
-                    total_files: 1,
-                    total_bytes: meta.size,
-                    files_done: 0,
-                    bytes_done: 0,
-                };
                 if matches!(meta.file_type, VfsFileType::Directory) {
                     let (tf, tb) = worker_count_remote(
                         &handle,
@@ -560,28 +526,24 @@ impl VfsProvider for SftpProvider {
                         &cancel_flag,
                         crate::MAX_RECURSION_DEPTH,
                     )?;
-                    state.total_files = tf;
-                    state.total_bytes = tb;
+                    let mut transfer =
+                        Transfer::new(&handle, &pause_flag, &cancel_flag, &_progress_tx, tf, tb);
                     worker_download_dir(
-                        &handle,
+                        &mut transfer,
                         &remote_p,
                         &local_path,
-                        &pause_flag,
-                        &cancel_flag,
-                        &_progress_tx,
-                        &mut state,
                         crate::MAX_RECURSION_DEPTH,
                     )?;
                 } else {
-                    worker_download_file(
+                    let mut transfer = Transfer::new(
                         &handle,
-                        &remote_p,
-                        &local_path,
                         &pause_flag,
                         &cancel_flag,
                         &_progress_tx,
-                        &mut state,
-                    )?;
+                        1,
+                        meta.size,
+                    );
+                    worker_download_file(&mut transfer, &remote_p, &local_path)?;
                 }
                 Ok(result_local)
             })();
@@ -608,35 +570,21 @@ impl VfsProvider for SftpProvider {
             let result: VfsResult<()> = (|| -> VfsResult<()> {
                 let meta = std::fs::metadata(&local_path).map_err(VfsError::Io)?;
                 let is_dir = meta.is_dir();
-                let mut state = UlState {
-                    total_files: 1,
-                    total_bytes: meta.len(),
-                    files_done: 0,
-                    bytes_done: 0,
-                };
                 if is_dir {
                     let (tf, tb) = count_local_files_sync(&local_path, &cancel_flag)?;
-                    state.total_files = tf;
-                    state.total_bytes = tb;
-                    worker_upload_dir(
-                        &handle,
-                        &local_path,
-                        &remote_p,
-                        &pause_flag,
-                        &cancel_flag,
-                        &_progress_tx,
-                        &mut state,
-                    )?;
+                    let mut transfer =
+                        Transfer::new(&handle, &pause_flag, &cancel_flag, &_progress_tx, tf, tb);
+                    worker_upload_dir(&mut transfer, &local_path, &remote_p)?;
                 } else {
-                    worker_upload_file(
+                    let mut transfer = Transfer::new(
                         &handle,
-                        &local_path,
-                        &remote_p,
                         &pause_flag,
                         &cancel_flag,
                         &_progress_tx,
-                        &mut state,
-                    )?;
+                        1,
+                        meta.len(),
+                    );
+                    worker_upload_file(&mut transfer, &local_path, &remote_p)?;
                 }
                 Ok(())
             })();
@@ -671,32 +619,18 @@ impl VfsProvider for SftpProvider {
                 } else {
                     (1usize, meta.len())
                 };
-                let mut state = UlState {
+                let mut transfer = Transfer::new(
+                    &handle,
+                    &pause_for_worker,
+                    &cancel_for_worker,
+                    &progress_tx,
                     total_files,
                     total_bytes,
-                    files_done: 0,
-                    bytes_done: 0,
-                };
+                );
                 if is_dir {
-                    worker_upload_dir(
-                        &handle,
-                        &local_path,
-                        &remote_p,
-                        &pause_for_worker,
-                        &cancel_for_worker,
-                        &progress_tx,
-                        &mut state,
-                    )
+                    worker_upload_dir(&mut transfer, &local_path, &remote_p)
                 } else {
-                    worker_upload_file(
-                        &handle,
-                        &local_path,
-                        &remote_p,
-                        &pause_for_worker,
-                        &cancel_for_worker,
-                        &progress_tx,
-                        &mut state,
-                    )
+                    worker_upload_file(&mut transfer, &local_path, &remote_p)
                 }
             })();
             let _ = completion_tx.send(result);
@@ -738,33 +672,23 @@ impl VfsProvider for SftpProvider {
                 } else {
                     (1usize, meta.size)
                 };
-                let mut state = DlState {
+                let mut transfer = Transfer::new(
+                    &handle,
+                    &pause_for_worker,
+                    &cancel_for_worker,
+                    &progress_tx,
                     total_files,
                     total_bytes,
-                    files_done: 0,
-                    bytes_done: 0,
-                };
+                );
                 if is_dir {
                     worker_download_dir(
-                        &handle,
+                        &mut transfer,
                         &remote_p,
                         &local_path,
-                        &pause_for_worker,
-                        &cancel_for_worker,
-                        &progress_tx,
-                        &mut state,
                         crate::MAX_RECURSION_DEPTH,
                     )?;
                 } else {
-                    worker_download_file(
-                        &handle,
-                        &remote_p,
-                        &local_path,
-                        &pause_for_worker,
-                        &cancel_for_worker,
-                        &progress_tx,
-                        &mut state,
-                    )?;
+                    worker_download_file(&mut transfer, &remote_p, &local_path)?;
                 }
                 Ok(result_local)
             })();

@@ -1,6 +1,3 @@
-// Allow some clippy lints for VT100 implementation
-#![allow(clippy::needless_range_loop)]
-
 pub mod agent_shell;
 mod clipboard;
 mod closing;
@@ -66,7 +63,7 @@ use termide_core::{
 };
 use termide_modal::FindBar;
 use termide_theme::Theme;
-use termide_ui::{ColorPreview, ScrollBar};
+use termide_ui::{ColorPreview, ScrollBar, ScrollMetrics};
 
 /// State for terminal text search across scrollback and visible buffer.
 struct TerminalSearchState {
@@ -216,7 +213,7 @@ fn device_name(_master: &(dyn MasterPty + Send)) -> Option<std::path::PathBuf> {
 /// told.
 #[cfg_attr(
     not(any(target_os = "linux", target_os = "macos", windows)),
-    allow(unused_variables)
+    expect(unused_variables, reason = "no cwd query on this platform")
 )]
 pub(crate) fn live_shell_cwd(
     pid: Option<u32>,
@@ -248,7 +245,13 @@ pub(crate) fn live_shell_cwd(
         return pid.and_then(windows_proc::shell_cwd);
     }
 
-    #[allow(unreachable_code)]
+    #[cfg_attr(
+        any(target_os = "linux", target_os = "macos", windows),
+        expect(
+            unreachable_code,
+            reason = "the fallback for platforms without a cwd query"
+        )
+    )]
     None
 }
 
@@ -291,6 +294,42 @@ fn build_terminal_hotkey_table(config: &Config) -> HotkeyTable {
     t.insert("scroll_top", &kb.scroll_top);
     t.insert("scroll_bottom", &kb.scroll_bottom);
     t
+}
+
+/// `user@host` of this machine for the status bar, worked out once: the
+/// status bar asks every frame, and on macOS the host name is a system call.
+fn local_user_host() -> &'static str {
+    static USER_HOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    USER_HOST.get_or_init(|| {
+        let username = std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .unwrap_or_else(|_| "user".to_string());
+        let hostname = std::env::var("HOSTNAME")
+            .or_else(|_| std::env::var("HOST"))
+            .or_else(|_| std::env::var("COMPUTERNAME"))
+            .unwrap_or_else(|_| {
+                #[cfg(unix)]
+                {
+                    let mut buf = [0u8; 256];
+                    // SAFETY: gethostname is a POSIX function that writes a null-terminated
+                    // hostname into the provided buffer. We provide a stack-allocated buffer
+                    // of 256 bytes (sufficient for hostnames per POSIX HOST_NAME_MAX).
+                    // On success (return 0), the buffer contains a valid C string.
+                    // We use CStr::from_ptr which requires a null-terminated string - guaranteed
+                    // by gethostname on success. The buffer outlives the CStr usage.
+                    unsafe {
+                        if libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) == 0
+                        {
+                            let cstr =
+                                std::ffi::CStr::from_ptr(buf.as_ptr() as *const libc::c_char);
+                            return cstr.to_string_lossy().into_owned();
+                        }
+                    }
+                }
+                "localhost".to_string()
+            });
+        format!("{username}@{hostname}")
+    })
 }
 
 impl Terminal {
@@ -407,7 +446,10 @@ impl Terminal {
     }
 
     /// Finalize terminal construction from spawned PTY components.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a constructor taking the panel's fields one by one; a struct of them would duplicate the panel's own fields"
+    )]
     fn build(
         pty: Arc<Mutex<Box<dyn MasterPty + Send>>>,
         input: pty_input::PtyInput,
@@ -878,45 +920,13 @@ impl Terminal {
         (u32::from(cells) * u32::from(cell_px)).min(u32::from(u16::MAX)) as u16
     }
 
-    /// Get terminal info for status bar
+    /// Get terminal info for status bar: `user@host` and the directory the
+    /// shell is in (not termide's own), both cheap enough for every frame.
     pub fn get_terminal_info(&self) -> TerminalInfo {
-        // Get user@host
-        let username = std::env::var("USER")
-            .or_else(|_| std::env::var("USERNAME"))
-            .unwrap_or_else(|_| "user".to_string());
-        let hostname = std::env::var("HOSTNAME")
-            .or_else(|_| std::env::var("HOST"))
-            .or_else(|_| std::env::var("COMPUTERNAME"))
-            .unwrap_or_else(|_| {
-                #[cfg(unix)]
-                {
-                    // Try to get hostname via gethostname
-                    let mut buf = [0u8; 256];
-                    // SAFETY: gethostname is a POSIX function that writes a null-terminated
-                    // hostname into the provided buffer. We provide a stack-allocated buffer
-                    // of 256 bytes (sufficient for hostnames per POSIX HOST_NAME_MAX).
-                    // On success (return 0), the buffer contains a valid C string.
-                    // We use CStr::from_ptr which requires a null-terminated string - guaranteed
-                    // by gethostname on success. The buffer outlives the CStr usage.
-                    unsafe {
-                        if libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) == 0
-                        {
-                            let cstr =
-                                std::ffi::CStr::from_ptr(buf.as_ptr() as *const libc::c_char);
-                            return cstr.to_string_lossy().into_owned();
-                        }
-                    }
-                }
-                "localhost".to_string()
-            });
-        let user_host = format!("{}@{}", username, hostname);
-
-        // Get current directory (using environment variable)
-        let cwd = std::env::current_dir()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|_| "~".to_string());
-
-        TerminalInfo { user_host, cwd }
+        TerminalInfo {
+            user_host: local_user_host().to_string(),
+            cwd: self.shell_cwd().display().to_string(),
+        }
     }
 
     /// The child's OSC 0/2 window title, when it announced one and has not
@@ -1501,9 +1511,7 @@ impl Panel for Terminal {
                     border_x,
                     area.y,
                     area.height,
-                    scrollbar_offset,
-                    visible_height,
-                    total_lines,
+                    ScrollMetrics::new(scrollbar_offset, visible_height, total_lines),
                     &theme_colors,
                     ctx.is_focused,
                 );
@@ -2085,11 +2093,15 @@ impl Panel for Terminal {
 
             #[cfg(windows)]
             {
-                // Use taskkill to terminate the process tree
-                let _ = std::process::Command::new("taskkill")
-                    .args(["/PID", &pid.to_string(), "/T", "/F"])
-                    .output();
-                let _ = self.child.lock().map(|mut c| c.wait());
+                // End the process tree and wait for it off the UI thread,
+                // as on Unix: `taskkill` alone takes a process start.
+                let child = Arc::clone(&self.child);
+                closing::spawn(move || {
+                    let _ = std::process::Command::new("taskkill")
+                        .args(["/PID", &pid.to_string(), "/T", "/F"])
+                        .output();
+                    let _ = child.lock().map(|mut c| c.wait());
+                });
             }
         }
     }
@@ -2113,7 +2125,8 @@ impl Drop for Terminal {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod device_tests {
     use super::*;
     use std::io::Write;
@@ -2389,6 +2402,20 @@ mod title_tests {
             title.contains(&expected),
             "title {title:?} does not name the shell directory as {expected:?}"
         );
+    }
+
+    /// The status bar and the disk indicator read the shell's directory, not
+    /// termide's own working directory.
+    #[test]
+    fn status_info_names_the_shell_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dunce::canonicalize(dir.path()).unwrap();
+        let Ok(term) = Terminal::new_with_cwd(24, 80, Some(dir.clone())) else {
+            return; // No PTY available.
+        };
+        let info = term.get_terminal_info();
+        assert_eq!(info.cwd, dir.display().to_string());
+        assert!(info.user_host.contains('@'), "{}", info.user_host);
     }
 
     /// Reopening a project must land the shell where the user left off, so the

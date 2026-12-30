@@ -19,7 +19,10 @@ const ROW_GAP: usize = 1;
 
 /// Place every node. The primary axis comes from the rank; the cross axis is
 /// solved by [`assign_cross`] to straighten edges.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the layered graph is held as parallel per-node arrays built by separate passes at the one call site; a struct would only borrow them for this call"
+)]
 pub(super) fn layout(
     direction: Direction,
     groups: &[Vec<usize>],

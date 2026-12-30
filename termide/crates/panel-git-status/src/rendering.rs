@@ -11,7 +11,7 @@ use termide_core::ThemeColors;
 use termide_git as git;
 use termide_ui::path_utils::truncate_left;
 use termide_ui::path_utils::truncate_to_width_str;
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 use termide_ui_render::{
     draw_dropdown_row, dropdown_lines, dropdown_row_styles, dropdown_rows_width, dropdown_span,
     follow_scroll, leading_selector_max_width, render_simple_dropdown, InlineSelector,
@@ -74,7 +74,10 @@ fn render_filter_field(
 /// the filter row, within `left..right`, opening at `anchor_x`.
 /// Returns the dropdown's screen `Rect` (for click hit-testing) and the applied
 /// vertical scroll offset.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the placement (anchor, width, span, y, height) and the list (rows, filter, cursor, selection, scroll) are each taken from different fields of the repository and branch selectors at its two call sites"
+)]
 fn render_filtered_dropdown(
     buf: &mut Buffer,
     theme: &ThemeColors,
@@ -201,9 +204,7 @@ fn render_filtered_dropdown(
             dropdown_x + dropdown_width - 1,
             list_y,
             visible_count as u16,
-            scroll_offset,
-            visible_count,
-            rows.len(),
+            ScrollMetrics::new(scroll_offset, visible_count, rows.len()),
             theme,
             true,
         );
@@ -397,9 +398,7 @@ impl GitStatusPanel {
                 border_x,
                 files_y,
                 files_area_height as u16,
-                self.scroll_offset,
-                files_area_height,
-                total_virtual_lines,
+                ScrollMetrics::new(self.scroll_offset, files_area_height, total_virtual_lines),
                 &theme,
                 files_active,
             );
@@ -511,10 +510,12 @@ impl GitStatusPanel {
                     selected_idx,
                     self.dropdown_cursor,
                     self.dropdown_scroll,
-                    dropdown_x,
-                    dropdown_y,
-                    dropdown_width,
-                    max_dropdown_height as u16,
+                    Rect::new(
+                        dropdown_x,
+                        dropdown_y,
+                        dropdown_width,
+                        max_dropdown_height as u16,
+                    ),
                     buf,
                     &theme,
                 );
@@ -577,10 +578,12 @@ impl GitStatusPanel {
                     current_branch_idx,
                     self.dropdown_cursor,
                     self.dropdown_scroll,
-                    dropdown_x,
-                    dropdown_y,
-                    dropdown_width,
-                    max_dropdown_height as u16,
+                    Rect::new(
+                        dropdown_x,
+                        dropdown_y,
+                        dropdown_width,
+                        max_dropdown_height as u16,
+                    ),
                     buf,
                     &theme,
                 );
@@ -607,7 +610,7 @@ impl GitStatusPanel {
             t.git_unstaged_header(),
             self.unstaged_files.len()
         );
-        self.render_section_header(&title, is_selected, x, y, width, buf, theme);
+        Self::render_section_header(&title, is_selected, x, y, width, buf, theme);
     }
 
     /// Render the staged files section header.
@@ -622,12 +625,11 @@ impl GitStatusPanel {
     ) {
         let t = termide_i18n::t();
         let title = format!("{} ({})", t.git_staged_header(), self.staged_files.len());
-        self.render_section_header(&title, is_selected, x, y, width, buf, theme);
+        Self::render_section_header(&title, is_selected, x, y, width, buf, theme);
     }
 
     /// Render a section header as a horizontal line with embedded title.
     fn render_section_header(
-        &self,
         title: &str,
         _is_selected: bool,
         x: u16,
@@ -670,7 +672,10 @@ impl GitStatusPanel {
     }
 
     /// Render a tree node line (directory or file) in tree view mode
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "&self, one row's (x, y, width) as the other row renderers here take it, which file tree and row, and the selection and focus"
+    )]
     pub(crate) fn render_tree_node_line(
         &self,
         is_unstaged: bool,

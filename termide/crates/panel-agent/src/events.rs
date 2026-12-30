@@ -7,8 +7,8 @@ use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use termide_agent_core::{
-    AgentEvent, Message, Spender, StopReason, StreamEvent, Timing, ToolResultMessage, ToolUpdate,
-    Usage,
+    AgentEvent, Message, Spender, StopReason, StreamEvent, Timing, ToolCall, ToolResultMessage,
+    ToolUpdate, Usage,
 };
 use termide_core::PanelEvent;
 use termide_ui::ChoiceForm;
@@ -100,6 +100,7 @@ impl AgentPanel {
                 if !std::mem::take(&mut self.resuming) || self.run_start.is_none() {
                     self.run_start = Some(Instant::now());
                     self.run_failed = false;
+                    self.run_handed_on = false;
                 }
                 self.last_failure = None;
                 self.run_heard = false;
@@ -122,6 +123,11 @@ impl AgentPanel {
                 });
                 self.busy = false;
                 self.activity = None;
+                // A switch the run did not reach is the next run's from its
+                // start: nothing waits any longer.
+                self.running_model = None;
+                self.running_connection = None;
+                self.running_agent = None;
                 // An external agent's own `/compact` is a run of its own.
                 self.fork_compacted();
                 // A settings change asked for during the run is taken now that
@@ -166,6 +172,11 @@ impl AgentPanel {
                 }
                 self.stop_requested = None;
                 self.set_queued(self.runtime.queue_lens());
+                // An external agent that died takes nothing more, and its
+                // restart drops what waited for it.
+                if self.runtime.has_stopped() {
+                    self.return_queued();
+                }
                 if let Some(store) = &self.checkpoints {
                     store
                         .lock()
@@ -257,7 +268,12 @@ impl AgentPanel {
                         .loop_task
                         .as_ref()
                         .is_some_and(|t| t.next_at.is_some() || t.judge_at.is_some());
-                if !goes_on {
+                // Nor does a run another agent's message started that passed
+                // the turn on to an agent: the exchange goes on between them,
+                // and the user is not the one it waits for. A run of theirs
+                // that hands nothing on (the series is over, say) still does.
+                let between_agents = self.agent_hops > 0 && self.run_handed_on;
+                if !goes_on && !between_agents {
                     self.raise_attention(ring);
                 }
             }
@@ -436,6 +452,9 @@ impl AgentPanel {
                 if let Some(task) = self.goal_task.as_mut() {
                     task.used_tools = true;
                 }
+                if hands_on(&call) {
+                    self.run_handed_on = true;
+                }
                 self.set_phase(Phase::Tool);
                 self.tool_starts.insert(call.id.clone(), Instant::now());
                 self.transcript.push(Item::Tool {
@@ -487,14 +506,10 @@ impl AgentPanel {
                 // A wait on a permission answer is the call's pause, not its
                 // run time.
                 self.end_permission_wait();
-                // A question's call ends only once it is answered or its run
-                // stopped; a card still up then has no one waiting for it.
-                if matches!(
-                    self.pending,
-                    Some(Pending::Question { .. } | Pending::Suggestion { .. })
-                ) {
-                    self.pending = None;
-                }
+                // A card still up stays: the calls of one step run side by
+                // side, so the one that ended may be another than the one
+                // waiting on it. A card no one waits for any more is marked
+                // withdrawn and comes down in `tick`.
                 let waited = self.transcript.tool_wait(&id).unwrap_or(0);
                 let elapsed = self
                     .tool_starts
@@ -741,6 +756,13 @@ impl AgentPanel {
                     self.notice(t.agent_notice_empty_cut_off_stopped(), NoticeKind::Warn);
                 }
             }
+            AgentEvent::ModelAdopted { .. } => self.running_model = None,
+            AgentEvent::Refitted { id } => self.refitted(id),
+            AgentEvent::Reconnected { id } => {
+                if id == self.reconnect_seq {
+                    self.running_connection = None;
+                }
+            }
             AgentEvent::MalformedToolCall => self.notice(
                 termide_i18n::t().agent_notice_malformed_call_retry(),
                 NoticeKind::Warn,
@@ -767,8 +789,8 @@ impl AgentPanel {
             return false;
         }
         self.restart_due = false;
-        let session = self.session.take();
-        self.switch_session(session);
+        // What the stop took back from the queue stays in the prompt box.
+        self.restart_on_session();
         self.notice(
             termide_i18n::t().agent_notice_restarted_after_stop(),
             NoticeKind::Info,
@@ -790,6 +812,7 @@ impl AgentPanel {
             changed = true;
         }
         changed |= self.follow_open_sessions();
+        changed |= self.poll_recent_sessions();
         changed |= self.check_held();
         changed |= self.poll_parked();
         changed |= self.poll_terminals();
@@ -819,12 +842,14 @@ impl AgentPanel {
         }
         self.settle_fork_focus();
         changed |= self.release_fork_first();
+        changed |= self.apply_deferred_switches();
         changed |= self.restart_after_early_stop();
         changed |= self.take_reviewer_spent();
         let mut events = self.poll_permissions();
         events.append(&mut self.poll_questions());
         events.append(&mut self.poll_suggestions());
         events.append(&mut self.pending_events);
+        events.append(&mut self.poll_resume_listing());
         let tools_changed = self.poll_late_tools();
         changed |= tools_changed;
         // A toolset checklist this panel raised and that still stands open
@@ -1006,6 +1031,23 @@ fn report_artifact(path: &std::path::Path) -> bool {
             .extension()
             .and_then(|ext| ext.to_str())
             .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "html" | "mmd"))
+}
+
+/// Whether `call` passes the turn to another agent: a `send_message`, or a
+/// `start_session` whose answer comes later or not at all (`reply` other
+/// than `wait`; a session shown in a panel answers later by default). An
+/// external agent reports termide's tools as `mcp__<server>__<tool>`.
+fn hands_on(call: &ToolCall) -> bool {
+    let name = call.name.rsplit("__").next().unwrap_or(&call.name);
+    let arg = |key: &str| call.arguments.get(key).and_then(serde_json::Value::as_str);
+    match name {
+        "send_message" => true,
+        "start_session" => match arg("reply") {
+            Some(reply) => reply != "wait",
+            None => arg("show") == Some("panel"),
+        },
+        _ => false,
+    }
 }
 
 /// The file a successful `edit` or `write` changed, from the result details,

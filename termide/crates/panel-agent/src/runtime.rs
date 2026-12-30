@@ -7,12 +7,13 @@ use std::sync::{Arc, Mutex};
 
 use termide_agent_core::{
     permission_channel, question_channel, suggestion_channel, Agent, AgentRuntime, Backend,
-    BackendSetup, CancelToken, ChainedHooks, CheckpointHooks, CheckpointStore, CompactionPolicy,
-    CompactionPrompts, ForkSource, GoalPrompt, HandoffPrompt, HistoryStep, Hooks, HostTools,
-    LoggedMessage, LoopPrompt, Message, Mode, ModeHandle, ModelInfo, ModelSpec, PermissionEnvelope,
-    PermissionHooks, PermissionRules, PersistRule, PlanGuard, PlanPrompt, Provider,
-    QuestionEnvelope, Refusals, ReviewerSetup, Session, ShellRunner, SideModels, SkillInfo,
-    SuggestionEnvelope, TerminalSessions, Timing, ToolContext, ToolRegistry, MODEL_OPTION,
+    BackendSetup, CancelToken, ChainedHooks, CheckpointHooks, CheckpointStore, ChoiceCell,
+    CompactionPolicy, CompactionPrompts, ForkSource, GoalPrompt, HandoffPrompt, HistoryStep, Hooks,
+    HostTools, LoggedMessage, LoopPrompt, Message, Mode, ModeHandle, ModelInfo, ModelSpec,
+    PermissionEnvelope, PermissionHooks, PermissionRules, PersistRule, PlanGuard, PlanPrompt,
+    Provider, QuestionEnvelope, Refusals, ReviewerSetup, Session, ShellRunner, SideModels,
+    SkillInfo, SuggestionEnvelope, TerminalSessions, Timing, ToolContext, ToolRegistry,
+    MODEL_OPTION, THOUGHT_LEVEL_OPTION,
 };
 
 use crate::toolset::{Blocked, ToolsetGuard};
@@ -141,10 +142,14 @@ pub(crate) fn preferred_acp_model(model: &ModelSpec) -> Option<String> {
 
 /// The settings to ask an external agent for once it states its own: those
 /// the session picked for it, the `preferred` model first when the session
-/// picked none. Nothing for the built-in loop.
+/// picked none, and the connection's `reasoning` level, under
+/// [`THOUGHT_LEVEL_OPTION`], which a level the session picked wins over
+/// once the agent tells which of its settings that is. Nothing for the
+/// built-in loop.
 pub(crate) fn acp_choices(
     external: bool,
     preferred: Option<String>,
+    reasoning: &str,
     session: Option<&Session>,
 ) -> Vec<(String, String)> {
     if !external {
@@ -155,6 +160,10 @@ pub(crate) fn acp_choices(
         if !choices.iter().any(|(id, _)| id == MODEL_OPTION) {
             choices.insert(0, (MODEL_OPTION.to_string(), model));
         }
+    }
+    let reasoning = reasoning.trim();
+    if !reasoning.is_empty() {
+        choices.push((THOUGHT_LEVEL_OPTION.to_string(), reasoning.to_string()));
     }
     choices
 }
@@ -171,41 +180,96 @@ pub(crate) struct Spawned {
     pub(crate) external: bool,
 }
 
+/// The configuration every agent a panel spawns runs with, the same from one
+/// spawn to the next: the `system/` texts, the compaction policy, the hooks
+/// and the ways to the shell and the terminals.
+pub(crate) struct RuntimeConfig {
+    pub(crate) compaction: CompactionPolicy,
+    pub(crate) compaction_prompts: CompactionPrompts,
+    pub(crate) plan_prompt: PlanPrompt,
+    /// The goal-judge texts, kept so `/goal` can start a judge call; passed to
+    /// the agent so the judge prompt comes from the `system/` files.
+    pub(crate) goal_prompt: GoalPrompt,
+    /// The handoff-brief texts, passed to the agent for `/handoff`.
+    pub(crate) handoff_prompt: HandoffPrompt,
+    /// The nudge after a looped call, passed to each agent spawned.
+    pub(crate) loop_prompt: LoopPrompt,
+    /// The refusal texts every agent the panel spawns uses.
+    pub(crate) refusals: Refusals,
+    /// Where "allow always" rules go; `None` keeps them in memory only.
+    pub(crate) persist_rule: Option<PersistFn>,
+    /// Builds the hooks that run before the permission rules.
+    pub(crate) hooks: Option<HooksFactory>,
+    /// How a hand-run command and a confirmed card reach the shell; `None`
+    /// refuses both.
+    pub(crate) shell_run: Option<ShellRunner>,
+    /// The agent sessions' terminals; the session's end with it here.
+    pub(crate) terminals: Option<Arc<dyn TerminalSessions>>,
+}
+
+/// What one spawn of [`spawn_runtime`] runs on, beside the panel's
+/// [`RuntimeConfig`].
+pub(crate) struct SpawnRequest<'a> {
+    pub(crate) provider: &'a Arc<dyn Provider>,
+    pub(crate) tools: &'a ToolRegistry,
+    pub(crate) model: &'a ModelSpec,
+    pub(crate) cwd: &'a std::path::Path,
+    pub(crate) system_prompt: &'a str,
+    pub(crate) rules: PermissionRules,
+    pub(crate) reviewer: &'a ReviewerSetup,
+    pub(crate) side_models: &'a SideModels,
+    pub(crate) backend: Option<&'a BackendFactory>,
+    pub(crate) checkpoints: Option<Arc<Mutex<CheckpointStore>>>,
+    pub(crate) fold: FoldMode,
+    pub(crate) session: Option<&'a Session>,
+    pub(crate) blocked: &'a Blocked,
+    pub(crate) skills: Vec<SkillInfo>,
+    pub(crate) panel: u64,
+    pub(crate) fork: Option<ForkSource>,
+}
+
 /// Spawn the agent — the built-in loop on a worker thread, or the external
 /// agent `backend` makes — with its permission channel, a transcript
 /// mirroring `session`'s history and the live mode handle. An external agent
 /// that cannot start is reported in the transcript and the built-in loop
 /// runs instead.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn spawn_runtime(
-    provider: &Arc<dyn Provider>,
-    tools: &ToolRegistry,
-    model: &ModelSpec,
-    cwd: &std::path::Path,
-    system_prompt: &str,
-    rules: PermissionRules,
-    compaction: CompactionPolicy,
-    compaction_prompts: &CompactionPrompts,
-    plan_prompt: &PlanPrompt,
-    goal_prompt: &GoalPrompt,
-    handoff_prompt: &HandoffPrompt,
-    loop_prompt: &LoopPrompt,
-    reviewer: &ReviewerSetup,
-    side_models: &SideModels,
-    refusals: &Refusals,
-    persist_rule: Option<PersistFn>,
-    extra_hooks: Option<&HooksFactory>,
-    backend: Option<&BackendFactory>,
-    checkpoints: Option<Arc<Mutex<CheckpointStore>>>,
-    fold: FoldMode,
-    session: Option<&Session>,
-    blocked: &Blocked,
-    shell_run: Option<ShellRunner>,
-    terminals: Option<&Arc<dyn TerminalSessions>>,
-    skills: Vec<SkillInfo>,
-    panel: u64,
-    fork: Option<ForkSource>,
-) -> Spawned {
+pub(crate) fn spawn_runtime(config: &RuntimeConfig, request: SpawnRequest<'_>) -> Spawned {
+    let RuntimeConfig {
+        compaction,
+        compaction_prompts,
+        plan_prompt,
+        goal_prompt,
+        handoff_prompt,
+        loop_prompt,
+        refusals,
+        persist_rule,
+        hooks: extra_hooks,
+        shell_run,
+        terminals,
+    } = config;
+    let compaction = *compaction;
+    let persist_rule = persist_rule.clone();
+    let extra_hooks = extra_hooks.as_ref();
+    let shell_run = shell_run.clone();
+    let terminals = terminals.as_ref();
+    let SpawnRequest {
+        provider,
+        tools,
+        model,
+        cwd,
+        system_prompt,
+        rules,
+        reviewer,
+        side_models,
+        backend,
+        checkpoints,
+        fold,
+        session,
+        blocked,
+        skills,
+        panel,
+        fork,
+    } = request;
     let cancel = CancelToken::new();
     let (prompter, permission_rx) = permission_channel(cancel.clone());
     // The `question` tool asks through this, from the built-in loop or from
@@ -230,8 +294,15 @@ pub(crate) fn spawn_runtime(
     // The delegates of the panel's `start_session` calls ask its user on the same
     // channel, on cards headed with their names.
     let delegate_prompter = prompter.clone();
+    // The loop's reviewer reads its model from here, which a switch of
+    // connection in the middle of a run changes with the loop's own.
+    let reviewer_cell = ChoiceCell::new(reviewer.model.clone());
     let mut hooks = PermissionHooks::new(rules, Box::new(prompter))
-        .with_classifier(Box::new(reviewer.classifier(cancel.clone())))
+        .with_classifier(Box::new(
+            reviewer
+                .classifier(cancel.clone())
+                .with_cell(reviewer_cell.clone()),
+        ))
         .with_refusals(refusals.clone());
     let mode = hooks.mode_handle();
     if let Some(persist) = &persist_rule {
@@ -363,6 +434,7 @@ pub(crate) fn spawn_runtime(
     .with_goal_prompt(goal_prompt.clone())
     .with_handoff_prompt(handoff_prompt.clone())
     .with_side_models(side_models.clone())
+    .with_reviewer_cell(reviewer_cell)
     .with_loop_prompt(loop_prompt.clone())
     .with_messages(messages)
     .with_session_id(session.map(|s| s.id().to_string()))
@@ -573,4 +645,25 @@ pub(crate) fn hms_from_millis(ms: u64) -> String {
 fn persist_hook(persist: &PersistFn) -> PersistRule {
     let persist = Arc::clone(persist);
     Box::new(move |tool, pattern, decision, scope| persist(tool, pattern, decision, scope))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The connection's level goes after the model, under the marker the
+    /// ACP runtime resolves; an empty one asks nothing, the built-in loop nothing.
+    #[test]
+    fn the_connections_reasoning_level_is_asked_of_an_external_agent() {
+        let pair = |id: &str, value: &str| (id.to_string(), value.to_string());
+        assert_eq!(
+            acp_choices(true, Some("opus".into()), " high ", None),
+            [
+                pair(MODEL_OPTION, "opus"),
+                pair(THOUGHT_LEVEL_OPTION, "high")
+            ]
+        );
+        assert_eq!(acp_choices(true, None, "", None), []);
+        assert_eq!(acp_choices(false, Some("opus".into()), "high", None), []);
+    }
 }

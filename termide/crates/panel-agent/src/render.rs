@@ -10,10 +10,12 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
+use termide_agent_core::ThinkingLevel;
+use termide_core::model_label::model_label;
 use termide_core::{RenderContext, SegmentKind, StatusSegment, ThemeColors};
 use termide_panel_image::inline::Graphics;
 use termide_richtext::{resolve_line_slots, resolve_slots_in};
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 
 use crate::pan::{pan_line, DiagramSpot};
 use crate::toolset::TOOLSET_ACTION;
@@ -27,6 +29,10 @@ use crate::{
 
 /// Rows of the welcome banner's logo.
 const WELCOME_LOGO_ROWS: usize = 5;
+
+/// Leads a chip's value picked during a run that the run has not reached
+/// the step of yet.
+const PENDING_MARK: &str = "→ ";
 
 /// The column the banner's values begin at, counted from where its labels
 /// begin. Labels are padded to it, never below one space, so a longer label —
@@ -75,10 +81,12 @@ pub(crate) fn context_bar(percent: u64) -> String {
 /// costs sending it again.
 pub(crate) const PICTURE_SETTLE: Duration = Duration::from_millis(150);
 
-/// Where a picture was last framed or drawn on screen, since when it has
-/// stood there, and whether it was a frame.
+/// Where a picture was last framed or drawn on screen — the rows of it in
+/// sight, and how many above them the edge cut — since when it has stood
+/// there, and whether it was a frame.
 pub(crate) struct PictureMotion {
     rect: Rect,
+    skip: u16,
     since: Instant,
     framed: bool,
 }
@@ -86,7 +94,8 @@ pub(crate) struct PictureMotion {
 /// The most rows a picture takes in a panel of `area`: as tall as half the
 /// panel's height or half its width, whichever is more, so a picture in a
 /// wide panel is not shrunk to half of a few rows. It leaves the input bar
-/// and a couple of rows in sight, though: a picture is drawn only whole.
+/// and a couple of rows in sight, though, so the whole picture fits on
+/// screen with what it belongs to.
 fn picture_max_rows(area: Rect, cell_px: (u16, u16)) -> u16 {
     let (cw, ch) = (u32::from(cell_px.0.max(1)), u32::from(cell_px.1.max(1)));
     let half_height = u32::from(area.height / 2);
@@ -141,13 +150,13 @@ impl AgentPanel {
             .any(|motion| motion.framed && motion.since.elapsed() >= PICTURE_SETTLE)
     }
 
-    /// Draw the transcript's pictures over the rows held for them, each one
-    /// only while all of its rows are on screen: a picture cut by the edge
-    /// is where terminal graphics leave debris, so it shows its placeholder.
-    /// Where moving a picture means sending it again (Sixel, iTerm2), one
-    /// that has moved since the last frame — scrolled, or pushed up by what
-    /// the agent writes — is a frame until it stands still for
-    /// [`PICTURE_SETTLE`], so a scroll sends rows of text, not pictures.
+    /// Draw the transcript's pictures over the rows held for them, a picture
+    /// cut by the edge only the rows of it in sight: Kitty and half blocks
+    /// leave the rest out, Sixel and iTerm2 send those rows as a picture of
+    /// their own. Where moving a picture means sending it again (Sixel,
+    /// iTerm2), one that has moved since the last frame — scrolled, or
+    /// pushed up by what the agent writes — is a frame until it stands still
+    /// for [`PICTURE_SETTLE`], so a scroll sends rows of text, not pictures.
     fn draw_pictures(&mut self, area: Rect, height: u16, buf: &mut Buffer) {
         let Some(graphics) = self.graphics.as_ref() else {
             return;
@@ -157,32 +166,47 @@ impl AgentPanel {
         let before = std::mem::take(&mut self.picture_spots);
         let frame_style = Style::default().fg(self.colors.disabled);
         for spot in self.transcript.pictures() {
-            if spot.line < top || spot.line + spot.rows as usize > bottom {
+            // The rows of it in sight: a picture cut by an edge shows them.
+            let (first, end) = (
+                spot.line.max(top),
+                (spot.line + spot.rows as usize).min(bottom),
+            );
+            if first >= end {
                 continue;
             }
             let Some(data) = self.transcript.picture_data(spot.item, spot.ordinal) else {
                 continue;
             };
+            let skip = (first - spot.line) as u16;
             let rect = Rect {
                 x: area.x + spot.col,
-                y: area.y + (spot.line - top) as u16,
+                y: area.y + (first - top) as u16,
                 width: spot.cols,
-                height: spot.rows,
+                height: (end - first) as u16,
             };
             let since = match before.get(&spot.key) {
-                Some(motion) if motion.rect == rect => motion.since,
+                Some(motion) if motion.rect == rect && motion.skip == skip => motion.since,
                 _ => Instant::now(),
             };
             let framed = !graphics.moves_cheaply() && since.elapsed() < PICTURE_SETTLE;
             if framed {
                 draw_picture_frame(rect, frame_style, buf);
             } else {
-                self.pictures.draw(graphics, spot.key, data, rect, buf);
+                self.pictures.draw_part(
+                    graphics,
+                    spot.key,
+                    data,
+                    (spot.cols, spot.rows),
+                    skip,
+                    rect,
+                    buf,
+                );
             }
             self.picture_spots.insert(
                 spot.key,
                 PictureMotion {
                     rect,
+                    skip,
                     since,
                     framed,
                 },
@@ -369,8 +393,8 @@ impl AgentPanel {
 
     /// The model as the banner and the chip show it: a spinner while an
     /// external agent is still starting, `auto` while the model is left to
-    /// the provider and not known yet, else the name an external agent gives
-    /// it (its id when it gives none).
+    /// the provider and not known yet, else its name (see [`Self::model_name`];
+    /// its id when none is known).
     pub(crate) fn model_display(&self) -> String {
         if self.external && self.runtime.is_starting() {
             termide_config::constants::spinner_frame().to_string()
@@ -381,24 +405,75 @@ impl AgentPanel {
         }
     }
 
+    /// The Agent chip: the agent, marked `→` while a run in flight has not
+    /// reached the step it switches to it at, or the one the session
+    /// restarts as once the run is over.
+    fn agent_chip(&self) -> String {
+        if let Some(name) = &self.deferred_agent {
+            return format!("{PENDING_MARK}{name}");
+        }
+        match &self.running_agent {
+            Some(running) if *running != self.agent => format!("{PENDING_MARK}{}", self.agent),
+            _ => self.agent.clone(),
+        }
+    }
+
+    /// The Model chip: the model, marked `→` while a run in flight has not
+    /// reached the step it switches to it at.
+    fn model_chip(&self) -> String {
+        let shown = self.model_display();
+        match &self.running_model {
+            Some(running) if running.id != self.model.id => format!("{PENDING_MARK}{shown}"),
+            _ => shown,
+        }
+    }
+
+    /// The Reasoning chip: the level the model gets, marked `→` while a run
+    /// in flight has not reached the step it switches to it at.
+    fn reasoning_chip(&self, levels: &[ThinkingLevel]) -> String {
+        let label = Self::thinking_label(self.effective_thinking(levels), levels);
+        let Some(running) = &self.running_model else {
+            return label;
+        };
+        let before = self.provider.thinking_levels(&running.id);
+        let was = Self::thinking_label(running.thinking.nearest(&before), &before);
+        if was == label {
+            label
+        } else {
+            format!("{PENDING_MARK}{label}")
+        }
+    }
+
     /// The human name of model `id`: the one an external agent advertised
-    /// for it, else the id itself.
+    /// for it, or the connection's model list gave it when its picker last
+    /// listed them, else the id itself.
     pub(crate) fn model_name(&self, id: &str) -> String {
         if !self.external {
-            return id.to_string();
+            let name = self
+                .model_names
+                .iter()
+                .find(|model| model.id == id)
+                .and_then(|model| model.name.as_deref());
+            return model_label(id, name);
         }
-        self.runtime
-            .available_models()
-            .into_iter()
+        let models = self.runtime.available_models();
+        let name = models
+            .iter()
             .find(|model| model.id == id)
-            .map_or_else(|| id.to_string(), |model| model.name)
+            .map(|model| model.name.as_str());
+        model_label(id, name)
     }
 
     /// The connection as the status-bar chip shows it: its name alone, the
-    /// protocol only when it has no name.
+    /// protocol only when it has no name; marked `→` while a run in flight
+    /// has not reached the step it moves to it at.
     pub(crate) fn connection_chip(&self) -> String {
-        if self.connection.is_empty() {
+        if let Some(name) = &self.deferred_connection {
+            format!("{PENDING_MARK}{name}")
+        } else if self.connection.is_empty() {
             provider_label(&self.provider_kind).to_string()
+        } else if self.running_connection.is_some() {
+            format!("{PENDING_MARK}{}", self.connection)
         } else {
             self.connection.clone()
         }
@@ -619,6 +694,16 @@ impl AgentPanel {
                 None,
             ));
         }
+        // Until the first list of them lands from its worker.
+        if !searching && self.recent_sessions_loading() {
+            doc.push((Line::from(""), list_x, list_w, None));
+            doc.push((
+                Line::styled(t.busy_listing_sessions().to_string(), dim),
+                list_x,
+                list_w,
+                None,
+            ));
+        }
         if searching && self.recent_sessions.is_empty() {
             doc.push((
                 Line::styled(t.agent_session_search_empty().to_string(), dim),
@@ -736,7 +821,7 @@ impl AgentPanel {
             vec![RunButton::Stop]
         } else if paused || (self.is_busy() && self.pause_requested) {
             vec![RunButton::Continue, RunButton::Stop]
-        } else if self.is_busy() && self.runtime.can_pause() {
+        } else if self.is_busy() && self.runtime.capabilities().can_pause {
             vec![RunButton::Pause, RunButton::Stop]
         } else if self.is_busy() {
             // An external agent runs its own loop: it can be stopped, not paused.
@@ -1118,9 +1203,11 @@ impl AgentPanel {
                             area.x + spot.col,
                             y,
                             spot.view,
-                            *pan,
-                            usize::from(spot.view),
-                            usize::from(spot.cols),
+                            ScrollMetrics::new(
+                                *pan,
+                                usize::from(spot.view),
+                                usize::from(spot.cols),
+                            ),
                             &colors,
                             ctx.is_focused,
                         ) {
@@ -1185,9 +1272,7 @@ impl AgentPanel {
             ctx.border_right_x.unwrap_or(area.x + area.width - 1),
             area.y,
             transcript_height,
-            scroll.0,
-            transcript_height as usize,
-            scroll.1,
+            ScrollMetrics::new(scroll.0, transcript_height as usize, scroll.1),
             &self.colors,
             ctx.is_focused,
         );
@@ -1258,13 +1343,13 @@ impl AgentPanel {
         let mut segments = vec![
             StatusSegment::new(" ", SegmentKind::Label),
             StatusSegment::clickable(t.agent_chip_agent(), SegmentKind::Label, AGENT_ACTION),
-            StatusSegment::clickable(self.agent.clone(), SegmentKind::Active, AGENT_ACTION),
+            StatusSegment::clickable(self.agent_chip(), SegmentKind::Active, AGENT_ACTION),
         ];
         if self.external {
             // An external agent has its own model and permission model, unless
             // termide judges its calls or maps its modes; the connection chip
             // names the program, the chips it lacks say the rest.
-            if self.runtime.follows_mode() {
+            if self.runtime.capabilities().follows_mode {
                 segments.extend([
                     sep(),
                     StatusSegment::clickable(t.agent_chip_mode(), SegmentKind::Label, MODE_ACTION),
@@ -1350,7 +1435,6 @@ impl AgentPanel {
             // A model that cannot be asked to reason has no level to show.
             let levels = self.thinking_levels();
             if !levels.is_empty() {
-                let level = self.effective_thinking(&levels);
                 segments.extend([
                     sep(),
                     StatusSegment::clickable(
@@ -1359,7 +1443,7 @@ impl AgentPanel {
                         REASONING_ACTION,
                     ),
                     StatusSegment::clickable(
-                        Self::thinking_label(level, &levels),
+                        self.reasoning_chip(&levels),
                         SegmentKind::Active,
                         REASONING_ACTION,
                     ),
@@ -1396,7 +1480,7 @@ impl AgentPanel {
             segments.extend([
                 sep(),
                 StatusSegment::clickable(t.agent_chip_model(), SegmentKind::Label, MODEL_ACTION),
-                StatusSegment::clickable(self.model_display(), SegmentKind::Active, MODEL_ACTION),
+                StatusSegment::clickable(self.model_chip(), SegmentKind::Active, MODEL_ACTION),
             ]);
         }
         segments.push(StatusSegment::spacer());

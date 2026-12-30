@@ -1,5 +1,3 @@
-#![allow(unknown_lints, clippy::items_after_test_module)]
-
 //! Core types and traits for termide panels.
 //!
 //! This crate provides the foundational abstractions for building panels
@@ -28,6 +26,7 @@ pub mod graphics_cells;
 pub mod hotkey_table;
 pub mod key_chord;
 pub mod links;
+pub mod model_label;
 pub mod operation_id;
 pub mod panel;
 pub mod scrollbar;
@@ -46,14 +45,15 @@ pub use event::{
     EventHandler, GitOperationType, InputAction, PanelEvent, ReferenceLocation, SelectAction,
     SnippetSource, SnippetWanted, TerminalPart, VimPanelDirection,
 };
-pub use graphics_cells::GraphicsCells;
+pub use graphics_cells::{pin_graphics_anchor_width, GraphicsCells};
 pub use hotkey_table::HotkeyTable;
 pub use key_chord::KeyChord;
 pub use links::LinkTarget;
 pub use operation_id::OperationId;
 pub use panel::{
-    AgentSetupState, CommandContext, HeightMode, Panel, PanelConfig, PanelState, RenderContext,
-    Searchable, SegmentKind, StatusSegment, ThemeColors, TitleCut, WidthPreference,
+    edit_source_event, AgentSetupState, CommandContext, HeightMode, Panel, PanelConfig, PanelState,
+    RenderContext, Searchable, SegmentKind, StatusSegment, ThemeColors, TitleCut, WidthPreference,
+    EDIT_SOURCE_ACTION,
 };
 pub use scrollbar::{ScrollAxis, ScrollBarGeometry, ScrollBars};
 pub use seen_arc::SeenArc;

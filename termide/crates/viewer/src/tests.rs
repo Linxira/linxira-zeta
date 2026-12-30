@@ -371,6 +371,107 @@ fn reports_its_scrollbar_and_scrolls_to_a_dragged_offset() {
     assert!(v.top > 0, "the viewer actually scrolled");
 }
 
+/// The matches of each visible line are highlighted, and only theirs, on a
+/// page scrolled past the first ones.
+#[test]
+fn the_matches_of_the_visible_lines_are_highlighted() {
+    let src = (0..40)
+        .map(|i| format!("row {i} x"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let mut v = view_from(&src);
+    v.open_find();
+    v.find_bar
+        .as_mut()
+        .unwrap()
+        .set_text(FindField::Find, "x".to_string());
+    v.run_search();
+    assert!(v.matches.len() >= 40);
+    v.top = 30;
+    v.find_bar = None;
+
+    let buf = draw(&mut v, Rect::new(0, 0, 80, 10));
+    let colors = v.colors;
+
+    for row in 0..10u16 {
+        let line = v.top + row as usize;
+        let text = v.line_text(line);
+        for (x, ch) in text.chars().enumerate() {
+            let lit = buf[(x as u16, row)].bg == colors.warning;
+            assert_eq!(lit, ch == 'x', "row {row} ({text:?}), column {x}");
+        }
+    }
+}
+
+/// Draw `v`, unfocused, into a buffer of `area`.
+fn draw(v: &mut Viewer, area: Rect) -> Buffer {
+    let mut buf = Buffer::empty(area);
+    let colors = v.colors;
+    let ctx = RenderContext {
+        theme: &colors,
+        config: &termide_core::PanelConfig {
+            tab_size: 4,
+            word_wrap: false,
+            show_line_numbers: false,
+            show_hidden_files: false,
+        },
+        is_focused: false,
+        panel_index: 0,
+        terminal_width: area.width,
+        terminal_height: area.height,
+        border_right_x: None,
+        border_left_x: None,
+        border_bottom_y: None,
+    };
+    v.render(area, &mut buf, &ctx, None);
+    buf
+}
+
+/// A phrase the panel's width wraps is still one match, found at any
+/// width, and lit on both rows it is drawn on.
+#[test]
+fn search_finds_a_phrase_cut_by_the_wrap() {
+    let src = "say hello world now\n\nhello\n\nworld";
+    let search = |width: u16| {
+        let mut v = view_from(src);
+        v.last_area = Rect::new(0, 0, width, 10);
+        v.relayout_if_needed(width);
+        v.open_find();
+        v.find_bar
+            .as_mut()
+            .unwrap()
+            .set_text(FindField::Find, "HELLO World".to_string());
+        v.run_search();
+        v
+    };
+    assert_eq!(search(80).matches, [(0, 4)]);
+
+    let mut v = search(11);
+    assert_eq!(v.line_text(0), "say hello");
+    assert_eq!(v.line_text(1), "world now");
+    assert_eq!(v.matches, [(0, 4)]);
+    assert_eq!(v.cursor, (0, 4));
+    assert_eq!(v.match_spans, [(0, 4, 10), (1, 0, 5)]);
+
+    v.find_bar = None;
+    // One column more for the scrollbar gutter: the text keeps width 11.
+    let buf = draw(&mut v, Rect::new(0, 0, 12, 10));
+    let lit = |row: u16| -> String {
+        (0..11u16)
+            .map(|x| {
+                let cell = &buf[(x, row)];
+                if cell.bg == v.colors.warning {
+                    '#'
+                } else {
+                    '.'
+                }
+            })
+            .collect()
+    };
+    assert_eq!(lit(0), "....#####..");
+    assert_eq!(lit(1), "#####......");
+}
+
 #[test]
 fn a_followed_link_spins_in_the_title_and_keeps_the_page() {
     let mut v = view_from("page");
@@ -384,4 +485,44 @@ fn a_followed_link_spins_in_the_title_and_keeps_the_page() {
     v.stop_loading();
     assert_eq!(v.title(), "doc.md");
     assert!(v.tick().is_empty());
+}
+
+#[test]
+fn reload_rereads_a_changed_file_keeping_the_position() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("doc.md");
+    let text = |n: usize| (0..n).map(|i| format!("line {i}")).collect::<Vec<_>>();
+    std::fs::write(&path, text(30).join("\n\n")).unwrap();
+    let mut v = Viewer::new(layout);
+    v.set_file(path.clone());
+    v.last_area = Rect::new(0, 0, 80, 10);
+    v.relayout_if_needed(80);
+    v.top = 5;
+    v.cursor = (7, 0);
+    v.anchor = Some((6, 0));
+    let mut p = Plain(v);
+
+    // Unchanged on disk: nothing to redraw, the selection stays.
+    let unchanged = p.handle_viewer_command(PanelCommand::Reload);
+    assert!(matches!(unchanged, CommandResult::NeedsRedraw(false)));
+    assert_eq!(p.0.anchor, Some((6, 0)));
+
+    let mut lines = text(30);
+    lines[7] = "edited".into();
+    std::fs::write(&path, lines.join("\n\n")).unwrap();
+    let changed = p.handle_viewer_command(PanelCommand::Reload);
+    assert!(matches!(changed, CommandResult::NeedsRedraw(true)));
+    assert!(p.0.source.contains("edited"));
+    p.0.relayout_if_needed(80);
+    assert_eq!((p.0.top, p.0.cursor), (5, (7, 0)));
+}
+
+#[test]
+fn reload_leaves_content_without_a_source_file() {
+    let mut p = Plain(fetched("https://ex.com/a"));
+    assert!(matches!(
+        p.handle_viewer_command(PanelCommand::Reload),
+        CommandResult::NeedsRedraw(false)
+    ));
+    assert_eq!(p.0.source, "x");
 }

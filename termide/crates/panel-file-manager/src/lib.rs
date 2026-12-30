@@ -24,8 +24,8 @@ mod vfs_state;
 use command_dispatch::build_fm_hotkey_table;
 use dir_load::{AsyncDirReloadResult, PendingDirLoad};
 use expansion::PendingExpand;
-pub use file_info::FileInfo;
-pub use file_search::ReplaceOutcome;
+pub use file_info::{FileGitInfo, FileInfo, GIT_INFO_PLACEHOLDER};
+pub use file_search::{ReplaceOutcome, ReplacePlan};
 use navigation::NavigationState;
 pub use operations::{is_database_file, is_raster_image, CreateOutcome};
 use search_bar::{BarFocus, SearchBarKind};
@@ -77,7 +77,7 @@ use termide_git::{GitStatus, GitStatusAsyncResult, GitStatusCache};
 use termide_modal::{ActionButton, ActiveModal, FindBar, InfoActionModal};
 use termide_state::{DirSizeResult, PendingAction};
 use termide_theme::Theme;
-use termide_ui::{IndexClickTracker, ScrollBar};
+use termide_ui::{IndexClickTracker, ScrollBar, ScrollMetrics};
 use termide_vfs::{VfsEntry, VfsFileType};
 
 /// Smart file manager with advanced features
@@ -119,6 +119,9 @@ pub struct FileManager {
     git_status_receiver: Option<mpsc::Receiver<GitStatusAsyncResult>>,
     /// Channel receiver for directory size calculation results (needs to be passed to AppState)
     pub dir_size_receiver: Option<mpsc::Receiver<DirSizeResult>>,
+    /// The git lines of the file info modal just requested, read on a
+    /// worker; the app takes it with the modal.
+    pub git_info_receiver: Option<mpsc::Receiver<file_info::FileGitInfo>>,
     /// Memo of the last directory whose immediate child count was read for the
     /// status bar: `(path, count)`. Avoids a `read_dir` on every redraw while
     /// the cursor stays on the same folder; refreshed when it moves.
@@ -155,6 +158,9 @@ pub struct FileManager {
     cached_vfs_timeout_secs: u64,
     /// VFS state for network filesystem support
     vfs: VfsState,
+    /// Work on this panel's server running elsewhere, shown in the title
+    /// with a spinner: where a copy or move lands is being found out.
+    busy_note: Option<String>,
     /// Whether panel is stale (collapsed, skipping background work)
     is_stale: bool,
     /// Whether to show hidden (dot) files
@@ -326,6 +332,7 @@ impl FileManager {
             plugin_statuses: Default::default(),
             git_status_receiver: None,
             dir_size_receiver: None,
+            git_info_receiver: None,
             dir_item_count_memo: Default::default(),
             local_info_memo: Default::default(),
             dir_size_queue: VecDeque::new(),
@@ -338,6 +345,7 @@ impl FileManager {
             vim_mode: false,
             cached_vfs_timeout_secs: 60, // Default, will be updated from config
             vfs,
+            busy_note: None,
             is_stale: false,
             show_hidden: true,
             file_search: None,
@@ -605,7 +613,10 @@ impl Panel for FileManager {
         };
 
         // Show spinner for VFS loading or git status loading
-        if self.vfs.is_loading() {
+        if let Some(note) = &self.busy_note {
+            let spinner = constants::spinner_frame();
+            format!("{} {} ({})", spinner, path, note)
+        } else if self.vfs.is_loading() {
             let spinner = constants::spinner_frame();
             format!("{} {}", spinner, path)
         } else if self.is_git_status_loading() {
@@ -621,6 +632,8 @@ impl Panel for FileManager {
         self.vim_mode = config.general.vim_mode;
         // `0` in config.toml would give up on every connection at once.
         self.cached_vfs_timeout_secs = config.vfs.connection_timeout_secs.max(1);
+        self.vfs
+            .set_connect_timeout_secs(self.cached_vfs_timeout_secs);
         if self.last_config.changed(config) {
             // `FileManagerSettings` embeds ~32 keybinding Strings; only re-clone
             // when the config Arc actually changes, not every frame.
@@ -702,9 +715,7 @@ impl Panel for FileManager {
                 border_x,
                 area.y,
                 area.height,
-                self.scroll_offset,
-                content_height,
-                self.visible_count(),
+                ScrollMetrics::new(self.scroll_offset, content_height, self.visible_count()),
                 &theme_colors,
                 ctx.is_focused,
             );
@@ -754,11 +765,6 @@ impl Panel for FileManager {
             }
         }
         vec![]
-    }
-
-    fn reload(&mut self) -> anyhow::Result<()> {
-        // Reload directory contents (preserving selection)
-        self.reload_directory()
     }
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
@@ -1151,6 +1157,17 @@ impl FileManager {
         self.vfs.enter_archive_with_password(archive, password);
     }
 
+    /// Show (`Some`) or clear work on this panel's server that runs
+    /// elsewhere, in the title with a spinner.
+    pub fn set_busy_note(&mut self, note: Option<String>) {
+        self.busy_note = note;
+    }
+
+    /// The note [`Self::set_busy_note`] put up, if any.
+    pub fn busy_note(&self) -> Option<&str> {
+        self.busy_note.as_deref()
+    }
+
     /// Reconnect the current remote path with a fresh session (drops the dead
     /// provider first). Driven by the recovery dialog's "Reconnect" button.
     pub fn reconnect_remote(&mut self) {
@@ -1179,6 +1196,10 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
     use termide_core::{CommandResult, Panel, PanelCommand};
+    use termide_test_support::wait_until;
+
+    /// How long a listing worker gets before a test gives up on it.
+    const WORKER_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
     fn create_file_manager_in_temp() -> (FileManager, TempDir) {
         let temp_dir = TempDir::new().unwrap();
@@ -1248,14 +1269,7 @@ mod tests {
         let mut fm = FileManager::new_with_path(temp_dir.path().to_path_buf());
         // The listing is read on a worker thread; apply it as `tick()` would.
         fm.load_directory().unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !fm.check_async_reload() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "listing never arrived"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        wait_for_local_listing(&mut fm);
         let sub = fm.find_entry_index("sub").unwrap();
         // Expanding lists on a worker thread too, and nothing applies that
         // listing here, so the placeholder stays.
@@ -1307,23 +1321,18 @@ mod tests {
     }
 
     fn wait_for_local_listing(fm: &mut FileManager) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !fm.check_async_reload() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "listing never arrived"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        wait_until(WORKER_WAIT, "the listing arrives", || {
+            fm.check_async_reload()
+        });
     }
 
     fn wait_for_vfs(fm: &mut FileManager) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while fm.vfs.has_pending_operation() {
-            assert!(std::time::Instant::now() < deadline, "VFS never answered");
-            fm.on_tick();
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        wait_until(WORKER_WAIT, "the VFS answers", || {
+            !fm.vfs.has_pending_operation() || {
+                fm.on_tick();
+                false
+            }
+        });
     }
 
     fn names(fm: &FileManager) -> Vec<String> {
@@ -2125,18 +2134,8 @@ mod tests {
         std::fs::create_dir(temp_dir.path().join("other")).unwrap();
         // The listing is read on a worker thread; apply it before looking
         // rows up, as `tick()` would.
-        let reload = |fm: &mut FileManager| {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            while !fm.check_async_reload() {
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "listing never arrived"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-        };
         fm.load_directory().unwrap();
-        reload(&mut fm);
+        wait_for_local_listing(&mut fm);
         let vis_of = |fm: &FileManager, name: &str| {
             (0..fm.visible_indices.len())
                 .find(|&i| fm.tree_entry_at(i).unwrap().file_entry.name == name)
@@ -2148,7 +2147,7 @@ mod tests {
         fm.selected = sub;
         fm.create_directory("inside".to_string()).unwrap();
         assert!(canonical_temp_path(&temp_dir).join("sub/inside").is_dir());
-        reload(&mut fm);
+        wait_for_local_listing(&mut fm);
 
         fm.selected = vis_of(&fm, "other");
         fm.create_directory("beside".to_string()).unwrap();
@@ -2238,15 +2237,12 @@ mod tests {
 
     /// Lists every expanded folder still in flight, as `tick()` would.
     fn wait_for_expansions(fm: &mut FileManager) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !fm.pending_expansions.is_empty() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "expansion never landed"
-            );
-            fm.poll_pending_expansions();
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        wait_until(WORKER_WAIT, "the expansions land", || {
+            fm.pending_expansions.is_empty() || {
+                fm.poll_pending_expansions();
+                false
+            }
+        });
     }
 
     /// A watcher-driven reload, past the debounce window.
@@ -2455,12 +2451,12 @@ mod tests {
         assert!(fm.reload_dirty, "the debounced read waits for a retry");
 
         fm.navigation.last_reload_time = None;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !names(&fm).iter().any(|name| name == "added.txt") {
-            assert!(std::time::Instant::now() < deadline, "never re-read");
-            fm.check_async_reload();
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        wait_until(WORKER_WAIT, "the folder is re-read", || {
+            names(&fm).iter().any(|name| name == "added.txt") || {
+                fm.check_async_reload();
+                false
+            }
+        });
     }
 
     /// Going to a file (Go to path, a search result) lands the cursor on it

@@ -257,7 +257,10 @@ impl LspServer {
     }
 
     /// Send initialize request
-    #[allow(deprecated)] // root_uri is deprecated but still widely used
+    #[expect(
+        deprecated,
+        reason = "root_uri is deprecated but still widely used by servers"
+    )]
     fn initialize(
         &mut self,
         workspace_root: PathBuf,
@@ -781,6 +784,7 @@ mod tests {
         use std::time::{Duration, Instant};
 
         use crate::server::{CrashNotice, LspServer, LspServerConfig, ServerStatus};
+        use termide_test_support::{poll_until, wait_until};
 
         fn start(dir: &Path, script: &str) -> LspServer {
             start_noticed(dir, script).0
@@ -853,11 +857,11 @@ mod tests {
         }
 
         fn wait_for(server: &LspServer, status: ServerStatus) {
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while server.status() != status {
-                assert!(Instant::now() < deadline, "still {:?}", server.status());
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            assert!(
+                poll_until(Duration::from_secs(5), || server.status() == status),
+                "still {:?}",
+                server.status()
+            );
         }
 
         fn pending_count(server: &LspServer) -> usize {
@@ -956,14 +960,11 @@ mod tests {
             // `Running` shows before the reply to `initialize` is read, and a
             // shutdown during that wait skips `initialized` by design: wait
             // for it to reach the server instead.
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while !std::fs::read_to_string(&out)
-                .unwrap_or_default()
-                .contains(r#""method":"initialized""#)
-            {
-                assert!(Instant::now() < deadline, "initialized never arrived");
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            wait_until(Duration::from_secs(5), "initialized arrives", || {
+                std::fs::read_to_string(&out)
+                    .unwrap_or_default()
+                    .contains(r#""method":"initialized""#)
+            });
 
             server.shutdown_within(Duration::from_millis(300), Duration::from_millis(300));
             let received = std::fs::read_to_string(&out).unwrap();

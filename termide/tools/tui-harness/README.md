@@ -43,7 +43,8 @@ minute.
   "delegate the stock scan", hands a task to a subagent in the background
   and quotes its report ("… and again" hands it over a second time when the
   first report comes back, "… in a panel" hands it over to show in a panel
-  of its own); asked to "fork the stock scan", hands it to a copy of its
+  of its own); asked to "ask the delegates", hands two tasks over side by
+  side, one of whose delegates asks a question; asked to "fork the stock scan", hands it to a copy of its
   session run out of sight and quotes what the copy reports; asked to "break the count", it makes a number a
   string in a Cargo project's `src/main.rs` and repeats what the edit's
   result said of the language server's errors. It logs the model every call asks for. `mock-acp codex`
@@ -65,11 +66,12 @@ Timeouts are in seconds and default to 10.
 | `config FILE` | Use FILE (relative to the scenario) instead of `config.toml`; `{mock_llm_port}` in it is filled in |
 | `mock-llm [flavor]` | Start the mock model: `default`, `llamacpp`, `omlx` or `openrouter` |
 | `mock-acp PROVIDER [agent]` | Connect the `claude_code`, `codex` or `gemini_cli` stand-in; with `agent`, only put the stand-ins on `PATH` |
-| `lsp` | Let language servers run (no `--no-lsp`); a rustup-installed one keeps the real `RUSTUP_HOME` and `CARGO_HOME` (before `start`) |
+| `lsp` | Let language servers run (no `--no-lsp`); a rustup-installed one keeps the real `RUSTUP_HOME` and `CARGO_HOME`. Fails at once when `rust-analyzer --version` does not run outside this repository — a rustup proxy without the component (`rustup component add rust-analyzer`) — rather than at a wait for its diagnostics (before `start`) |
 | `start [ARGS...]` | Run termide in the project, waiting for its first frame; `{project}` in ARGS is the project's path |
 | `key K...` | Press keys: `Enter`, `Esc`, `Tab`, `Alt+T`, `Ctrl+S`, `Shift+Up`, `Alt+F11`, `PgDn`, `x` |
 | `type "TEXT"` | Type text, one character at a time |
 | `paste "TEXT"` | Paste text as a bracketed paste |
+| `click "TEXT" [N]` | Click with the left button at the start of TEXT's Nth occurrence on the screen (1 the topmost, the default; -1 the bottommost) |
 | `wait "TEXT" [T]` | Wait until TEXT is on the screen |
 | `wait-re "REGEX" [T]` | Wait until the screen matches REGEX (multi-line mode) |
 | `wait-gone "TEXT" [T]` | Wait until TEXT is no longer on the screen |
@@ -87,8 +89,26 @@ Timeouts are in seconds and default to 10.
 A scenario that does not `quit` is killed at its end. The examples:
 `smoke` (start and quit), `editor` (file manager → editor → save),
 `plugin-trim-on-save` (the example plugin `trim-on-save` installed from `examples/plugins`, taking the spaces off the ends of the lines before `Ctrl+S` writes the file),
-`terminal` (a command in a terminal panel), `terminal-keys` (Alt, Esc and Ctrl+F reaching the shell and less, the title following them), `terminal-commands` (bash's prompts and commands marked: a failed one on the left border, `Ctrl+Shift+Up`/`Down` from prompt to prompt, the last command sent to the Claude Code stand-in), `debug-env` (a debug command's `env`, a placeholder filled in, reaching a C program under lldb-dap over the variables direnv sets; needs a C compiler, lldb-dap and direnv), `git-diff-staging` (a hunk and lines staged from the diff panel, a discard confirmed and undone, `Ctrl+O` folding every file and unfolding them), `git-status-folds` (`Ctrl+O` in git status folding every folder at every depth and opening them again), `git-stash` (a stash made and popped from git status's Stash dropdown, the list, the stash and the pop run in the background, each ending in its notice with the panel refreshed), `editor-git-changes` (F7 to a change, staged, unstaged and reverted from the editor's menu), `editor-git-crlf` (a file committed with CRLF breaks: after an edit only the edited line offers staging, F7 goes to it), `file-manager-trash` (`Delete` moves a file to the system trash after a prompt on Yes, `Shift+Delete` deletes for good after one on No; on macOS the file lands in the user's own Trash), `file-manager-taken-names` (a new file under a taken name refused with the file kept whole; Save As onto another file asking first, No keeping it and Yes replacing it), `file-manager-copy-conflict` (a copy onto files that exist: `Esc` on the conflict ends the copy, writing nothing and not asking again; Rename All putting every conflicting file under its pattern), `file-manager-copy-conflict-running` (a conflict the running copy raises, a file put in its way while it scans a large folder: Rename asks for the name, `Esc` on that prompt asks about the conflict again, the name typed is where the folder lands), `remote-smb-nfs` (an `nfs://` and an `smb://` address connected to, not refused as unsupported, each saying why the connection failed when no server listens), `editor-vim-hint` (in Vim mode `z` and `2d` show the keys that may follow in a box, the next key or Esc takes it away and Esc leaves the panel open), `editor-folding` (`Alt+,` folds a block by its indentation, the arrows step over it, a search opens it, the menu folds and unfolds everything), `editor-folding-lsp` (rust-analyzer's folding ranges: the run of `use` lines, which the indentation would not fold, and a function body; needs rust-analyzer), `agent` (the mock model's task
-with a permission card), `agent-theme-switch` (the same task's finished
+`terminal` (a command in a terminal panel), `terminal-keys` (Alt, Esc and Ctrl+F reaching the shell and less, the title following them), `terminal-commands` (bash's prompts and commands marked: a failed one on the left border, `Ctrl+Shift+Up`/`Down` from prompt to prompt, the last command sent to the Claude Code stand-in), `debug-env` (a debug command's `env`, a placeholder filled in, reaching a C program under lldb-dap over the variables direnv sets; needs a C compiler, lldb-dap and direnv), `debug-evaluate` (a struct evaluated with `e` in the debug panel listed under the scopes, opened by a second click to its members, gone once the program resumes; needs a C compiler and lldb-dap), `git-diff-staging` (a hunk and lines staged from the diff panel, a discard confirmed and undone, `Ctrl+O` folding every file and unfolding them), `git-status-folds` (`Ctrl+O` in git status folding every folder at every depth and opening them again), `git-stash` (a stash made and popped from git status's Stash dropdown, the list, the stash and the pop run in the background, each ending in its notice with the panel refreshed), `editor-git-changes` (F7 to a change, staged, unstaged and reverted from the editor's menu), `editor-git-crlf` (a file committed with CRLF breaks: after an edit only the edited line offers staging, F7 goes to it), `file-manager-trash` (`Delete` moves a file to the system trash after a prompt on Yes, `Shift+Delete` deletes for good after one on No; on macOS the file lands in the user's own Trash), `file-manager-info-git` (`F12` on a changed file: the info opens, its git lines and the Edit button come in from the background, Edit opens the file), `file-manager-taken-names` (a new file under a taken name refused with the file kept whole; Save As onto another file asking first, No keeping it and Yes replacing it), `file-manager-copy-conflict` (a copy onto files that exist: `Esc` on the conflict ends the copy, writing nothing and not asking again; Rename All putting every conflicting file under its pattern), `file-manager-copy-conflict-running` (a conflict the running copy raises, a file put in its way while it scans a large folder: Rename asks for the name, `Esc` on that prompt asks about the conflict again, the name typed is where the folder lands), `remote-smb-nfs` (an `nfs://` and an `smb://` address connected to, not refused as unsupported, each saying why the connection failed when no server listens), `editor-vim-hint` (in Vim mode `z` and `2d` show the keys that may follow in a box, the next key or Esc takes it away and Esc leaves the panel open), `editor-folding` (`Alt+,` folds a block by its indentation, the arrows step over it, a search opens it, the menu folds and unfolds everything), `editor-folding-lsp` (rust-analyzer's folding ranges: the run of `use` lines, which the indentation would not fold, and a function body; needs rust-analyzer), `editor-completion-wrap` (Up on the first of rust-analyzer's completions wraps to the last, scrolling the popup to its end, and Down wraps back to the top; needs rust-analyzer), `editor-lsp-did-save` (`Ctrl+S` telling rust-analyzer the file was saved, so its check on save reports a function nothing calls; needs rust-analyzer), `editor-save-on-close` (Save on the close prompt reaching a plugin that watches saves, by way of `tools/tui-harness/plugins/save-log`), `agent` (the mock model's task
+with a permission card), `agent-switch-mid-run` (a model and a reasoning
+level picked from the status bar while that task waits on its card, the
+model only after the card asking about the prompt cache it loses, shown
+as `→ other-model` until the next step asks for it),
+`agent-model-names` (the mock's OpenRouter list in the model picker by
+name alone, and the picked model's name on the Model chip),
+`agent-switch-connection-mid-run` (a second connection picked the same way,
+the run not refused, its next step asking that connection's model),
+`agent-switch-connection-after-run` (the Codex stand-in's connection picked
+then: the card asking when, the session going on in Codex once the task is
+over), `agent-failure-other-connection` (a connection whose key the mock
+model refuses: the failure card's **Another connection…** opening the list,
+`Esc` there keeping the card, the connection picked taking the request),
+`agent-switch-agent-mid-run` (a user's agent picked the same way during the
+task, its next step asking for the model it names),
+`agent-switch-external-agent-after-run` (a user's agent on the Claude Code
+stand-in picked then: the card asking when, the session going on in that
+agent once the task is over),
+`agent-theme-switch` (the same task's finished
 transcript staying whole through the Themes menu's previews of light and
 dark themes and the one kept), `agent-rule-scopes` (the same task's edit card
 answered "always", its second step listing the file, its folder and the
@@ -104,6 +124,9 @@ the mock model's edit result, for a file no editor has, and the new ones
 alone for one an editor has; both need rust-analyzer on `PATH`), `delegate` (a background subagent's row and report, on the model
 `[ai.subagents]` names), `delegate-panel` (a subagent shown in a panel of
 its own, the focus staying put, its report going back too),
+`agent-question-sibling` (two tasks handed over side by side, one
+delegate's question staying on screen while the other reports, the answer
+reaching the delegate that asked),
 `fork-background` (a fork run out of sight: the copy knows the
 conversation, runs on the session's own model, and its answer comes back),
 `agent-message-limit` (past
@@ -119,7 +142,10 @@ its system prompt, and a clean-context carry-out in a new session),
 `acp-agent-file` (Claude Code started by an `AGENT.md` `command` and served
 termide's tools as on a connection), `settings-fields` (the settings
 window's Option as Alt and git graph fields on General, the terminal session
-limit and the bell on the AI page), `settings-live` (settings applying at
+limit and the bell on the AI page), `settings-pages` (an LSP server's, a
+debugger's and a connection's page opened from their lists and closed back
+to them, an empty added server dropped, a debugger's Reset keeping its
+page), `settings-live` (settings applying at
 once: LSP turned on and off for an open Rust file, emoji icons in the
 panel headers, the log going on in a newly named file; needs
 rust-analyzer) and

@@ -258,7 +258,7 @@ sender is known without a session id. The calls go down a channel the app
 serves on its tick, like the delegations; the app delivers the message as a
 `MessageOrigin` with the sender's panel (the frame's `panel="…"`, for the
 answer) and a hop count: the sender panel's count plus one, refused past
-`ai.max_agent_messages` (ten by default, zero for none, a process-wide atomic
+`ai.max_agent_messages` (a hundred by default, zero for none, a process-wide atomic
 `publish_ai_settings` sets). Before refusing, `clear_to_pass` asks the user
 on the sending agent's thread, through its `UserAsker`; a yes sends
 `Request::Renew`, which zeroes the sender panel's count as a message of the
@@ -1486,7 +1486,36 @@ setting is not taken as the value in effect. A pick is shown and logged once
 the agent confirms it. The built-in loop matches it: a model or reasoning level picked during a run goes through
 `QueueHandle::set_next_model` and is taken at the next step boundary, as
 steering is, and before any later worker command, so a switch made between
-runs wins.
+runs wins. A step that takes one emits `ModelAdopted`, which ends the chips'
+`→` mark; a run that ends first leaves the switch to the next run, and the
+mark goes with the run.
+
+What the session switched off but still has in the context goes the same
+way: the panel hands the agent a `Refit` (the prompt and tools without it,
+numbered) through `QueueHandle::set_refit`, replaced whenever the toolset,
+the arrived MCP tools or the plan-mode prompt change, and withdrawn once
+nothing waits. The agent takes it only where its prompt cache is lost
+anyway — after a compaction or a fitting, or on adopting another model id
+(not on a reasoning level alone) — in that run or a later one, and emits
+`Refitted { id }`; the panel then takes on the state of that numbered
+refit, so one taken just before a newer replaced it is still read right.
+
+A connection goes the same way between two connections of the built-in loop:
+the panel hands the agent a numbered `Reconnect` (the provider, the model, the
+side models and the reviewer's `ModelChoice`) through `Backend::reconnect`,
+which queues it during a run (`QueueHandle::set_reconnect`, dropping a model
+picked before it, which belongs to the endpoint left) and applies it at once
+between runs. At the step boundary the agent takes it before the next model,
+emits `Reconnected { id }` and `ModelAdopted`, and takes up a waiting refit,
+the cache being lost anyway. The reviewer reads its model from a `ChoiceCell`
+it shares with the loop, so it moves at the same step. Because nothing is
+rebuilt, a paused run and background delegates, which hold the runtime's
+channels, no longer stop the switch. A switch onto or off an external agent
+still rebuilds the runtime, which a run in flight cannot survive: the panel
+asks whether it waits for the run's end or stops the run, keeps the pick as
+`deferred_connection` (the chip's `→`), and the tick takes it once neither the
+run nor a goal or loop judge is under way, carrying the goal or loop over the
+rebuild.
 
 Steering: Claude Code's and Codex's adapters announce `_meta.steering.supported`
 and take `_session/steering` (`{sessionId, prompt}`, answered `injected`,

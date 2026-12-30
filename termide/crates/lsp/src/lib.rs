@@ -1051,6 +1051,8 @@ impl Drop for LspManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use termide_test_support::wait_until;
 
     /// A server percent-encodes spaces and non-ASCII names in its URIs; the
     /// path they name is the decoded one, and back again.
@@ -1210,11 +1212,9 @@ mod tests {
         trusted.lock().unwrap().push(asked[0].root.clone());
         manager.release("test", &asked[0].root);
         manager.ensure_server("test", &file).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !starts.exists() {
-            assert!(Instant::now() < deadline, "the server did not start");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        wait_until(Duration::from_secs(10), "the server starts", || {
+            starts.exists()
+        });
         assert!(manager.take_withheld().is_empty());
     }
 
@@ -1245,12 +1245,12 @@ mod tests {
 
         /// Poll until `done`, failing after a few seconds.
         fn poll_until(manager: &mut LspManager, mut done: impl FnMut(&mut LspManager) -> bool) {
-            let deadline = Instant::now() + Duration::from_secs(10);
-            while !done(manager) {
-                assert!(Instant::now() < deadline, "timed out");
-                manager.poll_restarts();
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            wait_until(Duration::from_secs(10), "the condition holds", || {
+                done(manager) || {
+                    manager.poll_restarts();
+                    false
+                }
+            });
         }
 
         /// How many times the server process was started.
@@ -1315,9 +1315,12 @@ mod tests {
             let first = manager.server_generation("test", &file);
             assert!(first.is_some());
 
+            // The new generation is there once its process is spawned; the
+            // script marks its start only when `sh` gets to run it.
             poll_until(&mut manager, |m| {
                 m.server_generation("test", &file)
                     .is_some_and(|g| Some(g) != first)
+                    && starts(dir.path()) >= 2
             });
             assert_eq!(starts(dir.path()), 2);
             assert_ne!(

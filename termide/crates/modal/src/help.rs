@@ -17,7 +17,7 @@ use termide_config::{Config, KeyBinding};
 use termide_core::ThemeColors;
 use termide_i18n as i18n;
 use termide_theme::Theme;
-use termide_ui::scrollbar::ScrollBar;
+use termide_ui::scrollbar::{ScrollBar, ScrollMetrics};
 
 use crate::base::render_modal_block;
 use crate::help_content::{HelpGenerator, HelpLines, HelpSection};
@@ -162,7 +162,11 @@ impl Modal for HelpModal {
     type Result = ();
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a share of a u16 width is a non-negative value within u16"
+        )]
         let max_width = (f32::from(area.width) * MODAL_MAX_WIDTH_PERCENTAGE_WIDE) as u16;
         let width = max_width.clamp(40, MAX_WIDTH).min(area.width);
         let height = area
@@ -216,9 +220,7 @@ impl Modal for HelpModal {
                 modal.x + modal.width - 1,
                 body.y,
                 body.height,
-                self.scroll,
-                self.visible,
-                total,
+                ScrollMetrics::new(self.scroll, self.visible, total),
                 &ThemeColors::from(theme),
                 true,
             );

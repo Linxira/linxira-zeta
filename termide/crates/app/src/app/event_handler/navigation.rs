@@ -8,8 +8,13 @@ use crate::PanelExt;
 use termide_core::PanelCommand;
 
 impl App {
-    /// Handle bracketed paste event - paste text directly to active panel
+    /// Handle bracketed paste event - paste text directly to active panel.
+    /// An open menu or submenu takes the keys from the panel beneath, so it
+    /// takes the paste too: dropped, as it has no field to put it in.
     pub fn handle_paste_event(&mut self, text: String) -> Result<()> {
+        if self.state.is_menu_open() || self.any_menu_dropdown_open() {
+            return Ok(());
+        }
         let panel = if self.layout_manager.overlay.is_some() {
             self.layout_manager.overlay.as_mut()
         } else {

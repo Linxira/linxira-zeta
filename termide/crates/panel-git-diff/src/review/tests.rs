@@ -1,25 +1,13 @@
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use termide_config::Config;
 use termide_core::{KeyChord, Panel, PanelCommand};
+use termide_test_support::{git, wait_until};
 
 use super::*;
 use crate::stage::Row;
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-        .args(["-c", "commit.gpgsign=false", "-c", "color.ui=never"])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-    String::from_utf8(out.stdout).unwrap()
-}
 
 /// `f` of twenty lines, with line `n` (1-based) of each pair replaced.
 fn write_f(repo: &Path, changes: &[(usize, &str)]) {
@@ -58,13 +46,11 @@ fn reviewed() -> (tempfile::TempDir, git::Review) {
 }
 
 fn reload(panel: &mut GitDiffPanel) {
-    for _ in 0..500 {
-        if panel.poll_refresh() && panel.refresh_rx.is_none() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    panic!("the refresh worker never delivered a result");
+    wait_until(
+        Duration::from_secs(5),
+        "the refresh worker delivers",
+        || panel.poll_refresh() && panel.refresh_rx.is_none(),
+    );
 }
 
 fn panel(repo: &Path) -> GitDiffPanel {
@@ -77,17 +63,21 @@ fn panel(repo: &Path) -> GitDiffPanel {
     panel
 }
 
+/// Press a key and wait for the git command it started, if any.
 fn key(panel: &mut GitDiffPanel, c: char) -> Vec<PanelEvent> {
-    panel.handle_key(KeyChord::identity(KeyEvent::new(
+    let events = panel.handle_key(KeyChord::identity(KeyEvent::new(
         KeyCode::Char(c),
         KeyModifiers::NONE,
-    )))
+    )));
+    crate::op::finish(panel);
+    events
 }
 
 fn confirm(panel: &mut GitDiffPanel, action: &str) {
     panel.handle_command(PanelCommand::Confirmed {
         action: action.to_string(),
     });
+    crate::op::finish(panel);
 }
 
 fn paths(panel: &GitDiffPanel) -> Vec<&str> {

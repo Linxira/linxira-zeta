@@ -24,6 +24,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
@@ -33,8 +34,9 @@ use unicode_width::UnicodeWidthStr;
 
 use csv::StringRecord;
 use termide_core::{
-    CommandResult, Config, HotkeyTable, KeyChord, Panel, PanelCommand, PanelEvent, PanelState,
-    RenderContext, ScrollAxis, SegmentKind, StatusSegment, Theme, ThemeColors, WidthPreference,
+    edit_source_event, CommandResult, Config, HotkeyTable, KeyChord, Panel, PanelCommand,
+    PanelEvent, PanelState, RenderContext, ScrollAxis, SegmentKind, StatusSegment, Theme,
+    ThemeColors, WidthPreference,
 };
 use termide_ui::{ColumnSort, Grid, GridCell, GridHit, GridRows, GridState, GridWindow};
 
@@ -55,6 +57,9 @@ pub struct CsvPanel {
 
     /// The indexer, while it runs.
     indexing: Option<Receiver<Update>>,
+    /// Length and modification time of the file when indexing last started,
+    /// to tell whether a reload has anything new to read.
+    stamp: Option<(u64, SystemTime)>,
     index: Index,
     error: Option<String>,
 
@@ -79,6 +84,8 @@ pub struct CsvPanel {
     hotkeys: HotkeyTable,
     /// The config the hotkeys were last built from.
     last_config: termide_core::SeenArc<Config>,
+    /// Events of a command, which cannot return them: delivered on `tick`.
+    pending: Vec<PanelEvent>,
 }
 
 struct Sorted {
@@ -122,6 +129,7 @@ impl CsvPanel {
             delimiter: None,
             header: None,
             indexing: None,
+            stamp: None,
             index: Index::default(),
             error: None,
             sort: None,
@@ -135,6 +143,7 @@ impl CsvPanel {
             colors: ThemeColors::default(),
             hotkeys: HotkeyTable::default(),
             last_config: termide_core::SeenArc::default(),
+            pending: Vec::new(),
         };
         panel.start_indexing();
         panel
@@ -143,6 +152,7 @@ impl CsvPanel {
     /// (Re)index the file with the current delimiter, and redo the sort on
     /// it: the offsets of the old pass may no longer hold.
     fn start_indexing(&mut self) {
+        self.stamp = file_stamp(&self.path);
         self.index = Index::default();
         self.window = Window::default();
         self.sorted = None;
@@ -337,6 +347,16 @@ impl CsvPanel {
         self.start_indexing();
     }
 
+    /// Index the file again if it changed since the last pass; whether it
+    /// did.
+    fn refresh_if_changed(&mut self) -> bool {
+        if file_stamp(&self.path) == self.stamp {
+            return false;
+        }
+        self.refresh();
+        true
+    }
+
     fn copy_cell(&mut self) -> Vec<PanelEvent> {
         let col = self.grid.cursor_col;
         let Some(text) = self
@@ -395,6 +415,12 @@ impl CsvPanel {
         let x = area.x + (area.width.saturating_sub(w as u16)) / 2;
         buf.set_stringn(x, y, msg, area.width as usize, style);
     }
+}
+
+/// The length and modification time of the file at `path`, when it has them.
+fn file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
 }
 
 fn copied(text: String, message: &str) -> Vec<PanelEvent> {
@@ -514,11 +540,11 @@ impl Panel for CsvPanel {
     }
 
     fn tick(&mut self) -> Vec<PanelEvent> {
+        let mut events = std::mem::take(&mut self.pending);
         if self.poll() {
-            Self::redraw()
-        } else {
-            vec![]
+            events.extend(Self::redraw());
         }
+        events
     }
 
     fn handle_key(&mut self, chord: KeyChord) -> Vec<PanelEvent> {
@@ -610,13 +636,11 @@ impl Panel for CsvPanel {
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
         match cmd {
+            // The same copy as `y`, its message included, delivered on
+            // `tick` since a command returns no events.
             PanelCommand::Copy => {
-                let col = self.grid.cursor_col;
-                if let Some(record) = self.record(self.cursor) {
-                    if let Some(text) = record.get(col) {
-                        let _ = termide_ui::clipboard::copy(text);
-                    }
-                }
+                let events = self.copy_cell();
+                self.pending.extend(events);
                 CommandResult::Handled(true)
             }
             PanelCommand::GetScrollBars => CommandResult::ScrollBars(self.grid.scrollbars()),
@@ -636,6 +660,8 @@ impl Panel for CsvPanel {
                 CommandResult::NeedsRedraw(true)
             }
             PanelCommand::Cut | PanelCommand::Paste => CommandResult::Handled(false),
+            // A watcher rescan or a git pull: index again if the file changed.
+            PanelCommand::Reload => CommandResult::NeedsRedraw(self.refresh_if_changed()),
             _ => CommandResult::None,
         }
     }
@@ -645,25 +671,20 @@ impl Panel for CsvPanel {
         if self.error.is_some() {
             return vec![];
         }
-        let sep = || StatusSegment::new(" │ ", SegmentKind::Label);
+        let sep = StatusSegment::separator;
         let delimiter = self.delimiter.unwrap_or(self.index.delimiter);
         let rows = self.row_count();
         let row = if rows == 0 { 0 } else { self.cursor + 1 };
         // More rows are on their way while the file is being indexed.
         let more = if self.indexing.is_some() { "…" } else { "" };
         // Same field order as the editor and the other viewers: View, Edit.
-        vec![
-            StatusSegment::new(" ", SegmentKind::Label),
-            StatusSegment::new(format!("{} ", t.status_view()), SegmentKind::Label),
-            StatusSegment::new(t.status_view_table(), SegmentKind::Value),
-            sep(),
-            StatusSegment::clickable(
-                format!("{} ", t.status_edit()),
-                SegmentKind::Label,
-                "edit_source",
-            ),
-            StatusSegment::clickable(t.ui_no(), SegmentKind::Active, "edit_source"),
-            sep(),
+        let mut segs = StatusSegment::viewer_fields(
+            t.status_view(),
+            t.status_view_table(),
+            t.status_edit(),
+            t.ui_no(),
+        );
+        segs.extend([
             StatusSegment::clickable(
                 format!("{} ", t.status_delimiter()),
                 SegmentKind::Label,
@@ -692,12 +713,15 @@ impl Panel for CsvPanel {
             sep(),
             StatusSegment::new(format!("{} ", t.status_row()), SegmentKind::Label),
             StatusSegment::new(format!("{row}/{rows}{more}"), SegmentKind::Value),
-        ]
+        ]);
+        segs
     }
 
     fn handle_status_action(&mut self, action: &str) -> Vec<PanelEvent> {
+        if let Some(events) = edit_source_event(action, &self.path) {
+            return events;
+        }
         match action {
-            "edit_source" => vec![PanelEvent::SwapActiveToText(self.path.clone())],
             "cycle_delimiter" => {
                 self.cycle_delimiter();
                 Self::redraw()
@@ -729,11 +753,6 @@ impl Panel for CsvPanel {
         ]
     }
 
-    fn reload(&mut self) -> anyhow::Result<()> {
-        self.refresh();
-        Ok(())
-    }
-
     fn to_state(&self, _project_dir: &Path) -> Option<PanelState> {
         Some(PanelState::Csv {
             path: self.path.clone(),
@@ -757,6 +776,23 @@ mod tests {
         let mut panel = CsvPanel::new(path);
         settle(&mut panel);
         (dir, panel)
+    }
+
+    #[test]
+    fn reload_indexes_again_only_a_changed_file() {
+        let (dir, mut panel) = open("a,b\n1,2\n", "t.csv");
+        assert_eq!(panel.row_count(), 1);
+        assert!(matches!(
+            panel.handle_command(PanelCommand::Reload),
+            CommandResult::NeedsRedraw(false)
+        ));
+        std::fs::write(dir.path().join("t.csv"), "a,b\n1,2\n3,4\n").unwrap();
+        assert!(matches!(
+            panel.handle_command(PanelCommand::Reload),
+            CommandResult::NeedsRedraw(true)
+        ));
+        settle(&mut panel);
+        assert_eq!(panel.row_count(), 2);
     }
 
     fn settle(panel: &mut CsvPanel) {
@@ -859,6 +895,17 @@ mod tests {
         press(&mut panel, KeyCode::Right);
         match press(&mut panel, KeyCode::Char('y')).as_slice() {
             [PanelEvent::CopyToClipboard(text), PanelEvent::SetStatusMessage { .. }] => {
+                assert_eq!(text, "x\ty")
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        // Ctrl+C through the app's copy command: the same cell and message.
+        assert!(matches!(
+            panel.handle_command(PanelCommand::Copy),
+            CommandResult::Handled(true)
+        ));
+        match panel.tick().as_slice() {
+            [PanelEvent::CopyToClipboard(text), PanelEvent::SetStatusMessage { .. }, ..] => {
                 assert_eq!(text, "x\ty")
             }
             other => panic!("unexpected {other:?}"),

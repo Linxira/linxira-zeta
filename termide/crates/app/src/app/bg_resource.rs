@@ -8,7 +8,7 @@ use super::App;
 
 impl App {
     /// Update system resource monitoring (CPU, RAM, network)
-    /// Respects the configured update interval.
+    /// Respects the configured update interval; the clock is checked apart.
     /// Redraws only when the menu bar would show something else: a sample
     /// that moves RAM by megabytes the bar rounds to gigabytes draws nothing,
     /// a new minute on the clock does.
@@ -24,12 +24,13 @@ impl App {
             if self.state.system_monitor.readout() != shown {
                 self.state.needs_redraw = true;
             }
-            let clock = termide_ui_render::menu::clock_text();
-            if clock != self.state.clock_shown {
-                self.state.clock_shown = clock;
-                self.state.needs_redraw = true;
-            }
             self.update_disk_space();
+        }
+        if self.state.clock_changed(
+            std::time::Instant::now(),
+            termide_ui_render::menu::clock_text,
+        ) {
+            self.state.needs_redraw = true;
         }
     }
 
@@ -90,10 +91,14 @@ impl App {
             return;
         };
 
-        let should_refresh = self
-            .state
-            .last_resource_modal_refresh
-            .is_none_or(|t| t.elapsed() >= interval);
+        // The window asks for fresh readings on its interval; they are
+        // collected on workers and drawn when one lands.
+        let collections = self.state.system_monitor.collections();
+        let should_refresh = collections != self.state.resource_modal_collections
+            || self
+                .state
+                .last_resource_modal_refresh
+                .is_none_or(|t| t.elapsed() >= interval);
 
         if !should_refresh {
             return;
@@ -109,6 +114,7 @@ impl App {
         if let Some(ActiveModal::Info(ref mut modal)) = self.state.active_modal {
             modal.set_lines(lines);
             self.state.last_resource_modal_refresh = Some(std::time::Instant::now());
+            self.state.resource_modal_collections = collections;
             self.state.needs_redraw = true;
         }
     }

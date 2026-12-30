@@ -610,6 +610,26 @@ impl AgentPanel {
         if self.history_pos.is_some() || self.queued_texts.is_empty() {
             return false;
         }
+        self.take_back_queued()
+    }
+
+    /// The agent stopped for good: nothing will take the messages waiting
+    /// for it, and its restart drops them. They go back into the input, as
+    /// [`Self::unqueue`] puts them, and a notice says so; nothing is sent
+    /// again unasked.
+    pub(crate) fn return_queued(&mut self) {
+        // What the input shows counts as typed, as at a stop.
+        self.history_pos = None;
+        if self.take_back_queued() {
+            self.notice(
+                termide_i18n::t().agent_notice_queue_returned(),
+                NoticeKind::Warn,
+            );
+        }
+    }
+
+    /// [`Self::unqueue`]'s work: take the runtime's queue into the input.
+    fn take_back_queued(&mut self) -> bool {
         // Another agent's message is not the user's to edit: in the input it
         // would go out as their words, so it goes back to wait its turn.
         let (taken, agents): (Vec<_>, Vec<_>) = self
@@ -946,7 +966,7 @@ impl AgentPanel {
             Offer::Always => true,
             Offer::Native => !self.external,
             Offer::WithSessions => self.session_dir.is_some(),
-            Offer::Pausable => self.is_busy() && self.runtime.can_pause(),
+            Offer::Pausable => self.is_busy() && self.runtime.capabilities().can_pause,
             Offer::Continuable => {
                 self.paused
                     || self.pause_requested
@@ -1132,6 +1152,9 @@ impl AgentPanel {
 
     /// The input changed by typing: history browsing ends, the popup follows.
     pub(crate) fn after_edit(&mut self) {
+        // Typing into the prompt lets the transcript's selection go, as
+        // typing does in the terminal panel.
+        self.text_selection = None;
         self.history_pos = None;
         self.refresh_completion();
     }
@@ -1585,7 +1608,7 @@ impl AgentPanel {
             }
             KeyCode::Enter => return self.submit(),
             KeyCode::Char('o') if ctrl => self.toggle_all_folded(),
-            KeyCode::BackTab if !self.external || self.runtime.follows_mode() => {
+            KeyCode::BackTab if !self.external || self.runtime.capabilities().follows_mode => {
                 let next = self.mode.get().next();
                 return vec![self.set_mode(next), PanelEvent::NeedsRedraw];
             }
@@ -1673,6 +1696,12 @@ impl AgentPanel {
         if matches!(event.kind, MouseEventKind::Moved) && self.hover_link(event) {
             return vec![PanelEvent::NeedsRedraw];
         }
+        // The panel keeps one mouse selection: a press anywhere — the prompt,
+        // an answer, a button, the transcript — lets the transcript's go, as
+        // a click does in any text view. A press in the transcript may start
+        // a new one below.
+        let dropped = matches!(event.kind, MouseEventKind::Down(MouseButton::Left))
+            && self.text_selection.take().is_some();
         // The prompt box claims its own presses and drags: a press places the
         // cursor, a drag selects the text under it. It is asked first because
         // the bar sits below the transcript, whose rows would otherwise take
@@ -1863,30 +1892,37 @@ impl AgentPanel {
                 if self.pending.is_some() {
                     // A click on a row selects it, and only a second click (a
                     // double click) on the same row confirms — so a misplaced
-                    // click cannot answer. A click on the detail folds it.
-                    let hit = self
-                        .pending
-                        .as_ref()
-                        .unwrap()
-                        .form()
-                        .hit(event.column, event.row);
+                    // click cannot answer. A checkbox of a multi-select form
+                    // toggles at once, as that answers nothing. A click on the
+                    // detail folds it.
+                    let form = self.pending.as_ref().expect("pending checked above").form();
+                    let hit = form.hit(event.column, event.row);
                     if let Some(index) = hit {
-                        if self.form_clicks.click(index) >= 2 {
+                        let checkbox = form.is_checkbox(index);
+                        if checkbox || self.form_clicks.click(index) >= 2 {
                             self.form_clicks.reset();
-                            let action =
-                                self.pending.as_mut().unwrap().form_mut().activate_at(index);
+                            let action = self
+                                .pending
+                                .as_mut()
+                                .expect("pending checked above")
+                                .form_mut()
+                                .activate_at(index);
                             if self.apply_form_action(action) {
                                 return vec![PanelEvent::NeedsRedraw];
                             }
                         } else {
-                            self.pending.as_mut().unwrap().form_mut().select(index);
+                            self.pending
+                                .as_mut()
+                                .expect("pending checked above")
+                                .form_mut()
+                                .select(index);
                         }
                         return vec![PanelEvent::NeedsRedraw];
                     }
                     if self
                         .pending
                         .as_mut()
-                        .unwrap()
+                        .expect("pending checked above")
                         .form_mut()
                         .click_select(event.column, event.row)
                     {
@@ -1961,7 +1997,7 @@ impl AgentPanel {
                 if !inside {
                     // A click below the transcript lands on the input: hand focus
                     // back to it so typing resumes.
-                    if self.chat_focus {
+                    if self.chat_focus || dropped {
                         self.chat_focus = false;
                         return vec![PanelEvent::NeedsRedraw];
                     }

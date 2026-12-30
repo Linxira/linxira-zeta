@@ -203,8 +203,7 @@ pub(crate) fn process_start(pid: i32) -> Option<u64> {
     Some(info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 pub(crate) fn process_start(_pid: i32) -> Option<u64> {
     None
 }
@@ -389,7 +388,7 @@ mod tests {
         assert_eq!(parsed, info);
     }
 
-    #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
+    #[cfg(unix)]
     fn own_process(id: &str) -> InstanceInfo {
         let pid = std::process::id() as i32;
         InstanceInfo {

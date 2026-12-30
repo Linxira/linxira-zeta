@@ -19,7 +19,7 @@ pub(in crate::app) enum Lookup {
     /// directory or is not installed.
     Ready(Option<DirenvEnv>),
     /// direnv is running for the directory; ask again later.
-    #[cfg_attr(not(unix), allow(dead_code))]
+    #[cfg_attr(not(unix), expect(dead_code, reason = "direnv is only run on Unix"))]
     Pending,
 }
 
@@ -102,7 +102,10 @@ pub(in crate::app) fn lookup(_cwd: &Path) -> Lookup {
 /// Parse what `direnv export json` prints: an object of strings to set and
 /// nulls to unset. Nothing printed — no `.envrc`, or nothing to change — and
 /// anything unreadable give `None`.
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg_attr(
+    all(not(unix), not(test)),
+    expect(dead_code, reason = "direnv is only run on Unix")
+)]
 fn parse_export_json(stdout: &[u8]) -> Option<DirenvEnv> {
     if stdout.iter().all(u8::is_ascii_whitespace) {
         return None;

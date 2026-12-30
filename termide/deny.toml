@@ -40,17 +40,6 @@ version = 2
 # side. `cargo update` periodically moves off yanked versions.
 yanked = "warn"
 ignore = [
-    # RUSTSEC-2023-0071 — Marvin Attack: timing sidechannel in
-    # `rsa` for RSA key decryption. Two paths, both clients:
-    # - `rsa 0.10` ← `russh` ← VFS SFTP client. Termide is the SFTP
-    #   *client*, never a server, so an attacker has no opportunity to
-    #   feed crafted ciphertext and measure timing on our process.
-    # - `rsa 0.9` ← `sqlx-mysql` ← termide-db. MySQL's
-    #   `caching_sha2_password`/`sha256_password` only *encrypt* the
-    #   password with the server's public key; no private-key operation
-    #   runs, so there is nothing to time.
-    # Re-evaluate when either ships a fix or migrates off the rsa crate.
-    "RUSTSEC-2023-0071",
     # RUSTSEC-2026-0543 — `chrono` unmaintained; no vulnerability is
     # reported. `russh-sftp` and `suppaftp` (the VFS's SFTP and FTP
     # clients) depend on it, so dropping our own uses would not take it
@@ -61,16 +50,6 @@ ignore = [
     # `serial` (RUSTSEC-2017-0008) and `pin-utils` (RUSTSEC-2026-0441), both
     # under `portable-pty 0.8`, need no entry, and one would only warn
     # `advisory-not-detected`.
-    # RUSTSEC-2026-0459 — the SQLite bundled before 3.54 can return stale
-    # page-cache memory when it opens a database with a `-wal` file of another
-    # page size. Path: `libsqlite3-sys 0.30` ← `sqlx-sqlite` ← termide-db ←
-    # the database panel. Termide is exposed: the panel opens any database the
-    # user picks, so a crafted pair from a less trusted source could leak bytes
-    # of termide's memory into query results; nothing is written. The fix is
-    # `libsqlite3-sys` 0.39, which no sqlx release allows yet (0.9.0 caps it
-    # below 0.38); transact-rs/sqlx#4502 lifts the cap on its main branch.
-    # Remove this entry with the sqlx release that ships #4502.
-    "RUSTSEC-2026-0459",
 ]
 
 [licenses]

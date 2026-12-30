@@ -713,7 +713,10 @@ impl Replay<'_> {
 /// The combined injections of a layer: per pattern, every match's content
 /// in one layer, in the language the last match names
 /// (`HighlightIterLayer::new`). Also returns the node around each match.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the host passes the whole document at depth 0 with no parent, a layer its `Injection`'s parts; taking an `Injection` would make the host allocate one per edit"
+)]
 fn combined_injections(
     cursor: &mut QueryCursor,
     tree: &Tree,

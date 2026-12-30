@@ -32,7 +32,7 @@ const SETTLE_QUIET: Duration = Duration::from_millis(50);
 /// The longest wait for a prompt before input is sent.
 const SETTLE_MAX: Duration = Duration::from_secs(1);
 /// How long the shell has to exit after `SIGHUP` before it is killed.
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg(unix)]
 const HANGUP_GRACE: Duration = Duration::from_secs(2);
 
 /// The shells a session runs in, each told to mark where a command starts
@@ -91,7 +91,7 @@ trap '__termide_preexec' DEBUG
 if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
   PROMPT_COMMAND=(__termide_precmd "${PROMPT_COMMAND[@]}" __termide_ready=1)
 else
-  PROMPT_COMMAND="__termide_precmd${PROMPT_COMMAND:+;$PROMPT_COMMAND};__termide_ready=1"
+  PROMPT_COMMAND="__termide_precmd${PROMPT_COMMAND:+$'\n'$PROMPT_COMMAND}"$'\n'"__termide_ready=1"
 fi
 "#;
 
@@ -327,7 +327,10 @@ pub struct AgentShell {
     kind: SessionShell,
     input: InputSender,
     tap: Arc<OutputTap>,
-    #[cfg_attr(not(unix), allow(dead_code))]
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "only the Unix terminate() waits for the shell")
+    )]
     child: SharedChild,
     pid: Option<u32>,
     /// One command or input at a time: a caller waits here for the one
@@ -479,7 +482,6 @@ impl Terminal {
     /// fish (bash for any other), run with its init script, with `env`
     /// added (a `PATH` with the command shims first, say), its output logged
     /// to `log`. The terminal is titled `title`.
-    #[allow(clippy::too_many_arguments)]
     pub fn new_agent_shell(
         rows: u16,
         cols: u16,
@@ -897,7 +899,7 @@ impl AgentShell {
     }
 
     /// Whether the shell has exited, reaping it if so.
-    #[cfg_attr(not(unix), allow(dead_code))]
+    #[cfg(unix)]
     fn has_exited(&self) -> bool {
         lock(&self.child)
             .try_wait()
@@ -916,7 +918,13 @@ fn ended_after(tap: &OutputTap, sent: u64) -> Option<Option<i32>> {
 }
 
 #[cfg(test)]
-#[allow(clippy::items_after_test_module)]
+const _: fn() = || {
+    fn send<T: Send>() {}
+    send::<Terminal>();
+    send::<AgentShell>();
+};
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -965,7 +973,8 @@ mod tests {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod shell_tests {
     use super::*;
 
@@ -1342,10 +1351,3 @@ mod shell_tests {
         assert!(shell.has_exited());
     }
 }
-
-#[cfg(test)]
-const _: fn() = || {
-    fn send<T: Send>() {}
-    send::<Terminal>();
-    send::<AgentShell>();
-};

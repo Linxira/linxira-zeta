@@ -292,6 +292,26 @@ class Run:
         # Language servers run: no `--no-lsp`, and a rustup-installed server
         # finds its toolchains though HOME is the throwaway one.
         self.lsp = True
+        # A rustup proxy without the component is on PATH yet runs nothing:
+        # said here, not as a wait for diagnostics that never come. Probed
+        # outside this repository, whose pinned toolchain the project the
+        # scenario makes does not use.
+        try:
+            probe = subprocess.run(
+                ["rust-analyzer", "--version"],
+                cwd=tempfile.gettempdir(),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            ok, said = probe.returncode == 0, (probe.stderr or probe.stdout).strip()
+        except (OSError, subprocess.TimeoutExpired) as e:
+            ok, said = False, str(e)
+        if not ok:
+            raise Failure(
+                f"lsp: rust-analyzer does not run ({said.splitlines()[0] if said else 'no output'}); "
+                "install it with `rustup component add rust-analyzer`"
+            )
 
     def v_mock_acp(self, provider, role="connection"):
         if provider not in ("claude_code", "codex", "gemini_cli"):
@@ -417,6 +437,25 @@ class Run:
     def v_paste(self, text):
         term = self.need_term()
         term.write(b"\x1b[200~" + text.encode() + b"\x1b[201~")
+        term.pump(self.args.key_delay)
+
+    def v_click(self, text, nth="1"):
+        """Click the left button on the first cell of the `nth` occurrence of
+        `text` on the screen (1 the topmost, -1 the bottommost), as an SGR
+        mouse report: what a status-bar chip or a button needs."""
+        term = self.need_term()
+        term.pump(0.05)
+        spots = [
+            (row, col)
+            for row, line in enumerate(term.text().split("\n"))
+            for col in (m.start() for m in re.finditer(re.escape(text), line))
+        ]
+        n = int(nth)
+        if not spots or n == 0 or abs(n) > len(spots):
+            raise Failure(f"no occurrence {nth} of {text!r} on the screen to click")
+        row, col = spots[n - 1 if n > 0 else n]
+        term.write(f"\x1b[<0;{col + 1};{row + 1}M".encode())
+        term.write(f"\x1b[<0;{col + 1};{row + 1}m".encode())
         term.pump(self.args.key_delay)
 
     def v_sleep(self, seconds):

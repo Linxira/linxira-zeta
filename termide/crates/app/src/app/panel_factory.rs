@@ -223,6 +223,7 @@ impl App {
                 super::agent_panel::spawn_settings_model_fetch(&connection, api_key);
             if self.settings_model_fetch.is_none() {
                 if let Some(ActiveModal::Settings(modal)) = self.state.active_modal.as_mut() {
+                    modal.set_reasoning_options(Vec::new());
                     modal.set_model_options(Vec::new());
                 }
             }
@@ -250,19 +251,24 @@ impl App {
             return;
         };
         self.settings_model_fetch = None;
-        let models = match result {
-            Ok(models) => models
-                .into_iter()
-                .map(|m| {
-                    let name = m.name.unwrap_or_else(|| m.id.clone());
-                    (m.id, name)
-                })
-                .collect(),
+        let (models, levels) = match result {
+            Ok(listed) => (
+                listed
+                    .models
+                    .into_iter()
+                    .map(|m| {
+                        let name = m.name.unwrap_or_else(|| m.id.clone());
+                        (m.id, name)
+                    })
+                    .collect(),
+                listed.levels,
+            ),
             Err(error) => {
                 log::warn!("cannot list the connection's models: {error}");
-                Vec::new()
+                (Vec::new(), Vec::new())
             }
         };
+        modal.set_reasoning_options(levels);
         modal.set_model_options(models);
     }
 
@@ -320,7 +326,9 @@ impl App {
 
             // Initialize with existing diagnostics from all files
             for (path, diags) in &self.state.all_diagnostics {
-                diagnostics_panel.update_diagnostics(path.clone(), diags);
+                let lines = self.diagnostic_lines(path, diags);
+                diagnostics_panel
+                    .update_diagnostics(path.clone(), diags, |line| lines.get(&line).cloned());
             }
 
             self.add_panel(Box::new(diagnostics_panel));

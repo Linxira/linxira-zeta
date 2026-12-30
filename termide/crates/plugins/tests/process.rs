@@ -6,10 +6,11 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 use termide_plugins::{discover, Host, HostEvent, Launch, ProcessLauncher, Timing};
+use termide_test_support::{wait_for, wait_until};
 
 /// Answers `initialize` (request 1) and `shutdown` (request 2), records the
 /// directory it runs in and every line it is sent.
@@ -29,17 +30,14 @@ while read -r line; do
 done
 "#;
 
-fn wait_until(what: &str, condition: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !condition() {
-        assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
+/// How long a plugin process gets to do what a test waits for.
+const WAIT: Duration = Duration::from_secs(5);
 
 #[test]
-// Unix only: no verbatim `\\?\` paths to guard against.
-#[allow(clippy::disallowed_methods)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Unix-only test: std returns no verbatim `\\\\?\\` paths here"
+)]
 fn a_script_plugin_runs_in_its_directory_and_stops_cleanly() {
     let root = tempfile::tempdir().unwrap();
     let out = root.path().join("out");
@@ -75,18 +73,12 @@ fn a_script_plugin_runs_in_its_directory_and_stops_cleanly() {
     let mut host = Host::new(Arc::new(ProcessLauncher), Timing::default());
     host.set_project(&project, vec![launch]);
 
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let contributions = loop {
-        assert!(Instant::now() < deadline, "the plugin never became ready");
-        if let Some(HostEvent::Ready { contributions, .. }) = host
-            .poll()
-            .into_iter()
-            .find(|e| matches!(e, HostEvent::Ready { .. }))
-        {
-            break contributions;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    let contributions = wait_for(WAIT, "the plugin becomes ready", || {
+        host.poll().into_iter().find_map(|e| match e {
+            HostEvent::Ready { contributions, .. } => Some(contributions),
+            _ => None,
+        })
+    });
     assert_eq!(contributions.commands[0].title, "Hi");
 
     let cwd = std::fs::read_to_string(out.join("cwd")).unwrap();
@@ -98,7 +90,9 @@ fn a_script_plugin_runs_in_its_directory_and_stops_cleanly() {
     assert!(received().contains("\"level\":2"), "{}", received());
 
     host.emit(&project, "file/saved", &json!({ "path": "/a.rs" }));
-    wait_until("file/saved", || received().contains("file/saved"));
+    wait_until(WAIT, "file/saved arrives", || {
+        received().contains("file/saved")
+    });
 
     host.shutdown();
     assert!(received().contains("\"shutdown\""), "{}", received());
@@ -112,5 +106,5 @@ fn a_script_plugin_runs_in_its_directory_and_stops_cleanly() {
             .status()
             .is_ok_and(|status| status.success())
     };
-    wait_until("the plugin's child to end", || !alive());
+    wait_until(WAIT, "the plugin's child ends", || !alive());
 }

@@ -609,7 +609,7 @@ fn a_wait_closed_over_asks_on_reopen_and_waits_for_nothing() {
     assert!(!panel.is_busy(), "nothing goes to the model unasked");
 
     // A reset already gone by takes its row away, as on any open card.
-    set_reset(&mut panel, crate::failure::unix_now() - 60);
+    set_reset(&mut panel, termide_agent_core::now_secs() - 60);
     panel.failure_card_shown = None;
     assert!(panel.refresh_failure_card());
     let (rows, detail) = failure_card(&panel);
@@ -887,7 +887,7 @@ fn a_restored_retry_of_an_external_agent_carries_on() {
     session
         .append_retry(Some(termide_agent_core::Failure {
             kind: termide_agent_core::FailureKind::QuotaExhausted,
-            resets_at: Some(crate::failure::unix_now() + 600),
+            resets_at: Some(termide_agent_core::now_secs() + 600),
         }))
         .unwrap();
     let path = session.path().to_path_buf();
@@ -920,7 +920,7 @@ fn a_wait_goes_by_the_wall_clock_after_a_sleep() {
     panel.send("do it".to_string());
     settle(&mut panel);
     // As after a sleep: the wall clock passed the reset, the monotonic one not.
-    panel.retry_wait.as_mut().unwrap().wall = crate::failure::unix_now();
+    panel.retry_wait.as_mut().unwrap().wall = termide_agent_core::now_secs();
     panel.tick();
     settle(&mut panel);
     assert!(panel.retry_wait.is_none());
@@ -997,6 +997,94 @@ fn a_connection_switch_keeps_the_failure_card_up() {
     );
 }
 
+/// The card itself offers another connection: its picker opens over the
+/// card, which a cancel leaves up, and a pick tries the request again there
+/// at once.
+#[test]
+fn the_failure_card_offers_another_connection_and_tries_again_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut panel = on_endpoint(dir.path(), vec![limited(), reply("done")]);
+    panel.send("do it".to_string());
+    settle(&mut panel);
+    let rows = failure_rows(&panel);
+    let other = rows
+        .iter()
+        .position(|row| row == "Another connection…")
+        .unwrap_or_else(|| panic!("{rows:?}"));
+    panel.apply_form_action(ChoiceAction::Chosen(other));
+    assert!(
+        matches!(panel.pending, Some(Pending::Failure { .. })),
+        "the card stays up under the picker"
+    );
+    let events = std::mem::take(&mut panel.pending_events);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        PanelEvent::ShowSelect { on_select: SelectAction::Custom(action), .. }
+            if action == CONNECTION_ACTION
+    )));
+    let cloud = panel
+        .connection_choices
+        .iter()
+        .position(|entry| entry.name == "cloud")
+        .unwrap();
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_ACTION.to_string(),
+        index: cloud,
+    });
+    confirm_cache_loss(&mut panel);
+    assert_eq!(panel.connection, "cloud");
+    assert!(panel.pending.is_none(), "the request went again");
+    settle(&mut panel);
+    assert!(answered_done(&panel), "on the new endpoint");
+}
+
+/// Answer the card asking before a switch that loses the prompt cache
+/// with "Switch".
+fn confirm_cache_loss(panel: &mut AgentPanel) {
+    let events = std::mem::take(&mut panel.pending_events);
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            PanelEvent::ShowChoice { on_select: SelectAction::Custom(action), .. }
+                if action == CACHE_LOSS_ACTION
+        )),
+        "{events:?}"
+    );
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CACHE_LOSS_ACTION.to_string(),
+        index: 0,
+    });
+}
+
+/// A connection picked from the status bar while the card is up switches
+/// only: the card waits to be answered.
+#[test]
+fn a_connection_picked_from_the_status_bar_leaves_the_card_to_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut panel = on_endpoint(dir.path(), vec![limited(), reply("done")]);
+    panel.send("do it".to_string());
+    settle(&mut panel);
+    let other = failure_rows(&panel)
+        .iter()
+        .position(|row| row == "Another connection…")
+        .unwrap();
+    // The card's picker cancelled, then the status bar's.
+    panel.apply_form_action(ChoiceAction::Chosen(other));
+    panel.handle_status_action(CONNECTION_ACTION);
+    let cloud = panel
+        .connection_choices
+        .iter()
+        .position(|entry| entry.name == "cloud")
+        .unwrap();
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_ACTION.to_string(),
+        index: cloud,
+    });
+    confirm_cache_loss(&mut panel);
+    assert_eq!(panel.connection, "cloud");
+    assert!(matches!(panel.pending, Some(Pending::Failure { .. })));
+}
+
 /// The same across a switch onto a CLI agent, whose runtime is rebuilt whole.
 #[test]
 fn a_switch_to_a_cli_agent_keeps_the_failure_card_up() {
@@ -1023,7 +1111,7 @@ fn a_connection_switch_keeps_a_wait_and_the_goal_waiting_on_it() {
 
     assert!(panel.switch_connection("cloud"));
     let wait = panel.retry_wait.expect("the wait is kept");
-    assert!(wait.wall > crate::failure::unix_now() + 3_000);
+    assert!(wait.wall > termide_agent_core::now_secs() + 3_000);
     assert!(panel.goal_task.is_some(), "the goal keeps waiting on it");
 }
 
@@ -1057,7 +1145,7 @@ fn an_unanswered_card_tries_again_at_the_reset() {
 
     let at = auto_at(&panel).expect("the card has a time");
     assert!(
-        at > crate::failure::unix_now() + 3_000,
+        at > termide_agent_core::now_secs() + 3_000,
         "the reset, not sooner"
     );
     let (_, detail) = failure_card(&panel);
@@ -1066,7 +1154,7 @@ fn an_unanswered_card_tries_again_at_the_reset() {
     assert!(!panel.is_busy(), "nothing goes before its time");
 
     // The reset comes, the card still unanswered.
-    set_auto_at(&mut panel, crate::failure::unix_now());
+    set_auto_at(&mut panel, termide_agent_core::now_secs());
     panel.tick();
     settle(&mut panel);
     assert!(panel.pending.is_none());
@@ -1079,7 +1167,7 @@ fn an_answered_card_does_not_try_again_by_itself() {
     panel.on_limit = LimitPolicy::AskElseWait;
     panel.send("do it".to_string());
     settle(&mut panel);
-    set_auto_at(&mut panel, crate::failure::unix_now());
+    set_auto_at(&mut panel, termide_agent_core::now_secs());
     panel.apply_form_action(ChoiceAction::Cancelled);
     panel.tick();
     settle(&mut panel);
@@ -1103,12 +1191,12 @@ fn an_unanswered_card_without_a_reset_waits_the_backoff() {
         ));
     let mut panel = panel(vec![outage, reply("done")]);
     panel.on_limit = LimitPolicy::AskElseWait;
-    let before = crate::failure::unix_now();
+    let before = termide_agent_core::now_secs();
     panel.send("do it".to_string());
     settle(&mut panel);
     let at = auto_at(&panel).expect("the card has a time");
     assert!(
-        (before + 15..=crate::failure::unix_now() + 15).contains(&at),
+        (before + 15..=termide_agent_core::now_secs() + 15).contains(&at),
         "{at} vs {before}"
     );
 }
@@ -1125,7 +1213,7 @@ fn a_reopened_card_past_its_reset_tries_again_after_a_grace() {
     let path = panel.session_path().unwrap().to_path_buf();
     panel.send("do it".to_string());
     settle(&mut panel);
-    set_reset(&mut panel, crate::failure::unix_now() - 60);
+    set_reset(&mut panel, termide_agent_core::now_secs() - 60);
     // Logged with the reset gone by, as after a long close.
     panel.logged_retry = None;
     panel.sync_retry();
@@ -1137,7 +1225,7 @@ fn a_reopened_card_past_its_reset_tries_again_after_a_grace() {
         on_limit: LimitPolicy::AskElseWait,
         ..setup(vec![reply("done")])
     });
-    let now = crate::failure::unix_now();
+    let now = termide_agent_core::now_secs();
     let at = auto_at(&panel).expect("the reopened card has a time");
     assert!(at > now && at <= now + 31, "{at} vs {now}");
     panel.tick();
@@ -1146,4 +1234,41 @@ fn a_reopened_card_past_its_reset_tries_again_after_a_grace() {
     panel.tick();
     settle(&mut panel);
     assert!(answered_done(&panel));
+}
+
+/// The sign-in card says what to sign in to: the built-in loop's endpoint
+/// takes an API key, a connection's CLI agent signs in with its own command,
+/// and another external agent in its own way.
+#[test]
+fn the_sign_in_card_fits_what_refused() {
+    let detail = |panel: &mut AgentPanel| {
+        panel.offer_failure(termide_agent_core::Failure::new(
+            termide_agent_core::FailureKind::Auth,
+        ));
+        let detail = panel
+            .pending
+            .take()
+            .unwrap()
+            .form()
+            .detail()
+            .unwrap_or_default()
+            .to_string();
+        detail
+    };
+    let mut panel = panel(vec![]);
+    let built_in = detail(&mut panel);
+    assert!(built_in.contains("API key"), "{built_in}");
+    assert!(!built_in.contains("/login"), "{built_in}");
+
+    panel.external = true;
+    let other = detail(&mut panel);
+    assert_eq!(other, "Sign in to the agent's account, then try again.");
+
+    panel.provider_kind = "codex".into();
+    panel.provider_backend = Some(Arc::new(|_| Err("not started".to_string())));
+    let codex = detail(&mut panel);
+    assert!(
+        codex.contains("Codex: run `npx @openai/codex login`"),
+        "{codex}"
+    );
 }

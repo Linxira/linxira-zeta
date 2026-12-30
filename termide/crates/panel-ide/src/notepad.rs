@@ -86,10 +86,6 @@ impl Panel for NotepadPanel {
     fn status_segments(&self) -> Vec<termide_core::panel::StatusSegment> {
         self.editor.status_segments()
     }
-
-    fn reload(&mut self) -> anyhow::Result<()> {
-        self.editor.reload_from_disk()
-    }
 }
 
 #[cfg(test)]

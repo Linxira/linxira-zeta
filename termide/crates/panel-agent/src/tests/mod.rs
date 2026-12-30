@@ -3,7 +3,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
-use termide_agent_core::FitStep;
+use termide_agent_core::test_support::ScriptedProvider;
+use termide_agent_core::{Capabilities, FitStep};
+use termide_core::SelectAction;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::style::Modifier;
@@ -355,6 +357,36 @@ fn chip(panel: &AgentPanel, action: &str) -> String {
         .expect("chip present")
 }
 
+/// The select the panel raised for `action`, if any: its title and rows.
+fn raised(panel: &mut AgentPanel, action: &str) -> Option<(String, Vec<String>)> {
+    std::mem::take(&mut panel.pending_events)
+        .into_iter()
+        .find_map(|event| match event {
+            PanelEvent::ShowSelect {
+                title,
+                options,
+                on_select: SelectAction::Custom(on),
+            } if on == action => Some((title, options)),
+            _ => None,
+        })
+}
+
+/// The row of buttons the panel raised for `action`, if any: its title, its
+/// message and its buttons.
+fn raised_choice(panel: &mut AgentPanel, action: &str) -> Option<(String, String, Vec<String>)> {
+    std::mem::take(&mut panel.pending_events)
+        .into_iter()
+        .find_map(|event| match event {
+            PanelEvent::ShowChoice {
+                title,
+                message,
+                buttons,
+                on_select: SelectAction::Custom(on),
+            } if on == action => Some((title, message, buttons)),
+            _ => None,
+        })
+}
+
 fn select(panel: &mut AgentPanel, event: &PanelEvent, index: usize) -> CommandResult {
     let PanelEvent::ShowSelect {
         on_select: SelectAction::Custom(action),
@@ -584,6 +616,7 @@ fn panel_with_recent_sessions(
         settle(&mut panel);
         panel.handle_status_action(NEW_SESSION_ACTION);
     }
+    panel.settle_recent_sessions();
     (panel, paths)
 }
 
@@ -671,22 +704,8 @@ impl ConnectionCatalog for Connections {
 
 /// An endpoint that answers nothing, named by the build that made it, so a
 /// test sees a panel take a new one or keep the one it has.
-struct Endpoint {
-    tag: String,
-}
-
-impl Provider for Endpoint {
-    fn name(&self) -> &str {
-        &self.tag
-    }
-    fn stream(
-        &self,
-        _request: &Request<'_>,
-        _on_event: &mut dyn FnMut(StreamEvent),
-        _cancel: &CancelToken,
-    ) -> AssistantMessage {
-        AssistantMessage::failed(&self.tag, "m", StopReason::Error, "never asked")
-    }
+fn endpoint(tag: String) -> ScriptedProvider {
+    ScriptedProvider::new(Vec::new()).named(tag)
 }
 
 /// The `local` connection, its settings moved by the test; each build hands
@@ -723,7 +742,7 @@ impl Moving {
             connections: Some(catalog),
             connection: "local".into(),
             connection_settings: built,
-            provider: Arc::new(Endpoint { tag: "ep0".into() }),
+            provider: Arc::new(endpoint("ep0".into())),
             ..setup(vec![])
         })
     }
@@ -742,14 +761,12 @@ impl ConnectionCatalog for Moving {
         (name == "local").then(|| ConnectionChoice {
             name: name.into(),
             kind: "openai_compatible".into(),
-            provider: Arc::new(Endpoint {
-                tag: format!(
-                    "ep{}",
-                    self.builds
-                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                        + 1
-                ),
-            }),
+            provider: Arc::new(endpoint(format!(
+                "ep{}",
+                self.builds
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                    + 1
+            ))),
             model: "m".into(),
             context_window: 200_000,
             backend: None,
@@ -978,60 +995,16 @@ impl AgentCatalog for Servers {
 struct Idle;
 
 impl Backend for Idle {
-    fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
-        Err(PromptError::Stopped)
-    }
-    fn steer(&self, _message: UserMessage) {}
-    fn queue_lens(&self) -> (usize, usize) {
-        (0, 0)
-    }
-    fn abort(&self) {}
-    fn is_busy(&self) -> bool {
-        false
-    }
-    fn drain(&self) -> Vec<AgentEvent> {
-        Vec::new()
-    }
-    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
-    }
+    termide_agent_core::null_backend!();
 }
 
 /// A backend whose goal check is refused with the error it holds.
 struct RefusesJudge(PromptError);
 
 impl Backend for RefusesJudge {
-    fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
-        Err(PromptError::Stopped)
-    }
-    fn steer(&self, _message: UserMessage) {}
-    fn queue_lens(&self) -> (usize, usize) {
-        (0, 0)
-    }
-    fn abort(&self) {}
-    fn is_busy(&self) -> bool {
-        false
-    }
-    fn drain(&self) -> Vec<AgentEvent> {
-        Vec::new()
-    }
-    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
+    termide_agent_core::null_backend!();
     fn judge(&self, _goal: String) -> Result<(), PromptError> {
         Err(self.0)
-    }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
     }
 }
 
@@ -1137,6 +1110,7 @@ impl External {
 }
 
 impl Backend for External {
+    termide_agent_core::null_backend!(except prompt, drain);
     fn prompt(&self, message: UserMessage) -> Result<(), PromptError> {
         let mut events = self.events.lock().unwrap();
         events.push(AgentEvent::AgentStart);
@@ -1194,34 +1168,16 @@ impl Backend for External {
         events.push(AgentEvent::AgentEnd);
         Ok(())
     }
-    fn steer(&self, _message: UserMessage) {}
-    fn queue_lens(&self) -> (usize, usize) {
-        (0, 0)
-    }
-    fn abort(&self) {}
-    fn is_busy(&self) -> bool {
-        false
-    }
     fn drain(&self) -> Vec<AgentEvent> {
         std::mem::take(&mut *self.events.lock().unwrap())
     }
-    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
-    }
-    fn follows_mode(&self) -> bool {
-        self.follows_mode
-    }
-    fn runs_host_tools(&self) -> bool {
-        self.served.is_some() && !self.takes_mcp
-    }
-    fn takes_mcp_tools(&self) -> bool {
-        self.takes_mcp
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            follows_mode: self.follows_mode,
+            runs_host_tools: self.served.is_some() && !self.takes_mcp,
+            takes_mcp_tools: self.takes_mcp,
+            ..Capabilities::default()
+        }
     }
     fn host_tools_settled(&self) {
         let served = self.served.as_ref().map(|s| s.lock().unwrap().clone());
@@ -1315,25 +1271,9 @@ struct ModelBackend {
 }
 
 impl Backend for ModelBackend {
+    termide_agent_core::null_backend!(except prompt);
     fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
         Ok(())
-    }
-    fn steer(&self, _message: UserMessage) {}
-    fn queue_lens(&self) -> (usize, usize) {
-        (0, 0)
-    }
-    fn abort(&self) {}
-    fn is_busy(&self) -> bool {
-        false
-    }
-    fn drain(&self) -> Vec<AgentEvent> {
-        Vec::new()
-    }
-    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
     }
     fn available_models(&self) -> Vec<BackendModel> {
         vec![
@@ -1363,9 +1303,6 @@ impl Backend for ModelBackend {
         *self.picked.lock().unwrap() = Some(model_id);
         Ok(())
     }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
-    }
 }
 
 /// An external agent that follows the panel's mode and records it.
@@ -1377,37 +1314,21 @@ struct ModeBackend {
 }
 
 impl Backend for ModeBackend {
+    termide_agent_core::null_backend!(except prompt);
     fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
         Ok(())
     }
-    fn steer(&self, _message: UserMessage) {}
-    fn queue_lens(&self) -> (usize, usize) {
-        (0, 0)
-    }
-    fn abort(&self) {}
-    fn is_busy(&self) -> bool {
-        false
-    }
-    fn drain(&self) -> Vec<AgentEvent> {
-        Vec::new()
-    }
-    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn follows_mode(&self) -> bool {
-        true
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            follows_mode: true,
+            ..Capabilities::default()
+        }
     }
     fn set_mode(&self, mode: Mode) {
         self.modes.lock().unwrap().push(mode);
     }
     fn context_usage(&self) -> Option<(u64, u64)> {
         Some((975, 1_000_000))
-    }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
     }
 }
 
@@ -1447,6 +1368,7 @@ fn values(pairs: &[(&str, &str)]) -> Vec<BackendModel> {
 }
 
 impl Backend for OptionsBackend {
+    termide_agent_core::null_backend!(except prompt, steer, is_busy);
     fn prompt(&self, message: UserMessage) -> Result<(), PromptError> {
         self.asked
             .lock()
@@ -1470,21 +1392,8 @@ impl Backend for OptionsBackend {
             .unwrap()
             .push(("prompt".into(), message.plain_text()));
     }
-    fn queue_lens(&self) -> (usize, usize) {
-        (0, 0)
-    }
-    fn abort(&self) {}
     fn is_busy(&self) -> bool {
         self.busy.load(Ordering::SeqCst)
-    }
-    fn drain(&self) -> Vec<AgentEvent> {
-        Vec::new()
-    }
-    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
     }
     fn available_models(&self) -> Vec<BackendModel> {
         values(&[("m-fast", "Fast"), ("m-slow", "Slow")])
@@ -1559,9 +1468,6 @@ impl Backend for OptionsBackend {
             _ => return Err(format!("no {id}")),
         }
         Ok(())
-    }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
     }
 }
 
@@ -1714,7 +1620,7 @@ fn offer_in_worker(
 
 /// A reply that failed on a usage limit resetting in an hour.
 fn limited() -> AssistantMessage {
-    let resets_at = crate::failure::unix_now() + 3_600;
+    let resets_at = termide_agent_core::now_secs() + 3_600;
     AssistantMessage::failed(
         "scripted",
         "m",
@@ -1893,26 +1799,7 @@ fn set_auto_at(panel: &mut AgentPanel, at: u64) {
 struct Backgrounded(Arc<Mutex<Vec<String>>>);
 
 impl Backend for Backgrounded {
-    fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
-        Err(PromptError::Stopped)
-    }
-    fn steer(&self, _message: UserMessage) {}
-    fn queue_lens(&self) -> (usize, usize) {
-        (0, 0)
-    }
-    fn abort(&self) {}
-    fn is_busy(&self) -> bool {
-        false
-    }
-    fn drain(&self) -> Vec<AgentEvent> {
-        Vec::new()
-    }
-    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
+    termide_agent_core::null_backend!();
     fn background_calls(&self) -> Vec<termide_agent_core::BackgroundCall> {
         vec![termide_agent_core::BackgroundCall {
             call: ToolCall {
@@ -1927,9 +1814,6 @@ impl Backend for Backgrounded {
     fn stop_background_call(&self, id: &str) -> bool {
         self.0.lock().unwrap().push(id.to_string());
         true
-    }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
     }
 }
 

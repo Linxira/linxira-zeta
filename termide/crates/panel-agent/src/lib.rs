@@ -23,6 +23,7 @@ mod review;
 mod rewind;
 mod runtime;
 mod select;
+mod session_listing;
 mod session_ops;
 mod session_search;
 mod slash;
@@ -55,7 +56,7 @@ use termide_agent_core::{
 use termide_config::Config;
 use termide_core::{
     CommandResult, InputAction, KeyChord, Panel, PanelCommand, PanelEvent, RenderContext,
-    ScrollAxis, ScrollBars, SelectAction, StatusSegment, ThemeColors, TitleCut, WidthPreference,
+    ScrollAxis, ScrollBars, StatusSegment, ThemeColors, TitleCut, WidthPreference,
 };
 use termide_panel_image::inline::{Graphics, InlinePictures};
 
@@ -65,10 +66,9 @@ use termide_ui::{ClickTracker, CompletionList, InputBar};
 
 use crate::input::MentionSpan;
 use crate::pending::Pending;
-use crate::pickers::current_mark;
 use crate::runtime::{
     acp_choices, checkpoint_store, preferred_acp_model, session_agent, session_model,
-    spawn_model_list, spawn_runtime, start_session, Spawned,
+    spawn_model_list, spawn_runtime, start_session, RuntimeConfig, SpawnRequest, Spawned,
 };
 use crate::session_ops::discard_if_empty;
 use crate::toolset::{served_skills, Blocked, TOOLSET_ACTION};
@@ -129,6 +129,11 @@ pub(crate) enum BannerHit {
 const MODEL_ACTION: &str = "agent_model";
 /// Status/banner action that switches the connection.
 const CONNECTION_ACTION: &str = "agent_connection";
+/// The card asking when a connection that restarts the session takes over
+/// a run in flight: after it, or now, stopping it.
+const CONNECTION_WHEN_ACTION: &str = "agent_connection_when";
+/// The card asking before a switch that loses the prompt cache.
+const CACHE_LOSS_ACTION: &str = "agent_cache_loss";
 /// Input action carrying a model id typed by hand.
 const MODEL_INPUT_ACTION: &str = "agent_model_input";
 /// Status chip and context-menu action that opens the permission-mode picker.
@@ -869,11 +874,6 @@ pub struct AgentPanel {
     question_rx: Receiver<QuestionEnvelope>,
     /// Commands the `suggest_command` tool offers, awaiting a card.
     suggestion_rx: Receiver<SuggestionEnvelope>,
-    /// How a hand-run command and a confirmed card reach the shell; `None`
-    /// refuses both.
-    shell_run: Option<ShellRunner>,
-    /// The agent sessions' terminals; the session's end with it here.
-    terminals: Option<Arc<dyn termide_agent_core::TerminalSessions>>,
     /// A command the user ran by hand, on a thread: the command with what it
     /// printed, or why it could not run, and how long it took in ms.
     shell_job: Option<Receiver<ShellJobDone>>,
@@ -933,6 +933,10 @@ pub struct AgentPanel {
     /// [`Session::open_generation`] when the list was read, to notice
     /// another panel opening or releasing a session.
     recent_generation: u64,
+    /// The banner's sessions being read on a worker.
+    recent_listing: Option<session_listing::Listing>,
+    /// The `/resume` picker's sessions being read on a worker.
+    resume_listing: Option<session_listing::Listing>,
     /// The recent session a pending delete confirmation is about.
     recent_to_delete: Option<PathBuf>,
     /// The recent session a pending rename prompt is about.
@@ -995,7 +999,45 @@ pub struct AgentPanel {
     offered_skills: Vec<String>,
     /// Every MCP tool that arrived, with its server, switched off or not.
     mcp_arrived: Vec<(String, Arc<dyn Tool>)>,
+    /// The model the session goes on with: the one picked last, which a
+    /// run in flight takes from its next step.
     model: ModelSpec,
+    /// The model a run in flight still runs on while a model or reasoning
+    /// level picked during it waits for the next step; `None` once the run
+    /// took it up ([`AgentEvent::ModelAdopted`]) or ended.
+    running_model: Option<ModelSpec>,
+    /// The refits handed to the agent and not yet reported taken, oldest
+    /// first; see [`AgentPanel::restage_refit`].
+    staged_refits: Vec<toolset::StagedRefit>,
+    /// The number the last refit was handed over under.
+    refit_seq: u64,
+    /// The connection a run in flight still runs on while one picked
+    /// during it waits for the next step; `None` once the run moved
+    /// ([`AgentEvent::Reconnected`] of the last pick) or ended.
+    running_connection: Option<String>,
+    /// The number the last connection switch was handed over under.
+    reconnect_seq: u64,
+    /// The agent a run in flight still runs as while one picked during it
+    /// waits for the next step; `None` once the run took it
+    /// ([`AgentEvent::Refitted`]) or ended.
+    running_agent: Option<String>,
+    /// A connection the session restarts on once the run in flight is over:
+    /// one the loop cannot move to where it stands (a CLI agent's, or the
+    /// built-in loop's from one).
+    deferred_connection: Option<String>,
+    /// An agent the session restarts as once the run in flight is over: an
+    /// external one, or the built-in loop's from one.
+    deferred_agent: Option<String>,
+    /// The switch the card asking when to make it is about.
+    switch_ask: Option<pickers::RunSwitch>,
+    /// The connection picker open was raised from a failure card: the pick
+    /// tries the failed request again on it.
+    retry_after_switch: bool,
+    /// Set while a pick of the user's is applied: a switch that would lose
+    /// the prompt cache asks first ([`pickers::CacheLoss`]) instead.
+    ask_before_cache_loss: bool,
+    /// The switch the card asking about the cache holds.
+    cache_loss: Option<pickers::CacheLoss>,
     /// The model from the configuration: the base every session's model is
     /// built on, since the log records only an id and a context window.
     configured_model: ModelSpec,
@@ -1007,6 +1049,10 @@ pub struct AgentPanel {
     working_mode: Mode,
     /// Models offered by the last picker, in the order they were shown.
     model_choices: Vec<ModelInfo>,
+    /// The connection's models as its picker last listed them, kept for the
+    /// names the chip shows (ids only are stored); cleared on a change of
+    /// connection.
+    model_names: Vec<ModelInfo>,
     /// The external (ACP) agent's models, filled while its picker is open.
     acp_models: Vec<BackendModel>,
     /// Whether the external agent advertised any models (so a Model chip and
@@ -1034,7 +1080,8 @@ pub struct AgentPanel {
     pending_events: Vec<PanelEvent>,
 
     // Kept to rebuild the agent when switching sessions.
-    hooks: Option<HooksFactory>,
+    /// What every agent the panel spawns runs with.
+    runtime_config: RuntimeConfig,
     backend: Option<BackendFactory>,
     /// The connection's CLI agent, kept apart from `backend` so a
     /// rebuilt agent profile does not drop it.
@@ -1058,23 +1105,11 @@ pub struct AgentPanel {
     /// are never written to the configuration; "allow always" goes to `rules`.
     session_rules: PermissionRules,
     system_prompt: String,
-    compaction: CompactionPolicy,
-    compaction_prompts: CompactionPrompts,
-    plan_prompt: PlanPrompt,
-    /// The goal-judge texts, kept so `/goal` can start a judge call; passed to
-    /// the agent so the judge prompt comes from the `system/` files.
-    goal_prompt: GoalPrompt,
-    /// The handoff-brief texts, passed to the agent for `/handoff`.
-    handoff_prompt: HandoffPrompt,
-    /// The nudge after a looped call, passed to each agent spawned.
-    loop_prompt: LoopPrompt,
     /// Builds the `auto` mode reviewer of each agent the panel spawns.
     reviewer: ReviewerSetup,
     /// The models of the goal judge and the handoff brief of each agent the
     /// panel spawns.
     side_models: SideModels,
-    /// The refusal texts every agent the panel spawns uses.
-    refusals: Refusals,
     /// When blocks fold now; passed to each transcript. `Ctrl+O` switches
     /// it between `Never` and the configured mode, so fresh blocks follow
     /// what it last did to the finished ones.
@@ -1087,7 +1122,6 @@ pub struct AgentPanel {
     /// The system prompt last shown as a `#` block, so a new one is surfaced
     /// (before the next message) only when it actually changed.
     shown_system: String,
-    persist_rule: Option<PersistFn>,
 
     transcript: Transcript,
     /// The prompt box: one multi-line [`InputBar`] field, no border or
@@ -1292,6 +1326,10 @@ pub struct AgentPanel {
     /// How many messages agents passed one another, without the user, to
     /// get the panel's current run going; see [`MessageOrigin::hops`].
     agent_hops: u32,
+    /// The run passed the turn to another agent (`send_message`, or a
+    /// `start_session` whose answer does not come back within the call):
+    /// the conversation goes on elsewhere, not with the user.
+    run_handed_on: bool,
     /// The focus `/fork <focus>` asked for, until its confirmation comes.
     fork_focus: Option<String>,
     /// A fork's first request, held back while the copy is compacted on its
@@ -1448,6 +1486,19 @@ impl AgentPanel {
         let blocked: Blocked = Arc::new(RwLock::new(
             toolset_off.difference(&context_off).cloned().collect(),
         ));
+        let runtime_config = RuntimeConfig {
+            compaction: setup.compaction,
+            compaction_prompts: setup.compaction_prompts,
+            plan_prompt: setup.plan_prompt,
+            goal_prompt: setup.goal_prompt,
+            handoff_prompt: setup.handoff_prompt,
+            loop_prompt: setup.loop_prompt,
+            refusals: setup.refusals,
+            persist_rule: setup.persist_rule,
+            hooks: setup.hooks,
+            shell_run: setup.shell_run,
+            terminals: setup.terminals,
+        };
         let Spawned {
             runtime,
             permission_rx,
@@ -1457,42 +1508,38 @@ impl AgentPanel {
             mode,
             external,
         } = spawn_runtime(
-            &setup.provider,
-            &tools,
-            &model,
-            &setup.cwd,
-            &system_prompt,
-            setup.rules.clone(),
-            setup.compaction,
-            &setup.compaction_prompts,
-            &setup.plan_prompt,
-            &setup.goal_prompt,
-            &setup.handoff_prompt,
-            &setup.loop_prompt,
-            &setup.reviewer,
-            &setup.side_models,
-            &setup.refusals,
-            setup.persist_rule.clone(),
-            setup.hooks.as_ref(),
-            // No agent runs on another termide's session: an external one
-            // would resume it beside the one running there.
-            backend.as_ref().filter(|_| held.is_none()),
-            checkpoints.clone(),
-            setup.fold,
-            session.as_ref(),
-            &blocked,
-            setup.shell_run.clone(),
-            setup.terminals.as_ref(),
-            served_skills(setup.catalog.as_ref(), &offered_skills, &context_off),
-            panel_id,
-            setup.fork_from.take(),
+            &runtime_config,
+            SpawnRequest {
+                provider: &setup.provider,
+                tools: &tools,
+                model: &model,
+                cwd: &setup.cwd,
+                system_prompt: &system_prompt,
+                rules: setup.rules.clone(),
+                reviewer: &setup.reviewer,
+                side_models: &setup.side_models,
+                // No agent runs on another termide's session: an external one
+                // would resume it beside the one running there.
+                backend: backend.as_ref().filter(|_| held.is_none()),
+                checkpoints: checkpoints.clone(),
+                fold: setup.fold,
+                session: session.as_ref(),
+                blocked: &blocked,
+                skills: served_skills(setup.catalog.as_ref(), &offered_skills, &context_off),
+                panel: panel_id,
+                fork: setup.fork_from.take(),
+            },
         );
         // Learn the context window from the provider in the background and
         // adopt the active model's real `max_model_len`; the configured window
         // is only a fallback (an external agent has no such endpoint).
         let context_probe = (!external).then(|| spawn_model_list(Arc::clone(&setup.provider)));
-        let pending_acp_choices =
-            acp_choices(external, preferred_acp_model(&model), session.as_ref());
+        let pending_acp_choices = acp_choices(
+            external,
+            preferred_acp_model(&model),
+            &setup.connection_settings.reasoning,
+            session.as_ref(),
+        );
         setup.catalog.set_mode(mode.get());
         let mut panel = Self {
             runtime,
@@ -1500,8 +1547,6 @@ impl AgentPanel {
             permission_rx,
             question_rx,
             suggestion_rx,
-            shell_run: setup.shell_run,
-            terminals: setup.terminals,
             shell_job: None,
             shell_cancel: None,
             shell_mode: false,
@@ -1523,10 +1568,24 @@ impl AgentPanel {
             banner_rows: 0,
             banner_list_start: 0,
             recent_generation: 0,
+            recent_listing: None,
+            resume_listing: None,
             recent_to_delete: None,
             recent_to_rename: None,
             cwd: setup.cwd,
             model,
+            running_model: None,
+            staged_refits: Vec::new(),
+            refit_seq: 0,
+            running_connection: None,
+            reconnect_seq: 0,
+            running_agent: None,
+            deferred_connection: None,
+            deferred_agent: None,
+            switch_ask: None,
+            retry_after_switch: false,
+            ask_before_cache_loss: false,
+            cache_loss: None,
             configured_model: setup.model,
             agent,
             agent_entry: None,
@@ -1553,6 +1612,7 @@ impl AgentPanel {
             mode,
             working_mode,
             model_choices: Vec::new(),
+            model_names: Vec::new(),
             acp_models: Vec::new(),
             acp_has_models: false,
             pending_acp_choices,
@@ -1562,7 +1622,7 @@ impl AgentPanel {
             model_fetch: None,
             context_probe,
             pending_events: Vec::new(),
-            hooks: setup.hooks,
+            runtime_config,
             backend,
             provider_backend: setup.provider_backend.clone(),
             connections: setup.connections.clone(),
@@ -1576,20 +1636,12 @@ impl AgentPanel {
             rules: setup.rules,
             session_rules: PermissionRules::default(),
             system_prompt,
-            compaction: setup.compaction,
-            compaction_prompts: setup.compaction_prompts,
-            plan_prompt: setup.plan_prompt,
-            goal_prompt: setup.goal_prompt,
-            handoff_prompt: setup.handoff_prompt,
-            loop_prompt: setup.loop_prompt,
             reviewer: setup.reviewer,
             side_models: setup.side_models,
-            refusals: setup.refusals,
             fold: setup.fold,
             fold_setting: setup.fold,
             prompt_stale: false,
             shown_system: String::new(),
-            persist_rule: setup.persist_rule,
             transcript,
             input: InputBar::new(vec![])
                 .with_multiline_field("")
@@ -1665,6 +1717,7 @@ impl AgentPanel {
             cards_out: Vec::new(),
             panel_id,
             agent_hops: 0,
+            run_handed_on: false,
             fork_focus: None,
             fork_first: None,
             fork_compacting: false,
@@ -1765,6 +1818,18 @@ impl AgentPanel {
         }
     }
 
+    /// What a refusal of the runtime's says, in the user's language: its
+    /// `Display` is English, for the logs.
+    pub(crate) fn prompt_error_text(error: PromptError) -> String {
+        let t = termide_i18n::t();
+        match error {
+            PromptError::Busy => t.agent_error_busy(),
+            PromptError::Stopped => t.agent_error_stopped(),
+            PromptError::Unsupported => t.agent_error_unsupported(),
+        }
+        .to_string()
+    }
+
     pub fn notice(&mut self, text: impl Into<String>, kind: NoticeKind) {
         self.transcript.push(Item::Notice {
             text: text.into(),
@@ -1822,7 +1887,7 @@ impl AgentPanel {
     /// End the terminal sessions `session`'s agent left open: they live as
     /// long as the session is open in a panel.
     fn release_terminals(&mut self, session: &Session) {
-        if let Some(terminals) = &self.terminals {
+        if let Some(terminals) = &self.runtime_config.terminals {
             terminals.release(session.id());
         }
         self.terminal_list.clear();
@@ -1839,7 +1904,7 @@ impl AgentPanel {
             return false;
         }
         self.terminals_polled = Some(Instant::now());
-        let list = match (&self.terminals, &self.session) {
+        let list = match (&self.runtime_config.terminals, &self.session) {
             (Some(terminals), Some(session)) => terminals.list(session.id()),
             _ => Vec::new(),
         };
@@ -1856,7 +1921,7 @@ impl AgentPanel {
 
     /// Close the session's terminal `name`, as the user asked from its row.
     fn close_terminal(&mut self, name: &str) {
-        if let (Some(terminals), Some(session)) = (&self.terminals, &self.session) {
+        if let (Some(terminals), Some(session)) = (&self.runtime_config.terminals, &self.session) {
             if let Err(error) = terminals.close(session.id(), name) {
                 log::warn!("cannot close terminal {name}: {error}");
             }
@@ -2093,32 +2158,9 @@ impl Panel for AgentPanel {
             FORK_SESSION_ACTION => self.ask_fork_session(None),
             SAVE_CHAT_ACTION => self.save_chat(),
             CONNECTION_ACTION => {
-                let Some(connections) = &self.connections else {
-                    return Vec::new();
-                };
-                self.connection_choices = connections.list();
-                let options = self
-                    .connection_choices
-                    .iter()
-                    .map(|entry| {
-                        let mark = current_mark(entry.name == self.connection);
-                        let model = if entry.model.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" · {}", entry.model)
-                        };
-                        format!(
-                            "{mark}{} — {}{model}",
-                            entry.name,
-                            provider_label(&entry.kind)
-                        )
-                    })
-                    .collect();
-                vec![PanelEvent::ShowSelect {
-                    title: t.agent_pick_connection().to_string(),
-                    options,
-                    on_select: SelectAction::Custom(CONNECTION_ACTION.to_string()),
-                }]
+                // Picked from the status bar, a connection only switches.
+                self.retry_after_switch = false;
+                self.connection_picker()
             }
             // An external agent on its own tools: nothing of ours to list.
             TOOLSET_ACTION if !self.has_toolset() => Vec::new(),
@@ -2139,44 +2181,27 @@ impl Panel for AgentPanel {
                 vec![PanelEvent::NeedsRedraw]
             }
             RESUME_ACTION => {
-                self.session_choices = self.session_list();
-                if self.session_choices.is_empty() {
-                    return vec![PanelEvent::SetStatusMessage {
-                        message: t.agent_no_sessions().to_string(),
-                        is_error: false,
-                    }];
-                }
-                let current = self.session.as_ref().map(Session::path);
-                let options = self
-                    .session_choices
-                    .iter()
-                    .map(|summary| {
-                        let mark = if current == Some(summary.path.as_path()) {
-                            "● "
-                        } else {
-                            "  "
-                        };
-                        format!(
-                            "{mark}{} · {}",
-                            crate::runtime::local_minute(summary.modified),
-                            truncate_title(&summary.display_label())
-                        )
-                    })
-                    .collect();
-                vec![PanelEvent::ShowSelect {
-                    title: t.agent_resume().to_string(),
-                    options,
-                    on_select: SelectAction::Custom(RESUME_ACTION.to_string()),
-                }]
+                // Listed on a worker; the picker opens when they land.
+                self.start_resume_listing();
+                vec![PanelEvent::NeedsRedraw]
             }
             PROMPTS_ACTION => self.prompt_picker(),
             UNDO_ACTION => self.ask_undo(),
             REVIEW_ACTION => self.open_review(),
+            // An external agent is restarted on any switch, which its tasks
+            // in the background hold back: refused before the list. A run in
+            // flight is asked about after the pick instead.
+            AGENT_ACTION if self.external && !self.is_busy() && self.delegates_refuse_rebuild() => {
+                vec![PanelEvent::NeedsRedraw]
+            }
             AGENT_ACTION => vec![self.agent_picker()],
             CWD_ACTION => self.ask_change_cwd(),
             MODEL_ACTION if self.external => self.acp_model_picker(),
-            MODE_ACTION if self.external && !self.runtime.follows_mode() => {
-                self.notice(PromptError::Unsupported.to_string(), NoticeKind::Warn);
+            MODE_ACTION if self.external && !self.runtime.capabilities().follows_mode => {
+                self.notice(
+                    Self::prompt_error_text(PromptError::Unsupported),
+                    NoticeKind::Warn,
+                );
                 vec![PanelEvent::NeedsRedraw]
             }
             MODEL_ACTION => self.request_model_list(),
@@ -2271,6 +2296,10 @@ impl Panel for AgentPanel {
 
     fn tick(&mut self) -> Vec<PanelEvent> {
         self.on_tick()
+    }
+
+    fn busy(&self) -> Option<(&str, Instant)> {
+        self.listing_busy()
     }
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
@@ -2394,7 +2423,9 @@ impl Panel for AgentPanel {
             PanelCommand::SelectionMade { action, index } if action == AGENT_ACTION => {
                 let choice = self.agent_choices.get(index).cloned();
                 self.agent_choices.clear();
-                CommandResult::Handled(choice.is_some_and(|name| self.switch_agent(&name)))
+                let switched =
+                    choice.is_some_and(|name| self.pick(|panel| panel.switch_agent(&name)));
+                CommandResult::Handled(switched)
             }
             PanelCommand::SelectionMade { action, index }
                 if (action == REASONING_ACTION || action == OPTION_VALUE_ACTION)
@@ -2434,13 +2465,32 @@ impl Panel for AgentPanel {
                 let choice = self.acp_models.get(index).cloned();
                 self.acp_models.clear();
                 if let Some(model) = choice {
-                    self.select_acp_model(&model.id);
+                    self.pick(|panel| {
+                        panel.select_acp_model(&model.id);
+                        true
+                    });
                 }
                 CommandResult::Handled(true)
             }
+            PanelCommand::SelectionMade { action, index } if action == CACHE_LOSS_ACTION => {
+                self.cache_loss_answered(index == 0);
+                self.pending_events.push(PanelEvent::NeedsRedraw);
+                CommandResult::Handled(true)
+            }
+            PanelCommand::SelectionMade { action, index } if action == CONNECTION_WHEN_ACTION => {
+                if let Some(switch) = self.switch_ask.take() {
+                    self.defer_switch(switch, index == 1);
+                }
+                self.pending_events.push(PanelEvent::NeedsRedraw);
+                CommandResult::Handled(true)
+            }
             PanelCommand::SelectionMade { action, index } if action == CONNECTION_ACTION => {
+                let retry = std::mem::take(&mut self.retry_after_switch);
                 if let Some(entry) = self.connection_choices.get(index).cloned() {
-                    self.switch_connection(&entry.name);
+                    self.pick(|panel| {
+                        panel.connection_picked(&entry.name, retry);
+                        true
+                    });
                 }
                 self.connection_choices.clear();
                 self.pending_events.push(PanelEvent::NeedsRedraw);
@@ -2451,7 +2501,7 @@ impl Panel for AgentPanel {
                 self.model_choices.clear();
                 match choice {
                     Some(model) => {
-                        self.switch_model(&model.id, model.context_window);
+                        self.pick(|panel| panel.switch_model(&model.id, model.context_window));
                     }
                     // The entry after the list: type an id instead.
                     None => {
@@ -2462,7 +2512,7 @@ impl Panel for AgentPanel {
                 CommandResult::Handled(true)
             }
             PanelCommand::InputSubmitted { action, text } if action == MODEL_INPUT_ACTION => {
-                CommandResult::Handled(self.switch_model(&text, None))
+                CommandResult::Handled(self.pick(|panel| panel.switch_model(&text, None)))
             }
             PanelCommand::InputSubmitted { action, text } if action == RENAME_ACTION => {
                 CommandResult::Handled(self.rename_session(&text))

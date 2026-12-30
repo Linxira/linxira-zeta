@@ -57,6 +57,7 @@ impl Editor {
             gated_save: false,
             edit_gate: false,
             gated_edit: None,
+            not_utf8: false,
             config_update: None,
             status_message: None,
             scroll_follows_cursor: true,
@@ -80,14 +81,23 @@ impl Editor {
         let file_size = metadata.size;
         let file_mtime = metadata.mtime;
 
-        let buffer = TextBuffer::from_file(&path)?;
+        let (buffer, not_utf8) = TextBuffer::from_file_lossy(&path)?;
 
         // A file without write permission opens read-only; an editor not
         // asked to view only keeps following the permission afterwards.
-        let follows_disk = !config.read_only;
+        // A file that is not UTF-8 is shown, never edited: the permission
+        // does not matter to it.
+        let follows_disk = !config.read_only && !not_utf8;
         let disk_read_only = file_io::is_file_readonly(&path);
         if disk_read_only {
             log::warn!("File detected as read-only: {}", path.display());
+            config.read_only = true;
+        }
+        if not_utf8 {
+            log::warn!(
+                "File is not valid UTF-8, opened read-only: {}",
+                path.display()
+            );
             config.read_only = true;
         }
 
@@ -101,17 +111,10 @@ impl Editor {
             render_cache.highlight.set_syntax_from_path(&path);
         }
 
-        // Initialize git integration
+        // Initialize git integration: the markers come from a background
+        // load started below, so opening never waits for git.
         let mut git = GitIntegration::new();
-        let mut cache = GitDiffCache::new(path.clone());
-        match cache.update() {
-            Ok(()) => {
-                git.diff_cache = Some(cache);
-            }
-            Err(e) => {
-                log::warn!("Editor: GitDiffCache update failed for {:?}: {}", path, e);
-            }
-        }
+        git.diff_cache = Some(GitDiffCache::new());
 
         // Start blame loading immediately (blame is enabled by default)
         if let Some(repo_root) = termide_git::find_repo_root(&path) {
@@ -148,6 +151,7 @@ impl Editor {
             gated_save: false,
             edit_gate: false,
             gated_edit: None,
+            not_utf8,
             config_update: None,
             status_message: None,
             scroll_follows_cursor: true,
@@ -163,6 +167,7 @@ impl Editor {
             syntax_picker: None,
         };
         editor.reload_breakpoints();
+        editor.update_git_diff();
         Ok(editor)
     }
 
@@ -200,6 +205,7 @@ impl Editor {
             gated_save: false,
             edit_gate: false,
             gated_edit: None,
+            not_utf8: false,
             config_update: None,
             status_message: None,
             scroll_follows_cursor: true,
