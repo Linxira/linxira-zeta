@@ -12,7 +12,7 @@ import {
 	type TeamRoomTarget,
 } from "../../../vibe/team-rooms.js";
 import { RoomError } from "../../../rooms/errors.js";
-import { projectActiveTeamHub } from "../../../vibe/team-hub-data.js";
+import { collectTeamDescendantRefs, projectActiveTeamHub } from "../../../vibe/team-hub-data.js";
 import { readSessionInfo } from "../../../session/session-listing.js";
 import { getRpcSession } from "../../web-gateway/agents.js";
 import { isLocalAgentSession } from "../../../session/agent-session-handle.js";
@@ -182,11 +182,18 @@ function teamGraphVersion(mainSignature: string, teams: readonly TeamRoomSnapsho
 					].join("\u0000"),
 				)
 				.join("\u0001");
+			const directWorkerIds = new Set<string>([
+				...team.team.members.filter(member => member.role === "worker").map(member => member.agentId),
+				...workers.filter(worker => worker.state !== "dead").map(worker => worker.id),
+			]);
+			const descendants = collectTeamDescendantRefs(registry, directWorkerIds);
+			const descendantIds = descendants.refs.map(ref => ref.id);
 			const memberIds = new Set<string>([
 				...team.team.members.map(member => member.agentId),
 				...team.mains.members.map(member => member.agentId),
 				...(team.leader?.members.map(member => member.agentId) ?? []),
 				...workers.map(worker => worker.id),
+				...descendantIds,
 			]);
 			const registryFacts = [...memberIds]
 				.sort()
@@ -226,6 +233,7 @@ function teamGraphVersion(mainSignature: string, teams: readonly TeamRoomSnapsho
 				team.ownerScope.parentSessionFile ?? "",
 				workerFacts,
 				registryFacts,
+				String(descendants.truncated),
 			].join("\u0000");
 		})
 		.sort();

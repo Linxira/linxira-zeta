@@ -812,6 +812,33 @@ describe("Team worker commands, pages ops, teacher and graph version", () => {
 			thinking: "max",
 			personaId: "editor",
 		});
+
+		const nestedId = `nested-g-${sequence}`;
+		AgentRegistry.global().register({
+			id: nestedId,
+			displayName: "Nested Task",
+			kind: "sub",
+			parentId: workerId,
+			status: "idle",
+			session: null,
+		});
+		registered.push(nestedId);
+		const nestedChanged = await query({ sinceVersion: configChanged.version }, context);
+		expect(nestedChanged.unchanged).toBeUndefined();
+		expect(nestedChanged.version).not.toBe(configChanged.version);
+		const nestedNode = nestedChanged.nodes.find(node => node.kind === "subagent" && node.agentId === nestedId);
+		const workerNodeId = nestedChanged.nodes.find(
+			node => node.kind === "subagent" && node.agentId === workerId,
+		)?.nodeId;
+		expect(nestedNode).toMatchObject({
+			kind: "subagent",
+			parentNodeId: workerNodeId,
+		});
+		expect(
+			nestedChanged.edges.some(
+				edge => edge.kind === "spawn" && edge.from === workerNodeId && edge.to === nestedNode?.nodeId,
+			),
+		).toBe(true);
 		expect(await handleTeamSubcommand(["role", "list"], { cwd: workspaceA })).toMatchObject({ ok: true });
 	});
 });

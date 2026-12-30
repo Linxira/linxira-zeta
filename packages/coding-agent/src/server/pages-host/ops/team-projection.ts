@@ -179,6 +179,8 @@ export function projectTeamGraph(facts: TeamGraphFacts, query: TeamGraphQuery): 
 			if (agent.kind === "worker" && query.lifetime !== undefined && query.lifetime !== lifetime) continue;
 			const main = mainById.get(agent.id);
 			const root = main?.sessionId === team.sourceSessionId ? main : undefined;
+			const nested = agent.kind === "worker" && agent.parentId !== undefined && agent.parentId !== snapshot.ownerId;
+			const parentNodeId = nested ? idFor(agent.parentId!) : idFor(snapshot.ownerId);
 			nodes.push({
 				...base,
 				nodeId: idFor(agent.id),
@@ -191,9 +193,11 @@ export function projectTeamGraph(facts: TeamGraphFacts, query: TeamGraphQuery): 
 				lifetime,
 				executionMode:
 					agent.kind === "worker" ? "vibe" : agent.status !== "offline" ? mainExecutionMode(root) : "unknown",
-				...(agent.kind === "worker"
+				...(agent.kind === "worker" ? { parentNodeId } : {}),
+				// Only actual first-level Vibe workers carry a worker identity;
+				// nested task descendants are plain subagent nodes under their parent.
+				...(agent.kind === "worker" && !nested
 					? {
-							parentNodeId: idFor(snapshot.ownerId),
 							worker: {
 								role: agent.role,
 								generation: agent.generation,
@@ -216,7 +220,7 @@ export function projectTeamGraph(facts: TeamGraphFacts, query: TeamGraphQuery): 
 				edges.push({
 					edgeId: `spawn:${clusterId}:${agent.id}`,
 					kind: "spawn",
-					from: idFor(snapshot.ownerId),
+					from: parentNodeId,
 					to: idFor(agent.id),
 				});
 		}
@@ -317,8 +321,8 @@ export function projectTeamGraph(facts: TeamGraphFacts, query: TeamGraphQuery): 
 		if (nodes.length > start)
 			clusters.push({ clusterId: UNASSIGNED_CLUSTER_ID, kind: "unassigned", memberCount: nodes.length - start });
 	}
-	const truncated = nodes.length > 2000;
-	const kept = truncated ? nodes.slice(0, 2000) : nodes;
+	const truncated = nodes.length > 2000 || facts.teams.some(team => (team.snapshot.descendantsTruncated ?? 0) > 0);
+	const kept = truncated && nodes.length > 2000 ? nodes.slice(0, 2000) : nodes;
 	const ids = new Set(kept.map(node => node.nodeId));
 	const counts = new Map<string, number>();
 	for (const node of kept) counts.set(node.clusterId, (counts.get(node.clusterId) ?? 0) + 1);

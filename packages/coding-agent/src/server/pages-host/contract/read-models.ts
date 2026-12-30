@@ -391,7 +391,7 @@ export interface ResidentsReadModel {
 /** Active graph emits registry mains, actual Vibe workers and room rows. */
 export type TeamNodeKind = "db-room" | "agent" | "subagent";
 
-/** Active Team roles are the source owner and its Vibe workers. */
+/** Active Team roles are the source owner, its Vibe workers, and nested task descendants. */
 export type TeamAgentRole = "owner" | "worker" | "unknown";
 
 /** Live mode only. Detached source owners have unknown mode. */

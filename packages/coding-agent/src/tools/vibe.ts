@@ -36,6 +36,7 @@ import {
 } from "./details/vibe";
 import { VibeSessionRegistry, type VibeConfigureOutcome } from "../vibe/runtime";
 import { configureWorkerSession, spawnWorkerSession } from "../team/worker-service";
+import { HubTool } from "./hub";
 import { TeamConfigTool } from "./team-config";
 import type { Tool, ToolSession } from "./index";
 import { ToolError } from "./tool-errors";
@@ -742,5 +743,7 @@ export function createVibeTools(session: ToolSession): Tool[] {
 }
 
 export function createTeamTools(session: ToolSession): Tool[] {
-	return [...createWorkerControlTools(session), new TeamConfigTool(session)];
+	// Team main coordinator surface includes peer messaging/job/process hub;
+	// Vibe stays on its own worker-control set.
+	return [...createWorkerControlTools(session), new HubTool(session), new TeamConfigTool(session)];
 }

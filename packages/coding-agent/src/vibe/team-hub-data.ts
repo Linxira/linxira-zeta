@@ -9,10 +9,31 @@ import type {
 	ActiveTeamRoomRow,
 	ActiveTeamSubroomRow,
 } from "../modes/view-model/overlays/active-team-hub";
-import { AgentRegistry, type AgentRegistryApi } from "../registry/agent-registry";
+import { AgentRegistry, type AgentRef, type AgentRegistryApi } from "../registry/agent-registry";
 import { type GitCatalogCache, type GitTarget, type GitTargetRow, loadTeamGitCatalog } from "../team/git-catalog";
+import { collectTeamDescendants } from "../team/scope";
 import { VibeSessionRegistry, type VibeOwnerScope, type VibeWorkerView } from "./runtime";
 import { ensureLeader, postTeamRoomTarget, snapshot, type TeamRoomSnapshot } from "./team-rooms";
+
+/** Cap on nested task descendants projected into one Team Hub/graph snapshot. */
+export const TEAM_HUB_DESCENDANT_CAP = 100;
+
+/**
+ * Nested task descendants of the given direct Team worker ids, bounded to
+ * `cap` rows (parents before children). The Team persona/room membership stays
+ * first-level; this is an observability projection only.
+ */
+export function collectTeamDescendantRefs(
+	registry: Pick<AgentRegistryApi, "list" | "get">,
+	workerIds: ReadonlySet<string>,
+	cap = TEAM_HUB_DESCENDANT_CAP,
+): { readonly refs: AgentRef[]; readonly truncated: number } {
+	if (workerIds.size === 0) return { refs: [], truncated: 0 };
+	const candidates = registry.list().filter(ref => ref.kind === "sub" && ref.parentId !== undefined);
+	const all = collectTeamDescendants(candidates, workerIds);
+	if (all.length <= cap) return { refs: all, truncated: 0 };
+	return { refs: all.slice(0, cap), truncated: all.length - cap };
+}
 
 export interface ProjectActiveTeamHubOptions {
 	/**
@@ -134,6 +155,59 @@ export function projectActiveTeamHub(
 				...(targets && targets.length > 0 ? { targets } : {}),
 			};
 		});
+	// Nested task descendants under direct Team workers are projected with
+	// parent links for observability only; they never join rooms/mentions.
+	const directWorkerIds = new Set<string>([
+		...rooms.team.members.filter(member => member.role === "worker").map(member => member.agentId),
+		...workers.filter(worker => worker.state !== "dead").map(worker => worker.id),
+	]);
+	const workerLifecycle = new Map<string, "resident" | "ephemeral">();
+	for (const memberId of directWorkerIds) {
+		const worker = byId.get(memberId);
+		const lifecycle = worker?.identity.lifecycle ?? members.get(memberId)?.lifecycle;
+		if (lifecycle === "resident" || lifecycle === "ephemeral") workerLifecycle.set(memberId, lifecycle);
+	}
+	const descendants = collectTeamDescendantRefs(registry, directWorkerIds);
+	const projectedDescendantIds = new Set<string>();
+	const ancestorWorkerId = (ref: AgentRef): string | undefined => {
+		let parentId = ref.parentId;
+		const visited = new Set<string>();
+		while (parentId && !visited.has(parentId)) {
+			visited.add(parentId);
+			if (directWorkerIds.has(parentId)) return parentId;
+			parentId = registry.get(parentId)?.parentId;
+		}
+		return undefined;
+	};
+	for (const ref of descendants.refs) {
+		if (projectedDescendantIds.has(ref.id)) continue;
+		const parentId =
+			ref.parentId && (directWorkerIds.has(ref.parentId) || projectedDescendantIds.has(ref.parentId))
+				? ref.parentId
+				: (ancestorWorkerId(ref) ?? rooms.ownerScope.ownerId);
+		const rootWorkerId = ancestorWorkerId(ref);
+		const lifecycle = rootWorkerId ? workerLifecycle.get(rootWorkerId) : undefined;
+		const status: ActiveTeamAgentRow["status"] = ref.session
+			? ref.status
+			: ref.status === "parked" || ref.status === "aborted"
+				? ref.status
+				: "offline";
+		agents.push({
+			id: ref.id,
+			label: ref.displayName || ref.id,
+			kind: "worker",
+			parentId,
+			status,
+			createdAt: ref.createdAt,
+			lastActivityAt: ref.lastActivity,
+			...(ref.history?.agent ? { role: ref.history.agent } : {}),
+			...(lifecycle ? { lifecycle } : {}),
+			...(ref.activity ? { activity: ref.activity } : {}),
+			registryGeneration: ref.generation,
+			canObserve: Boolean(ref.session || ref.sessionFile),
+		});
+		projectedDescendantIds.add(ref.id);
+	}
 	const roomRows: ActiveTeamRoomRow[] = [rooms.team, rooms.mains, ...(rooms.leader ? [rooms.leader] : [])].map(
 		room => ({
 			id: room.roomId,
@@ -163,6 +237,7 @@ export function projectActiveTeamHub(
 		ownerId: rooms.owner.agentId,
 		...(rooms.subroomRecommendation?.recommended ? { warning: rooms.subroomRecommendation.message } : {}),
 		agents,
+		...(descendants.truncated > 0 ? { descendantsTruncated: descendants.truncated } : {}),
 		rooms: roomRows,
 		subrooms: subroomRows,
 	};

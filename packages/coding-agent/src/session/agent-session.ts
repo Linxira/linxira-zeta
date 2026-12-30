@@ -3458,6 +3458,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// ADR-0094: the Team main creates/manages personas and its own dev packs.
 			if (this.hasBuiltInTool("persona_manage")) baseTools.push("persona_manage");
 			if (this.hasBuiltInTool("plugin_manager")) baseTools.push("plugin_manager");
+			// Team main is a coordinator: peer delegation and user-approved
+			// controlled mode commands are part of its default surface, plus the
+			// hub installed with createTeamTools. control_main keeps its own
+			// per-call UI approval gate; nothing here transfers authority.
+			baseTools.push("hub");
+			if (this.hasBuiltInTool("delegate_main")) baseTools.push("delegate_main");
+			if (this.hasBuiltInTool("control_main")) baseTools.push("control_main");
 			// Team mode owns the project board. An unrestricted session registers it
 			// on activation; an explicitly enabled/requested session already has it.
 			if (this.hasBuiltInTool("board") || !this.restrictToolNames) baseTools.push("board");

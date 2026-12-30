@@ -68,7 +68,7 @@ Ladder bookkeeping (`nextPollWaitMs` / `recordPollWaitEnd`) runs only on paths t
 - Streaming: job-watching waits emit `onUpdate` every 500 ms with fresh snapshots; everything else is single-shot.
 
 ## Availability
-- The tool is always registered (`loadMode: "essential"`).
+- Opt-in built-in: not in the default tool set (`BUILTIN_TOOL_HELP` `defaultState: "off"`); register it explicitly with `--tools hub` (`tools.profile: full`) or let Team mode install it as part of the Team main coordinator surface (`createTeamTools`).
 - Messaging ops require an `AgentRegistry` and a caller agent id; otherwise they return `Peer messaging is unavailable in this session.` (`isIrcEnabled` still gates the peer-roster prompt sections: true for every subagent and for any session that can still spawn subagents).
 - Job ops require `session.asyncJobManager`; otherwise `Async execution is disabled; no background jobs are available.`
 - Process ops require `launch.enabled`; otherwise `Process supervision is disabled (launch.enabled=false).`

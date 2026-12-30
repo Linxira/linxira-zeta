@@ -15,6 +15,7 @@
 import { isEnoent } from "@linxiraos/pi-utils";
 import { isRecord } from "@linxiraos/pi-utils/type-guards";
 import * as fs from "node:fs";
+import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { parseTeamMarkerValue, writeTeamMarkerFileAtomic, type TeamMarker } from "./catalog";
 import { TeamError } from "./errors";
@@ -185,7 +186,9 @@ export async function writeTeamMarker(teamRoot: string, marker: TeamMarker): Pro
 
 /** Write the external-repository breadcrumb (discovery hint only). */
 export async function writeTeamMemberMarker(repoRoot: string, marker: TeamMemberMarker): Promise<void> {
-	await Bun.write(teamMemberMarkerPath(repoRoot), `${JSON.stringify(marker, null, "\t")}\n`);
+	const file = teamMemberMarkerPath(repoRoot);
+	await fsp.mkdir(path.dirname(file), { recursive: true });
+	await Bun.write(file, `${JSON.stringify(marker, null, "\t")}\n`);
 }
 
 /**

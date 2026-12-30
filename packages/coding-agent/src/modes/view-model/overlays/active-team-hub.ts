@@ -204,6 +204,8 @@ export interface ActiveTeamHubSnapshot {
 	readonly rooms: readonly ActiveTeamRoomRow[];
 	/** Team-scoped subrooms; absent on older/attached snapshots that do not project them. */
 	readonly subrooms?: readonly ActiveTeamSubroomRow[];
+	/** Nested task descendants omitted by the bounded Team Hub projection cap. */
+	readonly descendantsTruncated?: number;
 	readonly warning?: string;
 }
 

@@ -107,11 +107,16 @@ describe("Team mode lifecycle", () => {
 	async function startHarness(
 		manager: SessionManager,
 		init = true,
-		options: {
-			readonly restrictTools?: boolean;
-			readonly initOptions?: { readonly startupTeamMode?: boolean };
-		} = {},
+		options:
+			| string[]
+			| {
+					readonly restrictTools?: boolean;
+					readonly initOptions?: { readonly startupTeamMode?: boolean };
+					readonly extraTools?: readonly string[];
+			  } = {},
 	): Promise<Harness> {
+		const extraTools = Array.isArray(options) ? options : (options.extraTools ?? []);
+		const namedOptions = Array.isArray(options) ? {} : options;
 		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 in the bundled model catalog");
 		const toolSession: ToolSession = {
@@ -121,10 +126,12 @@ describe("Team mode lifecycle", () => {
 			getSessionSpawns: () => "*",
 			settings,
 		};
-		const tools = await createTools(
-			toolSession,
-			options.restrictTools === true ? ["read"] : ["read", "edit", "write", "bash", "todo", "tracking_update"],
-		);
+		const tools = await createTools(toolSession, [
+			...(namedOptions.restrictTools === true
+				? ["read"]
+				: ["read", "edit", "write", "bash", "todo", "tracking_update"]),
+			...extraTools,
+		]);
 		const toolRegistry = new Map(tools.map(tool => [tool.name, tool]));
 		const agent = new Agent({
 			initialState: { model, systemPrompt: ["Test"], tools },
@@ -136,7 +143,7 @@ describe("Team mode lifecycle", () => {
 			modelRegistry,
 			toolRegistry,
 			builtInToolNames: tools.map(tool => tool.name),
-			...(options.restrictTools === true ? { restrictToolNames: true } : {}),
+			...(namedOptions.restrictTools === true ? { restrictToolNames: true } : {}),
 			createVibeTools: () => createVibeTools(toolSession),
 			createTeamTools: () => createTeamTools(toolSession),
 		});
@@ -152,7 +159,7 @@ describe("Team mode lifecycle", () => {
 			new EventBus(),
 			terminal.frame,
 		);
-		if (init) await mode.init({ suppressWelcomeIntro: true, ...options.initOptions });
+		if (init) await mode.init({ suppressWelcomeIntro: true, ...namedOptions.initOptions });
 		return {
 			session,
 			mode,
@@ -1156,12 +1163,18 @@ describe("Team mode lifecycle", () => {
 			},
 		});
 		await writeTeamMarkerFileAtomic(marker, markerValue(["edit", "write"]));
-		harness = await startHarness(await makeManager());
+		harness = await startHarness(await makeManager(), true, ["delegate_main", "control_main"]);
 
 		await harness.session.enterTeamMode();
 		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
 		expect(harness.session.getEnabledToolNames()).toEqual(expect.arrayContaining(["edit", "write"]));
 		expect(harness.session.getTeamMainTools()).toEqual(expect.arrayContaining(["edit", "write"]));
+		expect(harness.session.getTeamMainTools()).toEqual(
+			expect.arrayContaining(["hub", "delegate_main", "control_main"]),
+		);
+		expect(harness.session.getEnabledToolNames()).toEqual(
+			expect.arrayContaining(["hub", "delegate_main", "control_main"]),
+		);
 
 		await writeTeamMarkerFileAtomic(marker, markerValue(["edit"]));
 		expect(await harness.session.refreshTeamMainTools()).toEqual(["edit"]);
