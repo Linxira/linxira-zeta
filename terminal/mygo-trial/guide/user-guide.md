@@ -47,7 +47,7 @@ Run `zetacode` in a terminal block to start the coding agent. The `agent:rendere
 - `tui` (default): the plain terminal UI.
 - `tsp`: the native TSP surface inside Zeta Terminal.
 
-With TSP enabled, open a new terminal block after changing the setting. TSP supports transcript, tool cards, pickers, dialogs and composer input; an unresponsive or unsupported guest falls back to terminal output. Plain text and Markdown text surfaces are selectable; right-clicking a selection copies it to the clipboard (clickable tree/picker rows keep their action and do not hijack the click). Zeta Code reports cwd changes back to the terminal so the Files tree follows the active workspace.
+With TSP enabled, open a new terminal block after changing the setting. TSP supports transcript, tool cards, pickers, dialogs and composer input; an unresponsive or unsupported guest falls back to terminal output. Plain text and Markdown text surfaces are selectable; right-clicking a selection copies it to the clipboard (clickable tree/picker rows keep their action and do not hijack the click). Zeta Code reports cwd changes back to the terminal so the Files tree follows the active workspace. When a TSP guest sends the `ide.open` host query, the host opens or focuses a native `zetaide` block in a right split of the current tab without changing terminal tabs or sidebars.
 
 ## SSH connections
 
