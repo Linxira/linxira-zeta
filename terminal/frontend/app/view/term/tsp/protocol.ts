@@ -187,10 +187,15 @@ export interface TspFrame {
 /** Verb `o`: open (or adopt) a surface. */
 export interface TspOpen {
 	id: string;
-	mode: "inline" | "screen";
+	mode: "inline" | "screen" | "flow";
 	title?: string;
 	role?: string;
 	adopt?: boolean;
+	/** Marks the surface as a chat session; `omp.session` implies it too. */
+	chat?: boolean;
+	listen?: boolean;
+	closable?: boolean;
+	font?: "sans" | "mono";
 }
 
 /** Verb `x`: close a surface. */

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SURFACE_INPUT_FEATURE, TspHost, type TspHostOptions } from "./host";
+import { SURFACE_INPUT_FEATURE, TSP_DEFAULT_FEATURES, TspHost, tspSurfaceCoversPane, type TspHostOptions } from "./host";
 import { TSP_MAX_STYLESHEET_BYTES, TSP_MAX_STYLESHEET_TOTAL_BYTES } from "./style-scope";
 import {
 	TSP_KINDS,
@@ -918,6 +918,88 @@ describe("TspHost fallback", () => {
 		expect(new TextDecoder().decode(host.accept(input))).toBe(input);
 		expect(sent).toHaveLength(0);
 		expect(host.getSnapshot().active).toBe(false);
+		host.dispose();
+	});
+});
+
+describe("TspHost features and surface metadata", () => {
+	it("advertises the implemented feature set without unimplemented aside/tray", () => {
+		expect(TSP_DEFAULT_FEATURES).toEqual([
+			"blobs",
+			"settle",
+			"adopt",
+			"dock",
+			"reduce-motion",
+			"scroll",
+			"flow",
+			"font",
+			"styles",
+			"annotate",
+			"window",
+			SURFACE_INPUT_FEATURE,
+		]);
+		expect(TSP_DEFAULT_FEATURES).not.toContain("aside");
+		expect(TSP_DEFAULT_FEATURES).not.toContain("tray");
+	});
+
+	it("captures the hello app and clears it on reset", () => {
+		const { host } = createHost();
+		expect(host.getSnapshot().app).toBeUndefined();
+		host.accept(guest("q", { q: "hello", v: [1], app: "hermes" }));
+		expect(host.getSnapshot().app).toBe("hermes");
+
+		host.accept(guest("q", { q: "hello", v: [1] }));
+		expect(host.getSnapshot().app).toBeUndefined();
+
+		host.accept(guest("q", { q: "hello", v: [1], app: "hermes" }));
+		host.reset();
+		expect(host.getSnapshot().app).toBeUndefined();
+		host.dispose();
+	});
+
+	it("exposes chat from o.chat and from session roles", () => {
+		const { host } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "plain", mode: "flow" }));
+		host.accept(guest("o", { id: "chatty", mode: "flow", chat: true }));
+		host.accept(guest("o", { id: "omp", mode: "inline", role: "omp.session" }));
+		host.accept(guest("o", { id: "zeta", mode: "inline", role: "zeta.session" }));
+
+		const byId = new Map(host.getSnapshot().surfaces.map(surface => [surface.id, surface]));
+		expect(byId.get("plain")?.chat).toBe(false);
+		expect(byId.get("chatty")?.chat).toBe(true);
+		expect(byId.get("omp")?.chat).toBe(true);
+		expect(byId.get("zeta")?.chat).toBe(true);
+		host.dispose();
+	});
+
+	it("covers the pane only for live screen and inline surfaces", () => {
+		const { host } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "flow", mode: "flow" }));
+		expect(tspSurfaceCoversPane(host.getSnapshot())).toBe(false);
+
+		host.accept(guest("o", { id: "inline", mode: "inline" }));
+		expect(tspSurfaceCoversPane(host.getSnapshot())).toBe(true);
+
+		host.accept(guest("f", { sf: "inline", s: 1, ops: [["suspend"]] }));
+		expect(tspSurfaceCoversPane(host.getSnapshot())).toBe(false);
+		host.accept(guest("f", { sf: "inline", s: 2, ops: [["resume"]] }));
+		expect(tspSurfaceCoversPane(host.getSnapshot())).toBe(true);
+
+		host.accept(guest("x", { id: "inline", keep: true }));
+		expect(tspSurfaceCoversPane(host.getSnapshot())).toBe(false);
+		host.dispose();
+	});
+
+	it("does not let detached screen surfaces cover the source pane", () => {
+		const { host } = createHost();
+		hello(host);
+		host.accept(guest("o", { id: "page", mode: "screen" }));
+		expect(host.attachPagePane("page", "block-a")).toBe(true);
+		expect(tspSurfaceCoversPane(host.getSnapshot())).toBe(false);
+		host.releasePagePane("page", "block-a");
+		expect(tspSurfaceCoversPane(host.getSnapshot())).toBe(true);
 		host.dispose();
 	});
 });
