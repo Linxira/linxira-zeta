@@ -57,13 +57,13 @@ export const TSP_DEFAULT_FEATURES: readonly string[] = Object.freeze([
 	"settle",
 	"adopt",
 	"dock",
-	"aside",
 	"reduce-motion",
 	"scroll",
 	"flow",
 	"font",
 	"styles",
 	"annotate",
+	"window",
 	SURFACE_INPUT_FEATURE,
 ]);
 
@@ -91,6 +91,8 @@ export interface TspSurfaceSnapshot {
 	readonly font?: "sans" | "mono";
 	readonly listen?: boolean;
 	readonly closable?: boolean;
+	/** Chat session: `o.chat`, or an `omp.session` / `zeta.session` role. */
+	readonly chat?: boolean;
 	readonly styles?: ReadonlyMap<string, string>;
 	readonly seq: number;
 	readonly focusedId: string | null;
@@ -109,6 +111,8 @@ export interface TspHostSnapshot {
 	readonly disposed: boolean;
 	readonly revision: number;
 	readonly activeSurfaceId: string | null;
+	/** Program name from the latest `hello` (`app`). */
+	readonly app?: string;
 	/** One split block per detached live page. The active id still addresses the guest. */
 	readonly detached?: ReadonlyMap<string, string>;
 	readonly surfaces: readonly TspSurfaceSnapshot[];
@@ -124,6 +128,23 @@ export interface TspHostSnapshot {
 /** Whether the pane should show a TSP surface (live or kept read-only scrollback). */
 export function hasReadableTspSurface(snapshot: TspHostSnapshot): boolean {
 	return snapshot.active || snapshot.surfaces.some(surface => surface.kept && !snapshot.detached?.has(surface.id));
+}
+
+/**
+ * Whether a live surface owns the whole pane and hides the terminal grid.
+ * Inline surfaces own the pane while live; screen surfaces always cover it.
+ * Flow and kept scrollback surfaces sit among the terminal's rows, so they
+ * leave xterm visible. Suspended surfaces hand the pane back to the grid.
+ */
+export function tspSurfaceCoversPane(snapshot: TspHostSnapshot): boolean {
+	if (snapshot.disposed) return false;
+	return snapshot.surfaces.some(
+		surface =>
+			!surface.kept &&
+			!surface.suspended &&
+			!snapshot.detached?.has(surface.id) &&
+			(surface.mode === "screen" || surface.mode === "inline"),
+	);
 }
 
 /** A terminal event sent to the guest. `ev` tells the guest which shape to expect. */
@@ -166,6 +187,7 @@ interface SurfaceState {
 	font?: "sans" | "mono";
 	listen?: boolean;
 	closable?: boolean;
+	chat: boolean;
 	styles: ReadonlyMap<string, string>;
 	seq: number;
 	focusedId: string | null;
@@ -525,6 +547,7 @@ export class TspHost {
 	#disposed = false;
 	#revision = 0;
 	#activeSurfaceId: string | null = null;
+	#app: string | undefined;
 	#surfaces = new Map<string, SurfaceState>();
 	#detached = new Map<string, string>();
 	#blobs = new Map<string, TspBlob>();
@@ -692,6 +715,7 @@ export class TspHost {
 			this.#blobs.clear();
 			this.#blobBytes = 0;
 			this.#activeSurfaceId = null;
+			this.#app = undefined;
 			this.#fallback = false;
 			this.#helloSeen = false;
 			this.#guestSurfaceInput = false;
@@ -789,6 +813,7 @@ export class TspHost {
 		this.#blobBytes = 0;
 		this.#pendingReplies = [];
 		this.#activeSurfaceId = null;
+		this.#app = undefined;
 		this.#fallback = false;
 		this.#helloSeen = false;
 		this.#guestSurfaceInput = false;
@@ -810,6 +835,7 @@ export class TspHost {
 		this.#blobs.clear();
 		this.#blobBytes = 0;
 		this.#activeSurfaceId = null;
+		this.#app = undefined;
 		this.#emit();
 		this.#listeners.clear();
 	}
@@ -862,6 +888,7 @@ export class TspHost {
 		if (query.q === "hello") {
 			this.#engaged = true;
 			this.#helloSeen = true;
+			this.#app = typeof query.app === "string" && query.app.length > 0 ? query.app : undefined;
 			this.#guestSurfaceInput = Array.isArray(query.features) && query.features.includes(SURFACE_INPUT_FEATURE);
 			this.#sendJson("r", {
 				r: "hello",
@@ -962,16 +989,20 @@ export class TspHost {
 		const font = open.font === "sans" || open.font === "mono" ? open.font : undefined;
 		const listen = open.listen === false ? false : open.listen === true ? true : undefined;
 		const closable = open.closable === true ? true : undefined;
+		const chat = open.chat === true ? true : open.chat === false ? false : undefined;
 		const existing = this.#surfaces.get(open.id);
 		if (existing && open.adopt === true) {
+			const nextRole = role ?? existing.role;
+			const nextChat = (chat ?? existing.chat) || nextRole === "omp.session" || nextRole === "zeta.session";
 			this.#surfaces.set(open.id, {
 				...existing,
 				mode,
 				title: title ?? existing.title,
-				role: role ?? existing.role,
+				role: nextRole,
 				font: font ?? existing.font,
 				listen: listen ?? existing.listen,
 				closable: closable ?? existing.closable,
+				chat: nextChat,
 				kept: false,
 			});
 		} else {
@@ -979,12 +1010,14 @@ export class TspHost {
 			if (!created) {
 				return;
 			}
-			if (font || listen !== undefined || closable !== undefined) {
+			const nextChat = (chat ?? created.chat) || created.role === "omp.session" || created.role === "zeta.session";
+			if (font || listen !== undefined || closable !== undefined || chat !== undefined) {
 				this.#surfaces.set(open.id, {
 					...created,
 					...(font ? { font } : {}),
 					...(listen !== undefined ? { listen } : {}),
 					...(closable !== undefined ? { closable } : {}),
+					chat: nextChat,
 				});
 			}
 		}
@@ -1192,6 +1225,7 @@ export class TspHost {
 			mode,
 			title,
 			role,
+			chat: role === "omp.session" || role === "zeta.session",
 			styles: new Map(),
 			seq: 0,
 			focusedId: null,
@@ -1291,6 +1325,7 @@ export class TspHost {
 			disposed: this.#disposed,
 			revision: this.#revision,
 			activeSurfaceId: this.#native ? this.#activeSurfaceId : null,
+			...(this.#app !== undefined ? { app: this.#app } : {}),
 			detached: new Map(this.#detached),
 			surfaces,
 			cols: this.#cols,

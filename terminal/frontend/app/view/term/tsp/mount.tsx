@@ -10,7 +10,14 @@ import type { TermWrap } from "../termwrap";
 import { AmbientTank } from "./ambient";
 import { activeAmbientSurface, AMBIENT_SESSION_ROLE, evaluateAmbientEligibility } from "./ambient-eligibility";
 import { WelcomeArt } from "./welcome";
-import { hasReadableTspSurface, type TspHost, type TspHostNode, type TspHostSnapshot, type TspSurfaceSnapshot } from "./host";
+import {
+	hasReadableTspSurface,
+	tspSurfaceCoversPane,
+	type TspHost,
+	type TspHostNode,
+	type TspHostSnapshot,
+	type TspSurfaceSnapshot,
+} from "./host";
 import type { TspDocument, TspNode, TspSurfaceEvent } from "./render-types";
 import { TspSurface } from "./renderer";
 import "./renderer.css";
@@ -92,6 +99,25 @@ function welcomeIsAquarium(): boolean {
 	return new URLSearchParams(window.location.search).get("welcome") === "aquarium";
 }
 
+/** Layout for a flow or kept surface anchored at an xterm row. */
+function anchoredPaneStyle(anchorTop: number | undefined): CSSProperties {
+	const top = anchorTop !== undefined ? `${Math.round(anchorTop)}px` : undefined;
+	return {
+		position: "absolute",
+		left: 0,
+		right: 0,
+		...(top !== undefined
+			? { top: "var(--tsp-anchor-top, 0px)", maxHeight: "calc(100% - var(--tsp-anchor-top, 0px))" }
+			: { bottom: 0, maxHeight: "100%" }),
+		height: "auto",
+		minHeight: 0,
+		maxWidth: "100%",
+		overflow: "auto",
+		pointerEvents: "auto",
+		...(top !== undefined ? { "--tsp-anchor-top": top } : {}),
+	} as CSSProperties;
+}
+
 /** Mount the pages owned by the terminal block. Keep the conversation mounted during navigation. */
 export function TspSurfaceMount({
 	termWrap,
@@ -102,25 +128,66 @@ export function TspSurfaceMount({
 	focused: boolean;
 	transparency?: number;
 }) {
-	const { t } = useI18n();
 	const host = termWrap?.tspHost ?? null;
 	const snapshot = useTspHostSnapshot(host);
-	const opening = useRef(false);
 	const container = termWrap?.getTspSurfaceContainer() ?? null;
-
-	const readOnly = snapshot ? !snapshot.active : false;
 	if (!termWrap || !host || !snapshot || !container || !hasReadableTspSurface(snapshot)) return null;
+	return createPortal(
+		<TspSurfaceMountView
+			termWrap={termWrap}
+			host={host}
+			snapshot={snapshot}
+			focused={focused}
+			transparency={transparency}
+		/>,
+		container,
+	);
+}
+
+export interface TspSurfaceMountViewProps {
+	readonly termWrap: TermWrap;
+	readonly host: TspHost;
+	readonly snapshot: TspHostSnapshot;
+	readonly focused: boolean;
+	readonly transparency?: number;
+}
+
+/**
+ * The portal's contents, split out so tests can render the shell without a
+ * live xterm instance or portal host.
+ */
+export function TspSurfaceMountView({ termWrap, host, snapshot, focused, transparency }: TspSurfaceMountViewProps) {
+	const { t } = useI18n();
+	const opening = useRef(false);
+
+	const readOnly = !snapshot.active;
+	if (!hasReadableTspSurface(snapshot)) return null;
 	const surfaces = snapshot.active
 		? snapshot.surfaces.filter(surface => !surface.kept && !snapshot.detached?.has(surface.id))
 		: snapshot.surfaces.filter(surface => surface.kept && !snapshot.detached?.has(surface.id));
 	if (surfaces.length === 0) return null;
+	const covered = tspSurfaceCoversPane(snapshot);
+	const active = snapshot.active ? activeAmbientSurface(snapshot) : undefined;
+	// A live screen or inline surface owns the pane. Flow widgets never do:
+	// they sit at their anchor row while the terminal stays visible.
+	const covering = covered
+		? surfaces.filter(surface => !surface.suspended && (surface.mode === "screen" || surface.mode === "inline"))
+		: [];
+	const visible = covered
+		? (covering.find(surface => surface.id === active?.id) ??
+			covering[0] ??
+			surfaces.find(surface => surface.id === active?.id) ??
+			surfaces[0])
+		: (surfaces.find(surface => surface.id === active?.id) ?? surfaces[0]);
 	// A live screen covers the conversation; an inline tab would only offer a
-	// field the guest suppresses while the page exists.
+	// field the guest suppresses while the page exists. Flow output is not a page.
 	const tabs = readOnly
 		? []
-		: surfaces.filter(surface => surface.mode !== "inline" || !surfaces.some(other => other.mode === "screen"));
-	const active = snapshot.active ? activeAmbientSurface(snapshot) : undefined;
-	const visible = surfaces.find(surface => surface.id === active?.id) ?? surfaces[0];
+		: surfaces.filter(
+				surface =>
+					surface.mode !== "flow" &&
+					(surface.mode !== "inline" || !surfaces.some(other => other.mode === "screen")),
+			);
 	const showWelcome =
 		!readOnly && visible?.id === active?.id && evaluateAmbientEligibility(snapshot).eligible;
 	const showAquarium = showWelcome && welcomeIsAquarium();
@@ -131,17 +198,30 @@ export function TspSurfaceMount({
 		if (surface.role === "zeta.inspect") return t("tsp.inspectPage");
 		return surface.title || t("tsp.page");
 	};
+	const shellClasses = [
+		"tsp-surface-shell",
+		readOnly ? "tsp-surface-shell-readonly" : "",
+		covered ? "tsp-surface-shell-covered" : "tsp-surface-shell-anchored",
+		visible?.mode ? `tsp-surface-shell-${visible.mode}` : "",
+	]
+		.filter(Boolean)
+		.join(" ");
 
-	return createPortal(
+	return (
 		<div
-			className={readOnly ? "tsp-surface-shell tsp-surface-shell-readonly" : "tsp-surface-shell"}
+			className={shellClasses}
 			data-tsp-readonly={readOnly ? "true" : undefined}
+			data-tsp-surface-mode={visible?.mode}
+			data-tsp-kept={readOnly ? "true" : "false"}
+			data-surface={visible?.role || undefined}
+			data-app={snapshot.app || undefined}
 			style={
 				{
 					...terminalThemeVars(termWrap),
 					...(termWrap?.terminal?.options?.fontFamily
 						? { "--term-font-family": termWrap.terminal.options.fontFamily }
 						: {}),
+					...(covered ? {} : { pointerEvents: "none" as const }),
 				} as CSSProperties
 			}
 		>
@@ -160,7 +240,12 @@ export function TspSurfaceMount({
 					termWrap.connectElem,
 				)}
 			{tabs.length > 1 ? (
-				<div className="tsp-surface-tabs" role="tablist" aria-label={t("tsp.pages")}>
+				<div
+					className="tsp-surface-tabs"
+					role="tablist"
+					aria-label={t("tsp.pages")}
+					style={covered ? undefined : { pointerEvents: "auto" }}
+				>
 					{tabs.map(surface => (
 						<span key={surface.id} className="tsp-surface-tab-group">
 							<button
@@ -207,24 +292,38 @@ export function TspSurfaceMount({
 					))}
 				</div>
 			) : null}
-			{surfaces.map(surface => (
-				<div key={surface.id} className="tsp-pane-surface" hidden={surface !== visible}>
-					<SourceSurface
-						surface={surface}
-						host={host}
-						termWrap={termWrap}
-						focused={readOnly ? false : focused}
-						visible={surface === visible}
-						interactive={!readOnly && surface === active}
-						readOnly={readOnly}
-						empty={showWelcome}
-						transparency={transparency}
-						snapshot={snapshot}
-					/>
-				</div>
-			))}
-		</div>,
-		container,
+			{surfaces.map(surface => {
+				const paneVisible = readOnly ? true : surface === visible;
+				const anchored = !covered;
+				const anchorTop = anchored ? termWrap.getTspSurfaceAnchorTop(surface.id) : undefined;
+				return (
+					<div
+						key={surface.id}
+						className={`tsp-pane-surface${anchored ? " tsp-pane-surface-anchored" : ""}${surface.kept ? " tsp-pane-surface-kept" : ""}`}
+						data-tsp-surface-id={surface.id}
+						data-tsp-surface-mode={surface.mode}
+						data-tsp-kept={surface.kept ? "true" : "false"}
+						data-surface={surface.role || undefined}
+						data-app={snapshot.app || undefined}
+						hidden={!paneVisible}
+						style={anchored ? anchoredPaneStyle(anchorTop) : undefined}
+					>
+						<SourceSurface
+							surface={surface}
+							host={host}
+							termWrap={termWrap}
+							focused={readOnly ? false : focused}
+							visible={paneVisible}
+							interactive={!readOnly && surface === active}
+							readOnly={readOnly}
+							empty={showWelcome}
+							transparency={transparency}
+							snapshot={snapshot}
+						/>
+					</div>
+				);
+			})}
+		</div>
 	);
 }
 
@@ -252,7 +351,14 @@ function SourceSurface({
 	snapshot: TspHostSnapshot;
 }) {
 	const doc = useMemo(() => toTspDocument(surface), [surface]);
-	const conversation = surface.mode === "inline" && surface.role === AMBIENT_SESSION_ROLE;
+	const conversation =
+		surface.mode === "inline" &&
+		(surface.chat === true || surface.role === AMBIENT_SESSION_ROLE || surface.role === "omp.session");
+	// Integration note (renderer agent): once `TspSurface` accepts the optional
+	// surfaceRole/surfaceApp/surfaceChat/surfaceMode/surfaceKept props, pass:
+	//   surfaceRole={surface.role} surfaceApp={snapshot.app} surfaceChat={conversation}
+	//   surfaceMode={surface.mode} surfaceKept={surface.kept}
+	// The wrapper attributes in TspSurfaceMountView already carry the same data.
 	const onEvent = (event: TspSurfaceEvent): void => {
 		if (
 			readOnly ||

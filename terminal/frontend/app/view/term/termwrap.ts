@@ -59,7 +59,7 @@ import {
 	terminalClipboardItems,
 } from "./termutil";
 import { chooseFocusTarget } from "./tsp/focus-target";
-import { TSP_DEFAULT_FEATURES, TspHost, hasReadableTspSurface, type TspHostSnapshot } from "./tsp/host";
+import { TSP_DEFAULT_FEATURES, TspHost, hasReadableTspSurface, tspSurfaceCoversPane, type TspHostSnapshot } from "./tsp/host";
 import { registerTspHost, unregisterTspHost } from "./tsp/host-registry";
 import { readTspSettings } from "./tsp/settings";
 import { pasteClipboard, surfacePasteSelection } from "./tsp/surface-input";
@@ -217,6 +217,11 @@ export class TermWrap {
 	/** One warning per loss of the TSP focus target, not one per keystroke. */
 	private tspFocusLossReported = false;
 	private pendingPaste: Promise<void> | undefined;
+	/** Scrollback markers anchoring flow/kept surfaces to xterm rows. */
+	private tspAnchors = new Map<string, TermTypes.IMarker>();
+	/** Fallback absolute lines when xterm cannot register a marker (alternate buffer). */
+	private tspAnchorLines = new Map<string, number>();
+	private tspLayoutRaf: number | null = null;
 
 	// dev only (for debugging)
 	recentWrites: { idx: number; data: string; ts: number }[] = [];
@@ -393,6 +398,9 @@ export class TermWrap {
 		this.handleResize_debounced = debounce(50, this.handleResize.bind(this));
 		this.terminal.open(this.connectElem);
 		this.initializeInlineImages();
+		this.toDispose.push(this.terminal.onScroll(() => this.scheduleTspLayout()));
+		this.toDispose.push(this.terminal.onResize(() => this.scheduleTspLayout()));
+		this.toDispose.push(this.terminal.buffer.onBufferChange(() => this.scheduleTspLayout()));
 
 		const tracePaste = isPasteTraceEnabled();
 		const initialTspSettings = readTspSettings(globalStore.get(atoms.settingsAtom));
@@ -415,6 +423,7 @@ export class TermWrap {
 		this.tspSnapshotAtom = jotai.atom(this.tspHost.getSnapshot());
 		this.tspHost.subscribe(snapshot => {
 			globalStore.set(this.tspSnapshotAtom, snapshot);
+			this.syncTspAnchors(snapshot);
 			this.syncTspSurface(snapshot);
 		});
 		this.tspSettingsUnsub = globalStore.sub(atoms.settingsAtom, () => {
@@ -627,6 +636,28 @@ export class TermWrap {
 		return this.tspSurfaceHost;
 	}
 
+	/**
+	 * Top of a surface's anchor row inside the connect element, in CSS pixels.
+	 * Flow and kept surfaces render at this row so the terminal stays visible
+	 * around them.
+	 */
+	getTspSurfaceAnchorTop(id: string): number | undefined {
+		const marker = this.tspAnchors.get(id);
+		const line = marker && marker.line >= 0 ? marker.line : this.tspAnchorLines.get(id);
+		if (line === undefined) return undefined;
+		const buffer = this.terminal.buffer.active;
+		const row = line - buffer.viewportY;
+		const screenEl = this.terminal.element?.querySelector<HTMLElement>(".xterm-screen");
+		const cssCell = termCore(this.terminal)?._renderService?.dimensions?.css?.cell;
+		let cellHeight = cssCell?.height;
+		if (!cellHeight || !Number.isFinite(cellHeight) || cellHeight <= 0) {
+			cellHeight = screenEl && this.terminal.rows > 0 ? screenEl.clientHeight / this.terminal.rows : 0;
+		}
+		if (!cellHeight || !Number.isFinite(cellHeight) || cellHeight <= 0) cellHeight = 16;
+		const top = screenEl?.offsetTop ?? 0;
+		return top + row * cellHeight;
+	}
+
 	private ensureTspSurfaceContainer(): HTMLDivElement {
 		if (this.tspSurfaceHost) {
 			return this.tspSurfaceHost;
@@ -642,23 +673,104 @@ export class TermWrap {
 		return container;
 	}
 
-	/** Hide xterm only once an open/frame proves a TSP guest owns the viewport. */
-	private syncTspSurface(snapshot: TspHostSnapshot): void {
-		if (!snapshot.disposed && hasReadableTspSurface(snapshot)) {
-			const host = this.ensureTspSurfaceContainer();
-			host.style.display = "block";
-			const xterm = this.terminal.element;
-			if (xterm && !xterm.inert) {
-				const hadFocus = xterm.contains(document.activeElement);
-				xterm.inert = true;
-				xterm.style.visibility = "hidden";
-				if (hadFocus) host.focus({ preventScroll: true });
+	/** Anchor each surface to the cursor row where it opened, keeping it across scrollback. */
+	private syncTspAnchors(snapshot: TspHostSnapshot): void {
+		const live = new Set(snapshot.surfaces.map(surface => surface.id));
+		for (const [id, marker] of this.tspAnchors) {
+			if (!live.has(id)) {
+				try {
+					marker.dispose();
+				} catch {
+					/* already disposed with the buffer */
+				}
+				this.tspAnchors.delete(id);
+				this.tspAnchorLines.delete(id);
 			}
+		}
+		for (const id of [...this.tspAnchorLines.keys()]) {
+			if (!live.has(id)) this.tspAnchorLines.delete(id);
+		}
+		for (const surface of snapshot.surfaces) {
+			if (this.tspAnchors.has(surface.id) || this.tspAnchorLines.has(surface.id)) continue;
+			const marker = this.terminal.registerMarker(0);
+			if (marker) {
+				this.tspAnchors.set(surface.id, marker);
+				marker.onDispose(() => {
+					if (this.tspAnchors.get(surface.id) !== marker) return;
+					this.tspAnchors.delete(surface.id);
+					this.scheduleTspLayout();
+				});
+			} else {
+				const buffer = this.terminal.buffer.active;
+				this.tspAnchorLines.set(surface.id, buffer.baseY + buffer.cursorY);
+			}
+		}
+		this.scheduleTspLayout();
+	}
+
+	private scheduleTspLayout(): void {
+		if (typeof requestAnimationFrame !== "function") {
+			this.refreshTspSurfaceLayout();
+			return;
+		}
+		if (this.tspLayoutRaf !== null) return;
+		this.tspLayoutRaf = requestAnimationFrame(() => {
+			this.tspLayoutRaf = null;
+			this.refreshTspSurfaceLayout();
+		});
+	}
+
+	/** Reposition anchored flow/kept panes after a scroll, resize, or document change. */
+	private refreshTspSurfaceLayout(): void {
+		const host = this.tspSurfaceHost;
+		if (!host) return;
+		for (const pane of host.querySelectorAll<HTMLElement>(".tsp-pane-surface[data-tsp-surface-id]")) {
+			const id = pane.dataset.tspSurfaceId;
+			if (!id) continue;
+			const top = this.getTspSurfaceAnchorTop(id);
+			if (top === undefined) {
+				pane.style.removeProperty("--tsp-anchor-top");
+			} else {
+				pane.style.setProperty("--tsp-anchor-top", `${Math.round(top)}px`);
+			}
+		}
+	}
+
+	/**
+	 * Hide xterm only when a live screen or inline surface owns the pane.
+	 * Flow surfaces and kept scrollback stay anchored among the terminal rows,
+	 * so xterm remains visible and interactive around them.
+	 */
+	private syncTspSurface(snapshot: TspHostSnapshot): void {
+		const readable = !snapshot.disposed && hasReadableTspSurface(snapshot);
+		const xterm = this.terminal.element;
+		if (readable) {
+			const host = this.ensureTspSurfaceContainer();
+			const covers = tspSurfaceCoversPane(snapshot);
+			host.style.display = "block";
+			host.style.pointerEvents = covers ? "" : "none";
+			if (xterm) {
+				if (covers) {
+					if (!xterm.inert) {
+						const hadFocus = xterm.contains(document.activeElement);
+						xterm.inert = true;
+						xterm.style.visibility = "hidden";
+						if (hadFocus) host.focus({ preventScroll: true });
+					}
+				} else if (xterm.inert || xterm.style.visibility === "hidden") {
+					xterm.inert = false;
+					xterm.style.removeProperty("visibility");
+					if (host.contains(document.activeElement)) this.terminal.focus();
+				}
+			}
+			this.scheduleTspLayout();
 			return;
 		}
 		const hadFocus = this.tspSurfaceHost?.contains(document.activeElement);
-		if (this.tspSurfaceHost) this.tspSurfaceHost.style.display = "none";
-		const xterm = this.terminal.element;
+		if (this.tspSurfaceHost) {
+			this.tspSurfaceHost.style.display = "none";
+			this.tspSurfaceHost.style.removeProperty("pointer-events");
+		}
 		if (xterm) {
 			xterm.inert = false;
 			xterm.style.removeProperty("visibility");
@@ -676,9 +788,10 @@ export class TermWrap {
 			return;
 		}
 		if (!snapshot.active) {
-			// Kept scrollback is read-only: keep focus on the scroll container.
+			// Kept scrollback is read-only and sits among the terminal rows: the
+			// shell keeps the caret so typing still reaches the pty.
 			this.tspFocusLossReported = false;
-			host.focus({ preventScroll: true });
+			this.terminal.focus();
 			return;
 		}
 		let lost = false;
@@ -862,6 +975,20 @@ export class TermWrap {
 		if (this.tspHost) unregisterTspHost(this.blockId, this.tspHost);
 		this.tspHost?.dispose();
 		this.tspHost = null;
+		if (this.tspLayoutRaf !== null && typeof cancelAnimationFrame === "function") {
+			cancelAnimationFrame(this.tspLayoutRaf);
+		}
+		this.tspLayoutRaf = null;
+		const anchors = [...this.tspAnchors.values()];
+		this.tspAnchors.clear();
+		this.tspAnchorLines.clear();
+		for (const marker of anchors) {
+			try {
+				marker.dispose();
+			} catch {
+				/* buffer already gone */
+			}
+		}
 		this.tspSurfaceHost?.remove();
 		this.tspSurfaceHost = null;
 		this.connectElem.style.removeProperty("position");
@@ -953,6 +1080,7 @@ export class TermWrap {
 				this.dataBytesProcessed += data.length;
 			}
 			this.lastUpdated = Date.now();
+			if (this.tspAnchors.size > 0 || this.tspAnchorLines.size > 0) this.scheduleTspLayout();
 			resolve();
 		};
 		if (writeData instanceof Uint8Array ? writeData.byteLength === 0 : writeData.length === 0) {
@@ -1031,6 +1159,7 @@ export class TermWrap {
 		this.fitAddon.fit();
 		this.tspHost?.resize(this.terminal.cols);
 		this.kittyGraphicsOverlay?.requestRedraw();
+		this.scheduleTspLayout();
 		if (oldRows !== this.terminal.rows || oldCols !== this.terminal.cols) {
 			// WebGL keeps a glyph atlas; a resize can leave stale cells at the old
 			// right edge until the texture is discarded and every row repainted.
