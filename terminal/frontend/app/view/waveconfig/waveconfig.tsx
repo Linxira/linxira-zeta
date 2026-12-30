@@ -103,7 +103,12 @@ const ConfigSidebar = memo(({ model }: ConfigSidebarProps) => {
 
 ConfigSidebar.displayName = "ConfigSidebar";
 
-const WaveConfigView = memo(({ blockId, model }: ViewComponentProps<WaveConfigViewModel>) => {
+type WaveConfigViewProps = ViewComponentProps<WaveConfigViewModel> & {
+    /** Settings modal renders its own single header/navigation; hide the file sidebar. */
+    hideSidebar?: boolean;
+};
+
+const WaveConfigView = memo(({ blockId, model, hideSidebar = false }: WaveConfigViewProps) => {
     const { t } = useI18n();
     const env = useWaveEnv<WaveConfigEnv>();
     const selectedFile = useAtomValue(model.selectedFileAtom);
@@ -171,46 +176,52 @@ const WaveConfigView = memo(({ blockId, model }: ViewComponentProps<WaveConfigVi
     return (
         <div className="@container flex flex-col w-full h-full">
             <div className="flex flex-row flex-1 min-h-0">
-                {isMenuOpen && (
+                {!hideSidebar && isMenuOpen && (
                     <div
                         className="absolute inset-0 bg-black/50 z-5 @w600:hidden"
                         onClick={() => setIsMenuOpen(false)}
                     />
                 )}
-                <div className={`h-full ${isMenuOpen ? "" : "@max-w600:hidden"}`}>
-                    <ConfigSidebar model={model} />
-                </div>
+                {!hideSidebar && (
+                    <div className={`h-full ${isMenuOpen ? "" : "@max-w600:hidden"}`}>
+                        <ConfigSidebar model={model} />
+                    </div>
+                )}
                 <div className="flex flex-col flex-1 min-w-0">
                     {selectedFile && (
                         <>
                             <div className="flex flex-row items-center justify-between px-4 py-2 border-b border-border">
                                 <div className="flex items-baseline gap-2 min-w-0">
-                                    <button
-                                        onClick={() => setIsMenuOpen(true)}
-                                        className="@w600:hidden hover:bg-secondary/50 rounded p-1 cursor-pointer transition-colors mr-2 shrink-0"
-                                    >
-                                        <i className="fa fa-bars" />
-                                    </button>
-                                    <div className="text-lg font-semibold whitespace-nowrap shrink-0">
-                                        {selectedFile.name}
-                                    </div>
-                                    {selectedFile.docsUrl && (
-                                        <Tooltip content={t("settings.viewDocs")}>
-                                            <a
-                                                href={`${selectedFile.docsUrl}?ref=waveconfig`}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="!text-muted-foreground hover:!text-primary transition-colors ml-1 shrink-0 cursor-pointer"
+                                    {!hideSidebar && (
+                                        <>
+                                            <button
+                                                onClick={() => setIsMenuOpen(true)}
+                                                className="@w600:hidden hover:bg-secondary/50 rounded p-1 cursor-pointer transition-colors mr-2 shrink-0"
                                             >
-                                                <i className="fa fa-book text-sm" />
-                                            </a>
-                                        </Tooltip>
+                                                <i className="fa fa-bars" />
+                                            </button>
+                                            <div className="text-lg font-semibold whitespace-nowrap shrink-0">
+                                                {selectedFile.name}
+                                            </div>
+                                            {selectedFile.docsUrl && (
+                                                <Tooltip content={t("settings.viewDocs")}>
+                                                    <a
+                                                        href={`${selectedFile.docsUrl}?ref=waveconfig`}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="!text-muted-foreground hover:!text-primary transition-colors ml-1 shrink-0 cursor-pointer"
+                                                    >
+                                                        <i className="fa fa-book text-sm" />
+                                                    </a>
+                                                </Tooltip>
+                                            )}
+                                            <div className="text-xs text-muted-foreground font-mono pb-0.5 ml-1 truncate @max-w450:hidden">
+                                                {selectedFile.path}
+                                            </div>
+                                        </>
                                     )}
-                                    <div className="text-xs text-muted-foreground font-mono pb-0.5 ml-1 truncate @max-w450:hidden">
-                                        {selectedFile.path}
-                                    </div>
                                 </div>
-                                <div className="flex gap-2 items-baseline shrink-0">
+                                <div className="flex gap-2 items-baseline shrink-0 ml-auto">
                                     {selectedFile.hasJsonView && (
                                         <>
                                             {hasChanges && (

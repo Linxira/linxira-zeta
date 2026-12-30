@@ -158,6 +158,26 @@ const (
 	SettingsAutoUpdateChannelDesc      Key = "settings.autoUpdateChannelDesc"
 	SettingsTelemetry                  Key = "settings.telemetry"
 	SettingsTelemetryDesc              Key = "settings.telemetryDesc"
+
+	SettingsHostOnlyBadge             Key = "settings.hostOnlyBadge"
+	SettingsResetField                Key = "settings.resetField"
+	SettingsResetFieldTitle           Key = "settings.resetFieldTitle"
+	SettingsDiscard                   Key = "settings.discard"
+	SettingsAppearancePreview         Key = "settings.appearancePreview"
+	SettingsAppearancePreviewSummary  Key = "settings.appearancePreviewSummary"
+	SettingsTermThemeFollowAppearance Key = "settings.termThemeFollowAppearance"
+	SettingsKeyboardHintsTitle        Key = "settings.keyboardHintsTitle"
+	SettingsKeyboardHintsHint         Key = "settings.keyboardHintsHint"
+	SettingsShortcutOpenSettings      Key = "settings.shortcutOpenSettings"
+	SettingsShortcutSearchSettings    Key = "settings.shortcutSearchSettings"
+	SettingsShortcutCloseModal        Key = "settings.shortcutCloseModal"
+	SettingsShortcutNewBlock          Key = "settings.shortcutNewBlock"
+	SettingsShortcutNewTab            Key = "settings.shortcutNewTab"
+	SettingsShortcutSplitRight        Key = "settings.shortcutSplitRight"
+	SettingsShortcutSplitDown         Key = "settings.shortcutSplitDown"
+	SettingsShortcutSwitchTab         Key = "settings.shortcutSwitchTab"
+	SettingsShortcutFocusPane         Key = "settings.shortcutFocusPane"
+	SettingsShortcutAiPanel           Key = "settings.shortcutAiPanel"
 )
 
 func init() {
@@ -217,7 +237,7 @@ func init() {
 		SettingsWindowBgColor:         {"Window background color", "窗口背景颜色"},
 		SettingsWindowBgColorDesc:     {"CSS color used as the main window background.", "用作主窗口背景的 CSS 颜色。"},
 		SettingsTermTheme:             {"Terminal theme", "终端主题"},
-		SettingsTermThemeDesc:         {"Color theme for terminal panes; default-dark is built in.", "终端窗格的配色主题；内置 default-dark。"},
+		SettingsTermThemeDesc:         {"Color theme for terminal panes; default follows the app appearance, default-dark/default-light are built in.", "终端窗格的配色主题；default 跟随应用外观，内置 default-dark/default-light。"},
 		SettingsTermTransparency:      {"Terminal transparency", "终端透明度"},
 		SettingsTermTransparencyDesc:  {"Background transparency for terminal panes (0–1).", "终端窗格的背景透明度（0–1）。"},
 
@@ -313,6 +333,26 @@ func init() {
 		SettingsAutoUpdateChannelDesc:      {"Release channel used by the updater (for example latest or beta).", "更新器使用的发布通道（例如 latest 或 beta）。"},
 		SettingsTelemetry:                  {"Anonymous telemetry", "匿名遥测"},
 		SettingsTelemetryDesc:              {"Send anonymous usage statistics to help improve the app.", "发送匿名使用统计以帮助改进应用。"},
+
+		SettingsHostOnlyBadge:             {"Host-only setting — no direct effect in the native window.", "仅宿主生效——在原生窗口中没有直接效果。"},
+		SettingsResetField:                {"Reset to default", "恢复默认"},
+		SettingsResetFieldTitle:           {"Reset %s to default", "将 %s 恢复默认"},
+		SettingsDiscard:                   {"Discard changes", "放弃更改"},
+		SettingsAppearancePreview:         {"Appearance preview", "外观预览"},
+		SettingsAppearancePreviewSummary:  {"Theme: %s · Glass: %s", "主题：%s · 玻璃：%s"},
+		SettingsTermThemeFollowAppearance: {"Follow appearance", "跟随外观"},
+		SettingsKeyboardHintsTitle:        {"Keyboard shortcuts", "键盘快捷键"},
+		SettingsKeyboardHintsHint:         {"Common app shortcuts. Per-command keybinding recording is not available yet.", "常用应用快捷键。暂不支持按命令录制键位。"},
+		SettingsShortcutOpenSettings:      {"Open settings", "打开设置"},
+		SettingsShortcutSearchSettings:    {"Focus settings search", "聚焦设置搜索"},
+		SettingsShortcutCloseModal:        {"Close settings or dialog", "关闭设置或对话框"},
+		SettingsShortcutNewBlock:          {"New block", "新建区块"},
+		SettingsShortcutNewTab:            {"New tab", "新建标签页"},
+		SettingsShortcutSplitRight:        {"Split right", "向右分屏"},
+		SettingsShortcutSplitDown:         {"Split down", "向下分屏"},
+		SettingsShortcutSwitchTab:         {"Switch tab", "切换标签页"},
+		SettingsShortcutFocusPane:         {"Focus next pane", "聚焦下一个窗格"},
+		SettingsShortcutAiPanel:           {"Toggle AI panel", "切换 AI 面板"},
 	}
 	for key, pair := range messages {
 		catalog[LocaleEnglish][key] = pair[0]

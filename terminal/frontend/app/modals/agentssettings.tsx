@@ -8,6 +8,8 @@ import { t } from "../../i18n";
 interface AgentsSettingsProps {
     onClose?: () => void;
     model?: AgentsSettingsModel;
+    /** Embedded in the settings page: the page already renders the title/header. */
+    embedded?: boolean;
 }
 
 function errorMessage(value: unknown): string {
@@ -103,7 +105,7 @@ export class AgentsSettingsModel {
  * preinstalled and every action asks for confirmation first; the backend
  * performs version/platform validation and rollback-safe atomic replacement.
  */
-const AgentsSettings = ({ onClose, model: providedModel }: AgentsSettingsProps) => {
+const AgentsSettings = ({ onClose, model: providedModel, embedded = false }: AgentsSettingsProps) => {
     const modelRef = useRef<AgentsSettingsModel | null>(null);
     if (!modelRef.current) {
         modelRef.current = providedModel ?? new AgentsSettingsModel();
@@ -119,20 +121,22 @@ const AgentsSettings = ({ onClose, model: providedModel }: AgentsSettingsProps) 
 
     return (
         <div className="flex flex-col w-full h-full min-h-0" data-testid="agents-settings">
-            <div className="flex items-center justify-between px-4 py-2 border-b border-border shrink-0">
-                <div className="font-semibold">{t("settings.agents.title")}</div>
-                {onClose && (
-                    <button
-                        type="button"
-                        aria-label={t("common.close")}
-                        title={t("common.close")}
-                        className="absolute right-3 top-3 w-7 h-7 flex items-center justify-center rounded text-secondary hover:bg-hoverbg hover:text-primary"
-                        onClick={onClose}
-                    >
-                        <i className="fa fa-xmark" />
-                    </button>
-                )}
-            </div>
+            {!embedded && (
+                <div className="flex items-center justify-between px-4 py-2 border-b border-border shrink-0">
+                    <div className="font-semibold">{t("settings.agents.title")}</div>
+                    {onClose && (
+                        <button
+                            type="button"
+                            aria-label={t("common.close")}
+                            title={t("common.close")}
+                            className="absolute right-3 top-3 w-7 h-7 flex items-center justify-center rounded text-secondary hover:bg-hoverbg hover:text-primary"
+                            onClick={onClose}
+                        >
+                            <i className="fa fa-xmark" />
+                        </button>
+                    )}
+                </div>
+            )}
             {error && (
                 <div role="alert" className="px-4 py-2 text-error text-sm">
                     {error}

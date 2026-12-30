@@ -100,6 +100,8 @@ type SettingsType struct {
 	TermClear                  bool     `json:"term:*,omitempty"`
 	TermFontSize               float64  `json:"term:fontsize,omitempty" jsonschema:"minimum=4,maximum=64"`
 	TermFontFamily             string   `json:"term:fontfamily,omitempty"`
+	TermFontWeight             *int64   `json:"term:fontweight,omitempty" jsonschema:"minimum=100,maximum=900"`
+	TermLineHeight             *float64 `json:"term:lineheight,omitempty" jsonschema:"minimum=1,maximum=2"`
 	TermTheme                  string   `json:"term:theme,omitempty"`
 	TermDisableWebGl           *bool    `json:"term:disablewebgl,omitempty"`
 	TermDisableInlineImages    *bool    `json:"term:disableinlineimages,omitempty"`

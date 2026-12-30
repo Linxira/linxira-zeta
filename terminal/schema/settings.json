@@ -482,6 +482,16 @@
         },
         "tsunami:gopath": {
           "type": "string"
+        },
+        "term:fontweight": {
+          "type": "integer",
+          "maximum": 900,
+          "minimum": 100
+        },
+        "term:lineheight": {
+          "type": "number",
+          "maximum": 2,
+          "minimum": 1
         }
       },
       "additionalProperties": false,

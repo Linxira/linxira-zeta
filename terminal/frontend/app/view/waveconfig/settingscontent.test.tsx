@@ -1,7 +1,8 @@
 // Copyright 2026, Linxira OS
 // SPDX-License-Identifier: Apache-2.0
 
-import { WaveEnvContext } from "@/app/waveenv/waveenv";
+import { WaveEnvContext, type WaveEnv } from "@/app/waveenv/waveenv";
+import type { WaveConfigViewModel } from "@/app/view/waveconfig/waveconfig-model";
 import { atom } from "jotai";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,13 +17,17 @@ import {
     getSettingsForPage,
     searchSettings,
     type SettingsFieldSpec,
+    type SettingsPageId,
 } from "./settings-spec";
 import { SettingsContent } from "./settingscontent";
 
 vi.mock("@/store/global", () => ({ getApi: () => null }));
 vi.mock("@/app/store/app-language", () => ({ saveAppLanguage: async () => null }));
 vi.mock("@/app/store/wshrpcutil", () => ({ TabRpcClient: {} }));
-vi.mock("@/app/modals/agentssettings", () => ({ AgentsSettings: () => null }));
+vi.mock("@/app/modals/agentssettings", () => ({
+    AgentsSettings: ({ embedded }: { embedded?: boolean }) =>
+        embedded ? <div data-testid="agents-embedded" /> : null,
+}));
 
 function field(key: string): SettingsFieldSpec {
     const spec = SETTINGS_FIELD_BY_KEY.get(key);
@@ -30,32 +35,46 @@ function field(key: string): SettingsFieldSpec {
     return spec;
 }
 
-function makeFakeConfigModel() {
-    return { activeTabAtom: atom<"visual" | "json">("visual") } as any;
+type FakeConfigFile = { name: string; path: string; description?: string; visualComponent?: unknown };
+
+function makeFakeConfigModel(files: FakeConfigFile[] = []) {
+    return {
+        activeTabAtom: atom<"visual" | "json">("visual"),
+        getConfigFiles: () => files,
+    } as unknown as WaveConfigViewModel;
 }
 
-function makeFakeEnv(settingsOverrides: Partial<SettingsType> = {}) {
+function makeFakeEnv(
+    settingsOverrides: Partial<SettingsType> = {},
+    termthemes: Record<string, TermThemeType> = {}
+) {
     const fullConfig = {
         settings: { ...(defaultSettings as Record<string, unknown>), ...settingsOverrides },
-        termthemes: {},
+        termthemes,
         configerrors: [],
     };
     return {
         atoms: { fullConfigAtom: atom(fullConfig) },
         rpc: { SetConfigCommand: async () => {} },
         electron: {},
-    } as any;
+    } as unknown as WaveEnv;
 }
 
 function renderSettings(
     model: SettingsModel,
-    options: { initialPage?: any; initialQuery?: string; settings?: Partial<SettingsType> } = {}
+    options: {
+        initialPage?: SettingsPageId;
+        initialQuery?: string;
+        settings?: Partial<SettingsType>;
+        termthemes?: Record<string, TermThemeType>;
+        configFiles?: FakeConfigFile[];
+    } = {}
 ) {
-    const env = makeFakeEnv(options.settings);
+    const env = makeFakeEnv(options.settings, options.termthemes);
     return renderToStaticMarkup(
         <WaveEnvContext.Provider value={env}>
             <SettingsContent
-                model={makeFakeConfigModel()}
+                model={makeFakeConfigModel(options.configFiles)}
                 settingsModel={model}
                 initialPage={options.initialPage}
                 initialQuery={options.initialQuery}
@@ -63,6 +82,61 @@ function renderSettings(
         </WaveEnvContext.Provider>
     );
 }
+
+const sampleTermThemes: Record<string, TermThemeType> = {
+    "default-dark": {
+        "display:name": "Default Dark",
+        "display:order": 1,
+        black: "#50525a",
+        red: "#ff6166",
+        green: "#3ecf8e",
+        yellow: "#f5b13d",
+        blue: "#5b8dff",
+        magenta: "#b98cff",
+        cyan: "#35c7e6",
+        white: "#c9cad0",
+        brightBlack: "#7a7c85",
+        brightRed: "#ff8a8e",
+        brightGreen: "#6fe3b0",
+        brightYellow: "#ffd27a",
+        brightBlue: "#8fb6ff",
+        brightMagenta: "#d2b3ff",
+        brightCyan: "#7fdcf0",
+        brightWhite: "#f7f7f8",
+        gray: "#8a8a92",
+        cmdtext: "#ededed",
+        foreground: "#ededed",
+        selectionBackground: "#5a8cff47",
+        background: "#0f0f12",
+        cursor: "#ededed",
+    },
+    dracula: {
+        "display:name": "Dracula",
+        "display:order": 5,
+        black: "#21222c",
+        red: "#ff5555",
+        green: "#50fa7b",
+        yellow: "#f1fa8c",
+        blue: "#bd93f9",
+        magenta: "#ff79c6",
+        cyan: "#8be9fd",
+        white: "#f8f8f2",
+        brightBlack: "#6272a4",
+        brightRed: "#ff6e6e",
+        brightGreen: "#69ff94",
+        brightYellow: "#ffffa5",
+        brightBlue: "#d6acff",
+        brightMagenta: "#ff92df",
+        brightCyan: "#a4ffff",
+        brightWhite: "#ffffff",
+        gray: "#6272a4",
+        cmdtext: "#f8f8f2",
+        foreground: "#f8f8f2",
+        selectionBackground: "#44475a",
+        background: "#282a36",
+        cursor: "#f8f8f2",
+    },
+};
 
 describe("settings taxonomy and search", () => {
     afterEach(() => {
@@ -126,6 +200,9 @@ describe("settings defaults", () => {
         expect(getSettingDefault(field("plugins:updatecheck"))).toBe(true);
         expect(getSettingDefault(field("plugins:disabled"))).toEqual([]);
         expect(getSettingDefault(field("plugins:grants"))).toEqual([]);
+        expect(getSettingDefault(field("term:theme"))).toBe("default");
+        expect(getSettingDefault(field("term:fontweight"))).toBe(400);
+        expect(getSettingDefault(field("term:lineheight"))).toBe(1);
     });
 });
 
@@ -358,5 +435,93 @@ describe("SettingsContent rendering", () => {
         const markup = renderSettings(model, { initialPage: "advanced" });
         expect(markup).toContain("Open raw JSON");
         expect(markup).toContain("Edit settings.json directly");
+    });
+
+    it("exposes config files and embedded agents in the unified surface", () => {
+        const model = new SettingsModel({ initialSettings: {}, setConfig: async () => {} });
+        const advancedMarkup = renderSettings(model, {
+            initialPage: "advanced",
+            configFiles: [
+                { name: "General", path: "settings.json" },
+                { name: "Connections", path: "connections.json", description: "SSH hosts" },
+                { name: "Secrets", path: "secrets" },
+            ],
+        });
+        expect(advancedMarkup).toContain("Configuration files");
+        expect(advancedMarkup).toContain("Connections");
+        expect(advancedMarkup).toContain("Secrets");
+
+        const agentsMarkup = renderSettings(model, { initialPage: "agents" });
+        expect((agentsMarkup.match(/data-testid="agents-embedded"/g) ?? []).length).toBe(1);
+    });
+
+    it("renders one navigation sidebar and keyboard shortcut hints", () => {
+        const model = new SettingsModel({ initialSettings: {}, setConfig: async () => {} });
+        const markup = renderSettings(model, { initialPage: "keyboard" });
+        expect((markup.match(/<aside/g) ?? []).length).toBe(1);
+        expect(markup).toContain("Keyboard shortcuts");
+        expect(markup).toContain("Open settings");
+        expect(markup).toContain("Cmd/Ctrl + ,");
+        expect(markup).toContain("Per-command keybinding recording is not available yet");
+    });
+
+    it("offers the default sentinel for terminal themes in search results", () => {
+        const model = new SettingsModel({
+            initialSettings: { "term:theme": "default" },
+            setConfig: async () => {},
+        });
+        const markup = renderSettings(model, {
+            initialQuery: "term:theme",
+            termthemes: sampleTermThemes,
+        });
+        expect(markup).toMatch(/<option[^>]*value="default"[^>]*>Follow appearance<\/option>/);
+        expect(markup).toMatch(/<option[^>]*value="dracula"[^>]*>Dracula<\/option>/);
+    });
+
+    it("renders appearance galleries, glass previews, cursor and font previews", () => {
+        const model = new SettingsModel({
+            initialSettings: {
+                "window:theme": "dark",
+                "window:glass": "subtle",
+                "term:theme": "default",
+                "term:cursor": "bar",
+            },
+            setConfig: async () => {},
+        });
+        const markup = renderSettings(model, {
+            initialPage: "appearance",
+            termthemes: sampleTermThemes,
+        });
+        expect(markup).toContain('data-theme-preview-group="true"');
+        expect(markup).toContain('data-theme-option="system"');
+        expect(markup).toContain('data-theme-option="light"');
+        expect(markup).toContain('data-theme-option="dark"');
+        expect(markup).toContain('aria-pressed="true" data-theme-option="dark"');
+        expect(markup).toContain('data-glass-preview="off"');
+        expect(markup).toContain('data-glass-preview="subtle"');
+        expect(markup).toContain('data-glass-preview="regular"');
+        expect(markup).toContain("blur(18px) saturate(140%)");
+        expect(markup).toContain("blur(28px) saturate(160%)");
+        expect(markup).toContain('data-term-theme-gallery="true"');
+        expect(markup).toContain('data-theme-key="default"');
+        expect(markup).toContain('data-theme-key="dracula"');
+        expect(markup).toContain("Dracula");
+        expect(markup).toContain("Follow appearance");
+        expect(markup).toContain("#282a36");
+        expect(markup).toContain("#ff5555");
+        expect(markup).toContain("Theme &amp; glass");
+        expect(markup).toContain("Window");
+        expect(markup).toContain("Editor &amp; Markdown");
+        expect(markup).toContain('data-cursor-option="block"');
+        expect(markup).toContain('data-cursor-option="bar"');
+        expect(markup).toContain('data-cursor-option="underline"');
+        expect(markup).toContain("Font preview");
+        expect(markup).toContain("The quick brown fox");
+        expect(markup).toContain("Terminal font weight");
+        expect(markup).toContain("Terminal line height");
+        expect(markup).toContain("term:fontweight");
+        expect(markup).toContain("term:lineheight");
+        expect(markup).toContain("font-weight:400");
+        expect(markup).toContain("line-height:1.5");
     });
 });
