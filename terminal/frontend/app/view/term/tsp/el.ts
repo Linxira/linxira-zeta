@@ -8,7 +8,8 @@
  * it is not an HTML escape hatch. Tags come from the TSP vocabulary, the only
  * attributes that survive are inert `data-*`/`aria-*` styling and
  * accessibility hints, `role`, `colspan` and `rowspan`, and every class stays
- * a guest class (the host's `tsp-*` and upstream `sf*` names are dropped).
+ * a guest class (the host's `tsp-*` names are dropped; guest `sf-*` classes
+ * are preserved so upstream-targeted sheets match).
  * Nothing here produces raw HTML: the renderer creates React elements, so
  * text and attribute values are escaped by React.
  */
@@ -64,7 +65,7 @@ export type TspElTag = (typeof TSP_EL_TAGS)[number];
 export const TSP_EL_VOID_TAGS: Readonly<Record<string, true>> = { hr: true, input: true };
 
 /** Host classes and attributes whose look or behavior belongs to the terminal. */
-const RESERVED_CLASS = /^(?:tsp|sf)(?:-|$)/i;
+const RESERVED_CLASS = /^tsp(?:-|$)/i;
 const RESERVED_DATA: Readonly<Record<string, true>> = {
 	"data-role": true,
 	"data-tone": true,

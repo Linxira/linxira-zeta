@@ -230,12 +230,10 @@ describe("TspSurface tsp settings and read-only mode", () => {
 		expect(markup).toContain('data-tsp-foldthinking="true"');
 		expect(markup).toContain('data-tsp-thoughtlines="false"');
 		expect(markup).toContain('data-tsp-contextbar="false"');
-		expect(markup).toContain("tsp-chatstyle-spine");
 		expect(markup).toContain("tsp-wrap-char");
-		expect(markup).toContain("tsp-foldwork-off");
-		expect(markup).toContain("tsp-foldfinished-on");
-		expect(markup).toContain("tsp-thoughtlines-off");
-		expect(markup).toContain("tsp-contextbar-off");
+		expect(markup).not.toContain("tsp-chatstyle-spine");
+		expect(markup).not.toContain("tsp-foldthinking-on");
+		expect(markup).not.toContain("tsp-foldwork-off");
 	});
 
 	it("applies wrap defaults to text and code unless a node overrides them", () => {
