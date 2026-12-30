@@ -1,29 +1,16 @@
 ## [Unreleased]
 
-### Fixed
-
-- Standalone `zeta` now installs its worker message buffer synchronously before Bun flushes initial messages, restoring the stats sync worker and live dashboard ingestion instead of timing out after 10 minutes.
-- Graceful exit no longer flushes the full transcript into the normal terminal by default (`tui.exitTranscript` defaults off), and the exit hint is a minimal plain resume/attach line instead of a boxed card with old session statistics.
-- The composer telemetry row is opt-in through `composer.info` (default off); `composer.tokenRate` continues to gate the live generation rate readout.
+## [1.5.47] - 2026-12-30
 
 ### Changed
 
 - Evicted async job lookups now honor the supplied owner filter, including `ownerId: undefined` for sessions without an agent id, so sessions cannot see another session's evicted jobs.
 
-## [1.5.46] - 2026-12-29
-
-### Added
-
-- Standalone `/pages` now mounts the existing PagesHost with an in-process gateway on an ephemeral loopback listener, without starting serve/daemon/IM; Stats reuses a live serve `statsUrl` or a per-database single-writer lease, and rollup exactness is evaluated for the requested range (ADR-0237).
-- Clean subagent prompt mode (`prompt-mode: clean` / `manage_agent` `promptMode`) renders only the minimal runtime, explicit tool names, and agent contract, omitting coding base prompts, project context, skills, rules, memory, append, MCP, extension, custom, and LSP surfaces (ADR-0234).
-- `/macro record|stop|status|list|show|delete` records project-local negotiation drafts under `.zeta/macros/`; the main agent composes reusable Python/TypeScript script tools through the existing creation modes instead of raw replay (ADR-0236).
-- Personal-agent ingress store (`personal-agent.db`) records normalized source events with deduplication and cursor tracking; teacher task preset, user-granted Team main tools, calendar gateway routes, thinking effects, and session exit summaries ship alongside.
-- TSP/terminal time fixes: live durations prefer absolute `since`, negative elapsed ages count down, and Terminal TSP rendering/tests cover the new elapsed and waiting props.
-- Roleplay child relay and IM permission levels (ADR-0238): `/roleplay` now keeps the main agent as coding/control owner with full tools and relays ordinary prose to a dedicated chat-surface child; `/roleplay off` closes it. IM `!` commands are host-permission-checked at levels 1–4 (member/admin/owner/system), `!正文!` is owner-only direct relay to the main agent, and unknown `!` commands default to the main agent.
-
 ### Fixed
 
-- TUI and Terminal TSP elapsed timers no longer restart at mount when a `since` timestamp is present, and countdown ages clamp at zero.
+- Standalone `zeta` now installs its worker message buffer synchronously before Bun flushes initial messages, restoring the stats sync worker and live dashboard ingestion instead of timing out after 10 minutes.
+- Graceful exit no longer flushes the full transcript into the normal terminal by default (`tui.exitTranscript` defaults off), and the exit hint is a minimal plain resume/attach line instead of a boxed card with old session statistics.
+- The composer telemetry row is opt-in through `composer.info` (default off); `composer.tokenRate` continues to gate the live generation rate readout.
 
 ## [19.3.0] - 2026-11-28
 
@@ -183,6 +170,21 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.46] - 2026-12-29
+
+### Added
+
+- Standalone `/pages` now mounts the existing PagesHost with an in-process gateway on an ephemeral loopback listener, without starting serve/daemon/IM; Stats reuses a live serve `statsUrl` or a per-database single-writer lease, and rollup exactness is evaluated for the requested range (ADR-0237).
+- Clean subagent prompt mode (`prompt-mode: clean` / `manage_agent` `promptMode`) renders only the minimal runtime, explicit tool names, and agent contract, omitting coding base prompts, project context, skills, rules, memory, append, MCP, extension, custom, and LSP surfaces (ADR-0234).
+- `/macro record|stop|status|list|show|delete` records project-local negotiation drafts under `.zeta/macros/`; the main agent composes reusable Python/TypeScript script tools through the existing creation modes instead of raw replay (ADR-0236).
+- Personal-agent ingress store (`personal-agent.db`) records normalized source events with deduplication and cursor tracking; teacher task preset, user-granted Team main tools, calendar gateway routes, thinking effects, and session exit summaries ship alongside.
+- TSP/terminal time fixes: live durations prefer absolute `since`, negative elapsed ages count down, and Terminal TSP rendering/tests cover the new elapsed and waiting props.
+- Roleplay child relay and IM permission levels (ADR-0238): `/roleplay` now keeps the main agent as coding/control owner with full tools and relays ordinary prose to a dedicated chat-surface child; `/roleplay off` closes it. IM `!` commands are host-permission-checked at levels 1–4 (member/admin/owner/system), `!正文!` is owner-only direct relay to the main agent, and unknown `!` commands default to the main agent.
+
+### Fixed
+
+- TUI and Terminal TSP elapsed timers no longer restart at mount when a `since` timestamp is present, and countdown ages clamp at zero.
 
 ## [1.5.45] - 2026-12-28
 

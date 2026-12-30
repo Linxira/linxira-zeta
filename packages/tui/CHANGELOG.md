@@ -1,12 +1,8 @@
 ## [Unreleased]
 
+## [1.5.47] - 2026-12-30
+
 - No user-visible changes.
-
-## [1.5.46] - 2026-12-29
-
-### Fixed
-
-- Elapsed timers with a `since` timestamp stay live instead of restarting at mount, and negative ages render as countdowns clamped at zero.
 
 ## [19.3.0] - 2026-11-28
 
@@ -157,6 +153,12 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.46] - 2026-12-29
+
+### Fixed
+
+- Elapsed timers with a `since` timestamp stay live instead of restarting at mount, and negative ages render as countdowns clamped at zero.
 
 ## [1.5.45] - 2026-12-28
 

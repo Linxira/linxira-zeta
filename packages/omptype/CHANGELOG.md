@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.47] - 2026-12-30
+
 - No user-visible changes.
 
 ## [1.5.46] - 2026-12-29
