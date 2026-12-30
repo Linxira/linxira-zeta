@@ -1,3 +1,4 @@
+export * from "./answer-pin";
 export * from "./bottom-hud";
 export * from "./deferred";
 export * from "./model-cycle";

@@ -43,6 +43,7 @@ import { formatOutputNotice } from "./output-meta-format";
 import { resolveOutputMaxColumns, resolveOutputSinkArtifactMaxBytes, resolveOutputSinkHeadBytes } from "./output-meta";
 import { ToolAbortError, throwIfAborted } from "./tool-errors";
 import { hasWaitTool } from "./wait";
+import type { AnswerArtifact } from "../answer/answer-artifact";
 import { ToolError } from "./tool-errors";
 import { toolResult } from "./tool-result";
 import { clampTimeout, TOOL_TIMEOUTS } from "./tool-timeouts";
@@ -720,6 +721,7 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 			const tailBuffer = new TailBuffer(DEFAULT_MAX_BYTES * 2);
 			const images: ImageContent[] = [];
 			const replies: string[] = [];
+			const answers: AnswerArtifact[] = [];
 
 			const cellResults: EvalCellResult[] = cells.map(cell => ({
 				index: cell.index,
@@ -757,6 +759,9 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 				if (replies.length > 0) {
 					details.replies = [...replies];
 				}
+				if (answers.length > 0) {
+					details.answers = [...answers];
+				}
 				if (notice) {
 					details.notice = notice;
 				}
@@ -790,6 +795,11 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 				}
 				replies.push(text);
 				// Publish now rather than on the coalescing timer, so a cell backgrounded right after still carries it.
+				pushUpdate();
+				flushUpdate();
+			};
+			const onAnswerArtifact = (artifact: AnswerArtifact): void => {
+				if (!answers.some(existing => existing.url === artifact.url)) answers.push(artifact);
 				pushUpdate();
 				flushUpdate();
 			};
@@ -862,6 +872,7 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 							outputSink!.push(chunk);
 						},
 						onReply,
+						onAnswerArtifact,
 						onStatus: event => {
 							if (event.op === EVAL_TIMEOUT_PAUSE_OP) {
 								idle?.pause();
@@ -1000,6 +1011,7 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 						languages,
 						cells: cellResults,
 						replies: replies.length > 0 ? replies : undefined,
+						answers: answers.length > 0 ? answers : undefined,
 						isError: true,
 					};
 					if (notice) details.notice = notice;
@@ -1031,6 +1043,7 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 				languages,
 				cells: cellResults,
 				replies: replies.length > 0 ? replies : undefined,
+				answers: answers.length > 0 ? answers : undefined,
 			};
 			if (notice) details.notice = notice;
 

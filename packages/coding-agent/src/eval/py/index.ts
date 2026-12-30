@@ -67,6 +67,7 @@ export default {
 			onChunk: opts.onChunk,
 			onStatus: opts.onStatus,
 			onReply: opts.onReply,
+			onAnswerArtifact: opts.onAnswerArtifact,
 			parentToolCallId: opts.parentToolCallId,
 			toolSession: opts.session,
 		};

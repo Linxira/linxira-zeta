@@ -1,11 +1,13 @@
 ---
 name: html-report
-description: "Build a self-contained visual report for an audit, roadmap, status review, or architecture comparison as one HTML file: executive summary, metrics, status heatmap, inline-SVG diagrams, evidence-cited findings, risks, decisions, and appendices. Use when the user asks for a visual report, dashboard, audit summary, or a browsable/printable artifact delivered at `local://<name>.html`; skip it for small prose answers, a single finding, or anything that fits in chat."
+description: "Build a self-contained visual HTML answer or report for an audit, roadmap, status review, or architecture comparison: executive summary, metrics, status heatmap, inline-SVG diagrams, evidence-cited findings, risks, decisions, and appendices. Use for rich answers in Terminal via workspace `answer://<slug>.html` (Markdown fallback `answer://<slug>.md`) and for session reports via `local://<name>.html`; read this skill before writing any HTML answer. Skip it for small prose answers, a single finding, or anything that fits in chat."
 ---
 
 # Visual HTML report
 
 A visual report turns several evidence-backed inputs into one browsable artifact: what is true, how bad it is, what it depends on, and what must be decided. It is a summary over evidence, not a source of truth and not a substitute for an ADR, PRD, or test.
+
+**Mandatory gate:** before writing any HTML answer (`answer://<slug>.html` or `local://<name>.html`), read `skill://html-report` and follow this skill's evidence, visual, validation, and delivery rules. HTML answers must pass the offline-safe validator/CSP described below.
 
 ## When to use
 
@@ -15,9 +17,10 @@ Use it when the answer is **multi-section and decision-shaped**:
 - roadmap or release-readiness status across several workstreams;
 - an architecture comparison (current vs target, or option A vs option B);
 - a status/metrics review for an audience that will skim, browse, or print it;
-- a hand-off artifact that must survive without the chat transcript.
+- a hand-off artifact that must survive without the chat transcript;
+- a rich Terminal answer where tables, metrics, or diagrams explain the result better than prose.
 
-Skip it when the answer is a short explanation, a single finding, a code review comment, a bug report, or a change whose result is best expressed as a diff, command output, or a paragraph. Do not build a report to decorate a one-line answer.
+Skip it when the answer is a short explanation, a single finding, a code review comment, a bug report, or a change whose result is best expressed as a diff, command output, or a paragraph. Do not build a report to decorate a one-line answer; use normal Markdown or the `answer://<slug>.md` fallback instead.
 
 ## Input contract
 
@@ -33,17 +36,21 @@ Work read-only unless the user asks for changes: the report describes the baseli
 
 ## Output contract
 
-- **Primary:** `local://<name>.html` — one self-contained file, no build step, no network.
-- **Optional:** `local://<name>.md` — the execution version of the same conclusions (lanes, checklists, acceptance gates). Do not duplicate the visual layer in Markdown; keep tables and ordered steps.
-- Name both with lowercase kebab-case (`full-audit-report`, not `Report_Final_v2`). Keep the date in the hero and footer, not the filename.
-- Deliver the path plus a two-or-three-sentence summary. Never paste the HTML body into chat.
+- **Preferred rich Terminal answer:** `answer://<slug>.html` — one self-contained HTML file stored as a workspace file at `<workspace>/.zeta/answer/<slug>.html`. HTML is the preferred rich answer format in Terminal; the host attaches it as an answer card. `answer://` is workspace storage only — never `~/.zeta` or session artifacts.
+- **Compact Markdown fallback:** `answer://<slug>.md` — normal Markdown delivery at `<workspace>/.zeta/answer/<slug>.md` for answers that fit in prose. Use it instead of HTML when a visual layer adds no decision value; do not duplicate the visual layer in Markdown; keep tables and ordered steps.
+- **Session report / `present` workflow:** `local://<name>.html` (and optional `local://<name>.md`) — one self-contained file at the session `local://` root for session-scoped reports, or when the `present` tool is enabled; when `present.enabled=false`, deliver the full Terminal answer with `answer://<slug>.html` instead and keep `local://` only for session-scoped reports.
+- Name every artifact with a lowercase kebab-case slug (`full-audit-report`, not `Report_Final_v2`; lowercase letters, digits, and hyphens only, no directories or traversal). Keep the date in the hero and footer, not the filename.
+- HTML must be at most 2 MiB and pass the offline-safe HTML validator/CSP gate: self-contained inline CSS/SVG only, no scripts, forms, frames/objects, or external resources.
+- Deliver the artifact URL plus a two-or-three-sentence summary (and the physical path when using `answer://`). Never paste the HTML body into chat.
 - The report may state recommendations, but it does not claim a release, merge, or approval that has not happened.
 
 ## Modes
 
 Pick one shape per report; each fixes the sections the report must carry. The
 `present` tool takes it as `mode` (fallback: the `present.mode` setting), and
-a hand-written `local://` report follows the same table.
+hand-written `answer://` and `local://` reports follow the same table. A compact
+HTML answer may drop sections that do not support its conclusions, but it keeps
+the hero, evidence rules, and theme/validation rules.
 
 | mode         | mandatory sections                                                                                |
 | ------------ | ------------------------------------------------------------------------------------------------- |
@@ -56,6 +63,18 @@ a hand-written `local://` report follows the same table.
 
 A mode never removes the evidence rules: every finding still cites its source,
 and unobserved conclusions stay marked `[INFERENCE]`.
+
+## Answer structure contract
+
+Apply this contract to rich HTML answers and reports, and to the answer summary the reader sees first:
+
+- **Conclusion first.** Put the single most useful conclusion and the decision/action it implies at the very top; the reader should know what matters before reading the evidence.
+- **Fit the question.** Classify the question type and what the reader must understand or decide before drafting. Include only possibilities, comparisons, branches, analogies, or follow-up suggestions that are genuinely relevant and evidence-backed; do not add filler to look complete.
+- **Reason through stages, then stop.** Work each reasoning stage far enough to support the conclusion, then stop when the question is answered with enough evidence and detail. Do not expand for the appearance of completeness.
+- **Separate fact from uncertainty.** Give a clear judgment when evidence supports it; label an unverified or uncertain claim `[INFERENCE]` and say what would confirm it. Never present a plausible reading as verified behavior.
+- **Keep prose coherent.** Use natural thematic paragraphs for explanation; do not fragment reasoning into isolated bullet fragments. Use structured cells/tables when they improve comparison, traceability, or skimming.
+- **No flattery or role-play inflation.** Do not praise the user, inflate agreement, or substitute enthusiasm for evidence. State disagreements and corrections plainly with citations. Prompt wording is only a guardrail; real enforcement comes from the model profile and the work structure, not from assuming a reminder is enough.
+- **No invented hierarchy.** Do not add org-chart roles, management layers, or reporting chains that the work does not actually need; prefer flat evidence, explicit ownership, and bounded scopes.
 
 ## Required structure
 
@@ -75,7 +94,8 @@ Every section must change what a reader understands or decides. Merge or delete 
 ## Visual rules
 
 - **Theme:** dark by default, real light theme via `@media (prefers-color-scheme: light)`, and a white A4 print stylesheet. Keep both themes legible; never hard-code a color that only works on one background.
-- **Self-contained:** inline `<style>` and inline `<svg>` only. No `<script>`, no external CSS/JS/fonts/images, no CDN, no base64 payloads, no iframes.
+- **Self-contained:** inline `<style>` and inline `<svg>` only. No `<script>` (including prefixed forms such as `<svg:script>`), no external CSS/JS/fonts/images, no CDN, no base64 payloads, no iframes/frames/objects/embeds, no forms, no `<link>`/`<base>`, no inline event handlers or `javascript:` URLs, no `@import`, and no remote CSS `url()`. Links use `#anchor` only; a strict CSP meta is injected on delivery.
+- **Size:** keep the document at or under 2 MiB; the host's offline-safe HTML gate rejects larger files.
 - **Links:** use only in-document anchors (`href="#findings"`) or plain `<code>` paths. External references are text, not live links, so the file stays offline-safe.
 - **Layout:** one `max-width` wrapper (~1180px), CSS grid/flex cards, responsive breakpoints at 980px and 720px. Tables scroll or shrink rather than overflowing.
 - **Print:** `@page { size: A4; margin: 11mm }`, hide the table of contents, `break-inside: avoid` on cards/tables/figures, and a light palette with readable contrast.
@@ -97,24 +117,25 @@ Every section must change what a reader understands or decides. Merge or delete 
 Run these checks before delivering. They are cheap and catch the failures readers notice first.
 
 1. **Well-formed HTML** — every tag closed, attributes quoted, nested lists/tables valid. Inline SVG is XML: escape `&`, `<`, and `>` in text, and close every element.
-2. **No executable or remote content** — zero `<script`, zero external `src=`, zero `href="http…`. Only `#anchor` links remain.
+2. **No executable or remote content** — zero `<script` (including prefixed forms), zero external `src=`/`href="http…`, zero `@import` or remote CSS `url()`, no inline event handlers or `javascript:` URLs, no forms, frames, objects, embeds, `<link>`, or `<base>`. Only `#anchor` links (and plain-text URLs) remain.
 3. **Unique IDs** — every `id` appears once, and every `href="#…"` resolves to an existing `id`.
 4. **Anchors and headings** — the table of contents matches the section IDs, and section numbers are sequential.
-5. **Optional headless render** — if a browser is available and the user wants it, render with `chrome --headless=new --screenshot` or open the file locally; check desktop, narrow width, and print preview. Do not install a browser for this.
-6. **Print readability** — tables are not clipped, badges remain readable in grayscale, and no dark-only text lands on a white page.
-7. **Offline check** — open the file with networking unavailable; it must render identically.
+5. **Size and offline-safe gate** — the HTML is at most 2 MiB and passes the host's offline-safe HTML validator/CSP gate (the same gate as `present`); a strict CSP meta is present or injected.
+6. **Optional headless render** — if a browser is available and the user wants it, render with `chrome --headless=new --screenshot` or open the file locally; check desktop, narrow width, and print preview. Do not install a browser for this.
+7. **Print readability** — tables are not clipped, badges remain readable in grayscale, and no dark-only text lands on a white page.
+8. **Offline check** — open the file with networking unavailable; it must render identically.
 
 ## Workflow
 
 1. **Read the artifacts.** Read every input, then build an evidence table (claim → source → confidence) before writing prose.
 2. **Outline.** Choose the three to five conclusions the report must land, then the sections that support them. Cut sections that do not support a conclusion.
 3. **Build.** Start from the template below, replace placeholders, and write one section at a time. Keep the HTML readable: one block per section, indented.
-4. **Validate.** Run the checks above, fix IDs/links/escaping, and confirm the file opens offline.
-5. **Deliver.** Write to `local://<name>.html` (and optionally `local://<name>.md`), then report the path, the headline conclusion, and the items marked `[INFERENCE]` or unverified.
+4. **Validate.** Run the checks above, fix IDs/links/escaping, confirm the file is at most 2 MiB and passes the offline-safe/CSP gate, and confirm it opens offline.
+5. **Deliver.** For a rich Terminal answer write `answer://<slug>.html` (physical `<workspace>/.zeta/answer/<slug>.html`); use `answer://<slug>.md` only as the compact Markdown fallback. For a session-scoped report or the `present` workflow write `local://<name>.html` (and optionally `local://<name>.md`). Report the artifact URL (and physical path for `answer://`), the headline conclusion, and the items marked `[INFERENCE]` or unverified. Never paste the HTML body into chat.
 
 ## Template
 
-Copy this skeleton and fill the placeholders. It already carries the dark/light/print themes, metric cards, heatmap, SVG figure, findings table, and appendix, with no scripts or external assets.
+Copy this skeleton and fill the placeholders. It already carries the dark/light/print themes, metric cards, heatmap, SVG figure, findings table, and appendix, with no scripts or external assets. Use the same template for `answer://<slug>.html` and `local://<name>.html`.
 
 ```html
 <!doctype html>
@@ -417,6 +438,7 @@ a{color:#111;text-decoration:none}.callout{background:#f4f4f4;border-left-color:
 - **Duplicate visuals.** The same metric as a number, a chart, and a table teaches nobody anything; pick the form that answers the reader's question.
 - **Broken offline file.** A CDN font, an external image, or a `<script>` turns a durable artifact into a page that fails on a plane or in an archive.
 - **Leaking secrets.** Tokens, keys, cookies, private URLs, and account identifiers never belong in an artifact that gets shared.
+- **Wrong destination.** Workspace answers belong at `answer://<slug>.html` (stored under `<workspace>/.zeta/answer/`, never `~/.zeta` or session storage); session-scoped reports and `present` output belong at `local://<name>.html`.
 - **Screenshot dumping.** Unless the user asked, do not paste screenshots; cite the path or draw a diagram.
 
 ## Related skills

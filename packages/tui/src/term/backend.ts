@@ -500,6 +500,10 @@ export class TermBackend {
 	#replay = false;
 	/** Fullscreen transcript window top; undefined while it follows the tail. */
 	#anchor: ScrollAnchor | undefined;
+	/** Hold the tail-following window at its current position (a pinned answer reading). */
+	#followPaused = false;
+	/** The anchor the hold owns, when it captured the view; resuming lets go only of that one. */
+	#pauseAnchor: ScrollAnchor | undefined;
 	#search: TranscriptSearch | undefined;
 	/** The fullscreen transcript window the last frame drew; undefined when none is on screen. */
 	#window: SessionWindow | undefined;
@@ -697,6 +701,15 @@ export class TermBackend {
 								: 0;
 		const doc = this.#index!.read();
 		const maxTop = Math.max(0, doc.rows - view.rows);
+		if (by === "end" && this.#followPaused) {
+			// Jump to the tail but keep holding there: rows arriving next stay below it.
+			const entry = doc.at(maxTop);
+			const held = entry ? { node: entry.node, row: maxTop - entry.top } : undefined;
+			this.#anchor = held;
+			this.#pauseAnchor = held;
+			this.requestRender();
+			return true;
+		}
 		const origin = this.#anchor && doc.entry(this.#anchor.node);
 		const from = origin ? origin.top + Math.min(this.#anchor!.row, origin.size - 1) : maxTop;
 		this.#seek(by === "start" ? 0 : by === "end" ? maxTop : from + delta, doc);
@@ -1820,6 +1833,11 @@ export class TermBackend {
 		const docWidth = lane ? contentWidth - 1 : contentWidth;
 		const doc = this.#document(docWidth);
 		const size = (i: number): number => doc.entry(main[i]!)?.size ?? 0;
+		// A new hold captures the view the previous frame showed, so incoming rows stay below it.
+		if (this.#followPaused && this.#anchor === undefined && this.#window?.top && doc.entry(this.#window.top.node)) {
+			this.#pauseAnchor = this.#window.top;
+			this.#anchor = this.#pauseAnchor;
+		}
 
 		if (search) {
 			this.#anchor = search.reveal(main, i => this.#paint(main[i]!, docWidth).rows, size, this.#anchor, room);
@@ -1833,7 +1851,13 @@ export class TermBackend {
 		const index = first?.index ?? main.length;
 		const skip = first ? offset - first.top : 0;
 		const below = offset < maxTop ? maxTop - offset + 1 : 0; // The indicator replaces the last content row.
-		this.#anchor = below && first ? { node: first.node, row: skip } : undefined;
+		if (below && first) this.#anchor = { node: first.node, row: skip };
+		else if (this.#followPaused && first) {
+			// Keep holding the current top even at the tail, so rows arriving next stay below it.
+			const held = { node: first.node, row: skip };
+			this.#anchor = held;
+			this.#pauseAnchor = held;
+		} else this.#anchor = undefined;
 
 		// The window: entry rows from the top down, the indicator taking its last row while anchored.
 		const indicator = below > 0 && !lane && room > 1;
@@ -2227,8 +2251,32 @@ export class TermBackend {
 		return this.#committed.size > 0 || this.#emitted.size > 0;
 	}
 
-	/** Whether a fullscreen transcript window is on screen and follows the tail (false while scrolled back). */
+	/** Whether the transcript follows its tail: true with no fullscreen window on screen, false while scrolled back. */
 	get following(): boolean {
-		return this.#window !== undefined && this.#anchor === undefined;
+		return this.#window === undefined || this.#anchor === undefined;
+	}
+
+	/**
+	 * Hold the fullscreen transcript window at the position it shows, so rows arriving meanwhile
+	 * stay below it (a pinned answer being read). Resuming follows the tail again only when the
+	 * hold still owns the anchor; a position the reader scrolled to by hand stays put.
+	 */
+	setFollowPaused(paused: boolean): void {
+		if (this.#followPaused === paused) return;
+		this.#followPaused = paused;
+		if (paused) {
+			if (this.#anchor === undefined && this.#window?.top) {
+				this.#pauseAnchor = this.#window.top;
+				this.#anchor = this.#pauseAnchor;
+			}
+			this.requestRender();
+			return;
+		}
+		const pause = this.#pauseAnchor;
+		this.#pauseAnchor = undefined;
+		if (pause && this.#anchor?.node === pause.node && this.#anchor.row === pause.row) {
+			this.#anchor = undefined;
+			this.requestRender();
+		}
 	}
 }

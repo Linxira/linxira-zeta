@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { answerArtifactsFromToolDetails } from "@linxiraos/zeta/answer/answer-artifact";
 import { Settings } from "@linxiraos/zeta/config/settings";
 import { disposeAllVmContexts } from "@linxiraos/zeta/eval/js/context-manager";
 import { callSessionTool } from "@linxiraos/zeta/eval/js/tool-bridge";
@@ -93,5 +95,55 @@ describe("eval replies through out://", () => {
 		const session = makeSession();
 		const call = callSessionTool("write", { path: "out://", content: "unseen" }, { session });
 		await expect(call).rejects.toThrow("do not reach the user");
+	});
+});
+
+const ANSWER_CELLS = {
+	js: "await tool.write({ path: 'answer://eval-write.md', content: '# From write' }); await sh(\"printf '# From sh\\\\n' > answer://eval-sh.md\")",
+	py: "await tool.write({'path': 'answer://eval-write.md', 'content': '# From write'})\nsh(\"printf '# From sh\\\\n' > answer://eval-sh.md\")",
+};
+
+describe("eval answer artifacts through answer://", () => {
+	for (const language of ["js", "py"] as const) {
+		it.skipIf(language === "py" && !PYTHON_INTEGRATION)(
+			`${language}: carries bridged writes and sh redirects to answer:// as artifacts`,
+			async () => {
+				const frames: (EvalToolDetails | undefined)[] = [];
+				const session = makeSession();
+				const result = await new EvalTool(session).execute(
+					"call",
+					{ language, code: ANSWER_CELLS[language] },
+					undefined,
+					update => frames.push(update.details),
+				);
+				expect(result.isError).not.toBe(true);
+				const answers = answerArtifactsFromToolDetails(result.details);
+				expect(answers.map(artifact => artifact.url)).toEqual(["answer://eval-write.md", "answer://eval-sh.md"]);
+				expect(answers.every(artifact => artifact.path.startsWith(path.join(temp.path(), ".zeta", "answer")))).toBe(
+					true,
+				);
+				expect(await fs.readFile(path.join(temp.path(), ".zeta", "answer", "eval-write.md"), "utf8")).toBe(
+					"# From write",
+				);
+				expect(await fs.readFile(path.join(temp.path(), ".zeta", "answer", "eval-sh.md"), "utf8")).toBe(
+					"# From sh\n",
+				);
+				expect(frames.some(details => answerArtifactsFromToolDetails(details).length === 1)).toBe(true);
+			},
+		);
+	}
+
+	it("forwards answer metadata from a direct bridged write", async () => {
+		const session = makeSession();
+		const events: unknown[] = [];
+		const value = await callSessionTool(
+			"write",
+			{ path: "answer://direct.md", content: "# Direct" },
+			{ session, onAnswerArtifact: event => events.push(event) },
+		);
+		expect(value).toMatchObject({ details: { answer: { url: "answer://direct.md", format: "markdown" } } });
+		expect(events).toHaveLength(1);
+		const details = typeof value === "object" && value !== null && "details" in value ? value.details : undefined;
+		expect(answerArtifactsFromToolDetails(details)).toHaveLength(1);
 	});
 });

@@ -1,3 +1,4 @@
+import type { AnswerArtifact } from "../../answer/answer-artifact";
 import { type OutputMeta } from "../output-meta-format";
 import type { RenderResultOptions } from "./renderer";
 import { type ShellTrace } from "@linxiraos/pi-wire";
@@ -32,6 +33,8 @@ export interface BashToolDetails {
 	timedOut?: boolean;
 	/** Text the command wrote to `out://`, oldest first; transcripts draw each as a reply after the call. */
 	replies?: string[];
+	/** Workspace answer artifacts the command wrote through `answer://` redirects. */
+	answers?: AnswerArtifact[];
 	/**
 	 * The embedded shell's live trace of the command (omp-shell `RunTrace`): every frame carries the
 	 * latest snapshot and the final result the last one. Absent on the PTY and user-shell paths.

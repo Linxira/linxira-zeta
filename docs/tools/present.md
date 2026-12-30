@@ -2,7 +2,7 @@
 
 Writes one self-contained HTML report artifact and returns a compact card.
 
-**Status:** OFF by default (`present.enabled: false`). When disabled the tool is not registered; agents continue using the `html-report` skill to write `local://<name>.html`.
+**Status:** OFF by default (`present.enabled: false`). When disabled the tool is not registered; agents read `skill://html-report` and write the full HTML answer with `answer://<name>.html` directly instead. See [`docs/answer-artifacts.md`](../answer-artifacts.md).
 
 ## Parameters
 

@@ -16,6 +16,7 @@ import { ToolError } from "../tools/tool-errors";
 import type { ToolSession } from "../tools";
 import { TIER_RANK } from "../tools/approval";
 import { AgentProtocolHandler } from "./agent-protocol";
+import { AnswerProtocolHandler } from "./answer-protocol";
 import { AttachmentProtocolHandler } from "./attachment-protocol";
 import { CfgProtocolHandler } from "./cfg-protocol";
 import { ConflictProtocolHandler } from "./conflict-protocol";
@@ -111,6 +112,7 @@ export class InternalUrlRouter {
 		this.register(new RuleProtocolHandler());
 		this.register(new MemoryProtocolHandler());
 		this.register(new OutProtocolHandler());
+		this.register(new AnswerProtocolHandler());
 		this.register(new AgentProtocolHandler());
 		this.register(new HistoryProtocolHandler());
 		this.register(new SessionProtocolHandler());

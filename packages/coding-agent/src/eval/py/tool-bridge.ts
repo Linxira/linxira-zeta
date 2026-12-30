@@ -8,6 +8,7 @@
  * the JavaScript bridge uses.
  */
 import { logger, postmortem } from "@linxiraos/pi-utils";
+import type { AnswerArtifact } from "../../answer/answer-artifact";
 import type { ToolSession } from "../../tools";
 import { callSessionTool, type JsStatusEvent } from "../js/tool-bridge";
 
@@ -33,6 +34,8 @@ export interface PyToolBridgeEntry {
 	emitStatus?: (event: JsStatusEvent) => void;
 	/** Shows the user `out://` replies of bridged calls (`ToolBridgeOptions.onReply`). */
 	onReply?: (text: string) => void;
+	/** Receives workspace answer artifacts bridged calls created through `answer://`. */
+	onAnswerArtifact?: (artifact: AnswerArtifact) => void;
 	abortRequested?: () => boolean;
 }
 
@@ -90,6 +93,7 @@ async function callSessionToolPromptOnAbort(name: string, args: unknown, entry: 
 		cellTimeoutMs: entry.cellTimeoutMs,
 		emitStatus: entry.emitStatus,
 		onReply: entry.onReply,
+		onAnswerArtifact: entry.onAnswerArtifact,
 	});
 	const signal = entry.shieldedSignal ?? entry.signal;
 	if (!signal) return await call;

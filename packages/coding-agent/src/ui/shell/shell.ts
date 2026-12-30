@@ -204,6 +204,16 @@ export class Shell {
 		return this.#host?.scroll(by) ?? false;
 	}
 
+	/** Whether the transcript follows its tail (true when no fullscreen window is on screen). */
+	followingTranscript(): boolean {
+		return this.#host?.following() ?? true;
+	}
+
+	/** Hold or resume the fullscreen transcript's auto-follow (a pinned answer holds it while active). */
+	setTranscriptFollowPaused(paused: boolean): void {
+		this.#host?.setFollowPaused(paused);
+	}
+
 	/** Set inline mouse reporting; a modal screen's override lasts until it closes. */
 	setInlineMouse(tracking: MouseTracking): void {
 		this.#inlineMouse.set(tracking);

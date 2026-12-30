@@ -73,14 +73,21 @@ available or a path/summary fallback. The TSP image annotator (`annotate`
 feature) returns the flattened annotated picture as image content to the
 agent; the original blob and annotation marks stay local.
 
-## `present` HTML reports
+## `present` HTML reports and `answer://` artifacts
 
-`present` is **default-off** (`present.enabled=false`). When disabled, use the
-[`html-report` skill](../skills/official/html-report/SKILL.md) with
-`local://<name>.html`. When enabled, the tool writes a self-contained offline
-HTML artifact under the session `local://` root and returns a compact card;
-scripts, external resources and non-anchor links are rejected, and a strict CSP
-meta is injected. See [`docs/tools/present.md`](tools/present.md).
+`present` is **default-off** (`present.enabled=false`). When disabled, read the
+[`html-report` skill](../skills/official/html-report/SKILL.md) and follow its
+validation rules to write an HTML answer artifact with `answer://<name>.html`.
+When enabled, the tool writes a self-contained offline HTML artifact under the
+session `local://` root and returns a compact card; scripts, external resources
+and non-anchor links are rejected, and a strict CSP meta is injected. See
+[`docs/tools/present.md`](tools/present.md).
+
+Full answers can also be saved directly under the workspace's `.zeta/answer/`
+directory through `answer://<slug>.html` (HTML is the preferred rich answer in
+Terminal) or `answer://<slug>.md` (concise answers and completed `/btw` turns).
+HTML writes reuse the same offline-safe validator/CSP as `present`; see
+[answer-artifacts.md](answer-artifacts.md).
 
 ## Related
 

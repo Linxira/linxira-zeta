@@ -1757,7 +1757,8 @@ export const waitIdleTimeout = cfgWaitIdleTimeout.map(value => parseWaitIdleTime
 /**
  * `present.enabled`: expose the `present` tool that writes one self-contained,
  * sandboxed HTML report artifact and returns a compact card. Off by default;
- * when off, agents keep using the `html-report` skill with `local://<name>.html`.
+ * when off, agents use the `html-report` skill and write the full HTML answer
+ * with `answer://<name>.html` (or `local://<name>.html` for session reports).
  */
 export const cfgPresentEnabled = register({
 	id: "present.enabled",
@@ -1768,7 +1769,7 @@ export const cfgPresentEnabled = register({
 		group: "Output",
 		label: "Present HTML Reports",
 		description:
-			"Expose the `present` tool to write a self-contained HTML report artifact and return a compact card. Off keeps reports on the html-report skill's local:// path",
+			"Expose the `present` tool to write a self-contained HTML report artifact and return a compact card. Off keeps reports on the html-report skill's answer:// path (local:// for session reports).",
 	},
 });
 

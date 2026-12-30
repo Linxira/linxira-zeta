@@ -189,6 +189,23 @@ describe("present modes", () => {
 			expect(skill).toContain(`\`${mode}\``);
 		}
 	});
+
+	test("the html-report skill covers workspace answer:// artifacts and local:// reports", async () => {
+		const skill = await fs.readFile(
+			path.join(import.meta.dir, "..", "..", "..", "skills", "official", "html-report", "SKILL.md"),
+			"utf8",
+		);
+		expect(skill).toContain("skill://html-report");
+		expect(skill).toContain("answer://<slug>.html");
+		expect(skill).toContain("<workspace>/.zeta/answer/<slug>.html");
+		expect(skill).toContain("answer://<slug>.md");
+		expect(skill).toContain("local://<name>.html");
+		expect(skill).toContain("2 MiB");
+		expect(skill.split("\n").length).toBeLessThanOrEqual(800);
+		const description = /^description: "(.*)"$/m.exec(skill)?.[1] ?? "";
+		expect(description.length).toBeGreaterThan(0);
+		expect(description.length).toBeLessThanOrEqual(1024);
+	});
 });
 
 describe("present artifact writing", () => {

@@ -1,4 +1,5 @@
 import type { ImageContent } from "@linxiraos/pi-ai";
+import type { AnswerArtifactHook } from "../../../answer/answer-artifact";
 import type { AgentSession } from "../../../session/agent-session.js";
 import { cfgBtwInject } from "../../../modes/settings.js";
 import type { BtwHistoryTurn, BtwTopicSummary } from "../protocol/contracts/runtime-upgrade.js";
@@ -9,6 +10,8 @@ export interface PagesMainBtwOptions {
 	injectEnabled?: () => boolean;
 	/** Test seam; production admits the text to the native main-session prompt queue. */
 	sendInjection?: (text: string, sessionId: string) => Promise<void>;
+	/** Called when a completed BTW answer is persisted as a Markdown workspace answer artifact. */
+	onAnswerArtifact?: AnswerArtifactHook;
 }
 
 /**
@@ -74,6 +77,7 @@ export class PagesMainBtwRuntime {
 		this.#injectEnabled = options.injectEnabled ?? (() => cfgBtwInject.get(session.settings));
 		this.service = new PagesBtwService(session, {
 			injectEnabled: this.#injectEnabled,
+			...(options.onAnswerArtifact ? { onAnswerArtifact: options.onAnswerArtifact } : {}),
 			sendInjection: (text, sessionId) => {
 				this.#injectGuard?.();
 				return this.#sendInjection(text, sessionId);

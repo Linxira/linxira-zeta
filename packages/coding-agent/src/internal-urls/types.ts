@@ -19,6 +19,7 @@ import type { Settings } from "../config/settings";
 import type { Rule } from "../capability/rule";
 import type { Skill } from "../extensibility/skills";
 import type { AgentRegistryApi } from "../registry/agent-registry";
+import type { AnswerArtifact } from "../answer/answer-artifact";
 import type { LocalProtocolOptions } from "./local-protocol";
 import type { SessionEntry } from "../session/session-entries";
 import type { ToolSession } from "../tools";
@@ -37,6 +38,8 @@ export interface InternalWriteDetails {
 	xdev?: XdevDispatch;
 	/** Absolute file the write landed in, for the transcript card's file link (conflict://). */
 	resolvedPath?: string;
+	/** Workspace answer artifact metadata when the write targeted `answer://`. */
+	answer?: AnswerArtifact;
 	/**
 	 * The write changed no files (process stdin, service mode), so the prewalk gate must not read
 	 * it as implementation work. Unlike {@link SchemeWritePolicy.cancels}, the plan-mode

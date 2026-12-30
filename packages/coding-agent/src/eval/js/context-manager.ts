@@ -10,6 +10,7 @@ function workerThreads(): typeof WorkerThreads {
 	if (!workerThreadsCache) workerThreadsCache = require("node:worker_threads") as typeof WorkerThreads;
 	return workerThreadsCache;
 }
+import type { AnswerArtifact } from "../../answer/answer-artifact";
 import { isRecord, logger, Snowflake, workerHostEntry } from "@linxiraos/pi-utils";
 import {
 	createWorkerHandle,
@@ -60,6 +61,8 @@ export interface VmRunState {
 	onDisplay?: (output: EvalDisplayOutput) => void;
 	/** Shows the user `out://` replies of the run's bridged tool calls; absent, those calls are refused. */
 	onReply?: (text: string) => void;
+	/** Receives workspace answer artifacts the run's bridged tool calls created through `answer://`. */
+	onAnswerArtifact?: (artifact: AnswerArtifact) => void;
 }
 
 /** Isolated runtime transport used by the context manager and startup regression fixtures. */
@@ -777,6 +780,7 @@ async function handleToolCall(session: JsSession, msg: Extract<WorkerOutbound, {
 			signal: ctrl.signal,
 			cellTimeoutMs: pending.cellTimeoutMs,
 			onReply: pending.runState.onReply,
+			onAnswerArtifact: pending.runState.onAnswerArtifact,
 			emitStatus: (event: JsStatusEvent) => {
 				trackDeferPhase(pending, event);
 				pending.runState.onDisplay?.({ type: "status", event });

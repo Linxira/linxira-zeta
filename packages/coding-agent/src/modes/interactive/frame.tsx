@@ -36,6 +36,8 @@ import type { Keybinding } from "../../config/keybindings/app-keybindings";
 import { getKeybindings } from "../../config/keybindings/keybindings";
 import { Composer, ComposerChips, ComposerInfo } from "../../ui/composer";
 import {
+	AnswerPin,
+	AnswerPinModel,
 	BottomHud,
 	type BottomHudLayout,
 	DeferredCommand,
@@ -358,6 +360,7 @@ export class AppFrame {
 			deferred: new DeferredCommandModel(),
 			pills: new HudPillsModel(),
 			tray: new TrayModel(),
+			answerPin: new AnswerPinModel(),
 		};
 		this.#mountDock();
 		if (!options.quiet) this.showWelcome();
@@ -934,6 +937,7 @@ export class AppFrame {
 		dock.slot("deferredCommand").set(() => <DeferredCommand model={hud.deferred} />);
 		dock.slot("progress").set(() => <ProgressHud model={hud.progress} />);
 		dock.slot("status").set(() => <StatusHud model={hud.status} />);
+		dock.slot("answerPin").set(() => <AnswerPin model={hud.answerPin} columns={() => this.shell.size().columns} />);
 		dock
 			.slot("attachments")
 			.set(() => (this.shell.native() ? undefined : <ComposerChips composer={this.composer} />));

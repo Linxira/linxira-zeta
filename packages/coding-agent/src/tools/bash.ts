@@ -7,6 +7,7 @@ import {
 	formatTimeoutNotice,
 	WALL_TIME_NOTICE_MIN_MS,
 } from "./details/bash";
+import { type AnswerArtifact, answerArtifactsFromToolDetails } from "../answer/answer-artifact";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -930,6 +931,8 @@ interface ManagedBashJobHandle {
 	background: () => void;
 	/** Text the run wrote to `out://` while the call was in the foreground, oldest first. */
 	replies: readonly string[];
+	/** Workspace answer artifacts the run wrote through `answer://` redirects. */
+	answers: readonly AnswerArtifact[];
 	/** Tool command dispatches of the run so far, in invocation order. */
 	toolCommands: () => ToolCommandDispatch[];
 }
@@ -1003,10 +1006,15 @@ class TerminalSnapshotDecoder {
  * Records handler answers to a command's URL writes (`> proc://<id>/kill`, `> out://`) as
  * result notices: the shell itself shows only an errno for a refused write.
  */
-function noticeUrlWrites(notices: string[]): (report: UrlWriteReport) => void {
-	return ({ url, text, failed }) => {
+function noticeUrlWrites(notices: string[], answers?: AnswerArtifact[]): (report: UrlWriteReport) => void {
+	return ({ url, text, failed, details }) => {
 		if (failed) notices.push(`[${url} failed: ${text}]`);
 		else if (text) notices.push(`[${url}: ${text}]`);
+		if (answers) {
+			for (const artifact of answerArtifactsFromToolDetails(details)) {
+				if (!answers.some(existing => existing.url === artifact.url)) answers.push(artifact);
+			}
+		}
 	};
 }
 
@@ -1660,6 +1668,8 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			wallTimeMs?: number;
 			/** Text the run wrote to `out://`. */
 			replies?: readonly string[];
+			/** Workspace answer artifacts the run wrote through `answer://` redirects. */
+			answers?: readonly AnswerArtifact[];
 			/** The call the result answers; shapes the output under the session's Spotlight experiment. */
 			toolCallId?: string;
 			/** Tool command dispatches of the run, in invocation order. */
@@ -1718,6 +1728,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			details.exitCode = exitCode;
 		}
 		if (options.replies?.length) details.replies = [...options.replies];
+		if (options.answers?.length) details.answers = [...options.answers];
 		if (options.toolCommands?.length) details.toolCommands = [...options.toolCommands];
 		if (shaped?.spotlight) details.spotlight = shaped.spotlight;
 		// Native history is bounded; retain it whole so persisted calls remain replayable.
@@ -1831,6 +1842,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			/** Why the call left the foreground early; see {@link formatBackgroundNotice}. */
 			reason?: string;
 			replies?: readonly string[];
+			answers?: readonly AnswerArtifact[];
 			trace?: ShellTrace;
 			toolCommands?: readonly ToolCommandDispatch[];
 		} = {},
@@ -1840,6 +1852,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		};
 		if (options.trace) details.trace = redactPersistedShellTrace(options.trace);
 		if (options.replies?.length) details.replies = [...options.replies];
+		if (options.answers?.length) details.answers = [...options.answers];
 		if (options.toolCommands?.length) details.toolCommands = [...options.toolCommands];
 		if (timeoutSec === undefined) {
 			details.timeoutDisabled = true;
@@ -1920,6 +1933,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		const completion = Promise.withResolvers<ManagedBashJobCompletion>();
 		const notices = [...(options.notices ?? [])];
 		const replies: string[] = [];
+		const answers: AnswerArtifact[] = [];
 		const toolCommandRecorder = new ToolCommandRecorder();
 		// The run's live trace; cleared once the result carries the final bounded snapshot.
 		let liveTrace: ShellTrace | undefined;
@@ -1929,7 +1943,11 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		const withReplies = (details: BashProgressDetails): BashProgressDetails => {
 			const withTrace = liveTrace && details.trace === undefined ? { ...details, trace: liveTrace } : details;
 			const withCommands = { ...withTrace, ...toolCommandRecorder.details() };
-			return !backgrounded && replies.length > 0 ? { ...withCommands, replies: [...replies] } : withCommands;
+			return {
+				...withCommands,
+				...(backgrounded ? {} : replies.length > 0 ? { replies: [...replies] } : {}),
+				...(backgrounded ? {} : answers.length > 0 ? { answers: [...answers] } : {}),
+			};
 		};
 		// Replies reach the user only while the call waits on the run: once it returns, nothing draws them.
 		const onReply = (text: string): void => {
@@ -2014,7 +2032,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 						filesystem: this.#urlFilesystem(runSignal, {
 							tier: options.approvalTier,
 							onReply,
-							onWrite: noticeUrlWrites(notices),
+							onWrite: noticeUrlWrites(notices, answers),
 							toolCallId: options.toolCallId,
 						}).shellFilesystem(),
 						speech: sessionShellSpeech(this.session),
@@ -2070,6 +2088,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 						notices,
 						wallTimeMs,
 						replies: backgrounded ? undefined : replies,
+						answers,
 						toolCallId: options.toolCallId,
 						toolCommands: toolCommandRecorder.list(),
 					});
@@ -2142,6 +2161,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				backgrounded = true;
 			},
 			replies,
+			answers,
 			toolCommands: () => toolCommandRecorder.list(),
 		};
 	}
@@ -2574,6 +2594,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				notices: job.notices,
 				reason,
 				replies: job.replies,
+				answers: job.answers,
 				trace: job.getLatestTrace(),
 				toolCommands: job.toolCommands(),
 			});
@@ -2909,6 +2930,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		const wallTimeStart = performance.now();
 		// Each frame of the card repeats the latest preview with the replies so far; the transcript draws the new ones.
 		const replies: string[] = [];
+		const answers: AnswerArtifact[] = [];
 		const toolCommandRecorder = new ToolCommandRecorder();
 		let preview = "";
 		let trace: ShellTrace | undefined;
@@ -2918,6 +2940,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 						content: [{ type: "text", text: preview }],
 						details: {
 							...(replies.length > 0 ? { replies: [...replies] } : {}),
+							...(answers.length > 0 ? { answers: [...answers] } : {}),
 							...(trace ? { trace } : {}),
 							...toolCommandRecorder.details(),
 						},
@@ -2955,7 +2978,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 							replies.push(text);
 							emitFrame?.();
 						},
-						onWrite: noticeUrlWrites(pendingNotices),
+						onWrite: noticeUrlWrites(pendingNotices, answers),
 						toolCallId,
 					}).shellFilesystem(),
 					speech: sessionShellSpeech(this.session),
@@ -3012,6 +3035,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			notices: pendingNotices,
 			wallTimeMs,
 			replies,
+			answers,
 			toolCommands: toolCommandRecorder.list(),
 			toolCallId,
 		});

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { answerArtifactsFromToolDetails } from "@linxiraos/zeta/answer/answer-artifact";
 import { AsyncJobManager } from "@linxiraos/zeta/async";
 import { Settings } from "@linxiraos/zeta/config/settings";
 import { resolveLocalRoot } from "@linxiraos/zeta/internal-urls";
@@ -231,6 +232,42 @@ describe("bash writes to handler-written URLs", () => {
 		const appended = await run("echo true >> cfg://async/enabled; echo status=$?");
 		expect(appended.text).toContain("status=1");
 		expect(appended.text).toContain("truncate (>) instead of appending (>>)");
+	});
+});
+
+describe("bash answer artifacts through answer://", () => {
+	it("saves the redirect under the workspace and carries metadata in frames and the result", async () => {
+		const frames: unknown[] = [];
+		const result = await new BashTool(session).execute(
+			"call",
+			{ command: "printf '# Answer\\n' > answer://report.md" },
+			undefined,
+			update => frames.push(update.details),
+		);
+
+		expect(result.isError).toBeUndefined();
+		const answers = answerArtifactsFromToolDetails(result.details);
+		expect(answers).toHaveLength(1);
+		expect(answers[0]).toMatchObject({
+			url: "answer://report.md",
+			format: "markdown",
+			source: "agent",
+		});
+		const expected = await fs.realpath(path.join(tempDir, ".zeta", "answer", "report.md"));
+		expect(answers[0]!.path).toBe(expected);
+		expect(await fs.readFile(expected, "utf8")).toBe("# Answer\n");
+		expect(frames.some(details => answerArtifactsFromToolDetails(details).length === 1)).toBe(true);
+	});
+
+	it("fails an unsafe HTML redirect and leaves no artifact behind", async () => {
+		const failed = await new BashTool(session).execute("call", {
+			command: "printf '<script>alert(1)</script>' > answer://bad.html",
+		});
+		const text = failed.content.find(c => c.type === "text")?.text ?? "";
+		expect(text).toContain("answer html cannot contain scripts");
+		expect(text).toContain("[answer://bad.html failed:");
+		expect(answerArtifactsFromToolDetails(failed.details)).toEqual([]);
+		await expect(fs.stat(path.join(tempDir, ".zeta", "answer", "bad.html"))).rejects.toThrow();
 	});
 });
 

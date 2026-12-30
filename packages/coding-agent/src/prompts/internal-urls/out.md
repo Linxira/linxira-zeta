@@ -1,1 +1,1 @@
-out://: write Markdown (or redirect bash output, `> out://`; ≤64 KiB) to show the user a reply without ending your turn; use it to answer questions asked mid-task or post progress reports when asked, then keep working.
+out://: write Markdown (or redirect bash output, `> out://`; ≤64 KiB) to show the user a reply without ending your turn; use it to answer questions asked mid-task or post progress reports when asked, then keep working. For the full final answer, write an `answer://<slug>.html|.md` artifact (HTML preferred rich in Terminal; read `skill://html-report` first).

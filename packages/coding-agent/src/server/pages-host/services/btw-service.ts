@@ -1,4 +1,5 @@
 import { splitBtwInject, formatBtwInjectText } from "../../../session/btw-history";
+import { type AnswerArtifactHook, persistBtwAnswerArtifact } from "../../../answer/answer-artifact";
 import type { BtwInjection } from "../protocol/contracts/btw.js";
 import { randomUUID } from "node:crypto";
 import { BtwHistoryStore, type BtwHistoryRecord, type BtwHistoryTurn, getBtwTurns } from "../../../session/btw-history";
@@ -33,6 +34,7 @@ export interface PagesBtwSessionPort {
 	readonly sessionManager: {
 		getSessionId(): string;
 		getLeafId(): string | null;
+		getCwd?(): string;
 		getBranch?(fromId?: string): readonly { id: string; type: string }[];
 		ensureOnDisk(): Promise<void>;
 		getArtifactsDir?(): string | null;
@@ -91,6 +93,8 @@ export interface PagesBtwServiceOptions {
 	maxTextBytes?: number;
 	/** Streaming-emit coalesce window; tests shorten it. */
 	coalesceIntervalMs?: number;
+	/** Called when a completed BTW answer is persisted as a Markdown workspace answer artifact. */
+	onAnswerArtifact?: AnswerArtifactHook;
 }
 
 const BTW_IMAGE_MIME_TYPES: Readonly<Record<BtwImage["mimeType"], true>> = {
@@ -135,6 +139,7 @@ export class PagesBtwService {
 		}
 	>();
 	readonly #injectionOptions: PagesBtwServiceOptions;
+	readonly #onAnswerArtifact: AnswerArtifactHook | undefined;
 	readonly #listeners = new Set<(snapshot: PagesBtwSnapshot) => void>();
 	readonly #idGenerator: () => string;
 	readonly #tokenGenerator: () => string;
@@ -157,6 +162,7 @@ export class PagesBtwService {
 		options: PagesBtwServiceOptions = {},
 	) {
 		this.#injectionOptions = options;
+		this.#onAnswerArtifact = options.onAnswerArtifact;
 		this.#idGenerator = options.idGenerator ?? randomUUID;
 		this.#tokenGenerator = options.tokenGenerator ?? randomUUID;
 		this.#maxTextBytes = options.maxTextBytes ?? Number.POSITIVE_INFINITY;
@@ -580,6 +586,18 @@ export class PagesBtwService {
 			record.textBytes = Buffer.byteLength(result.replyText, "utf8");
 			record.assistantMessage = assistantMessageWithReplyText(result.assistantMessage, result.replyText);
 			record.status = "completed";
+			const workspaceRoot = this.session.sessionManager.getCwd?.();
+			if (workspaceRoot) {
+				await persistBtwAnswerArtifact({
+					workspaceRoot,
+					topicId: record.topicId,
+					turnIndex: record.history?.length ?? 0,
+					question: record.question,
+					title: record.title,
+					answer: record.text,
+					onAnswerArtifact: this.#onAnswerArtifact,
+				});
+			}
 			const parts = record.injectEnabled ? splitBtwInject(record.text) : undefined;
 			const text = parts?.closed ? formatBtwInjectText(parts.inject) : "";
 			if (parts?.closed && text) {

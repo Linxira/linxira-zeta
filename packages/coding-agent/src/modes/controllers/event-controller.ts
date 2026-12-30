@@ -49,6 +49,7 @@ import { cfgSpeechEnabled, cfgSpeechMode } from "../../tts/settings";
 import { SpeechEnhancer } from "../../tts/speech-enhancer";
 import { vocalizer } from "../../tts/vocalizer";
 import type { TranscriptBlock } from "../../ui/shell";
+import { answerArtifactsFromToolDetails } from "../../answer/answer-artifact";
 import { fleetRowId } from "../../ui/fleet/types";
 import { toolEditMode } from "../../ui/tools/edit";
 import { waitingArtifact, waitingDescription } from "../../ui/dock/waiting";
@@ -728,6 +729,13 @@ export class EventController {
 			shown.push(view);
 		}
 		this.#toolReplyBlocks.set(toolCallId, shown);
+	}
+
+	/** Pin every workspace answer artifact a finished tool call wrote (`answer://`). */
+	#presentAnswerArtifacts(details: unknown): void {
+		for (const artifact of answerArtifactsFromToolDetails(details)) {
+			this.ctx.presentAnswerArtifact(artifact);
+		}
 	}
 
 	/**
@@ -2382,6 +2390,7 @@ export class EventController {
 		if (this.#retractedToolCallIds.delete(event.toolCallId)) return;
 		this.#executionStartedCallIds.delete(event.toolCallId);
 		this.#showToolReplies(event.toolCallId, event.result.details);
+		if (!event.isError) this.#presentAnswerArtifacts(event.result.details);
 		// A synthetic aborted/error completion (agent-loop's placeholder for a
 		// never-run call on a terminal error/abort) settles the card in place so a
 		// terminal failure stays visible. Remember it so `#handleAutoRetryStart`

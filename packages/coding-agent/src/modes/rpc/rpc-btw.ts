@@ -8,6 +8,7 @@
  * RPC hosts read and continue the same topics.
  */
 import { logger, toError } from "@linxiraos/pi-utils";
+import { type AnswerArtifactHook, persistBtwAnswerArtifact } from "../../answer/answer-artifact";
 import type { AgentSession } from "../../session/agent-session";
 import {
 	type BtwHistoryRecord,
@@ -38,6 +39,8 @@ function toRpcRecord({ title: _title, ...record }: BtwHistoryRecord): RpcBtwHist
 }
 
 export class RpcBtwController {
+	/** Called when a completed BTW answer is persisted as a Markdown workspace answer artifact. */
+	onAnswerArtifact?: AnswerArtifactHook;
 	readonly #session: Pick<AgentSession, "model" | "runEphemeralTurn" | "sessionManager">;
 	readonly #output: (frame: RpcBtwOutputFrame) => void;
 	#store: BtwHistoryStore | undefined;
@@ -230,6 +233,19 @@ export class RpcBtwController {
 					this.#output({ type: "btw_delta", recordId: running.record.id, delta });
 				},
 			});
+			if (this.#running !== running) return;
+			const workspaceRoot = this.#session.sessionManager?.getCwd?.();
+			if (workspaceRoot) {
+				await persistBtwAnswerArtifact({
+					workspaceRoot,
+					topicId: running.record.id,
+					turnIndex: running.record.followUps?.length ?? 0,
+					question,
+					title: running.record.title,
+					answer: replyText,
+					onAnswerArtifact: event => this.onAnswerArtifact?.(event),
+				});
+			}
 			this.#finish(running, { answer: replyText, status: "complete", updatedAt: Date.now() });
 		} catch (error) {
 			this.#finish(running, { status: "error", error: toError(error).message, updatedAt: Date.now() });

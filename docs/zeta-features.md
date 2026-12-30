@@ -5,7 +5,9 @@ upstream agent it is based on. Unless marked retired/archived, everything here
 ships with `zetacode` (the docs are embedded in the binary and served over
 `zeta://docs`) and with the npm package. Canonical status labels and missing
 pieces are in [Product status](../rep-docs/product.md#product-status);
-retired surfaces are history, not product.
+retired surfaces are history, not product. For a curated, user-facing overview
+of Zeta features and the IM `!` commands, start at
+[feature-index.md](./feature-index.md).
 
 ## Terminal attach (backend-backed sessions)
 
@@ -136,8 +138,16 @@ annotated image as content. The `present` tool is default-off
 artifact with a strict CSP/sandbox preview; reports pick one of six shapes
 (`audit`, `status`, `roadmap`, `comparison`, `review`, `handoff`) that fixes
 their mandatory sections, with `present.mode` as the fallback. When off, the
-`html-report` skill writes `local://<name>.html`. See
+`html-report` skill writes the full HTML answer with `answer://<name>.html`
+directly (or `local://<name>.html` for session-scoped reports). See
 [rich-markdown.md](./rich-markdown.md) and [`present`](./tools/present.md).
+
+Full answer deliverables can be saved as workspace artifacts with `answer://<slug>.html`
+(HTML is the preferred rich answer in Terminal; the agent must read the
+`html-report` skill first) or `answer://<slug>.md` (concise Markdown and completed
+`/btw` answers). Files live under `.zeta/answer/` and carry `AnswerArtifact`
+metadata on tool results for host/TUI auto-open. See
+[answer-artifacts.md](./answer-artifacts.md).
 
 ## ACP server
 
@@ -230,7 +240,9 @@ The packaged native host carries the short bilingual Zeta Terminal guide
 ([English](../terminal/mygo-trial/guide/user-guide.md) /
 [简体中文](../terminal/mygo-trial/guide/user-guide.zh-CN.md)) under
 `docs/`. Open **Help → User Guide** (`F1`) for the embedded Markdown dialog
-with an English / 简体中文 switch. The guide covers supported platforms,
+with an English / 简体中文 switch; the dialog also offers an Overview and short
+bilingual topic pages (getting started, agent basics, IM/connectors and `!`
+commands) selected from the topic list. The guide covers supported platforms,
 first launch, workspaces, terminals, the coding agent, browser/preview panels,
 settings, shortcuts, and troubleshooting; Zeta-specific issues belong in the
 Zeta issue tracker, not the upstream Wave Terminal project.

@@ -204,6 +204,16 @@ export interface Host {
 	 * fullscreen page up, native rendering), so the caller's key can go elsewhere.
 	 */
 	scroll(by: TranscriptScroll): boolean;
+	/**
+	 * Whether a fullscreen transcript window is on screen and follows its tail. True when no
+	 * scrollable window exists (inline mode, native rendering, before start).
+	 */
+	following(): boolean;
+	/**
+	 * Hold a fullscreen transcript window at its current position (a pinned answer) so rows
+	 * arriving meanwhile stay below it, or resume following the tail. No-op without a window.
+	 */
+	setFollowPaused(paused: boolean): void;
 	/** Open find in the visible terminal transcript. False when unavailable. */
 	openSearch(): boolean;
 	/** Copy its active selection. False when there is none. */
@@ -287,6 +297,8 @@ type Renderer = Pick<
 	| "checkoutShown"
 	| "setMouse"
 	| "scroll"
+	| "following"
+	| "setFollowPaused"
 	| "openSearch"
 	| "copySelection"
 	| "extendSelection"
@@ -471,6 +483,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
 			checkoutShown: () => connection.checkout(),
 			setMouse: tracking => driver.setMouse(tracking, true),
 			scroll: () => false,
+			following: () => true,
+			setFollowPaused: () => {},
 			openSearch: () => false,
 			copySelection: () => false,
 			extendSelection: () => false,
@@ -555,6 +569,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
 				if (tracking !== "any" || previous !== tracking) backend.clearHover();
 			},
 			scroll: by => backend.scroll(by),
+			following: () => backend.following,
+			setFollowPaused: paused => backend.setFollowPaused(paused),
 			openSearch: () => backend.openSearch(),
 			copySelection: () => backend.copySelection(),
 			extendSelection: motion => backend.extendSelection(motion),
@@ -616,6 +632,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		},
 		setMouse: tracking => renderer.setMouse(tracking),
 		scroll: by => renderer.scroll(by),
+		following: () => renderer.following(),
+		setFollowPaused: paused => renderer.setFollowPaused(paused),
 		openSearch: () => renderer.openSearch(),
 		copySelection: () => renderer.copySelection(),
 		extendSelection: motion => renderer.extendSelection(motion),

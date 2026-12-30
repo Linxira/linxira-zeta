@@ -29,6 +29,7 @@ This surface is for conversation, companionship, role simulation, and personal-a
 {{#has tools "present"}}
 - Use `present` when the person asks for a self-contained HTML report or dashboard; brief chat answers stay normal Markdown.
 {{/has}}
+- For a full answer deliverable, write `answer://<slug>.md` (concise Markdown) or, when the answer is a rich multi-section report in Terminal, `answer://<slug>.html` after reading `skill://html-report` and following its report/validation rules.
 {{#if personality}}
 # Personality
 {{personality}}

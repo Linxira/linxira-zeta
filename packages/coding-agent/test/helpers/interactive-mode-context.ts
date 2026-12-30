@@ -431,6 +431,7 @@ export function createInteractiveModeContext(overrides: ContextOverrides = {}): 
 		showHookSelector: vi.fn(async () => undefined),
 		addMessageToChat: vi.fn(() => []),
 		showCommandReport: vi.fn(),
+		presentAnswerArtifact: vi.fn(),
 		requestShutdown: vi.fn(),
 		restoreCompactionQueueToEditor: vi.fn(),
 		runYieldCompaction: vi.fn(),
@@ -487,6 +488,10 @@ export function createInteractiveModeContext(overrides: ContextOverrides = {}): 
 			},
 			pendingShellRuns: new ViewList(),
 			linkTargets: () => getAssistantMessageLinkTargets(built),
+			asyncActivity: {
+				group: () => built.hud.answerPin.entry() !== undefined || !shell.followingTranscript(),
+				report: label => built.hud.answerPin.noteActivity(label),
+			},
 			messages: {
 				expanded: () => display.toolOutputExpanded(),
 				activityVisible: () => display.toolActivity() !== "hidden",

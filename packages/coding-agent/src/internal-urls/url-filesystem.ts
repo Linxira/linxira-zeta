@@ -43,6 +43,7 @@ import { parseInternalUrl } from "./parse";
 import { InternalUrlRouter } from "./router";
 import type {
 	InternalResource,
+	InternalWriteDetails,
 	InternalWriteResult,
 	ProtocolHandler,
 	ResolveContext,
@@ -222,6 +223,8 @@ export interface UrlWriteReport {
 	text: string;
 	/** The write was refused; the command saw its open, write, or close fail. */
 	failed: boolean;
+	/** Structured handler details (for example `answer` metadata from an `answer://` write). */
+	details?: InternalWriteDetails;
 }
 
 /** Handler and spec serving a URL's scheme (the MCP resource fallback has no handler of its own). */
@@ -343,6 +346,12 @@ export interface InternalUrlFilesystemOptions {
 	 */
 	onWrite?: (report: UrlWriteReport) => void;
 	/**
+	 * Optional allow-list of schemes this run may write (file-backed and handler-owned).
+	 * Absent: every writable scheme the approved tier permits. The eval `sh` helper sets
+	 * this to `local` + `answer` so enabling answer redirects does not widen other URL writes.
+	 */
+	allowedWriteSchemes?: readonly string[];
+	/**
 	 * Receives each host text file git would track that a command changed itself, with its
 	 * content before and after: a builtin's write, rename or removal (`sed -i`, `cp`, `mv`, `rm`)
 	 * and a redirection's target, once the command is done with it. Absent: changes are not tracked.
@@ -363,6 +372,7 @@ export class InternalUrlFilesystem {
 	readonly #tier: ToolTier;
 	readonly #onReply: ((text: string) => void) | undefined;
 	readonly #onWrite: ((report: UrlWriteReport) => void) | undefined;
+	readonly #allowedWriteSchemes: readonly string[] | undefined;
 	readonly #onFileChange: ((change: ShellFileChange) => void) | undefined;
 	readonly #toolCallId: string | undefined;
 	readonly #handles = new Map<number, VirtualNode | WriteSink>();
@@ -381,6 +391,7 @@ export class InternalUrlFilesystem {
 		this.#tier = options.tier;
 		this.#onReply = options.onReply;
 		this.#onWrite = options.onWrite;
+		this.#allowedWriteSchemes = options.allowedWriteSchemes;
 		this.#onFileChange = options.onFileChange;
 		this.#toolCallId = options.toolCallId;
 	}
@@ -642,6 +653,9 @@ export class InternalUrlFilesystem {
 	 */
 	#openSink(url: string, spec: SchemeSpec, open: OpenRequest): ShellFsResponse {
 		const scheme = schemeOf(url);
+		if (this.#allowedWriteSchemes && !this.#allowedWriteSchemes.includes(scheme)) {
+			throw new UrlFsError("EROFS", `${scheme}:// writes are not available in this shell: ${url}`);
+		}
 		const sink: WriteSink = {
 			kind: "sink",
 			url,
@@ -712,7 +726,7 @@ export class InternalUrlFilesystem {
 		if (result?.isError === true) {
 			throw this.#refuseSink(sink, new UrlFsError("EIO", answer || `${sink.url} refused the write`));
 		}
-		this.#onWrite?.({ url: sink.url, text: answer, failed: false });
+		this.#onWrite?.({ url: sink.url, text: answer, failed: false, details: result?.details });
 	}
 
 	/** `error`, after reporting it as the refusal of a non-reply sink's write. */
@@ -1031,6 +1045,9 @@ export class InternalUrlFilesystem {
 		if (node.kind === "native") return undefined;
 		if (node.kind === "virtual" || node.spec.write?.via !== "file" || node.spec.immutable)
 			return this.#readOnly(node);
+		if (this.#allowedWriteSchemes && !this.#allowedWriteSchemes.includes(schemeOf(node.url))) {
+			throw new UrlFsError("EROFS", `${schemeOf(node.url)}:// writes are not available in this shell: ${node.url}`);
+		}
 		return this.#tierRefusal(node.url);
 	}
 

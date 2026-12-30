@@ -12,15 +12,15 @@ import * as path from "node:path";
 import { type } from "@linxiraos/zeta-schema";
 import type { AgentTool, AgentToolResult } from "@linxiraos/pi-agent-core";
 import { resolveLocalRoot } from "../internal-urls/local-protocol";
+import { OFFLINE_HTML_CSP, OFFLINE_HTML_MAX_CHARS, validateOfflineHtml } from "../html/offline-html";
 import presentDescription from "../prompts/tools/present.md" with { type: "text" };
 import type { ToolSession } from ".";
 import { PRESENT_MODES, type PresentMode, isPresentMode } from "./present-modes";
 import { cfgPresentEnabled, cfgPresentMode } from "./settings";
 import { ToolError } from "./tool-errors";
 
-export const PRESENT_MAX_HTML_CHARS = 2 * 1024 * 1024;
-export const PRESENT_CSP =
-	"default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; connect-src 'none'; script-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+export const PRESENT_MAX_HTML_CHARS = OFFLINE_HTML_MAX_CHARS;
+export const PRESENT_CSP = OFFLINE_HTML_CSP;
 const PRESENT_FILENAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}\.html$/;
 
 const presentSchema = type({
@@ -60,66 +60,11 @@ export interface PresentToolDetails {
  * self-contained, inline CSS/SVG only, and every remote/resource URL is refused.
  */
 export function validatePresentHtml(html: string): string {
-	if (html.trim().length === 0) throw new ToolError("present html must not be empty.");
-	if (html.length > PRESENT_MAX_HTML_CHARS) {
-		throw new ToolError(`present html exceeds the ${PRESENT_MAX_HTML_CHARS} character limit.`);
+	try {
+		return validateOfflineHtml(html, "present");
+	} catch (error) {
+		throw new ToolError(error instanceof Error ? error.message : String(error));
 	}
-	if (/\u0000/.test(html)) throw new ToolError("present html contains a NUL byte.");
-	const forbidden: readonly [RegExp, string][] = [
-		// Namespace prefixes (`<svg:script>`) are still a script element to the parser.
-		[/<\s*(?:[a-z0-9_-]+:)?script\b/i, "scripts"],
-		[/<\s*(?:iframe|frame|frameset|object|embed|applet)\b/i, "embedded frames or objects"],
-		[/<\s*(?:[a-z0-9_-]+:)?foreignObject\b/i, "foreignObject HTML islands"],
-		[/<\s*(?:link|base)\b/i, "external document resources"],
-		[/<\s*meta\b[^>]*http-equiv\s*=\s*["']?refresh/i, "meta refresh"],
-		[/\son[a-z0-9_-]+\s*=/i, "inline event handlers"],
-		[/javascript\s*:/i, "javascript: URLs"],
-		[/@import\b/i, "CSS @import"],
-		[/\b(?:src|srcset|poster|data|action|formaction)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "resource attributes"],
-		[/\b(?:href|xlink:href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, "external links"],
-		[/url\s*\(\s*["']?(?!data:image\/(?:png|jpeg|gif|webp|avif)|#)[^)]*\)/i, "remote CSS resources"],
-		[
-			/<\s*(?:img|video|audio|source|track)\b[^>]*\b(?:src|srcset)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,
-			"remote media",
-		],
-		[/<\s*form\b/i, "forms"],
-	];
-	for (const [pattern, label] of forbidden) {
-		if (label === "external links") {
-			for (const attr of html.matchAll(pattern)) {
-				const target = String(attr[1] ?? attr[2] ?? attr[3] ?? "").trim();
-				if (!target.startsWith("#"))
-					throw new ToolError(`present html cannot contain external or non-anchor links (${target}).`);
-			}
-			continue;
-		}
-		if (label === "resource attributes" || label === "remote media") {
-			for (const attr of html.matchAll(pattern)) {
-				const match = attr[0];
-				if (/^srcset\s*=/i.test(match)) {
-					throw new ToolError(`present html cannot contain external resources (${match}).`);
-				}
-				const eq = match.lastIndexOf("=");
-				const value =
-					eq === -1
-						? ""
-						: match
-								.slice(eq + 1)
-								.trim()
-								.replace(/^["']|["']$/g, "");
-				if (/^data:image\/(?:png|jpeg|gif|webp|avif);/i.test(value)) continue;
-				throw new ToolError(`present html cannot contain external resources (${match}).`);
-			}
-			continue;
-		}
-		if (pattern.test(html)) throw new ToolError(`present html cannot contain ${label}.`);
-	}
-	// Our strict policy is always present; a document-supplied CSP is an
-	// additional constraint (browsers intersect policies), never a replacement.
-	const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${PRESENT_CSP}">`;
-	const headClose = /<\/head\s*>/i.exec(html);
-	if (headClose) return `${html.slice(0, headClose.index)}${cspMeta}${html.slice(headClose.index)}`;
-	return `${cspMeta}${html}`;
 }
 
 export function presentFilename(title: string, requested?: string): string {
@@ -159,7 +104,7 @@ export class PresentTool implements AgentTool<typeof presentSchema, PresentToolD
 	async execute(_id: string, params: PresentParams): Promise<AgentToolResult<PresentToolDetails>> {
 		if (!cfgPresentEnabled.get(this.session.settings)) {
 			throw new ToolError(
-				"present is disabled (present.enabled=false). Use the html-report skill with local://<name>.html.",
+				"present is disabled (present.enabled=false). Read skill://html-report and write answer://<name>.html directly.",
 			);
 		}
 		const safeHtml = validatePresentHtml(params.html);

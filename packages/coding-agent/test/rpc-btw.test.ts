@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { RpcClient, RpcCommandError } from "@linxiraos/zeta/modes/rpc/rpc-client";
+import { btwAnswerSlug } from "@linxiraos/zeta/answer/answer-artifact";
 import type { BtwHistoryRecord } from "@linxiraos/zeta/session/btw-history";
 import { isRecord, readJsonl, removeWithRetries } from "@linxiraos/pi-utils";
 
@@ -81,6 +82,25 @@ describe("RPC /btw", () => {
 
 		expect(await rpc.getBtwHistory()).toEqual([done]);
 		expect((await rpc.getState()).messageCount).toBe(0);
+	}, 30_000);
+
+	test("persists completed answers as workspace Markdown artifacts without duplicates", async () => {
+		const { rpc, settled } = await start();
+		const first = await rpc.btw("persist my answer");
+		const done = await settled(first.id);
+		const answerDir = path.join(directory!, ".zeta", "answer");
+		const firstPath = path.join(answerDir, `${btwAnswerSlug(first.id, 0)}.md`);
+		expect(await fs.readFile(firstPath, "utf8")).toBe(done.answer);
+		expect(await fs.readdir(answerDir)).toHaveLength(1);
+
+		const followUp = await rpc.btw("and a follow-up", first.id);
+		expect(followUp.id).toBe(first.id);
+		const finished = await settled(first.id);
+		const followUpPath = path.join(answerDir, `${btwAnswerSlug(first.id, 1)}.md`);
+		expect(await fs.readFile(followUpPath, "utf8")).toBe(finished.followUps![0]!.answer);
+		expect((await fs.readdir(answerDir)).sort()).toEqual(
+			[`${btwAnswerSlug(first.id, 0)}.md`, `${btwAnswerSlug(first.id, 1)}.md`].sort(),
+		);
 	}, 30_000);
 
 	test("a follow-up replays the topic's earlier turn as context", async () => {

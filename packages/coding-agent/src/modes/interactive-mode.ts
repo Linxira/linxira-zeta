@@ -240,6 +240,7 @@ import { type PlanSaveOverlayResult } from "./view-model/overlays/plan-save-over
 import { ServedModelTracker } from "../session/transcript/served-model-marker";
 import { checkForAvailableVersion } from "./version-update";
 
+import { AnswerController } from "./controllers/answer-controller";
 import { BtwController } from "./controllers/btw-controller";
 import { CleanseCommandController } from "./controllers/cleanse-command-controller";
 import { CommandController } from "./controllers/command-controller";
@@ -456,6 +457,7 @@ import type { Composer } from "../ui/composer";
 import type { DialogVim } from "../ui/composer/vim-editor";
 import { enabledMagicKeywords } from "../ui/composer/magic-keywords";
 import { deferredMaxRows, Tape, subagentEntries, TODO_COMPACT_ROWS, type WorkingSpec } from "../ui/dock";
+import type { AnswerArtifactView, AnswerPinMeta } from "../ui/dock/answer-pin";
 import { AGENTS_HUB_OPEN, agentOpenAction, parseAgentAction } from "../ui/components/actions";
 import { CodexResetFireworks, FIREWORKS_SHEET } from "../ui/overlays/panels/codex-reset-fireworks";
 import { ErrorBanner } from "../ui/overlays/panels/error-banner";
@@ -1488,6 +1490,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	/** The open Codex reset celebration; one at a time. */
 	#fireworks: OverlayHandle | undefined;
 	readonly #btwController: BtwController;
+	readonly #answerController: AnswerController;
 	readonly #tanCommandController: TanCommandController;
 	readonly #omfgController: OmfgController;
 	readonly #cleanseController: CleanseCommandController;
@@ -1924,6 +1927,10 @@ export class InteractiveMode implements InteractiveModeContext {
 			linkTargets: () => getAssistantMessageLinkTargets(this),
 			openSpotlight: (spotlight, reduced) => void this.#showSpotlightSheet(spotlight, reduced),
 			onAssistantAction: (act, message, copyText) => this.#onTranscriptAction(act, message, copyText),
+			asyncActivity: {
+				group: () => this.hud.answerPin.entry() !== undefined || !this.shell.followingTranscript(),
+				report: label => this.hud.answerPin.noteActivity(label),
+			},
 			messages: this.#messageEnv,
 		});
 		// Transcript images without a file of their own (pasted, tool-produced) link to a
@@ -2035,6 +2042,8 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		this.#uiHelpers = new UiHelpers(this as unknown as InteractiveModeContext);
 		this.#btwController = new BtwController(this as unknown as InteractiveModeContext);
+		this.#answerController = new AnswerController(this as unknown as InteractiveModeContext);
+		this.#eventBusUnsubscribers.push(() => this.#answerController.dispose());
 		this.#tanCommandController = new TanCommandController(this as unknown as InteractiveModeContext);
 		this.#omfgController = new OmfgController(this as unknown as InteractiveModeContext);
 		this.#cleanseController = new CleanseCommandController(this as unknown as InteractiveModeContext);
@@ -9730,6 +9739,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	showCommandReport(options: { title: string; head?: TspText; body: () => JSXNode }): void {
 		this.#commandController.showCommandReport(options);
+	}
+
+	presentAnswerArtifact(artifact: AnswerArtifactView, meta?: AnswerPinMeta): void {
+		this.#answerController.acceptArtifact(artifact, meta);
 	}
 
 	dismissCommandReport(): boolean {

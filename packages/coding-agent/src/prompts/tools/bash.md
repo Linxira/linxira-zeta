@@ -1,6 +1,6 @@
 Persistent bash 5.3.
 Each call starts in the session cwd with `set -e` off{{#if hasPty}}; `pty` = interactive{{/if}}.
-Internal URIs work as paths for builtins/coreutils, redirects, globs.
+Internal URIs work as paths for builtins/coreutils, redirects, globs. Saving a full answer artifact works through `> answer://<slug>.md` or `.html` (read the built-in `html-report` skill before HTML; HTML is the preferred rich answer in Terminal).
 In-process builtins, ahead of PATH: {{join builtins ", "}}.
 {{#if asyncEnabled}}
 `async` defers finite results but keeps the deadline (default {{defaultTimeoutSec}}s); `timeout: 0` for watchers and long jobs.

@@ -1,4 +1,5 @@
 One cell per call; top-level state persists, including across compaction.{{#if spawns}} Subagents have separate kernels.{{/if}}
+Full answer artifacts: `await tool.write({ path: "answer://<slug>.html|.md", content })` or `sh("... > answer://<slug>.md")` saves under `.zeta/answer/`; read the built-in `html-report` skill before any `.html` answer (HTML preferred rich in Terminal).
 A cell without `timeout` stops after {{timeoutDefault}}s{{#if timeoutRaisable}}; pass a larger `timeout` for slow subprocesses, network calls or large scans{{/if}}.
 {{#if spawns}}
 {{#if eagerDelegation}}

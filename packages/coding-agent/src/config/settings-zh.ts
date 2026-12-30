@@ -1854,7 +1854,7 @@ export const ZH_SETTING_TEXTS: Partial<Record<SettingPath, { label: string; desc
 	"present.enabled": {
 		label: "Present HTML 报告",
 		description:
-			"暴露 `present` 工具以写入自包含 HTML 报告产物并返回紧凑卡片。关闭时仍可通过 html-report 技能写入 local:// 路径",
+			"暴露 `present` 工具以写入自包含 HTML 报告产物并返回紧凑卡片。关闭时仍可通过 html-report 技能写入 answer:// 路径（会话报告用 local://）",
 	},
 	"present.mode": {
 		label: "Present 默认模式",

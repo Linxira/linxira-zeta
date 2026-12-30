@@ -1,4 +1,10 @@
 import type { AssistantMessage, ImageContent } from "@linxiraos/pi-ai";
+import {
+	ANSWER_ARTIFACT_EVENT_CHANNEL,
+	type AnswerArtifact,
+	type AnswerArtifactHook,
+	persistBtwAnswerArtifact,
+} from "../../answer/answer-artifact";
 import { jsx, type KeyEvent, type PasteEvent, type Signal, signal, untrack } from "@linxiraos/pi-tui";
 import { replaceTabs } from "../../utils/text-width";
 import type { TspMenuEntry } from "@linxiraos/pi-wire";
@@ -118,6 +124,12 @@ function isCopyable(panel: BtwPanelState): boolean {
 let btwQueueBadgeOwner: object | undefined;
 
 export class BtwController {
+	/**
+	 * Called when a completed BTW answer is persisted as a Markdown workspace answer
+	 * artifact under `.zeta/answer/` (for host auto-open). Also emitted on the session
+	 * event bus as channel `answer_artifact` when one is available.
+	 */
+	onAnswerArtifact?: AnswerArtifactHook;
 	#activeRequest: BtwRequest | undefined;
 	#lastQuestion: string | undefined;
 	#lastImages: ImageContent[] | undefined;
@@ -149,6 +161,8 @@ export class BtwController {
 	readonly #badgeOwner = {};
 	/** Queue checkpoints still running; `flush()` waits for them before the session moves. */
 	readonly #queueTasks = new Set<Promise<void>>();
+	/** Completed-answer artifact writes in flight; `flush()` drains them with history. */
+	readonly #artifactWrites = new Set<Promise<unknown>>();
 	/** Tern's transcript notes of the store's topics on the shown branch, by topic id. */
 	readonly #notes = new Map<string, BtwNoteView>();
 	/** The topic whose note the composer talks to (Tern): drafts become its follow-ups (reactive: the composer follows). */
@@ -570,6 +584,7 @@ export class BtwController {
 
 	async #drainAllWrites(): Promise<void> {
 		await this.#drainWrites();
+		while (this.#artifactWrites.size > 0) await Promise.allSettled(this.#artifactWrites);
 		while (this.#queueTasks.size > 0) await Promise.allSettled(this.#queueTasks);
 		await this.#queue?.flush();
 	}
@@ -1271,6 +1286,28 @@ export class BtwController {
 					this.#lastLeafId = request.leafId;
 					this.#lastSessionId = request.sessionId;
 				} else this.#clearCompletedState();
+			}
+			const workspaceRoot = request.session?.sessionManager?.getCwd?.() ?? this.ctx.sessionManager?.getCwd?.();
+			if (workspaceRoot) {
+				const artifactWrite = persistBtwAnswerArtifact({
+					workspaceRoot,
+					topicId: request.record.id,
+					turnIndex: request.record.followUps?.length ?? 0,
+					question: request.question,
+					title: request.record.title,
+					answer: replyText,
+					onAnswerArtifact: event => {
+						this.onAnswerArtifact?.(event);
+						// AnswerController injects this optional TUI seam (absent in standalone/test contexts).
+						const answerHost = this.ctx as InteractiveModeContext & {
+							presentAnswerArtifact?: (artifact: AnswerArtifact) => void;
+						};
+						answerHost.presentAnswerArtifact?.(event.artifact);
+						this.ctx.eventBus?.emit(ANSWER_ARTIFACT_EVENT_CHANNEL, event);
+					},
+				});
+				this.#artifactWrites.add(artifactWrite);
+				void artifactWrite.finally(() => this.#artifactWrites.delete(artifactWrite));
 			}
 		} catch (error) {
 			if (getBtwLatestTurn(request.record).status !== "running") return;

@@ -1,3 +1,4 @@
+import type { AnswerArtifact } from "../../answer/answer-artifact";
 import {
 	type ArtifactAllocator,
 	DEFAULT_MAX_BYTES,
@@ -39,6 +40,8 @@ export interface JsExecutorOptions {
 	onStatus?: (event: JsStatusEvent) => void;
 	/** Shows the user `out://` replies of the cell's bridged tool calls; absent, those calls are refused. */
 	onReply?: (text: string) => void;
+	/** Receives workspace answer artifacts the cell created through `answer://`. */
+	onAnswerArtifact?: (artifact: AnswerArtifact) => void;
 	signal?: AbortSignal;
 	sessionId: string;
 	parentToolCallId?: string;
@@ -182,6 +185,7 @@ export async function executeJs(code: string, options: JsExecutorOptions): Promi
 			runState: {
 				signal,
 				onReply: options.onReply,
+				onAnswerArtifact: options.onAnswerArtifact,
 				parentToolCallId: options.parentToolCallId,
 				onText: chunk => outputSink.push(chunk),
 				onDisplay: output => {

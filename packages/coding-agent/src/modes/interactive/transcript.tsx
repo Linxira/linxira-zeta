@@ -70,6 +70,12 @@ import {
 	type ToolResultMedia,
 } from "../../ui/transcript/messages/assistant-message";
 import { ReadGroup, ReadGroupBlock, type ReadResult } from "../../ui/transcript/read-group";
+import {
+	AsyncActivityFoldBlock,
+	type AsyncActivityFoldModel,
+	asyncActivityLabel,
+	isAsyncActivityMessage,
+} from "../../ui/transcript/async-activity";
 import { ToolBlock, ToolCall, type ToolCallResult, type ToolPresentation } from "../../ui/transcript/tool-block";
 import { TurnFoldBlock, type TurnFoldModel } from "../../ui/transcript/turn-fold";
 import { type MessageFaceEnv, type MessageFaceOptions, messageFace } from "./messages";
@@ -133,6 +139,16 @@ export interface PresenterHost {
 	onAssistantAction?(act: string, message: AssistantMessage | undefined, copyText?: string): void;
 	/** The session's fleet: wait cards read a job's live run. */
 	readonly fleet?: FleetView;
+	/**
+	 * Async activity grouping: while `group()` holds (a pinned answer or a reader
+	 * scrolled up), arriving `async-result`/`async-notify` blocks collapse under one
+	 * `zeta.notice.async` fold; `report(label)` records the unread affordance on
+	 * the answer pin (the transcript blocks stay the only notification store).
+	 */
+	readonly asyncActivity?: {
+		group(): boolean;
+		report(label: string): void;
+	};
 	/** What message faces read (prompts, custom messages, summaries). */
 	readonly messages: MessageFaceEnv;
 	/**
@@ -164,6 +180,16 @@ interface TurnFold {
 	readonly label: Signal<string>;
 }
 
+/** The open async-activity fold: one header row and the report blocks it stows. */
+interface AsyncActivityGroup {
+	readonly header: TranscriptBlock;
+	readonly blocks: TranscriptBlock[];
+	readonly folded: Signal<boolean>;
+	readonly count: Signal<number>;
+	readonly latest: Signal<string | undefined>;
+	readonly model: AsyncActivityFoldModel;
+}
+
 /** See the module docs. */
 export class TranscriptPresenter {
 	readonly #host: PresenterHost;
@@ -189,6 +215,8 @@ export class TranscriptPresenter {
 	#foldFloor: TranscriptBlock | undefined;
 	/** The current turn's last reply settled into a final body (a new prompt starts a new turn). */
 	#turnComplete = true;
+	/** The open async-activity fold while reports are grouped (a pinned answer or scrolled-up reader). */
+	#asyncActivity: AsyncActivityGroup | undefined;
 
 	constructor(host: PresenterHost) {
 		this.#host = host;
@@ -309,6 +337,7 @@ export class TranscriptPresenter {
 		this.#turnPrompt = undefined;
 		this.#foldFloor = undefined;
 		this.#turnComplete = true;
+		this.#asyncActivity = undefined;
 		this.#host.shell.transcript.clearStowed();
 	}
 
@@ -322,6 +351,61 @@ export class TranscriptPresenter {
 		this.#turnPrompt = block;
 		this.#foldFloor = undefined;
 		this.#turnComplete = false;
+		this.#asyncActivity = undefined;
+	}
+
+	/**
+	 * Fold `block` under one `zeta.notice.async` header while grouping holds
+	 * (answer pinned or reader scrolled up). The report block itself stays in
+	 * the transcript, stowed only: expanding the header shows it intact.
+	 */
+	#noteAsyncReport(block: TranscriptBlock, message: AgentMessage): void {
+		const hooks = this.#host.asyncActivity;
+		if (!hooks) return;
+		if (!hooks.group()) {
+			this.#asyncActivity = undefined;
+			return;
+		}
+		const label = asyncActivityLabel(message);
+		let group = this.#asyncActivity;
+		if (!group) {
+			const folded = signal(true);
+			const count = signal(0);
+			const latest = signal<string | undefined>(undefined);
+			const created: { current?: AsyncActivityGroup } = {};
+			const model: AsyncActivityFoldModel = {
+				folded,
+				count,
+				latest,
+				onToggle: collapsed => {
+					if (created.current) this.#applyAsyncFold(created.current, collapsed);
+				},
+			};
+			const header = this.#mount(() => <AsyncActivityFoldBlock model={model} />, { before: block });
+			this.#settle(header);
+			created.current = { header, blocks: [], folded, count, latest, model };
+			group = created.current;
+			this.#asyncActivity = group;
+		}
+		group.blocks.push(block);
+		group.count.set(group.blocks.length);
+		group.latest.set(label);
+		this.#applyAsyncFold(group, group.folded.peek());
+		hooks.report(label);
+	}
+
+	/** Stow or show an activity fold's report blocks; recovered history replays once when needed. */
+	#applyAsyncFold(group: AsyncActivityGroup, folded: boolean): void {
+		if (group.folded.peek() !== folded) group.folded.set(folded);
+		const transcript = this.#host.shell.transcript;
+		const shown = transcript.blocks();
+		for (const block of group.blocks) {
+			if (!shown.includes(block) || transcript.stowed(block) === folded) continue;
+			transcript.setStowed(block, folded);
+		}
+		if (!transcript.staged && group.blocks.some(block => transcript.retired(block))) {
+			transcript.redraw(group.blocks, () => true);
+		}
 	}
 
 	/** What the fold header says: its steps, its tool calls and the turn's elapsed time. */
@@ -570,6 +654,7 @@ export class TranscriptPresenter {
 		if (block.prompt) this.#notePrompt(block);
 		this.register(block, { kind: "message", message });
 		if (!options?.live) this.#settle(block);
+		if (isAsyncActivityMessage(message)) this.#noteAsyncReport(block, message);
 		return block;
 	}
 

@@ -8,6 +8,7 @@ import { type ImageContent, toolWireSchema } from "@linxiraos/pi-ai";
 import { isRecord } from "@linxiraos/pi-utils";
 import { INTENT_FIELD } from "@linxiraos/pi-wire";
 import type { ToolSession } from "../../tools";
+import { type AnswerArtifact, answerArtifactsFromToolDetails } from "../../answer/answer-artifact";
 import { committedTodoPhases } from "../../tools/todo";
 import { isReplyWrite, toolResultReplies } from "../../session/transcript/reply-write";
 import { parseMCPProgress } from "../../tools/mcp-progress";
@@ -65,6 +66,8 @@ export interface ToolBridgeOptions {
 	 * would draw them, so such calls fail instead of reporting a reply nobody sees.
 	 */
 	onReply?: (text: string) => void;
+	/** Receives workspace answer artifacts bridged calls created through `answer://`. */
+	onAnswerArtifact?: (artifact: AnswerArtifact) => void;
 }
 
 type ToolValue =
@@ -389,6 +392,9 @@ async function runSessionTool(
 		if (replies.length > 0) {
 			if (!options.onReply) throw new ToolError(NO_REPLY_SINK);
 			for (const text of replies) options.onReply(text);
+		}
+		for (const artifact of answerArtifactsFromToolDetails(result.details)) {
+			options.onAnswerArtifact?.(artifact);
 		}
 		return { name, args: validatedArgs, result };
 	} catch (error) {

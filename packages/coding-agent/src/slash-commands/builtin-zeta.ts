@@ -1,12 +1,10 @@
-import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { getProjectTrackingDir, isFullyQualifiedPath } from "@linxiraos/pi-utils";
+import { getProjectTrackingDir } from "@linxiraos/pi-utils";
 import type { Settings } from "../config/settings";
 import { handleDesignCommand } from "../design/command";
 import { currentLanguage, LANGUAGE_TAGS, languageLabel, M, setLanguage, type ZetaLanguage } from "../i18n";
-import { resolveStdioSpawnCommand } from "../mcp/transports/stdio";
-import { hostHasInheritableConsole } from "../eval/py/spawn-options";
+import { findZetaIde, runZetaIdeHandoff } from "../modes/utils/zeta-ide";
 import indexTemplate from "../prompts/tracking/index-template.md" with { type: "text" };
 import { TRACKING_TOGGLE_NOTICE_TYPE } from "../session/todo-tracker";
 import { readTrackingActionRows } from "../tools/tracking-actions-log";
@@ -21,7 +19,6 @@ import {
 	isDynamicToolEnabled,
 	toggleDynamicTool,
 } from "../tools/dynamic-tools";
-import { discoverBin } from "../utils/bin-discovery";
 import { createActiveTeamHubSource } from "../vibe/team-hub-data";
 import { VibeSessionRegistry } from "../vibe/runtime";
 import { handleTeamSubcommand } from "../team/config-ops";
@@ -226,7 +223,7 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		inlineHint: "<repo>",
 		allowArgs: true,
 		handle: async (command, runtime) => {
-			if (!command.args.trim()) return usage("Usage: /bind <repo>", runtime);
+			if (!command.args.trim()) return usage("Usage: /bind <repo>  (IM chat → conversation: /im bind)", runtime);
 			const result = await bindPersonalHarnessRepository(runtime.session, command.args, runtime.changeCwd);
 			await runtime.output(result.message);
 			return result.ok ? commandConsumed() : commandConsumed({ failed: true });
@@ -652,33 +649,27 @@ async function openInZetaIde(
 		return;
 	}
 	const cwd = ctx.sessionManager.getCwd();
-	const command = discoverBin(["zetaide"], {
-		exists: candidate => isFullyQualifiedPath(candidate) && fsSync.existsSync(candidate),
-	});
+	const command = findZetaIde();
 	if (!command) {
 		ctx.showError(M.ideNotFound);
 		return;
 	}
 	ideHandoffs.add(ctx);
 	try {
-		const { cmd, windowsVerbatimArguments, windowsHide } = await resolveStdioSpawnCommand(
-			{ command, args },
-			{ cwd, env: process.env, platform: process.platform, hostHasInheritableConsole: hostHasInheritableConsole() },
-		);
-		const exitCode = await ctx.suspend(
-			() =>
-				Bun.spawn(cmd, {
-					cwd,
-					stdin: "inherit",
-					stdout: "inherit",
-					stderr: "inherit",
-					windowsVerbatimArguments,
-					windowsHide: windowsHide,
-				}).exited,
-		);
-		if (exitCode !== 0) ctx.showError(M.ideChildExitFmt.replace("%s", String(exitCode)));
-	} catch (error) {
-		ctx.showError(M.ideLaunchFailedFmt.replace("%s", () => (error instanceof Error ? error.message : String(error))));
+		const result = await runZetaIdeHandoff(ctx, args, { cwd, command });
+		if (!result.ok) {
+			if (result.reason === "unsupported") {
+				ctx.showError(
+					M.ideUnsupportedFmt
+						.replace("%s", () => result.command ?? command)
+						.replace("%s", () => (result.missing ?? []).join(", ")),
+				);
+			} else if (result.reason === "exit") {
+				ctx.showError(M.ideChildExitFmt.replace("%s", String(result.exitCode ?? 0)));
+			} else if (result.reason === "launch") {
+				ctx.showError(M.ideLaunchFailedFmt.replace("%s", () => result.message ?? ""));
+			}
+		}
 	} finally {
 		ideHandoffs.delete(ctx);
 	}

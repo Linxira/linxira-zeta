@@ -1,5 +1,6 @@
 /** Terminal looks of the dock HUDs (registers every role painter). */
 import "./covering";
+import "./answer-pin";
 import "./bottom-hud";
 import "./working";
 import "./waiting";

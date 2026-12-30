@@ -3,6 +3,7 @@ import * as path from "node:path";
 
 import { getProjectDir, isRecord, logger, Snowflake } from "@linxiraos/pi-utils";
 import type { ArtifactAllocator, OutputArtifactError } from "../../tools/streaming-output";
+import type { AnswerArtifact } from "../../answer/answer-artifact";
 import type { ToolSession } from "../../tools";
 import { BROWSER_OWNER_ENV, browserOwnerTag } from "../../exec/session-processes";
 import { owningSessionId } from "../../tools/session-id";
@@ -132,6 +133,8 @@ export interface PythonExecutorOptions {
 	onStatus?: (event: JsStatusEvent) => void;
 	/** Shows the user `out://` replies of the cell's bridged tool calls; absent, those calls are refused. */
 	onReply?: (text: string) => void;
+	/** Receives workspace answer artifacts the cell created through `answer://`. */
+	onAnswerArtifact?: (artifact: AnswerArtifact) => void;
 	/** @internal Bridge session id, set by `executePython` before delegating. */
 	bridgeSessionId?: string;
 	/** @internal Bridge endpoint info, set by `executePython` before delegating. */

@@ -1,4 +1,5 @@
 import { logger, toError } from "@linxiraos/pi-utils";
+import type { AnswerArtifact } from "../answer/answer-artifact";
 import { Settings } from "../config/settings";
 import { type ArtifactAllocator, type OutputArtifactError, OutputSink } from "../tools/streaming-output";
 import { statusEventKey } from "../tools/details/eval";
@@ -81,6 +82,8 @@ export interface KernelExecutorBaseOptions {
 	emitStatus?: (event: JsStatusEvent) => void;
 	/** Shows the user `out://` replies of the cell's bridged tool calls; absent, those calls are refused. */
 	onReply?: (text: string) => void;
+	/** Receives workspace answer artifacts the cell created through `answer://`. */
+	onAnswerArtifact?: (artifact: AnswerArtifact) => void;
 	toolSession?: ToolSession;
 	parentToolCallId?: string;
 	bridgeSessionId?: string;
@@ -546,6 +549,7 @@ export async function executeWithKernelBase<
 					shieldedSignal: abortShield.signal,
 					emitStatus,
 					onReply: options.onReply,
+					onAnswerArtifact: options.onAnswerArtifact,
 					abortRequested: () => {
 						return abortShield.abortRequested;
 					},

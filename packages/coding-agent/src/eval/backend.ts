@@ -1,4 +1,5 @@
 import { buildEvalUrlRoots, LocalProtocolHandler } from "../internal-urls";
+import type { AnswerArtifact } from "../answer/answer-artifact";
 import { contextLocalProtocolOptions } from "../internal-urls/context";
 import type { OutputArtifactError } from "../tools/streaming-output";
 import type { ToolSession } from "../tools";
@@ -47,6 +48,8 @@ export interface ExecutorBackendExecOptions {
 	 * `> out://`). Throws to refuse a reply; absent, such calls fail instead of replying unseen.
 	 */
 	onReply?: (text: string) => void;
+	/** Receives workspace answer artifacts the cell created through `answer://` (bridged write or `sh` redirect). */
+	onAnswerArtifact?: (artifact: AnswerArtifact) => void;
 }
 
 /** Result returned by a backend's execute(). */

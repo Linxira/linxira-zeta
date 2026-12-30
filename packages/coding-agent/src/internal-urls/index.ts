@@ -9,6 +9,7 @@
  */
 
 export * from "./agent-protocol";
+export * from "./answer-protocol";
 export * from "./attachment-protocol";
 export * from "./cfg-protocol";
 export * from "./conflict-protocol";

@@ -31,6 +31,8 @@ export type DockSlot =
 	| "ask"
 	/** Working loader / transient status row. */
 	| "status"
+	/** The latest direct answer, pinned above the composer. */
+	| "answerPin"
 	| "attachments"
 	| "editorGap"
 	| "widgetsAbove"
@@ -59,6 +61,7 @@ export const TERMINAL_DOCK: readonly DockSlot[] = [
 	"progress",
 	"ask",
 	"status",
+	"answerPin",
 	"attachments",
 	"editorGap",
 	"widgetsAbove",
@@ -80,6 +83,7 @@ export const NATIVE_DOCK: readonly DockSlot[] = [
 	"status",
 	"tray",
 	"pendingMessages",
+	"answerPin",
 	"composer",
 	"widgetsBelow",
 ];

@@ -1,10 +1,15 @@
-# Design bridge (OpenDesign)
+# Design (`/design`: OpenDesign bridge + StyleKit)
 
-Zeta's design capability is an **opt-in workspace bridge** to a locally installed OpenDesign instance. Its integration surface is fixed (2026-11-06): **MCP + CLI only**. It is not a Web page panel, not a workbench panel, and not a global MCP registration.
+Zeta's design surface is exposed through one slash command, `/design`. It covers two independent capabilities:
+
+- the **OpenDesign workspace bridge** (`/design [status|enable|disable]`) — an **opt-in workspace bridge** to a locally installed OpenDesign instance. Its integration surface is fixed (2026-11-06): **MCP + CLI only**. It is not a Web page panel, not a workbench panel, and not a global MCP registration.
+- the built-in **StyleKit** design MCP preset (`/design stylekit [status|enable|disable] [--scope session|user|project]`) — hosted design styles, assets, design prompts, and lint checks, governed by the normal MCP lifecycle.
+
+The rest of this document describes the OpenDesign workspace bridge.
 
 The bridge has one model-facing tool, `design`, and one workspace switch, `.zeta/design.yml`. A workspace without the switch keeps the normal Zeta tool surface: no design tool, no OpenDesign MCP child, no `od` subprocess.
 
-This workspace bridge is separate from Zeta's built-in **StyleKit** MCP preset (`mcp.presets.stylekit`, hosted at `https://www.stylekit.top/mcp`). StyleKit is a normal on-demand MCP server configured through settings/`/mcp preset` and is governed by the MCP lifecycle and `mcp_manage`; it never reads or writes `.zeta/design.yml`, never registers a `design` tool, and never installs OpenDesign. Enabling StyleKit does not enable this bridge, and enabling `.zeta/design.yml` does not enable StyleKit. `/design stylekit [status|enable|disable] [--scope session|user|project]` is the slash shortcut for that preset: it defaults to session scope and never touches `.zeta/design.yml` or the `design` tool. See [MCP configuration](./mcp-config.md#built-in-mcp-presets).
+This workspace bridge is separate from Zeta's built-in **StyleKit** MCP preset (`mcp.presets.stylekit`, hosted at `https://www.stylekit.top/mcp`). StyleKit is a normal on-demand MCP server configured through settings/`/mcp preset` and is governed by the MCP lifecycle and `mcp_manage`; it never reads or writes `.zeta/design.yml`, never registers a `design` tool, and never installs OpenDesign. Enabling StyleKit does not enable this bridge, and enabling `.zeta/design.yml` does not enable StyleKit. `/design stylekit [status|enable|disable] [--scope session|user|project]` is the `/design` subcommand for that preset: it defaults to session scope and never touches `.zeta/design.yml` or the `design` tool. See [MCP configuration](./mcp-config.md#built-in-mcp-presets).
 
 ## Goals
 
@@ -38,7 +43,8 @@ Zeta session
   │                ├─ cli ──── od argv ───── OpenDesign daemon
   │                └─ open ─── OS browser ── preview URL
   │
-  ├─ /design ───── enable / disable / status
+  ├─ /design ───── enable / disable / status (OpenDesign bridge)
+  │                 └─ stylekit ── StyleKit MCP preset status / enable / disable
   └─ mcp_manage ── design_status / design_enable / design_disable (agent-callable)
 ```
 

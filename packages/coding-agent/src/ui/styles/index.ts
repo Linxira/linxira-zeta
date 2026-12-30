@@ -29,6 +29,7 @@ import "./overlays/bare-sheet";
 import "./overlays/composer-shape-preview";
 import "./panels/agent-transcript-viewer";
 import "./panels/annotation-review";
+import "./panels/answer-history";
 import "./panels/approval-dialog";
 import "./panels/ask-dialog";
 import "./panels/bordered-loader";

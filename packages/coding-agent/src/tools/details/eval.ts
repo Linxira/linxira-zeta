@@ -1,4 +1,5 @@
 import type { ImageContent } from "@linxiraos/pi-ai";
+import type { AnswerArtifact } from "../../answer/answer-artifact";
 import type { OutputMeta } from "../output-meta-format";
 import { type ConfiguredThinkingLevel } from "../../utils/render-utils";
 
@@ -74,6 +75,8 @@ export interface EvalToolDetails {
 	statusEventsElided?: number;
 	/** Text the cell's tool calls sent to `out://`, oldest first; transcripts draw each as a reply after the call. */
 	replies?: string[];
+	/** Workspace answer artifacts the cell wrote through `answer://` (bridged writes or `sh` redirects). */
+	answers?: AnswerArtifact[];
 	isError?: boolean;
 	meta?: OutputMeta;
 	/** First backend that produced cells. Kept for transcript compatibility. */

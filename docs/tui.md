@@ -342,6 +342,33 @@ the command reports status and never paints frames. Reduce-motion runs a slower
 ticker and a 0.25× simulation scale. The engine is pure: fixed-step state in,
 deterministic rows out, with bounded fish/food counts.
 
+## Pinned answers and async activity
+
+When a direct answer is written as an `answer://` workspace artifact (an agent
+reply, a background bash/eval write, or a completed `/btw` answer), the active
+TUI pins it above the composer (`answerPin` slot; `zeta.answer.pin` card, or
+`zeta.answer.pin.compact` on narrow terminals and when folded). The card shows
+the title/question, HTML/Markdown format badge, streaming or complete status,
+an open-in-Zeta-IDE action, answer history, fold and dismiss controls, and a
+`N new updates` badge when background reports arrive. The history action opens
+the session's Answers sheet (`zeta.answer.history`), newest first.
+
+The workspace file opens in Zeta IDE as the artifact is produced: Markdown
+answers use the read-only `zetaide --view-markdown=<path>` viewer; HTML answers
+open the workspace IDE on the file (`--ide --no-restore -- <path>`; `zetaide`
+has no `--view-html` CLI flag yet) and also preview through the TSP `web` node
+in Tern. The handoff is skipped while a composer draft or approval owns typing
+and runs when the draft clears; `zetaide` runs are serialized one at a time.
+
+While an answer is pinned, the fullscreen transcript's auto-follow is paused,
+and the same pause applies while the reader is scrolled up. `async-result` and
+`async-notify` reports that arrive then fold under one `zeta.notice.async`
+"background updates" row instead of stacking full transcript blocks; expanding
+the row restores the intact, expandable report blocks. Choosing the pin's
+`N new updates` affordance clears the unread count and jumps to the transcript
+tail. Native Tern owns its own scrolling, so only the pinned-answer pause
+applies there.
+
 ## Key implementation files
 
 - `packages/tui/src/reactive.ts`, `element.ts`, `flow.ts`, `node.ts` — signals, JSX, control flow, the node model.

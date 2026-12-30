@@ -1,4 +1,5 @@
 import type { CoordinationDetails } from "./wait";
+import type { AnswerArtifact } from "../../answer/answer-artifact";
 import { type ProcWriteDetails } from "./proc-render";
 import { type CfgWriteDetails } from "./cfg-render";
 import type { FileDiagnosticsResult } from "./lsp";
@@ -20,6 +21,8 @@ export interface WriteToolDetails {
 	message?: CoordinationDetails;
 	proc?: ProcWriteDetails;
 	cfg?: CfgWriteDetails;
+	/** Workspace answer artifact metadata when this write targeted `answer://`. */
+	answer?: AnswerArtifact;
 	/** Set when the write touched no files: a peer message, a reply, process stdin, or background-work control. */
 	touchesNoFiles?: boolean;
 }

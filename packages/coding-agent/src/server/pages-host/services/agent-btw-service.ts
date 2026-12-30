@@ -124,6 +124,7 @@ export class PagesAgentBtwService {
 					getSessionId: () => sessionId,
 					ensureOnDisk: () => session.sessionManager.ensureOnDisk(),
 					getArtifactsDir: () => artifacts,
+					...(session.sessionManager.getCwd ? { getCwd: () => session.sessionManager.getCwd!() } : {}),
 					getLeafId: () => {
 						this.#assert(entry);
 						return session.sessionManager.getLeafId();

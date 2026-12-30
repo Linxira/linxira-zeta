@@ -64,6 +64,7 @@ import type { LspStartupServerInfo } from "../tools";
 import type { TodoItem, TodoPhase } from "../tools/details/todo";
 import type { Composer } from "../ui/composer";
 import type {
+	AnswerPinModel,
 	DeferredCommandModel,
 	HookWidgetsModel,
 	HudPillsModel,
@@ -76,6 +77,7 @@ import type {
 	TrayModel,
 	WorkingSpec,
 } from "../ui/dock";
+import type { AnswerArtifactView, AnswerPinMeta } from "../ui/dock/answer-pin";
 import type { ErrorBannerAction } from "../ui/overlays/panels/error-banner";
 import type { HookSelectorProps } from "../ui/overlays/pickers/hook-selector";
 import type {
@@ -184,6 +186,8 @@ export interface DockModels {
 	readonly pills: HudPillsModel;
 	/** Native only, `tray` slot: background agent and job cards. */
 	readonly tray: TrayModel;
+	/** `answerPin` slot: the latest direct answer, pinned above the composer. */
+	readonly answerPin: AnswerPinModel;
 }
 
 /** What the composer chrome draws a status bar from. */
@@ -478,9 +482,9 @@ export interface InteractiveModeContext {
 	 *
 	 * Slots the interactive mode owns (do not `set` them): `composer`, `status`, `todo`,
 	 * `subagents`, `pendingMessages`, `pendingShell`, `modelCycle`, `deferredCommand`, `progress`,
-	 * `attachments`, `editorGap`, `widgetsAbove`, `widgetsBelow`, `pills`, `tray` (feed {@link hud}
-	 * instead). Slots controllers fill: `ask`, `btw`, `omfg`, `cleanse`, `errorBanner` (via
-	 * {@link showPinnedError}), `report` (via {@link showCommandReport}).
+	 * `answerPin`, `attachments`, `editorGap`, `widgetsAbove`, `widgetsBelow`, `pills`, `tray`
+	 * (feed {@link hud} instead). Slots controllers fill: `ask`, `btw`, `omfg`, `cleanse`,
+	 * `errorBanner` (via {@link showPinnedError}), `report` (via {@link showCommandReport}).
 	 */
 	readonly shell: Shell;
 	/**
@@ -1222,6 +1226,12 @@ export interface InteractiveModeContext {
 	 * report's root). Replaces the report already shown.
 	 */
 	showCommandReport(options: { title: string; head?: TspText; body: () => JSXNode }): void;
+	/**
+	 * Pin a workspace `answer://` artifact (an agent direct answer or a completed `/btw` answer)
+	 * in the `answerPin` card and auto-open its file in Zeta IDE. The integration seam for the
+	 * `answer` module's artifact hooks and tool-result details.
+	 */
+	presentAnswerArtifact(artifact: AnswerArtifactView, meta?: AnswerPinMeta): void;
 	/** The jobs sheet (the jobs pill's), on job `selected` when it lists it. */
 	showJobsSheet(selected?: string): void;
 	/** Clear the docked command report; false when none was shown (Esc falls through). */

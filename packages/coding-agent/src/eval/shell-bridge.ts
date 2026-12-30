@@ -11,6 +11,8 @@
  * under its tool name.
  */
 import { ToolError } from "../tools/tool-errors";
+import type { AnswerArtifact } from "../answer/answer-artifact";
+import { answerArtifactsFromToolDetails } from "../answer/answer-artifact";
 import { bashInterception } from "../tools/bash-interceptor";
 import { extractLeadingCdTarget } from "../tools/shell-tokenize";
 import { isRecord } from "@linxiraos/pi-utils";
@@ -41,6 +43,8 @@ export interface EvalShellBridgeOptions {
 	/** Enclosing eval call, for the tool commands the command runs. */
 	parentToolCallId?: string;
 	emitStatus?: (event: JsStatusEvent) => void;
+	/** Receives workspace answer artifacts the command wrote through `answer://` redirects. */
+	onAnswerArtifact?: (artifact: AnswerArtifact) => void;
 }
 
 /** A finished `sh` command; the kernel helper raises `ShellError` unless `exitCode` is 0. */
@@ -133,11 +137,18 @@ export async function runEvalShell(args: unknown, options: EvalShellBridgeOption
 		consoleMode: session.consoleMode,
 		gitGuard: cfgBashGitGuard.get(session.settings),
 		ovnfs: ovnfsCommand(session.settings),
-		// Builtins read internal URLs (`cat local://x`, `local://3.log`) like the bash tool's; read tier,
-		// and without reply/write sinks handler-written URLs refuse writes.
+		// Builtins read internal URLs (`cat local://x`, `local://3.log`) like the bash tool's; writes are
+		// limited to the local scratch sandbox plus answer:// artifacts (which carry metadata back), and
+		// without reply/write sinks other handler-written URLs still refuse.
 		filesystem: new InternalUrlFilesystem({
 			context: sessionResolveContext(session, { signal }),
-			tier: "read",
+			tier: "write",
+			allowedWriteSchemes: ["local", "answer"],
+			onWrite: report => {
+				for (const artifact of answerArtifactsFromToolDetails(report.details)) {
+					options.onAnswerArtifact?.(artifact);
+				}
+			},
 			onFileChange:
 				session.recordFileChange &&
 				(change => session.recordFileChange?.({ tool: "eval", ...shellChangeSnapshots(change) })),
