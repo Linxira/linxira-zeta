@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Stats live ingest workers now respond from the standalone `zeta` worker entry again, so dashboard ingestion updates instead of hanging until the worker timeout.
+
 ## [1.5.46] - 2026-12-29
 
 ### Fixed

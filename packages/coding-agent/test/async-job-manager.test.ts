@@ -1172,6 +1172,26 @@ describe("AsyncJobManager", () => {
 		expect(manager.getJob("hung-1")?.status).toBe("cancelled");
 	});
 
+	test("evicted jobs stay isolated by owner, including sessions with no agent id", async () => {
+		const manager = new AsyncJobManager({});
+		const ownedId = manager.register("bash", "owned", async () => "owned result", {
+			id: "evict-owned",
+			ownerId: "Sub",
+		});
+		const unownedId = manager.register("bash", "unowned", async () => "unowned result", { id: "evict-unowned" });
+		await manager.waitForAll();
+		expect(manager.evictCompletedJobs()).toBe(2);
+
+		expect(manager.getEvictedJob(ownedId, { ownerId: "Sub" })?.id).toBe(ownedId);
+		expect(manager.getEvictedJob(ownedId, { ownerId: "Other" })).toBeUndefined();
+		expect(manager.getEvictedJob(ownedId, { ownerId: undefined })).toBeUndefined();
+		expect(manager.getEvictedJob(unownedId, { ownerId: undefined })?.id).toBe(unownedId);
+		expect(manager.getEvictedJob(unownedId, { ownerId: "Sub" })).toBeUndefined();
+		expect(manager.getEvictedJobs({ ownerId: undefined }).map(record => record.id)).toEqual([unownedId]);
+		expect(manager.getEvictedJobs({ ownerId: "Sub" }).map(record => record.id)).toEqual([ownedId]);
+		expect(manager.getEvictedJobs().map(record => record.id)).toEqual([unownedId, ownedId]);
+	});
+
 	test("publishFailed notifies onJobsChanged listeners and clears an evicted tombstone for the same id", async () => {
 		const manager = new AsyncJobManager({});
 		const id = manager.register("bash", "old", async () => "done", { id: "bg_1" });

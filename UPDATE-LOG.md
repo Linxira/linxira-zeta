@@ -2,6 +2,15 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.47
+
+- Standalone `zeta` 的 stats sync worker 入口修复：worker 线程在 Bun flush 初始消息前安装 `onmessage` 缓冲，`__zeta_worker_stats_sync` 不再静默超时；Stats dashboard 的 1h/24h 实时 ingest 恢复（ADR-0237）。
+- 退出行为精简：`tui.exitTranscript` 默认关闭，正常退出不再把完整旧对话写回普通终端；退出提示改为极简纯文本 resume/attach 行，不再绘制方框或显示旧会话统计。
+- Composer 底部遥测行改为 opt-in：新增 `composer.info`（默认 `false`），不再常驻显示 `tok / cache / tok/s`；`composer.tokenRate` 继续独立控制实时速率读数。
+- 上游手工兼容：OpenAI Responses replay 剥离 output-only `created_by` 元数据（#20617，ADR-0115）；evicted job 查询按 owner 隔离，无 agent id 的会话不再看到其他会话的 evicted job（#21268，ADR-0115）。
+- 仓库内 Terminal/TSP 与设置界面后续打磨（flow/kept 锚定、surface metadata、缺失 kind、style-scope、布局 props、统一 settings chrome/主题与玻璃预览/native parity）已并入 main；Zeta Terminal 独立组件发布线另行处理。
+- 上游基线仍为 OMP v19.3.0 分叉（ADR-0108/0115）；本版未引入上游 Git 历史或整树同步。
+
 ### Zeta 1.5.46
 
 - Standalone `/pages` 与共享 Stats owner（ADR-0237）：standalone 会话在临时 loopback listener 上挂载现有 PagesHost 与进程内 gateway，不启动 serve/daemon/IM；Stats 复用 live serve `statsUrl`，单库单写者 lease，按请求范围判断 rollup 精确性，消除 DB lock 与 24h 用量为 0。

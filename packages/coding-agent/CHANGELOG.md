@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Fixed
+
+- Standalone `zeta` now installs its worker message buffer synchronously before Bun flushes initial messages, restoring the stats sync worker and live dashboard ingestion instead of timing out after 10 minutes.
+- Graceful exit no longer flushes the full transcript into the normal terminal by default (`tui.exitTranscript` defaults off), and the exit hint is a minimal plain resume/attach line instead of a boxed card with old session statistics.
+- The composer telemetry row is opt-in through `composer.info` (default off); `composer.tokenRate` continues to gate the live generation rate readout.
+
+### Changed
+
+- Evicted async job lookups now honor the supplied owner filter, including `ownerId: undefined` for sessions without an agent id, so sessions cannot see another session's evicted jobs.
+
 ## [1.5.46] - 2026-12-29
 
 ### Added

@@ -1948,6 +1948,7 @@ describe("OpenAI responses history payload", () => {
 				role: "assistant",
 				id: opaqueMessageId,
 				status: "completed",
+				created_by: "assistant",
 				content: [{ type: "output_text", text: "Sanitized assistant answer", annotations: [] }],
 			},
 			{
@@ -1957,6 +1958,7 @@ describe("OpenAI responses history payload", () => {
 				name: "lookup_weather",
 				arguments: '{"city":"Oslo"}',
 				status: "completed",
+				created_by: "assistant",
 			},
 			{ type: "function_call_output", id: "fco_should_be_removed", call_id: opaqueCallId, output: "72F" },
 			{
@@ -2015,6 +2017,8 @@ describe("OpenAI responses history payload", () => {
 		expect(reasoningItem).not.toHaveProperty("status");
 		expect(messageItem).not.toHaveProperty("status");
 		expect(functionCallItem).not.toHaveProperty("status");
+		expect(messageItem).not.toHaveProperty("created_by");
+		expect(functionCallItem).not.toHaveProperty("created_by");
 		expect(customToolCallItem).not.toHaveProperty("status");
 		expect(compactionItem).not.toHaveProperty("status");
 		expect(compactionSummaryItem).not.toHaveProperty("status");
@@ -2036,7 +2040,9 @@ describe("OpenAI responses history payload", () => {
 		expect(replayHistoryItems[2]?.id).toBe(opaqueFunctionItemId);
 		expect(replayHistoryItems[2]?.call_id).toBe(opaqueCallId);
 		expect(replayHistoryItems[1]?.status).toBe("completed");
+		expect(replayHistoryItems[1]?.created_by).toBe("assistant");
 		expect(replayHistoryItems[2]?.status).toBe("completed");
+		expect(replayHistoryItems[2]?.created_by).toBe("assistant");
 		expect(replayHistoryItems[3]?.id).toBe("fco_should_be_removed");
 		expect(replayHistoryItems[3]?.call_id).toBe(opaqueCallId);
 		expect(replayHistoryItems[4]?.status).toBe("completed");

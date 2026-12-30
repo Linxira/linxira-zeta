@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- OpenAI Responses replay now strips output-only `created_by` metadata from replayed history items, including Codex and V2 replay paths, preventing strict upstreams from rejecting stored history.
+
 ## [1.5.46] - 2026-12-29
 
 - No user-visible changes.

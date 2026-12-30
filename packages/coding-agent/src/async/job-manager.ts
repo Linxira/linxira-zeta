@@ -1110,13 +1110,18 @@ export class AsyncJobManager implements AsyncJobManagerApi {
 
 	getEvictedJob(id: string, filter?: AsyncJobFilter): EvictedJob | undefined {
 		const record = this.#evicted.get(id);
-		if (!record || (filter?.ownerId !== undefined && record.ownerId !== filter.ownerId)) return undefined;
+		if (!record) return undefined;
+		// A supplied filter always narrows by owner; `ownerId: undefined` means
+		// unowned jobs only. Callers with no agent id must not see another
+		// session's evicted work. Omit the filter for a manager-wide view.
+		if (filter !== undefined && record.ownerId !== filter.ownerId) return undefined;
 		return record;
 	}
 
 	getEvictedJobs(filter?: AsyncJobFilter): EvictedJob[] {
 		const records = [...this.#evicted.values()].reverse();
-		return filter?.ownerId === undefined ? records : records.filter(record => record.ownerId === filter.ownerId);
+		if (filter === undefined) return records;
+		return records.filter(record => record.ownerId === filter.ownerId);
 	}
 
 	async waitForAll(): Promise<void> {

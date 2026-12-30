@@ -113,11 +113,19 @@ export function stripOpenAIResponsesOutputOnlyStatusesForReplay<TItem extends { 
 
 /** Remove Codex-rejected backend metadata; preserve clean-item identity by default, or copy while keeping/dropping id. */
 export function stripOpenAIResponsesInternalMetadataForReplay<
-	TItem extends { id?: unknown; internal_chat_message_metadata_passthrough?: unknown },
+	TItem extends { id?: unknown; internal_chat_message_metadata_passthrough?: unknown; created_by?: unknown },
 >(item: TItem, mode: "preserve" | "copy" | "drop-id" = "preserve"): TItem {
-	if (mode === "preserve" && !Object.hasOwn(item, "internal_chat_message_metadata_passthrough")) return item;
+	if (
+		mode === "preserve" &&
+		!Object.hasOwn(item, "internal_chat_message_metadata_passthrough") &&
+		!Object.hasOwn(item, "created_by")
+	)
+		return item;
 	const sanitized = { ...item };
 	delete sanitized.internal_chat_message_metadata_passthrough;
+	// `created_by` is an output-only Responses field some upstreams reject when
+	// replaying history (including V2 histories and Codex input items).
+	delete sanitized.created_by;
 	if (mode === "drop-id") delete sanitized.id;
 	return sanitized;
 }
