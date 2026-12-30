@@ -918,6 +918,7 @@ async function runInteractiveMode(
 		}
 		playStartupSplash = showStartupSplash && setupScenes.length === 0;
 		const offersStartupWorktree = !resuming && joinLink === undefined;
+		if (backendTarget) mode.expectSessionTabs();
 
 		await logger.time("InteractiveMode.init", () =>
 			mode.init({

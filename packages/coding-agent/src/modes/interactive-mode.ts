@@ -752,6 +752,11 @@ export class InteractiveMode implements InteractiveModeContext {
 	setBackendTabs(tabs: BackendTabsController | undefined): void {
 		this.#frame.setSessionTabs(tabs);
 	}
+
+	/** Reserve the connected session tab row before attach resolves. */
+	expectSessionTabs(): void {
+		this.#frame.expectSessionTabs();
+	}
 	readonly statusLine: SessionStatusLine;
 	/** Cached Git snapshot for the rail's Git widget; refreshed from status-line Git facts, never polled. */
 	readonly #sidebarGit: SidebarGitSource;

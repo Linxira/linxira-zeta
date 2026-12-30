@@ -80,6 +80,11 @@ function buttons(node: UiNode, out: UiNode[] = []): UiNode[] {
 	return out;
 }
 
+function buttonText(node: UiNode): string {
+	const props = node.props();
+	return props && typeof props === "object" && "text" in props && typeof props.text === "string" ? props.text : "";
+}
+
 /** A tab whose repository name alone exceeds the label cap. */
 function longTab(index: number, active = false): BackendTab {
 	return tab({
@@ -366,6 +371,22 @@ describe("SessionTabs component", () => {
 		fake.emit(state([]));
 		expect(texts()).toEqual([currentLabel, "+"]);
 
+		frame.setSessionTabs(undefined);
+		expect(header()).toHaveLength(0);
+	});
+
+	it("reserves the connected tab row before the attach controller arrives", () => {
+		term = createModeTerminal({ columns: 100, rows: 16 });
+		const frame = term.frame;
+		frame.startScreen.setCwd("/work/zeta");
+		const header = () => frame.shell.surface.header?.() ?? [];
+		const currentLabel = `▸ zeta ${frame.startScreen.cwd()}`;
+		frame.expectSessionTabs();
+		expect(header()).toHaveLength(1);
+		expect(buttons(header()[0]!).map(buttonText)).toEqual([currentLabel, "+"]);
+		const fake = tabsController(state([]));
+		frame.setSessionTabs(fake.controller);
+		expect(header()).toHaveLength(1);
 		frame.setSessionTabs(undefined);
 		expect(header()).toHaveLength(0);
 	});

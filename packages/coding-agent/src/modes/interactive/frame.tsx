@@ -243,6 +243,8 @@ export class AppFrame {
 	);
 	/** Connected-mode (attached/TSP) controller: its presence is what makes the header a tab bar. */
 	readonly #tabs: Signal<BackendTabsController | undefined> = signal<BackendTabsController | undefined>(undefined);
+	/** Connected launch reserved the tab row before BackendAttachLink finishes attaching. */
+	readonly #sessionTabsExpected: Signal<boolean> = signal(false);
 	#headerMounted = false;
 	#barRoutes: ReadonlyMap<string, (value?: string) => void> | undefined;
 	/** Shortest gap between terminal frames, ms (`1000 / tui.maxFps`). */
@@ -410,6 +412,7 @@ export class AppFrame {
 	setSidebarEnabled(enabled: boolean): void {
 		this.#sidebarEnabled.set(enabled);
 		if (enabled) this.#sidebarCollapsed.set(false);
+		this.#syncHeader();
 	}
 
 	/** `tui.hudLayout`: stack the bottom HUD's plan above agents (default) or split them side by side. */
@@ -484,7 +487,9 @@ export class AppFrame {
 	 * close control (and its closed gutter) instead.
 	 */
 	#syncHeader(): void {
-		const mount = !this.#hostedChrome() && (this.#tabs() !== undefined || this.#sidebar() !== undefined);
+		const mount =
+			!this.#hostedChrome() &&
+			(this.#tabs() !== undefined || this.#sessionTabsExpected() || this.#sidebar() !== undefined);
 		if (mount === this.#headerMounted) return;
 		this.#headerMounted = mount;
 		this.shell.setHeader(mount ? () => this.#headerNode() : undefined);
@@ -506,7 +511,7 @@ export class AppFrame {
 	/** The attached session's tab strip; undefined in standalone `zeta`, where no tab bar exists. */
 	#sessionTabsNode(): JSXNode {
 		const tabs = this.#tabs();
-		if (!tabs) return undefined;
+		if (!tabs && !this.#sessionTabsExpected()) return undefined;
 		return (
 			<SessionTabs
 				state={this.#sessionTabsState}
@@ -516,14 +521,22 @@ export class AppFrame {
 					path: this.startScreen.cwd(),
 				})}
 				onActivate={tabId => {
-					void tabs.activateTab(tabId);
+					if (tabs) void tabs.activateTab(tabId);
 				}}
 				onClose={tabId => {
-					void tabs.closeTab(tabId);
+					if (tabs) void tabs.closeTab(tabId);
 				}}
-				onAdd={() => tabs.openResumePage()}
+				onAdd={() => {
+					tabs?.openResumePage();
+				}}
 			/>
 		);
+	}
+
+	/** Reserve the connected tab row before BackendAttachLink finishes constructing its controller. */
+	expectSessionTabs(expected = true): void {
+		this.#sessionTabsExpected.set(expected);
+		this.#syncHeader();
 	}
 
 	/** Mount the connected-mode (attached/TSP) session tab controller; undefined returns to standalone. */
@@ -531,6 +544,7 @@ export class AppFrame {
 		this.#sessionTabsUnsubscribe?.();
 		this.#sessionTabsUnsubscribe = undefined;
 		this.#tabs.set(tabs);
+		this.#sessionTabsExpected.set(tabs !== undefined);
 		if (tabs) {
 			this.#sessionTabsState.set({
 				revision: 0,

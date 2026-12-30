@@ -79,6 +79,39 @@ describe("fullscreen transcript pointer", () => {
 		expect(copied).toEqual([]);
 	});
 
+	it("invalidates stale selection endpoints when the fixed header height changes", () => {
+		const header = signal(["head"]);
+		copied = [];
+		term = createTestTerminal(
+			() => ({
+				header: <rows lines={header} />,
+				main: <rows lines={many} />,
+				dock: <rows lines={["draft"]} />,
+			}),
+			{
+				columns: 20,
+				rows: 6,
+				screen: () => "fullscreen",
+				copyOnSelect: () => false,
+				copySelection: text => copied.push(text),
+			},
+		);
+		expect(term.screen()[0]).toStartWith("head");
+		mouse("press", 1, 0);
+		mouse("drag", 2, 4);
+		mouse("release", 2, 4);
+		expect(term.backend.copySelection()).toBe(true);
+		header.set(["head1", "head2"]);
+		term.render();
+		expect(term.screen()[0]).toStartWith("head1");
+		expect(term.screen()[1]).toStartWith("head2");
+		expect(term.backend.copySelection()).toBe(false);
+		// New screen row 3 is the first transcript row after the two-row header.
+		mouse("press", 3, 0);
+		mouse("release", 3, 6);
+		expect(term.backend.copySelection()).toBe(true);
+	});
+
 	it("reverse-drags complete graphemes across styled/link boundaries and copies only plain selected rows", () => {
 		const link = "\x1b]8;;https://example.test\x1b\\";
 		mount([`A${link}👩‍💻\x1b]8;;\x1b\\Z`, "\x1b[33m中é.\x1b[0m"]);

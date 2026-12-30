@@ -146,7 +146,7 @@ export class TranscriptPointer {
 
 	update(view: PointerWindow, rows: string[], theme: Theme): void {
 		const previous = this.#view;
-		if (previous && previous.width !== view.width) this.reset();
+		if (previous && (previous.width !== view.width || previous.headerRows !== view.headerRows)) this.reset();
 		this.#view = view;
 		if (!view.scrollbar) this.#grab = undefined;
 		if (this.#edge && previous?.top !== view.top) this.#extend(this.#edge);
