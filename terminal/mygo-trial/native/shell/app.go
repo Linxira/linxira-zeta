@@ -87,6 +87,7 @@ type App struct {
 	Status               *ui.Signal[string]
 	helpOpen             *ui.Signal[bool]
 	helpLang             *ui.Signal[int]
+	helpTopic            *ui.Signal[string]
 	aboutOpen            *ui.Signal[bool]
 	welcomeOpen          *ui.Signal[bool]
 	welcomeLang          *ui.Signal[string]
@@ -366,6 +367,7 @@ func NewApp(client *wavesrv.Client) *App {
 		Status:               ui.NewSignal(i18n.T(i18n.DefaultLocale, i18n.StatusConnecting)),
 		helpOpen:             ui.NewSignal(false),
 		helpLang:             ui.NewSignal(guide.Index(guide.DetectLanguage(os.Getenv))),
+		helpTopic:            ui.NewSignal(""),
 		aboutOpen:            ui.NewSignal(false),
 		welcomeOpen:          ui.NewSignal(false),
 		welcomeLang:          ui.NewSignal(i18n.DefaultLocale),

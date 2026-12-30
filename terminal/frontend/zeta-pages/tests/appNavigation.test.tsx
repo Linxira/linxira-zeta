@@ -10,10 +10,10 @@ import { App } from "../App";
 
 afterEach(() => setLocale("en"));
 
-function withFakeWindow<T>(action: () => T): T {
+function withFakeWindow<T>(action: () => T, pathname = "/"): T {
 	const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
 	Object.defineProperty(globalThis, "window", {
-		value: { location: { pathname: "/", search: "" } },
+		value: { location: { pathname, search: "" } },
 		configurable: true,
 		writable: true,
 	});
@@ -32,6 +32,8 @@ describe("App navigation", () => {
 			const markup = renderToStaticMarkup(<App client={{} as PagesClient} pairCode={null} />);
 			expect(markup).toContain('data-page-owner="settings"');
 			expect(markup).toContain(">Settings</button>");
+			expect(markup).toContain('data-page-owner="help"');
+			expect(markup).toContain(">Help</button>");
 			expect(markup).toContain('href="/stats/"');
 			expect(markup).toContain('aria-label="Stats"');
 			expect(markup).toContain(">Stats</a>");
@@ -44,9 +46,22 @@ describe("App navigation", () => {
 			const markup = renderToStaticMarkup(<App client={{} as PagesClient} pairCode={null} />);
 			expect(markup).toContain('data-page-owner="settings"');
 			expect(markup).toContain(">设置</button>");
+			expect(markup).toContain('data-page-owner="help"');
+			expect(markup).toContain(">帮助</button>");
 			expect(markup).toContain('href="/stats/"');
 			expect(markup).toContain('aria-label="统计"');
 			expect(markup).toContain(">统计</a>");
 		});
+	});
+
+	test("renders the read-only Help page before a host is paired", () => {
+		withFakeWindow(() => {
+			setLocale("en");
+			const markup = renderToStaticMarkup(<App client={{} as PagesClient} pairCode={null} />);
+			expect(markup).toContain("Feature overview");
+			expect(markup).toContain("IM &amp; connector ! commands");
+			expect(markup).toContain("Plugin management");
+			expect(markup).not.toContain("Connecting to the Host");
+		}, "/help");
 	});
 });

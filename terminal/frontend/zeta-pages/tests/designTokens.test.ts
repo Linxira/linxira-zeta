@@ -286,6 +286,7 @@ describe("shared design tokens", () => {
 			"TeamImChatPane.css",
 			"styles/settings.css",
 			"styles/tabs.css",
+			"styles/help.css",
 		]) {
 			const text = read(file);
 			expect(text, `${file} must not override color-scheme`).not.toMatch(/color-scheme\s*:/);

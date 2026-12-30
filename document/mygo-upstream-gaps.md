@@ -2,13 +2,13 @@
 
 Status: internal working list. **Not submitted upstream** — no issue, PR, or
 discussion is opened without an explicit owner decision. Current MyGo pin:
-`v1.0.0-beta.18`; items 1–4 were first written against `v1.0.0-beta.13` and
-must be re-checked against beta.18 before filing.
+`v1.0.0-beta.19`; items 1–4 were first written against `v1.0.0-beta.13` and
+must be re-checked against beta.19 before filing.
 
 Context: native Go UI rewrite of Zeta Terminal (ADR-0160). These are concrete
 gaps hit while implementing the native shell, the TSP renderer, the terminal
 connector and browser automation against pinned MyGo `v1.0.0-beta.13` (initial
-list; current pin beta.18).
+list; current pin beta.19).
 
 ## 1. WebView/Page exposes no automation identity (CDP target id / webContents id)
 
@@ -162,7 +162,7 @@ log in the session/REQ-251). The TSP slice also runs
 
 - The list is already compiled (four concrete gaps above plus eight contribution
   candidates in section 5); it is **not submitted**.
-- Re-check items 1–4 against current beta.18 first. Priority for upstream
+- Re-check items 1–4 against current beta.19 first. Priority for upstream
   feedback: item 1 (automation identity), item 2 (Linux WebKitGTK automation
   surface), item 4 (IME composition callbacks); item 3 is low-priority
   ergonomics.

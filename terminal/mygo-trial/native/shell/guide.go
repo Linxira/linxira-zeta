@@ -214,13 +214,59 @@ func (a *App) renderHelpDialog() {
 		ui.Segmented(a.helpLang, "English", "简体中文").
 			Label(a.t(i18n.GuideLanguage)).
 			Style(s.Width(s.Px(210)))
-		ui.Dynamic(func() {
-			md := panels.NewMarkdownView(guide.ForIndex(a.helpLang.Get()), func(raw string) {
-				if ui.SafeToOpen(raw) {
-					_ = mygo.Shell.OpenExternal(raw)
-				}
+		ui.Row().Style(
+			s.Width(s.Fill), s.Grow(1), s.MinHeight(s.Px(0)),
+			s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(theme.SpaceMD),
+		).Children(func() {
+			ui.ScrollView().Style(
+				s.Width(s.Px(190)), s.Height(s.Fill), s.NoShrink(true),
+			).Children(func() {
+				ui.Column().Style(
+					s.Width(s.Fill), s.Gap(theme.SpaceXS), s.Align(s.Stretch),
+				).Children(func() {
+					ui.Text(a.t(i18n.GuideTopics)).Style(
+						s.FontSize(theme.FontXS), s.FontWeight(s.Semibold), muted, s.Wrap(true),
+					)
+					ui.Button(func() string {
+						return i18n.T(guide.LanguageForIndex(a.helpLang.Get()), i18n.GuideOverview)
+					}).
+						Checked(func() bool { return a.helpTopic.Get() == "" }).
+						Style(
+							s.Width(s.Fill), s.Justify(s.Start),
+							s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText)),
+						).
+						OnClick(func() { a.helpTopic.Set("") })
+					for _, topic := range guide.Topics() {
+						id := topic.ID
+						ui.Button(func() string {
+							return guide.TopicTitleForLanguage(id, guide.LanguageForIndex(a.helpLang.Get()))
+						}).
+							Checked(func() bool { return a.helpTopic.Get() == id }).
+							Style(
+								s.Width(s.Fill), s.Justify(s.Start),
+								s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText)),
+							).
+							OnClick(func() { a.helpTopic.Set(id) })
+					}
+				})
 			})
-			md.View().Style(s.Grow(1), s.MinHeight(s.Px(0)))
+			ui.Box().Style(
+				s.Width(s.Px(theme.Hairline)), s.Height(s.Fill), s.Background(s.Palette.Border), s.NoShrink(true),
+			)
+			ui.Dynamic(func() {
+				topic := a.helpTopic.Get()
+				lang := guide.LanguageForIndex(a.helpLang.Get())
+				text := guide.ForLanguage(lang)
+				if topic != "" {
+					text = guide.TopicForLanguage(topic, lang)
+				}
+				md := panels.NewMarkdownView(text, func(raw string) {
+					if ui.SafeToOpen(raw) {
+						_ = mygo.Shell.OpenExternal(raw)
+					}
+				})
+				md.View().Style(s.Grow(1), s.MinHeight(s.Px(0)))
+			})
 		})
 	})
 }

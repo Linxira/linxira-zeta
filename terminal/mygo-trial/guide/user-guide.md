@@ -72,7 +72,6 @@ The add panel after the tabs opens built-in local documents:
 
 These documents are local to their block: there is no document server, sync, sharing or repository write. Malformed saved metadata opens a safe empty view and keeps the original value until you edit or reset. Screen-cast is not part of this phase.
 ## Settings and language
-
 Open Settings with the gear button at the bottom of the right widget rail (`Ctrl+,` / `Cmd+,`) or from the tray. The native settings dialog groups options into **Terminal** and **Zeta Code** sections with human-readable labels and descriptions instead of raw setting keys:
 
 - **General**: start at login, close to tray, interface language and window layout (`window:layout`: Tiled, Sidebar or Studio; Floating and Dock are reserved).
@@ -80,8 +79,8 @@ Open Settings with the gear button at the bottom of the right widget rail (`Ctrl
 - **Keyboard**: keybindings and input behavior; **Extensions**: Terminal extension policy (`plugins:enabled`, update checks, disabled IDs and permission grants); **TSP**: native surfaces switch (`tsp:native`), wrap, chat style, diff style, work/thinking folding, thought lines and context bar.
 - **Agent**: agent renderer (`tui` or `tsp`), ACP agent catalog with explicit Install/Uninstall of managed npm components, quick version management for Zeta Code/Zeta IDE/Zeta Terminal, and related Zeta Code options.
 - **Models**: edits the agent files in `ZETA_CODING_AGENT_DIR` or `~/.zeta/agent`: `models.yml` as text and `.env` one row per key. Stored values are masked; **Replace** sets a new one. Untouched lines keep their bytes; **Save files** is atomic per file. `zetacode` and `serve` read the same files.
+- **Zeta Code Core** (shown when a loopback `zetacode serve` is reachable): **Server** shows server identity/version/started/host and safe remote-summary fields, and edits `backend.enabled` / `backend.workspace`; **2FA** shows enrollment/policy status and supports explicit enrollment, confirmation, policy changes and confirmation-gated disable; **IM / Channels** shows channel, profile, binding and conversation status and enables/disables instances. Secrets and credentials are never rendered. Complex pairing, remote-token, TLS, QR login, profile and binding editors remain on the existing scoped Settings/Remote/IM pages opened from these sections. Without a running serve the sections show an offline state and never start a server, port, IM channel or 2FA service.
 - **Settings**: raw `settings.json` access for advanced keys; only known keys are shown with labels in the regular sections.
-
 `app:language` accepts `en` or `zh-CN`; it applies to the native UI and tray, and is shared with configured agent sessions. `agent:renderer` selects `tui` or `tsp` for new agent panes. The built-in Help guide and welcome tutorial can be switched between English and Simplified Chinese. Glass is off by default; when enabled it applies only to floating chrome (tab pills, menus, popovers, pickers, modals, find bar) and never to terminal content, TSP cards, or the active composer, and it falls back to solid surfaces under reduced transparency, high contrast, forced colors, or low-performance tiers.
 ## Keyboard shortcuts
 

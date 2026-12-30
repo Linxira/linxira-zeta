@@ -354,6 +354,8 @@ const (
 
 	// Help dialog and blocks.
 	GuideLanguage Key = "guide.language"
+	GuideTopics   Key = "guide.topics"
+	GuideOverview Key = "guide.overview"
 
 	// About dialog.
 	AboutTitle           Key = "about.title"
@@ -804,6 +806,8 @@ var catalog = map[string]map[Key]string{
 		SettingsOpen:                       "Open settings",
 
 		GuideLanguage: "Guide language",
+		GuideTopics:   "Topics",
+		GuideOverview: "Overview",
 
 		AboutTitle:           "About Zeta Terminal",
 		AboutVersionFormat:   "Version %s",
@@ -1245,6 +1249,8 @@ var catalog = map[string]map[Key]string{
 		SettingsOpen:                       "打开设置",
 
 		GuideLanguage: "指南语言",
+		GuideTopics:   "主题",
+		GuideOverview: "概览",
 
 		AboutTitle:           "关于 Zeta 终端",
 		AboutVersionFormat:   "版本 %s",

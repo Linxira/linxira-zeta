@@ -51,11 +51,14 @@ var errTermRPCUnavailable = errors.New("wavesrv connection is not ready")
 // ── TSP capabilities and framing ────────────────────────────────────────────
 
 // Host features the native shell advertises so hosted agent renderers can
-// hand chrome back to the Terminal: the left rail command and the rule that
-// the host owns the header and tab strip.
+// hand chrome back to the Terminal: the left rail command, the rule that the
+// host owns the header and tab strip, and the allowlisted host-action bridge
+// with its page opener.
 const (
-	hostFeatureRail   = "host-rail"
-	hostFeatureChrome = "host-chrome"
+	hostFeatureRail    = "host-rail"
+	hostFeatureChrome  = "host-chrome"
+	hostFeatureActions = "host-actions"
+	hostFeaturePages   = "host-pages"
 )
 
 // nativeTSPFeatures lists the TSP hello features the native host and renderer
@@ -74,49 +77,13 @@ func nativeTSPFeatures(annotator bool) []string {
 		tsp.SurfaceInputFeature,
 		hostFeatureRail,
 		hostFeatureChrome,
+		hostFeatureActions,
+		hostFeaturePages,
 	}
 	if annotator {
 		features = append(features, tsp.AnnotateFeature)
 	}
 	return features
-}
-
-// hostRailCommand applies a guest host query to Terminal chrome. The command
-// is a fire-and-forget rail toggle: no verbs, no reply. Unknown commands and
-// sides are ignored so older and newer guests stay compatible.
-func (a *App) hostRailCommand(command string, fields map[string]any) bool {
-	if strings.TrimSpace(command) != "rail.toggle" {
-		return false
-	}
-	if raw, ok := fields["side"]; ok {
-		side, ok := raw.(string)
-		if !ok || !strings.EqualFold(strings.TrimSpace(side), "left") {
-			return false
-		}
-	}
-	open := -1
-	if raw, ok := fields["open"]; ok {
-		value, ok := raw.(bool)
-		if !ok {
-			return false
-		}
-		if value {
-			open = 1
-		} else {
-			open = 0
-		}
-	}
-	a.post(func() {
-		switch open {
-		case 1:
-			a.setLeftRailOpen(true)
-		case 0:
-			a.setLeftRailOpen(false)
-		default:
-			a.toggleLeftRail()
-		}
-	})
-	return true
 }
 
 // isLocalConnection mirrors the frontend's isSshConnName: an empty connection,
@@ -1308,7 +1275,7 @@ func (a *App) newTerminalTransport(block *wavesrv.Block, dark bool) (*tsp.Host, 
 		Visible:      &visible,
 		Features:     nativeTSPFeatures(false),
 		ReplyFraming: terminalReplyFraming(block),
-		OnHostQuery:  a.hostRailCommand,
+		OnHostQuery:  a.handleHostQuery,
 		OnSnapshot: func(snapshot tsp.HostSnapshot) {
 			a.post(func() {
 				if sig != nil {

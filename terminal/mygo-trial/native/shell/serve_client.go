@@ -42,11 +42,29 @@ type serveRegistration struct {
 	Own        bool   `json:"own"`
 }
 
+type serveIdentityPages struct {
+	Home     string `json:"home"`
+	Resume   string `json:"resume"`
+	Team     string `json:"team"`
+	Rooms    string `json:"rooms"`
+	IM       string `json:"im"`
+	Models   string `json:"models"`
+	Board    string `json:"board"`
+	Plugins  string `json:"plugins"`
+	Settings string `json:"settings"`
+	Remote   string `json:"remote"`
+}
+
 type serveIdentity struct {
-	App     string `json:"app"`
-	Version string `json:"version"`
-	PID     int    `json:"pid"`
-	WebURL  string `json:"webUrl"`
+	App        string              `json:"app"`
+	Version    string              `json:"version"`
+	PID        int                 `json:"pid"`
+	Hostname   string              `json:"hostname"`
+	StartedAt  string              `json:"startedAt"`
+	WebURL     string              `json:"webUrl"`
+	StatsURL   string              `json:"statsUrl"`
+	GatewayURL string              `json:"gatewayUrl"`
+	Pages      *serveIdentityPages `json:"pages"`
 }
 
 type serveClientState struct {

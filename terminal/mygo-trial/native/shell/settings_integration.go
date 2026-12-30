@@ -614,6 +614,11 @@ var (
 		{ID: "zeta-agent", Label: i18n.SettingsNavZetaAgent, Section: "agent"},
 		{ID: "zeta-models", Label: i18n.SettingsNavZetaModels, Section: "models"},
 	}
+	settingsZetaCoreNav = []settingsNavItem{
+		{ID: "zeta-server", Label: i18n.SettingsNavZetaServer, Section: zetaSectionServer},
+		{ID: "zeta-2fa", Label: i18n.SettingsNavZeta2FA, Section: zetaSection2FA},
+		{ID: "zeta-channels", Label: i18n.SettingsNavZetaChannels, Section: zetaSectionChannels},
+	}
 	settingsManageNav = []settingsNavItem{
 		{ID: "manage-versions", Label: i18n.SettingsNavVersionManager, Section: "versions"},
 		{ID: "manage-agents", Label: i18n.SettingsNavZetaAgents, Section: "agents"},
@@ -658,6 +663,7 @@ type settingsState struct {
 
 	versions *versionManagerState
 	agents   *agentsSettingsState
+	zetaCore *zetaCoreSettingsState
 
 	// contentScroll is the persistent settings body scroll container; keeping
 	// it outside the settingsRev Dynamic preserves the scroll offset across
@@ -690,6 +696,7 @@ func newSettingsState() *settingsState {
 		noticeRev:   ui.NewSignal(0),
 		versions:    newVersionManagerState(),
 		agents:      newAgentsSettingsState(),
+		zetaCore:    newZetaCoreSettingsState(),
 	}
 }
 
@@ -1154,6 +1161,10 @@ func (a *App) reloadSettings(st *settingsState) {
 	st.saveNotice = ""
 	a.bumpSettingsRev()
 	go a.loadSettings(settingsDialogStateKey, st)
+	if st.zetaCore != nil {
+		st.zetaCore.clearTwoFATransient()
+		a.reloadLoadedZetaCoreSections(st)
+	}
 }
 
 // syncSettingsStatesFromConfig updates clean settings fields after an
@@ -1206,6 +1217,20 @@ func (a *App) openSettings() {
 	a.openSettingsDialog()
 }
 
+// openSettingsSection opens the settings sheet on one navigation item so
+// host actions and external entry points land on the relevant section.
+func (a *App) openSettingsSection(itemID string) {
+	if a == nil {
+		return
+	}
+	a.openSettings()
+	st := a.ensureSettingsState(settingsDialogStateKey)
+	if st == nil || strings.TrimSpace(itemID) == "" {
+		return
+	}
+	a.selectSettingsSection(st, itemID)
+}
+
 // OpenSettings opens the settings sheet from the native host/tray on the UI
 // thread.
 func (a *App) OpenSettings() {
@@ -1220,6 +1245,7 @@ func (a *App) selectSettingsSection(st *settingsState, section string) {
 	if st == nil {
 		return
 	}
+	previous := st.section.Get()
 	st.section.Set(section)
 	st.query.Set("")
 	if st.agents != nil {
@@ -1227,6 +1253,25 @@ func (a *App) selectSettingsSection(st *settingsState, section string) {
 	}
 	if st.versions != nil {
 		st.versions.pendingConfirm = nil
+	}
+	if z := st.zetaCore; z != nil {
+		z.pageErr = ""
+		if section != zetaSection2FA {
+			z.clearTwoFATransient()
+		}
+		if previous != section {
+			switch previous {
+			case zetaSectionServer:
+				z.server.actionErr = ""
+				z.server.notice = ""
+			case zetaSection2FA:
+				z.twoFA.actionErr = ""
+				z.twoFA.notice = ""
+			case zetaSectionChannels:
+				z.im.actionErr = ""
+				z.im.notice = ""
+			}
+		}
 	}
 	if st.scrollState != nil {
 		st.scrollState.ScrollTo(0, 0)
@@ -1258,6 +1303,10 @@ func (a *App) closeSettingsDialog() {
 		}
 		if st.versions != nil {
 			st.versions.pendingConfirm = nil
+		}
+		if st.zetaCore != nil {
+			st.zetaCore.clearTwoFATransient()
+			st.zetaCore.pageErr = ""
 		}
 	}
 	if a.settingsDialogOpen != nil {
@@ -1393,6 +1442,12 @@ func (a *App) renderSettingsNav(st *settingsState) {
 					for _, item := range settingsManageNav {
 						a.renderSettingsNavItem(st, item)
 					}
+					widgets.SectionLabel(a.t(i18n.SettingsNavZetaCore)).Style(
+						s.Padding(theme.SpaceMD, theme.SpaceSM, theme.SpaceXS, theme.SpaceSM),
+					)
+					for _, item := range settingsZetaCoreNav {
+						a.renderSettingsNavItem(st, item)
+					}
 				})
 			})
 		})
@@ -1465,10 +1520,11 @@ func (a *App) renderSettingsContent(st *settingsState) {
 		return
 	}
 	section := st.section.Get()
-	allNav := make([]settingsNavItem, 0, len(settingsTerminalNav)+len(settingsZetaNav)+len(settingsManageNav))
+	allNav := make([]settingsNavItem, 0, len(settingsTerminalNav)+len(settingsZetaNav)+len(settingsManageNav)+len(settingsZetaCoreNav))
 	allNav = append(allNav, settingsTerminalNav...)
 	allNav = append(allNav, settingsZetaNav...)
 	allNav = append(allNav, settingsManageNav...)
+	allNav = append(allNav, settingsZetaCoreNav...)
 	for _, item := range allNav {
 		if item.ID != section {
 			continue
@@ -1507,6 +1563,18 @@ func (a *App) renderSettingsSection(st *settingsState, item settingsNavItem) {
 		} else {
 			subtitle = a.t(i18n.SettingsAgentsDescription)
 		}
+	} else {
+		switch item.Section {
+		case zetaSectionServer:
+			groupLabel = a.t(i18n.SettingsNavZetaCore)
+			subtitle = a.t(i18n.SettingsZetaServerDesc)
+		case zetaSection2FA:
+			groupLabel = a.t(i18n.SettingsNavZetaCore)
+			subtitle = a.t(i18n.SettingsZeta2FADesc)
+		case zetaSectionChannels:
+			groupLabel = a.t(i18n.SettingsNavZetaCore)
+			subtitle = a.t(i18n.SettingsZetaIMDesc)
+		}
 	}
 	ui.Column().Style(
 		s.Width(s.Fill), s.MaxWidth(s.Px(760)),
@@ -1527,6 +1595,15 @@ func (a *App) renderSettingsSection(st *settingsState, item settingsNavItem) {
 			return
 		case "models":
 			a.renderAgentConfigFiles(st)
+			return
+		case zetaSectionServer:
+			a.renderZetaServerSettings(st)
+			return
+		case zetaSection2FA:
+			a.renderZeta2FASettings(st)
+			return
+		case zetaSectionChannels:
+			a.renderZetaIMSettings(st)
 			return
 		case "general":
 			a.renderNativeToggle(st, a.t(i18n.SettingsStartAtLogin), a.t(i18n.SettingsStartAtLoginDesc), st.autostart, func(v bool) {

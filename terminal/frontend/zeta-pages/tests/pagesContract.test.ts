@@ -25,6 +25,7 @@ const PAGE_FILES = [
 	"TeamWorkerControls.tsx",
 	"TeamImChatPane.tsx",
 	"RemoteHostsPage.tsx",
+	"HelpPage.tsx",
 	"teamHomeGraph.ts",
 	"resumeGateway.ts",
 	"UsagePanel.tsx",

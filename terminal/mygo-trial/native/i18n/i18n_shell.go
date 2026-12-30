@@ -58,6 +58,9 @@ const (
 	AgentPanelApprovalApproved        Key = "agentPanel.approvalApproved"
 	AgentPanelApprovalDenied          Key = "agentPanel.approvalDenied"
 
+	// Host-action pages.
+	HostPluginsTitle Key = "host.pluginsTitle"
+
 	// Terminal-owned left rail.
 	LeftRailLabel                      Key = "leftRail.label"
 	LeftRailTitle                      Key = "leftRail.title"
@@ -434,6 +437,9 @@ func init() {
 		AgentPanelApprovalNeeds:           {"needs approval", "需要批准"},
 		AgentPanelApprovalApproved:        {"approved", "已允许"},
 		AgentPanelApprovalDenied:          {"denied", "已拒绝"},
+
+		// Host-action pages.
+		HostPluginsTitle: {"Plugin management", "插件管理"},
 
 		// Left rail.
 		LeftRailLabel:                      {"Left rail", "左侧栏"},

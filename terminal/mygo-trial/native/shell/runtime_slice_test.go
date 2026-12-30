@@ -33,6 +33,7 @@ func TestNativeTSPFeaturesNegotiation(t *testing.T) {
 		sdk.TermFeatureBlobs, sdk.TermFeatureSettle, sdk.TermFeatureAdopt,
 		sdk.TermFeatureDock, sdk.TermFeatureAside, sdk.TermFeatureReduceMotion,
 		sdk.TermFeatureFlow, tsp.SurfaceInputFeature, hostFeatureRail, hostFeatureChrome,
+		hostFeatureActions, hostFeaturePages,
 	} {
 		if !hasFeature(features, want) {
 			t.Errorf("features %v missing %q", features, want)

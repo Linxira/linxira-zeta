@@ -342,6 +342,16 @@ function clickAction(props: Props): string | undefined {
 	return typeof actions.click === "string" && actions.click.length > 0 ? actions.click : undefined;
 }
 
+/** The action event a click on `node` reports (`actions.click`), else undefined. */
+export function buildClickActionEvent(
+	node: Pick<TspNode, "id" | "props">,
+	mods?: readonly string[],
+): Extract<TspSurfaceEvent, { ev: "action" }> | undefined {
+	const act = clickAction(node.props);
+	if (!act) return undefined;
+	return { ev: "action", id: node.id, act, ...(mods && mods.length > 0 ? { mods } : {}) };
+}
+
 /** The four sides `actions.swipe` may name. */
 export type TspSwipeDirection = "left" | "right" | "up" | "down";
 
@@ -884,8 +894,7 @@ const CONTROL_SELECTOR =
 	"button, a, input, select, textarea, [data-actions-click], [role='button'], [role='option'], [role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='tab'], [role='switch']";
 
 function commonClickHandler(node: TspNode, ctx: RenderContext): ((event: MouseEvent<HTMLElement>) => void) | undefined {
-	const act = clickAction(node.props);
-	if (!act) return undefined;
+	if (!clickAction(node.props)) return undefined;
 	return event => {
 		// A click on a nested control belongs to that control, as the terminal's
 		// topmost hit wins; only clicks on the node's own surface run its action.
@@ -895,7 +904,8 @@ function commonClickHandler(node: TspNode, ctx: RenderContext): ((event: MouseEv
 			if (nested && nested !== event.currentTarget && event.currentTarget.contains(nested)) return;
 		}
 		event.stopPropagation();
-		ctx.emit({ ev: "action", id: node.id, act, mods: modifiers(event) });
+		const action = buildClickActionEvent(node, modifiers(event));
+		if (action) ctx.emit(action);
 	};
 }
 
@@ -984,7 +994,15 @@ function domAttrs(node: TspNode, ctx: RenderContext, options: DomOptions = {}): 
 	if (!options.noClick) {
 		attrs.onClick = commonClickHandler(node, ctx);
 		const act = clickAction(props);
-		if (act && (node.kind === "row" || node.kind === "text" || node.kind === "meter" || node.kind === "effort")) {
+		if (
+			act &&
+			(node.kind === "row" ||
+				node.kind === "text" ||
+				node.kind === "meter" ||
+				node.kind === "effort" ||
+				node.kind === "icon" ||
+				node.kind === "spinner")
+		) {
 			attrs["data-actions-click"] = act;
 			attrs.role = "button";
 			attrs.tabIndex = 0;
@@ -2978,17 +2996,34 @@ function KbdView({ node, ctx }: NodeProps) {
 	);
 }
 
-function IconGlyph({ name, label, decorative = true }: { name: string; label?: string; decorative?: boolean }) {
+function IconGlyph({
+	name,
+	label,
+	decorative = true,
+	dom,
+}: {
+	name: string;
+	label?: string;
+	decorative?: boolean;
+	dom?: DomAttrs;
+}) {
 	const resolved = resolveIcon(name);
 	const glyph = resolved.glyph;
 	const text = glyph || (decorative ? "" : (label ?? name));
 	return (
 		<span
-			className={clsx("tsp-icon", "sf-icon", resolved.fallback && "tsp-icon-fallback", resolved.provider && "tsp-icon-provider")}
-			role={decorative ? undefined : "img"}
-			aria-label={decorative ? undefined : label || name}
+			{...dom}
+			className={clsx(
+				dom?.className,
+				"tsp-icon",
+				"sf-icon",
+				resolved.fallback && "tsp-icon-fallback",
+				resolved.provider && "tsp-icon-provider",
+			)}
+			role={dom?.role ?? (decorative ? undefined : "img")}
+			aria-label={dom?.["aria-label"] ?? (decorative ? undefined : label || name)}
 			aria-hidden={decorative ? "true" : undefined}
-			title={label ?? (name || undefined)}
+			title={dom?.title ?? (label ?? (name || undefined))}
 			data-icon={name}
 			data-provider={resolved.provider}
 			data-fallback={resolved.fallback || undefined}
@@ -2998,18 +3033,59 @@ function IconGlyph({ name, label, decorative = true }: { name: string; label?: s
 	);
 }
 
-function IconView({ node }: NodeProps) {
-	const name = asString(node.props.name);
-	const label = asString(node.props.aria) || asString(node.props.title) || name;
-	return <IconGlyph name={name} label={label} decorative={false} />;
+function IconView({ node, ctx }: NodeProps) {
+	const props = node.props;
+	const name = asString(props.name);
+	const label = asString(props.aria) || asString(props.title) || name;
+	const dom = domAttrs(node, ctx, { label: label || undefined });
+	return <IconGlyph name={name} label={label} decorative={false} dom={dom} />;
 }
 
 const SPINNER_BRAILLE = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
 const SPINNER_STARBURST = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"] as const;
+type SpinnerStyle = "dots" | "braille" | "starburst" | "orbit" | "mark";
+
+function SpinnerIndicator({ style }: { style: SpinnerStyle }) {
+	if (style === "dots") {
+		return (
+			<span className="tsp-dots" aria-hidden="true">
+				<i />
+				<i />
+				<i />
+			</span>
+		);
+	}
+	if (style === "orbit") {
+		return (
+			<span className="tsp-orbit" aria-hidden="true">
+				<i />
+			</span>
+		);
+	}
+	if (style === "mark") {
+		return (
+			<span className="tsp-spindle" aria-hidden="true">
+				<i />
+				<i />
+				<i />
+			</span>
+		);
+	}
+	const frames = style === "starburst" ? SPINNER_STARBURST : SPINNER_BRAILLE;
+	return (
+		<span className={clsx("tsp-spin-window", `tsp-spinner-${style}`)} aria-hidden="true">
+			<span className="tsp-spin-strip">
+				{frames.map((frame, index) => (
+					<span key={index}>{frame}</span>
+				))}
+			</span>
+		</span>
+	);
+}
 
 function SpinnerView({ node, ctx }: NodeProps) {
 	const props = node.props;
-	const style =
+	const style: SpinnerStyle =
 		props.style === "dots" ||
 		props.style === "braille" ||
 		props.style === "starburst" ||
@@ -3019,48 +3095,16 @@ function SpinnerView({ node, ctx }: NodeProps) {
 			: "braille";
 	const label = asText(props.label);
 	const labelText = plainText(label);
-	let indicator: ReactNode;
-	if (style === "dots") {
-		indicator = (
-			<span className="tsp-dots" aria-hidden="true">
-				<i />
-				<i />
-				<i />
-			</span>
-		);
-	} else if (style === "orbit") {
-		indicator = (
-			<span className="tsp-orbit" aria-hidden="true">
-				<i />
-			</span>
-		);
-	} else if (style === "mark") {
-		indicator = (
-			<span className="tsp-spindle" aria-hidden="true">
-				<i />
-				<i />
-				<i />
-			</span>
-		);
-	} else {
-		const frames = style === "starburst" ? SPINNER_STARBURST : SPINNER_BRAILLE;
-		indicator = (
-			<span className={clsx("tsp-spin-window", `tsp-spinner-${style}`)} aria-hidden="true">
-				<span className="tsp-spin-strip">
-					{frames.map((frame, index) => (
-						<span key={index}>{frame}</span>
-					))}
-				</span>
-			</span>
-		);
-	}
+	const fallback = labelText || ctx.tt("common.loading");
+	const dom = domAttrs(node, ctx, { label: fallback });
 	return (
 		<span
-			className="tsp-spinner"
-			role="img"
-			aria-label={labelText || ctx.tt("common.loading")}
+			{...dom}
+			className={clsx(dom.className, "tsp-spinner")}
+			role={dom.role ?? "img"}
+			aria-label={dom["aria-label"] ?? fallback}
 		>
-			{indicator}
+			<SpinnerIndicator style={style} />
 			{label !== undefined ? (
 				<span className="tsp-spinner-label">
 					<RichText text={label} />
@@ -5774,7 +5818,9 @@ function PickerView({ node, ctx, depth }: NodeProps) {
 					) : null}
 					{state === "loading" ? (
 						<div className="tsp-picker-state">
-							<SpinnerView node={{ ...node, props: {} }} ctx={ctx} depth={depth} />
+							<span className="tsp-spinner" role="img" aria-label={ctx.tt("common.loading")}>
+								<SpinnerIndicator style="braille" />
+							</span>
 						</div>
 					) : state === "error" ? (
 						<div className="tsp-picker-state tsp-error" role="alert">

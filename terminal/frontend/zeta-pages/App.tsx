@@ -6,7 +6,9 @@
  * `/rooms` opens local rooms; `/im` opens the IM chat page; `/models` opens the
  * read-only model-control page; `/board` opens the user project board;
  * `/plugins` opens the plugin management page; `/settings` opens the shared web
- * Settings panel; `/remote` opens the read-only Remote SSH host inventory. The same route is recognized under the
+ * Settings panel; `/remote` opens the read-only Remote SSH host inventory;
+ * `/help` opens the read-only curated Help page (feature overview, IM `!`
+ * commands and plugin guidance). The same route is recognized under the
  * `/zeta-pages` mount and the ADR-0101 `/pages` alias. The header also links to
  * the same-origin Stats dashboard at `/stats/`.
  * A `#zeta-pair=` fragment is consumed by `main.tsx` before this mounts.
@@ -14,6 +16,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { isLocale } from "../i18n";
 import { hostErrorMessage } from "./hostError";
+import { HelpPage } from "./HelpPage";
 import { pickLocale, useI18n } from "./i18n";
 import { BoardPage } from "./BoardPage";
 import { ModelsPage } from "./ModelsPage";
@@ -148,13 +151,13 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 		void boot(pairCode ?? undefined);
 	}, [boot, pairCode]);
 
-	const navigate = (next: PageRoute) => {
+	const navigate = useCallback((next: PageRoute) => {
 		const path = pagePathFor(next, window.location.pathname);
 		if (window.location.pathname !== path) {
 			window.history.pushState(null, "", path);
 		}
 		setRoute(next);
-	};
+	}, []);
 
 	const submitPair = async () => {
 		const code = pairDraft.trim();
@@ -190,6 +193,9 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 		if (teamDemoActive) {
 			return <TeamPage key="team-demo" client={client} />;
 		}
+		// Help is a static read-only reference: show it even before pairing or
+		// when the Host is unreachable, so the user can read how to recover.
+		if (route === "help") return <HelpPage onNavigate={navigate} />;
 		if (phase === "connecting") {
 			return <div className="zp-center muted">{t("teamPages.loading")}</div>;
 		}
@@ -261,7 +267,7 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 		if (route === "rooms") return <RoomsPage client={client} />;
 		if (route === "im") return <ImPage key="im" />;
 		return <TeamPage key="team" client={client} />;
-	}, [client, embedRail, error, pairBusy, pairDraft, phase, route, t, teamDemoActive]);
+	}, [client, embedRail, error, navigate, pairBusy, pairDraft, phase, route, t, teamDemoActive]);
 
 	// Embed mode drops the page header/nav: the host owns the section chrome.
 	if (embedRail) {

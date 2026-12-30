@@ -1,0 +1,223 @@
+/* Read-only Help page (`/help`). Built on shared page tokens. */
+
+.help-page {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-20);
+	max-width: 1080px;
+	margin: 0 auto;
+	color: var(--text);
+}
+
+.help-head h1 {
+	margin: var(--sp-4) 0 0;
+	font-size: var(--fs-22);
+	font-weight: var(--fw-semibold);
+}
+
+.help-kicker {
+	color: var(--accent);
+	font-size: var(--fs-11);
+	font-weight: var(--fw-medium);
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+
+.help-subtitle {
+	margin: var(--sp-8) 0 0;
+	color: var(--text-2);
+	font-size: var(--fs-14);
+	line-height: 1.55;
+}
+
+.help-note {
+	margin: var(--sp-6) 0 0;
+	color: var(--text-3);
+	font-size: var(--fs-12);
+	line-height: 1.55;
+}
+
+.help-section {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-12);
+}
+
+.help-section-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--sp-12);
+	flex-wrap: wrap;
+}
+
+.help-section-head h2 {
+	margin: 0;
+	font-size: var(--fs-18);
+	font-weight: var(--fw-semibold);
+}
+
+.help-section-hint {
+	margin: var(--sp-4) 0 0;
+	color: var(--text-3);
+	font-size: var(--fs-12);
+	line-height: 1.55;
+}
+
+.help-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-8);
+	flex-wrap: wrap;
+}
+
+.help-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+	gap: var(--sp-10);
+}
+
+.help-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-6);
+	padding: var(--sp-12) var(--sp-14);
+	border: 1px solid var(--border);
+	border-radius: var(--r-8);
+	background: var(--surface);
+	color: var(--text);
+	text-align: left;
+	text-decoration: none;
+	transition:
+		background var(--dur-fast) var(--ease),
+		border-color var(--dur-fast) var(--ease);
+}
+
+.help-card:hover,
+.help-card:focus-visible {
+	border-color: var(--border-strong);
+	background: var(--surface-hover);
+	text-decoration: none;
+}
+
+.help-card-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--sp-8);
+}
+
+.help-card-head strong {
+	font-size: var(--fs-14);
+	font-weight: var(--fw-semibold);
+}
+
+.help-card-path {
+	color: var(--text-3);
+	font-family: var(--mono);
+	font-size: var(--fs-11);
+	overflow-wrap: anywhere;
+}
+
+.help-card-desc {
+	color: var(--text-2);
+	font-size: var(--fs-12);
+	line-height: 1.5;
+}
+
+.help-panel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-8);
+	padding: var(--sp-14);
+	border: 1px solid var(--border);
+	border-radius: var(--r-8);
+	background: var(--surface);
+}
+
+.help-panel h3 {
+	margin: 0;
+	font-size: var(--fs-14);
+	font-weight: var(--fw-semibold);
+}
+
+.help-panel-note {
+	margin: 0;
+	color: var(--text-3);
+	font-size: var(--fs-12);
+	line-height: 1.55;
+}
+
+.help-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-6);
+	margin: 0;
+	padding-left: var(--sp-20);
+	color: var(--text-2);
+	font-size: var(--fs-12);
+	line-height: 1.55;
+}
+
+.help-table-wrap {
+	overflow-x: auto;
+	border: 1px solid var(--border);
+	border-radius: var(--r-8);
+	background: var(--surface);
+}
+
+.help-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: var(--fs-12);
+	line-height: 1.5;
+}
+
+.help-table caption {
+	padding: var(--sp-8) var(--sp-12);
+	color: var(--text-3);
+	font-size: var(--fs-11);
+	text-align: left;
+}
+
+.help-table th,
+.help-table td {
+	padding: var(--sp-8) var(--sp-12);
+	border-top: 1px solid var(--border);
+	text-align: left;
+	vertical-align: top;
+}
+
+.help-table th {
+	color: var(--text-3);
+	font-size: var(--fs-11);
+	font-weight: var(--fw-medium);
+	white-space: nowrap;
+}
+
+.help-table td {
+	color: var(--text-2);
+}
+
+.help-table td:first-child {
+	min-width: 180px;
+}
+
+.help-command-list {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--sp-4);
+}
+
+.help-command {
+	display: inline-block;
+	padding: 1px var(--sp-6);
+	border: 1px solid var(--border);
+	border-radius: var(--r-4);
+	background: var(--surface-2);
+	color: var(--text);
+	font-family: var(--mono);
+	font-size: var(--fs-11);
+	white-space: nowrap;
+}

@@ -310,3 +310,43 @@ func TestWelcomeLanguageDropdownSwitchesAndPersists(t *testing.T) {
 		return len(fake.callsOf("setconfig")) > 0
 	})
 }
+
+func TestHelpDialogTopicSelectionSwitchesLanguage(t *testing.T) {
+	app := NewApp(nil)
+	defer app.Close()
+	app.helpLang.Set(guide.Index(guide.EnglishLocale))
+	tt := ui.NewTester(app.View, 1100, 800)
+	defer tt.Close()
+	tt.Frame()
+	tt.Key(0, ui.KeyF1)
+	tt.Frame()
+	if !tt.HasText("Overview") || !tt.HasText("Getting started") || !tt.HasText("IM and connectors") {
+		t.Fatalf("help topic navigation missing: %v", tt.Texts())
+	}
+	if err := tt.Click("IM and connectors"); err != nil {
+		t.Fatalf("open topic: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("IM channels, connectors and bang commands") || !tt.HasText("!workspace confirm") {
+		t.Fatalf("IM topic not rendered: %v", tt.Texts())
+	}
+	app.helpLang.Set(guide.Index(guide.ChineseLocale))
+	tt.Frame()
+	if !tt.HasText("IM 渠道、连接器与感叹号命令") || !tt.HasText("!正文!") {
+		t.Fatalf("Chinese IM topic not rendered: %v", tt.Texts())
+	}
+	if err := tt.Click("概览"); err != nil {
+		t.Fatalf("return to overview: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("支持的平台") || app.helpTopic.Peek() != "" {
+		t.Fatalf("overview did not restore: topic=%q texts=%v", app.helpTopic.Peek(), tt.Texts())
+	}
+	if err := tt.Click("Close"); err != nil {
+		t.Fatalf("close help: %v", err)
+	}
+	tt.Frame()
+	if app.helpOpen.Peek() {
+		t.Fatal("Close did not dismiss help with topic selected")
+	}
+}

@@ -28,6 +28,37 @@ func TestNativeSettingsTaxonomyCoversNewCategoriesAndFields(t *testing.T) {
 		}
 	}
 
+	zetaNavBySection := map[string]settingsNavItem{}
+	for _, item := range settingsZetaNav {
+		zetaNavBySection[item.Section] = item
+		for _, locale := range []string{i18n.LocaleEnglish, i18n.LocaleChinese} {
+			label := i18n.T(locale, item.Label)
+			if label == "" || label == string(item.Label) {
+				t.Fatalf("zeta nav %s label missing for %s", item.Section, locale)
+			}
+		}
+	}
+	for _, section := range []string{"agent", "models"} {
+		if _, ok := zetaNavBySection[section]; !ok {
+			t.Fatalf("native Zeta Code nav missing section %q", section)
+		}
+	}
+	coreNavBySection := map[string]settingsNavItem{}
+	for _, item := range settingsZetaCoreNav {
+		coreNavBySection[item.Section] = item
+		for _, locale := range []string{i18n.LocaleEnglish, i18n.LocaleChinese} {
+			label := i18n.T(locale, item.Label)
+			if label == "" || label == string(item.Label) {
+				t.Fatalf("zeta core nav %s label missing for %s", item.Section, locale)
+			}
+		}
+	}
+	for _, section := range []string{zetaSectionServer, zetaSection2FA, zetaSectionChannels} {
+		if _, ok := coreNavBySection[section]; !ok {
+			t.Fatalf("native Zeta core nav missing section %q", section)
+		}
+	}
+
 	expected := []struct {
 		key     string
 		section string

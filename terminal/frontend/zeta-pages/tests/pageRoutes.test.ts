@@ -42,7 +42,7 @@ describe("external page routes", () => {
 		expect(pageRouteFromPath("/board/")).toBe("board");
 	});
 
-	test("rooms, IM, models, plugins, settings and remote hosts keep their own paths", () => {
+	test("rooms, IM, models, plugins, settings, remote hosts and help keep their own paths", () => {
 		expect(pageRouteFromPath("/rooms")).toBe("rooms");
 		expect(pageRouteFromPath("/rooms/")).toBe("rooms");
 		expect(pageRouteFromPath("/im")).toBe("im");
@@ -55,6 +55,8 @@ describe("external page routes", () => {
 		expect(pageRouteFromPath("/settings/")).toBe("settings");
 		expect(pageRouteFromPath("/remote")).toBe("remote");
 		expect(pageRouteFromPath("/remote/")).toBe("remote");
+		expect(pageRouteFromPath("/help")).toBe("help");
+		expect(pageRouteFromPath("/help/")).toBe("help");
 	});
 
 	test("the mounted and alias prefixes resolve to the same pages", () => {
@@ -83,6 +85,10 @@ describe("external page routes", () => {
 		expect(pageRouteFromPath("/pages/remote/")).toBe("remote");
 		expect(pageRouteFromPath("/zeta-pages/remote")).toBe("remote");
 		expect(pageRouteFromPath("/zeta-pages/remote/")).toBe("remote");
+		expect(pageRouteFromPath("/pages/help")).toBe("help");
+		expect(pageRouteFromPath("/pages/help/")).toBe("help");
+		expect(pageRouteFromPath("/zeta-pages/help")).toBe("help");
+		expect(pageRouteFromPath("/zeta-pages/help/")).toBe("help");
 	});
 
 	test("an unknown deep link falls back to Team Home, not a blank route", () => {
@@ -103,6 +109,9 @@ describe("page navigation paths", () => {
 		expect(pagePathFor("remote", "/team")).toBe("/remote");
 		expect(pagePathFor("remote", "/pages/team")).toBe("/pages/remote");
 		expect(pagePathFor("remote", "/zeta-pages/team")).toBe("/zeta-pages/remote");
+		expect(pagePathFor("help", "/")).toBe("/help");
+		expect(pagePathFor("help", "/pages/team")).toBe("/pages/help");
+		expect(pagePathFor("help", "/zeta-pages/team")).toBe("/zeta-pages/help");
 	});
 
 	test("navigation keeps the /pages or /zeta-pages mount", () => {
@@ -138,6 +147,7 @@ describe("page ownership and navigation model", () => {
 			"plugins",
 			"settings",
 			"remote",
+			"help",
 		]);
 		expect(new Set(PAGE_DEFINITIONS.map(definition => definition.route)).size).toBe(PAGE_DEFINITIONS.length);
 		for (const definition of PAGE_DEFINITIONS) {
@@ -184,6 +194,7 @@ describe("page ownership and navigation model", () => {
 			plugins: "plugins",
 			settings: "settings",
 			remote: "remote",
+			help: "help",
 		});
 		for (const definition of PAGE_DEFINITIONS) {
 			expect(definition.label.zh.trim().length).toBeGreaterThan(0);

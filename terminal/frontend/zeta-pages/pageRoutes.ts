@@ -16,7 +16,8 @@ export type PageRoute =
 	| "board"
 	| "plugins"
 	| "settings"
-	| "remote";
+	| "remote"
+	| "help";
 
 /**
  * Owning Zeta domain for a page; drives navigation grouping and guidance.
@@ -32,7 +33,8 @@ export type PageOwner =
 	| "models"
 	| "plugins"
 	| "settings"
-	| "remote";
+	| "remote"
+	| "help";
 
 export interface PageLabel {
 	/** Existing terminal dictionary key when one already owns the copy. */
@@ -140,6 +142,15 @@ export const PAGE_DEFINITIONS: readonly PageDefinition[] = [
 		owner: "remote",
 		path: "/remote",
 		label: { key: "remote.hosts.nav", zh: "远程主机", en: "Remote hosts" },
+		host: "serve",
+		requiresHost: true,
+		group: "workspace",
+	},
+	{
+		route: "help",
+		owner: "help",
+		path: "/help",
+		label: { key: "help.nav", zh: "帮助", en: "Help" },
 		host: "serve",
 		requiresHost: true,
 		group: "workspace",

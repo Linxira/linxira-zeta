@@ -6,7 +6,7 @@
 package guide
 
 import (
-	_ "embed"
+	"embed"
 	"strings"
 )
 
@@ -15,6 +15,9 @@ var english string
 
 //go:embed user-guide.zh-CN.md
 var chinese string
+
+//go:embed topics/*.md
+var topicFS embed.FS
 
 // Locale values used by Zeta Terminal.
 const (
@@ -29,6 +32,86 @@ func English() string { return english }
 
 // Chinese returns the Simplified Chinese guide.
 func Chinese() string { return chinese }
+
+// Topic is one short bilingual help topic embedded in the guide package.
+type Topic struct {
+	ID           string
+	EnglishTitle string
+	ChineseTitle string
+	englishFile  string
+	chineseFile  string
+}
+
+var topics = []Topic{
+	{
+		ID:           "getting-started",
+		EnglishTitle: "Getting started",
+		ChineseTitle: "快速上手",
+		englishFile:  "topics/getting-started.md",
+		chineseFile:  "topics/getting-started.zh-CN.md",
+	},
+	{
+		ID:           "agent-basics",
+		EnglishTitle: "Agent basics",
+		ChineseTitle: "Agent 基础",
+		englishFile:  "topics/agent-basics.md",
+		chineseFile:  "topics/agent-basics.zh-CN.md",
+	},
+	{
+		ID:           "im-and-connectors",
+		EnglishTitle: "IM and connectors",
+		ChineseTitle: "IM 与连接器",
+		englishFile:  "topics/im-and-connectors.md",
+		chineseFile:  "topics/im-and-connectors.zh-CN.md",
+	},
+}
+
+// Topics returns the curated help topics in display order.
+func Topics() []Topic {
+	out := make([]Topic, len(topics))
+	copy(out, topics)
+	return out
+}
+
+// topic returns the topic metadata for id, or false when unknown.
+func topic(id string) (Topic, bool) {
+	for _, t := range topics {
+		if t.ID == id {
+			return t, true
+		}
+	}
+	return Topic{}, false
+}
+
+// TopicTitleForLanguage returns the localized short title for a topic.
+func TopicTitleForLanguage(id, tag string) string {
+	t, ok := topic(id)
+	if !ok {
+		return ""
+	}
+	if Normalize(tag) == ChineseLocale {
+		return t.ChineseTitle
+	}
+	return t.EnglishTitle
+}
+
+// TopicForLanguage returns the embedded Markdown for a topic, or "" when the
+// topic is unknown or its file is missing.
+func TopicForLanguage(id, tag string) string {
+	t, ok := topic(id)
+	if !ok {
+		return ""
+	}
+	name := t.englishFile
+	if Normalize(tag) == ChineseLocale {
+		name = t.chineseFile
+	}
+	data, err := topicFS.ReadFile(name)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
 
 // Normalize maps common language tags to a supported guide locale.
 func Normalize(tag string) string {
