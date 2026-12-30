@@ -928,6 +928,15 @@ async function runInteractiveMode(
 		playStartupSplash = showStartupSplash && setupScenes.length === 0;
 		const offersStartupWorktree = !resuming && joinLink === undefined;
 		if (backendTarget) mode.expectSessionTabs();
+		// Fresh top-level interactive launches only: resumes/forks, backend
+		// attaches, explicit --goal launches, join links and crash restore
+		// keep their own journal/mode behavior.
+		const allowStartupTeamMode =
+			!resuming &&
+			backendTarget === undefined &&
+			startupGoal === undefined &&
+			joinLink === undefined &&
+			startupRestore === undefined;
 
 		await logger.time("InteractiveMode.init", () =>
 			mode.init({
@@ -935,6 +944,7 @@ async function runInteractiveMode(
 				clearInitialTerminalHistory: true,
 				autoStartCollab: joinLink === undefined,
 				screen: startupScreen,
+				startupTeamMode: allowStartupTeamMode,
 				// Setup scenes and the startup worktree question wait on the user before any
 				// prompt runs, so they keep the boot `idle`. The worktree check runs before its
 				// async git check, so a folder where the question never shows also keeps `idle`.
@@ -998,7 +1008,12 @@ async function runInteractiveMode(
 		}
 
 		if (setupWizard && setupScenes.length > 0) {
-			await setupWizard.runSetupWizard(mode as unknown as InteractiveModeContext, setupScenes);
+			await setupWizard.runSetupWizard(mode as unknown as InteractiveModeContext, setupScenes, {
+				freshProfile: storedSetupVersion === 0,
+			});
+			// A fresh profile may have just chosen Team in the working-mode scene;
+			// apply that choice to the session that onboarding ran in.
+			await mode.applyStartupTeamMode({ allowed: allowStartupTeamMode });
 		}
 
 		// Consume failures immediately, but defer any banner until the transcript is stable.

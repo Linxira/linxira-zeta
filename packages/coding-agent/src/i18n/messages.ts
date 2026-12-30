@@ -2228,6 +2228,7 @@ export interface Messages {
 	cmdAgents: string;
 	cmdTeam: string;
 	cmdTeamHome: string;
+	cmdTeamInit: string;
 	cmdTeamOn: string;
 	cmdTeamOff: string;
 	cmdTeamHub: string;

@@ -29,9 +29,18 @@ the optional grouping layer recommended only above 20 direct first-level
 workers; the default is still the single Team room. `team_config` operation
 `team.room` can disable the big room for grouped simulations while retaining
 its log for the owner. Each subroom may name an optional `lead` as a functional
-circle coordinator label without rank or extra authority. See
+circle coordinator label without rank or extra authority. The active Team
+snapshot (`projectActiveTeamHub`) and Team graph read model project each
+subroom as a `#slug` room with its durable membership and event tail; the TUI
+Team Hub, HTML Team Home and HTML TeamPage list them alongside the Team rooms,
+and posting targets `subroom:<slug>` through the same durable room log. See
 [ADR-0222](../document/adr/0222-team-subrooms-ordered-simulation-and-casting.md)
 and [Rooms](./rooms.md#team-subrooms-ordered-rounds-and-simulation-mode).
+
+When several Teams are active at once, HTML Team Home has a Team selector that
+scopes contacts, live status, room targeting and worker spawn/configure context
+to the selected cluster; HTML TeamPage adds the same Team filter over its graph,
+projects and rooms.
 
 ## Current Team Hub (TUI and headless)
 
@@ -49,6 +58,30 @@ are live facts (Team, Vibe, normal), and unavailable mode state stays unknown.
 
 The headless projection uses the same read model for ACP and IM. It is a text
 view, not a second Team backend and not a second transcript store.
+
+## Fresh-project bootstrap and default Team entry
+
+A fresh project has no `.zeta/team.json`; without a catalog the Team main can
+enter Team mode but cannot spawn roles. `/team init [--check]` creates a minimal
+schema-v2 catalog at the git project root (project `root: "."`, module `root`,
+one ephemeral write role `worker`), writing atomically under the marker lock and
+recording `team.init` in the Team audit ledger. It is idempotent and never
+overwrites an existing marker (including a readable v1 marker). It refuses the
+Personal Harness workspace, Team base repositories and directories outside a git
+project.
+
+`startup.teamMode` (`off` by default) can start a fresh interactive session in
+Team mode and open the Team Hub once for orientation. Only a fresh top-level
+interactive session applies it: resumed/journal-restored sessions, backend
+attaches, `--safe-mode`/`--no-tools`, `--goal`, join links, crash restore and
+headless/print/RPC/ACP launches are skipped. Startup bootstraps the fresh
+project catalog first; a refused bootstrap (Personal Harness, base repository or
+non-project directory) leaves the session in ordinary coding mode with a
+warning. Plan/Goal/Vibe conflicts are unchanged. `/team off` exits the current
+session without changing the saved setting, and `/new` honors the setting again.
+The first-run setup scene offers **Team mode (recommended)** or **Simple mode**
+for new profiles and writes `startup.teamMode`; existing profiles are not asked
+again unless setup is forced.
 
 ## Catalog, status, and identity surfaces
 

@@ -261,6 +261,28 @@ export function projectTeamGraph(facts: TeamGraphFacts, query: TeamGraphQuery): 
 				edges.push({ edgeId: `room:${nodeId}:${member.agentId}`, kind: "room", from: memberNodeId, to: nodeId });
 			}
 		}
+		for (const subroom of snapshot.subrooms ?? []) {
+			const nodeId = `${clusterId}:room:${subroom.id}`;
+			const roomEvents = Array.isArray(subroom.events) ? subroom.events : [];
+			nodes.push({
+				...base,
+				nodeId,
+				kind: "db-room",
+				objectId: subroom.id,
+				displayName: `#${subroom.name || subroom.slug}`,
+				roomKind: "subroom",
+				memberCount: subroom.members.length,
+				lastSeq: subroom.lastSeq,
+				events: projectRoomEvents(roomEvents),
+				createdAt: subroom.createdAt ?? "",
+				lastActivityAt: subroom.updatedAt ?? roomEvents.at(-1)?.sentAt ?? "",
+			});
+			for (const member of subroom.members) {
+				const memberNodeId = idFor(member.agentId);
+				if (!projectedIds.has(memberNodeId)) continue;
+				edges.push({ edgeId: `room:${nodeId}:${member.agentId}`, kind: "room", from: memberNodeId, to: nodeId });
+			}
+		}
 		clusters.push({
 			clusterId,
 			kind: "team",

@@ -20,14 +20,17 @@ import { getBundledModel } from "@linxiraos/pi-catalog/models";
 import { TempDir } from "@linxiraos/pi-utils";
 import { ModelRegistry } from "../src/config/model-registry";
 import { resetSettingsForTest, Settings } from "../src/config/settings";
-import { InteractiveMode } from "../src/modes/interactive-mode";
+import { cfgStartupTeamMode } from "../src/modes/settings";
+import { InteractiveMode, shouldEnterTeamModeOnStartup } from "../src/modes/interactive-mode";
 import { AgentRegistry, type AgentRef } from "../src/registry/agent-registry";
 import { AgentSession } from "../src/session/agent-session";
 import { AuthStorage, SqliteAuthCredentialStore } from "../src/session/auth-storage";
 import { TEAM_MODE_CONTEXT_MESSAGE_TYPE } from "../src/session/messages";
 import { SessionManager } from "../src/session/session-manager";
 import { resolveTeamEntry } from "../src/team/entry";
-import { writeTeamMarkerFileAtomic } from "../src/team/catalog";
+import { ensureTeamCatalog } from "../src/team/bootstrap";
+import { readTeamMarkerFile, teamMarkerFile, writeTeamMarkerFileAtomic } from "../src/team/catalog";
+import { readTeamAudit } from "../src/team/audit";
 import { createTools, type ToolSession } from "../src/tools";
 import { cfgBoardEnabled, cfgTrackingEnabled } from "../src/tools/settings";
 import { createTeamTools, createVibeTools } from "../src/tools/vibe";
@@ -83,6 +86,7 @@ describe("Team mode lifecycle", () => {
 	afterEach(async () => {
 		await harness?.dispose();
 		harness = undefined;
+		await fs.rm(path.join(tempDir.path(), ".zeta"), { recursive: true, force: true });
 		vi.restoreAllMocks();
 		resetSettingsForTest();
 		VibeSessionRegistry.resetGlobalForTests();
@@ -95,22 +99,32 @@ describe("Team mode lifecycle", () => {
 		tempDir.removeSync();
 	});
 
-	async function makeManager(): Promise<SessionManager> {
+	async function makeManager(cwd = tempDir.path()): Promise<SessionManager> {
 		const sessionDir = path.join(tempDir.path(), "sessions");
-		return SessionManager.create(tempDir.path(), sessionDir);
+		return SessionManager.create(cwd, sessionDir);
 	}
 
-	async function startHarness(manager: SessionManager, init = true): Promise<Harness> {
+	async function startHarness(
+		manager: SessionManager,
+		init = true,
+		options: {
+			readonly restrictTools?: boolean;
+			readonly initOptions?: { readonly startupTeamMode?: boolean };
+		} = {},
+	): Promise<Harness> {
 		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Expected claude-sonnet-4-5 in the bundled model catalog");
 		const toolSession: ToolSession = {
-			cwd: tempDir.path(),
+			cwd: manager.getCwd(),
 			hasUI: false,
 			getSessionFile: () => manager.getSessionFile() ?? null,
 			getSessionSpawns: () => "*",
 			settings,
 		};
-		const tools = await createTools(toolSession, ["read", "edit", "write", "bash", "todo", "tracking_update"]);
+		const tools = await createTools(
+			toolSession,
+			options.restrictTools === true ? ["read"] : ["read", "edit", "write", "bash", "todo", "tracking_update"],
+		);
 		const toolRegistry = new Map(tools.map(tool => [tool.name, tool]));
 		const agent = new Agent({
 			initialState: { model, systemPrompt: ["Test"], tools },
@@ -122,6 +136,7 @@ describe("Team mode lifecycle", () => {
 			modelRegistry,
 			toolRegistry,
 			builtInToolNames: tools.map(tool => tool.name),
+			...(options.restrictTools === true ? { restrictToolNames: true } : {}),
 			createVibeTools: () => createVibeTools(toolSession),
 			createTeamTools: () => createTeamTools(toolSession),
 		});
@@ -137,7 +152,7 @@ describe("Team mode lifecycle", () => {
 			new EventBus(),
 			terminal.frame,
 		);
-		if (init) await mode.init({ suppressWelcomeIntro: true });
+		if (init) await mode.init({ suppressWelcomeIntro: true, ...options.initOptions });
 		return {
 			session,
 			mode,
@@ -160,6 +175,12 @@ describe("Team mode lifecycle", () => {
 			}
 		}
 		return undefined;
+	}
+
+	async function freshGitProject(name: string): Promise<string> {
+		const project = path.join(tempDir.path(), name);
+		await fs.mkdir(path.join(project, ".git"), { recursive: true });
+		return project;
 	}
 
 	function journalTeam(manager: SessionManager): void {
@@ -1164,6 +1185,128 @@ describe("Team mode lifecycle", () => {
 		expect(warning).toHaveBeenCalledWith(expect.stringContaining("Could not read the attached backend Team Hub"));
 		expect(harness.mode.shell.overlays.open()).toBe(false);
 		expect(teamOverlayRole(harness.mode)).toBeUndefined();
+	});
+
+	it("bootstraps a fresh git project and enters Team mode with the Team Hub on startup", async () => {
+		const project = await freshGitProject("startup-team-project");
+		settings = Settings.isolated({ "startup.teamMode": "on" });
+		harness = await startHarness(await makeManager(project));
+
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+		expect(harness.mode.teamModeEnabled).toBe(true);
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("team");
+		expect(teamOverlayRole(harness.mode)).toBe("zeta.team.workspace");
+
+		const marker = await readTeamMarkerFile(project);
+		expect(marker?.schemaVersion).toBe(2);
+		if (marker?.schemaVersion !== 2) throw new Error("Expected a schema v2 marker");
+		expect(marker.projects[0]).toMatchObject({ id: "startup-team-project", kind: "git", root: "." });
+		expect(marker.roles.map(role => role.id)).toContain("worker");
+		expect(readTeamAudit(project).some(record => record.action === "team.init" && record.outcome === "ok")).toBe(
+			true,
+		);
+		expect(await ensureTeamCatalog(project, { source: "slash" })).toMatchObject({
+			status: "existing",
+			created: false,
+		});
+	});
+
+	it("exits the current session with /team off while startup.teamMode stays enabled", async () => {
+		const project = await freshGitProject("startup-team-off");
+		settings = Settings.isolated({ "startup.teamMode": "on" });
+		harness = await startHarness(await makeManager(project));
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+
+		expect(await harness.mode.handleTeamModeCommand(false)).toBe(true);
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		expect(teamOverlayRole(harness.mode)).toBeUndefined();
+		expect(harness.session.sessionManager.buildSessionContext().mode).toBe("none");
+		expect(cfgStartupTeamMode.get(settings)).toBe("on");
+	});
+
+	it("skips startup Team entry when the launch is resumed or attached", async () => {
+		const project = await freshGitProject("startup-team-resumed");
+		settings = Settings.isolated({ "startup.teamMode": "on" });
+		harness = await startHarness(await makeManager(project), true, {
+			initOptions: { startupTeamMode: false },
+		});
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		expect(await readTeamMarkerFile(project)).toBeNull();
+	});
+
+	it("skips startup Team entry for restricted safe/no-tools sessions", async () => {
+		const project = await freshGitProject("startup-team-restricted");
+		settings = Settings.isolated({ "startup.teamMode": "on" });
+		harness = await startHarness(await makeManager(project), true, { restrictTools: true });
+		expect(harness.session.restrictToolNames).toBe(true);
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		expect(await readTeamMarkerFile(project)).toBeNull();
+	});
+
+	it("skips startup Team entry when the session has conversation context", async () => {
+		const project = await freshGitProject("startup-team-context");
+		const manager = await makeManager(project);
+		manager.appendMessage({
+			role: "user",
+			content: [{ type: "text", text: "continue" }],
+			timestamp: Date.now(),
+		});
+		await manager.flush();
+		settings = Settings.isolated({ "startup.teamMode": "on" });
+		harness = await startHarness(manager);
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		expect(await readTeamMarkerFile(project)).toBeNull();
+	});
+
+	it("keeps an explicitly configured plan startup ahead of Team startup", async () => {
+		const project = await freshGitProject("startup-team-plan");
+		settings = Settings.isolated({ "startup.teamMode": "on", "plan.defaultOnStartup": true });
+		harness = await startHarness(await makeManager(project));
+		expect(harness.mode.planModeEnabled).toBe(true);
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(await readTeamMarkerFile(project)).toBeNull();
+	});
+
+	it("skips startup Team entry outside a project and reports why", async () => {
+		settings = Settings.isolated({ "startup.teamMode": "on" });
+		const warning = vi.spyOn(InteractiveMode.prototype, "showWarning").mockImplementation(() => {});
+		harness = await startHarness(await makeManager(tempDir.path()));
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(harness.mode.teamModeEnabled).toBe(false);
+		expect(warning).toHaveBeenCalledWith(expect.stringContaining("Team mode was not started"));
+		expect(warning).toHaveBeenCalledWith(expect.stringContaining("not inside a git project"));
+	});
+
+	it("enters Team mode after onboarding writes startup.teamMode=on in the same session", async () => {
+		const project = await freshGitProject("startup-team-onboarded");
+		settings = Settings.isolated();
+		harness = await startHarness(await makeManager(project));
+		expect(harness.session.getTeamModeState()).toBeUndefined();
+		expect(await readTeamMarkerFile(project)).toBeNull();
+
+		cfgStartupTeamMode.set(settings, "on");
+		await harness.mode.applyStartupTeamMode();
+
+		expect(harness.session.getTeamModeState()).toEqual({ enabled: true });
+		expect(harness.mode.teamModeEnabled).toBe(true);
+		expect(teamOverlayRole(harness.mode)).toBe("zeta.team.workspace");
+		expect(await readTeamMarkerFile(project)).not.toBeNull();
+	});
+
+	it("guards startup Team entry by setting, freshness and the launch allowed flag", async () => {
+		const project = await freshGitProject("startup-team-guard");
+		const manager = await makeManager(project);
+		const enabled = Settings.isolated({ "startup.teamMode": "on" });
+		expect(shouldEnterTeamModeOnStartup(manager, enabled)).toBe(true);
+		expect(shouldEnterTeamModeOnStartup(manager, enabled, { allowed: false })).toBe(false);
+		expect(shouldEnterTeamModeOnStartup(manager, Settings.isolated({ "startup.teamMode": "off" }))).toBe(false);
+		expect(await readTeamMarkerFile(project)).toBeNull();
+		expect(teamMarkerFile(project)).toContain(path.join(".zeta", "team.json"));
 	});
 });
 

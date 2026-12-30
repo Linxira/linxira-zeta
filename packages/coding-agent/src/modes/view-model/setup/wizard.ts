@@ -32,4 +32,6 @@ export function setupWizardAllowed(options: SetupSceneSelectionOptions = {}): bo
 export interface RunSetupWizardOptions {
 	markComplete?: boolean;
 	playWelcomeIntro?: boolean;
+	/** The profile has never completed setup; fresh-only scenes default to their recommended choice. */
+	freshProfile?: boolean;
 }

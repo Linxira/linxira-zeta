@@ -34,7 +34,20 @@ const ROOM_RANK: Record<NonNullable<TeamRoomNode["roomKind"]>, number> = {
   team: 0,
   mains: 1,
   leader: 2,
+  subroom: 3,
 };
+
+/** Clusters in selector order: Team clusters by label, then unassigned. */
+export function teamHomeClusters(
+  graph: TeamGraphReadModel,
+): readonly TeamGraphReadModel["clusters"][number][] {
+  return [...graph.clusters].sort(
+    (a, b) =>
+      Number(a.kind !== "team") - Number(b.kind !== "team") ||
+      (a.label ?? a.clusterId).localeCompare(b.label ?? b.clusterId) ||
+      a.clusterId.localeCompare(b.clusterId),
+  );
+}
 
 function compareAgents(a: TeamAgentNode, b: TeamAgentNode): number {
   const aOwner = a.kind === "agent" && a.role === "owner";
@@ -176,14 +189,18 @@ export function teamHomeOwnerContext(
   };
 }
 
-/** Context for the active Team's owner (team room cluster, else first team/unassigned). */
-export function teamHomeTeamContext(graph: TeamGraphReadModel): TeamHomeOwnerContext {
+/** Context for the selected Team cluster's owner, defaulting to the active Team. */
+export function teamHomeTeamContext(
+  graph: TeamGraphReadModel,
+  clusterId?: string,
+): TeamHomeOwnerContext {
+  if (clusterId !== undefined) return teamHomeOwnerContext(graph, clusterId);
   const teamRoom = teamHomeTeamRoom(graph);
-  const clusterId =
+  const resolvedClusterId =
     teamRoom?.clusterId ??
     graph.clusters.find(cluster => cluster.kind === "team")?.clusterId ??
     graph.clusters[0]?.clusterId;
-  if (clusterId !== undefined) return teamHomeOwnerContext(graph, clusterId);
+  if (resolvedClusterId !== undefined) return teamHomeOwnerContext(graph, resolvedClusterId);
   const owner = graph.nodes.find(
     (node): node is TeamAgentNode => node.kind === "agent" && node.role === "owner",
   );
@@ -218,9 +235,15 @@ export function teamHomeOwnerId(graph: TeamGraphReadModel, clusterId: string): s
   return teamHomeOwnerAgent(graph, clusterId)?.agentId;
 }
 
-/** The durable Team room, used for first-level worker DMs via room targeting. */
-export function teamHomeTeamRoom(graph: TeamGraphReadModel): TeamRoomNode | undefined {
+/** The durable Team room, optionally scoped to one Team cluster, used for first-level worker DMs. */
+export function teamHomeTeamRoom(
+  graph: TeamGraphReadModel,
+  clusterId?: string,
+): TeamRoomNode | undefined {
   return graph.nodes.find(
-    (node): node is TeamRoomNode => node.kind === "db-room" && node.roomKind === "team",
+    (node): node is TeamRoomNode =>
+      node.kind === "db-room" &&
+      node.roomKind === "team" &&
+      (clusterId === undefined || node.clusterId === clusterId),
   );
 }

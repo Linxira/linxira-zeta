@@ -4,7 +4,7 @@ import { buildModel } from "@linxiraos/pi-catalog/build";
 import * as updateCli from "@linxiraos/zeta/cli/update-cli";
 import { runOnboardingSetup } from "@linxiraos/zeta/commands/setup";
 import { Settings } from "@linxiraos/zeta/config/settings";
-import { cfgSetupVersion, cfgSymbolPreset } from "@linxiraos/zeta/modes/settings";
+import { cfgSetupVersion, cfgStartupTeamMode, cfgSymbolPreset } from "@linxiraos/zeta/modes/settings";
 import {
 	ALL_SCENES,
 	CURRENT_SETUP_VERSION,
@@ -94,6 +94,18 @@ describe("setup wizard scene selection", () => {
 		const scenes = [testScene("v1-a", 1), testScene("v1-b", 1), testScene("v2", 2)];
 		const selected = await selectSetupScenes(1, scenes, fakeContextWithConfiguredModel(), { isTTY: true });
 		expect(selected.map(scene => scene.id)).toEqual(["v2"]);
+	});
+
+	it("runs the fresh-only working-mode scene only for a fresh profile or forced setup", async () => {
+		const fresh = await selectSetupScenes(0, ALL_SCENES, fakeContextWithConfiguredModel(), { isTTY: true });
+		expect(fresh.map(scene => scene.id)).toContain("working-mode");
+		const existing = await selectSetupScenes(3, ALL_SCENES, fakeContextWithConfiguredModel(), { isTTY: true });
+		expect(existing.map(scene => scene.id)).not.toContain("working-mode");
+		const forced = await selectSetupScenes(3, ALL_SCENES, fakeContextWithConfiguredModel(), {
+			isTTY: true,
+			force: true,
+		});
+		expect(forced.map(scene => scene.id)).toContain("working-mode");
 	});
 
 	it("runs no scenes at the current setup version", async () => {
@@ -367,6 +379,45 @@ describe("setup wizard mouse wheel", () => {
 			expect(keys).toEqual([]);
 		} finally {
 			term.dispose();
+		}
+	});
+});
+
+describe("setup wizard working mode scene", () => {
+	it("recommends Team for a fresh profile and writes startup.teamMode=on", async () => {
+		const settings = Settings.isolated();
+		const host = createSetupHost({ settings } as unknown as InteractiveModeContext, { freshProfile: true });
+		const scene = ALL_SCENES.find(candidate => candidate.id === "working-mode");
+		expect(scene).toBeDefined();
+		const { context, finished } = sceneContext(host);
+		const view = scene!.mount(context);
+		const term = mountScene(view);
+		try {
+			term.handleInput("\r");
+			expect(await finished).toBe("done");
+			expect(cfgStartupTeamMode.get(settings)).toBe("on");
+		} finally {
+			term.dispose();
+			view.dispose?.();
+		}
+	});
+
+	it("lets a fresh profile opt into Simple mode and writes startup.teamMode=off", async () => {
+		const settings = Settings.isolated();
+		const host = createSetupHost({ settings } as unknown as InteractiveModeContext, { freshProfile: true });
+		const scene = ALL_SCENES.find(candidate => candidate.id === "working-mode");
+		expect(scene).toBeDefined();
+		const { context, finished } = sceneContext(host);
+		const view = scene!.mount(context);
+		const term = mountScene(view);
+		try {
+			term.press("down");
+			term.press("enter");
+			expect(await finished).toBe("done");
+			expect(cfgStartupTeamMode.get(settings)).toBe("off");
+		} finally {
+			term.dispose();
+			view.dispose?.();
 		}
 	});
 });

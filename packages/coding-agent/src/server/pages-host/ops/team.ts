@@ -4,7 +4,13 @@ import * as fs from "node:fs";
 import type { TeamGraphReadModel, TeamNodeLifetime, WorkspaceId } from "../contract/index.js";
 import { AgentRegistry, isRootAgentRef, type AgentRef } from "../../../registry/agent-registry.js";
 import { VibeSessionRegistry } from "../../../vibe/runtime.js";
-import { ensureLeader, listTeamSnapshots, post, type TeamRoomSnapshot } from "../../../vibe/team-rooms.js";
+import {
+	ensureLeader,
+	listTeamSnapshots,
+	postTeamRoomTarget,
+	type TeamRoomSnapshot,
+	type TeamRoomTarget,
+} from "../../../vibe/team-rooms.js";
 import { RoomError } from "../../../rooms/errors.js";
 import { projectActiveTeamHub } from "../../../vibe/team-hub-data.js";
 import { readSessionInfo } from "../../../session/session-listing.js";
@@ -407,17 +413,26 @@ async function postTeamRoom(input: unknown, context?: PagesHostContext): Promise
 			throw invalid("sessionId does not belong to this conversation context");
 		}
 	}
-	const found = listTeamSnapshots({ limit: 100 }).find(team => {
-		const room =
-			team.team.roomId === roomId
-				? "team"
-				: team.mains.roomId === roomId
-					? "mains"
-					: team.leader?.roomId === roomId
-						? "leader"
-						: undefined;
-		return room !== undefined;
-	});
+	let found: { readonly team: TeamRoomSnapshot; readonly target: TeamRoomTarget } | undefined;
+	for (const team of listTeamSnapshots({ limit: 100 })) {
+		if (team.team.roomId === roomId) {
+			found = { team, target: "team" };
+			break;
+		}
+		if (team.mains.roomId === roomId) {
+			found = { team, target: "mains" };
+			break;
+		}
+		if (team.leader?.roomId === roomId) {
+			found = { team, target: "leader" };
+			break;
+		}
+		const subroom = team.subrooms.find(candidate => candidate.roomId === roomId);
+		if (subroom) {
+			found = { team, target: `subroom:${subroom.slug}` };
+			break;
+		}
+	}
 	if (!found) throw invalid("team.room.post: active Team room not found");
 
 	// A caller-declared or context-selected target must describe the room's
@@ -425,7 +440,7 @@ async function postTeamRoom(input: unknown, context?: PagesHostContext): Promise
 	// is refused instead of posted as its captured owner.
 	const targetWorkspaceId = selection?.workspaceId ?? declaredWorkspaceId;
 	if (targetWorkspaceId !== undefined) {
-		const cwd = await snapshotCwd(found);
+		const cwd = await snapshotCwd(found.team);
 		const roomWorkspaceId = cwd === undefined ? undefined : workspaceIdFor(cwd);
 		if (roomWorkspaceId === undefined || roomWorkspaceId !== targetWorkspaceId) {
 			throw invalid("team.room.post: room does not belong to the selected workspace");
@@ -433,15 +448,19 @@ async function postTeamRoom(input: unknown, context?: PagesHostContext): Promise
 	}
 	const targetSessionId = selection?.sessionId ?? declaredSessionId;
 	if (targetSessionId !== undefined) {
-		const activeOwnerSessionId = VibeSessionRegistry.global().activeTeamHolder(found.ownerScope);
-		if (targetSessionId !== found.ownerScope.parentSessionId && targetSessionId !== activeOwnerSessionId) {
+		const activeOwnerSessionId = VibeSessionRegistry.global().activeTeamHolder(found.team.ownerScope);
+		if (targetSessionId !== found.team.ownerScope.parentSessionId && targetSessionId !== activeOwnerSessionId) {
 			throw invalid("team.room.post: room does not belong to the selected owner");
 		}
 	}
-	const room = found.team.roomId === roomId ? "team" : found.mains.roomId === roomId ? "mains" : "leader";
 	try {
-		const result = await post(found.ownerScope, found.ownerScope.ownerId, body, room, targets);
-		return { seq: result.event.seq };
+		return await postTeamRoomTarget(
+			found.team.ownerScope,
+			found.team.ownerScope.ownerId,
+			body,
+			found.target,
+			targets,
+		);
 	} catch (error) {
 		if (error instanceof RoomError) throw invalid(`team.room.post: ${error.message}`);
 		throw error;

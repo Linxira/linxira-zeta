@@ -1091,6 +1091,35 @@ export function post(
 	return appendAndDeliver(owner, senderId, body, room, targets === undefined ? {} : { targets });
 }
 
+/** A core Team room or a Team subroom addressed by its slug (`subroom:<slug>`). */
+export type TeamRoomTarget = TeamRoomName | `subroom:${string}`;
+
+/** The subroom slug behind a {@link TeamRoomTarget}, when it names a subroom. */
+export function teamSubroomSlugForTarget(target: TeamRoomTarget): string | undefined {
+	return target.startsWith("subroom:") ? target.slice("subroom:".length) : undefined;
+}
+
+/**
+ * Post as `senderId` into a core Team room or one Team subroom. The host
+ * projections use this single dispatcher so Team Home, TeamPage and the TUI
+ * Team Hub all route subroom posts through the same durable room log.
+ */
+export async function postTeamRoomTarget(
+	owner: TeamRoomOwner,
+	senderId: string,
+	body: string,
+	target: TeamRoomTarget,
+	targets?: readonly string[],
+): Promise<{ readonly seq: number }> {
+	const slug = teamSubroomSlugForTarget(target);
+	if (slug !== undefined) {
+		const result = await postSubroom(owner, senderId, body, slug, targets);
+		return { seq: result.event.seq };
+	}
+	const result = await post(owner, senderId, body, target as TeamRoomName, targets);
+	return { seq: result.event.seq };
+}
+
 /** A reply is another governed room event, never an execution directive. */
 export function reply(
 	owner: TeamRoomOwner,

@@ -3,6 +3,7 @@ import type { TeamAgentNode, TeamGraphReadModel } from "@linxiraos/pages-contrac
 import { TEAM_AGENT_PALETTE, teamAgentColorToken } from "../teamColors";
 import {
 	buildTeamHomeRoster,
+	teamHomeClusters,
 	teamHomeOwnerId,
 	teamHomeParentSessionId,
 	teamHomeRoomMembers,
@@ -242,6 +243,70 @@ describe("Team Home roster", () => {
 			"teacher",
 			"worker",
 		]);
+	});
+
+	test("scopes Team room and owner context to the selected cluster and lists subrooms", () => {
+		const read = graph();
+		const ownerB: TeamAgentNode = {
+			...read.nodes[0]!,
+			nodeId: "main-b",
+			clusterId: "team:b",
+			agentId: "MainB" as never,
+			sessionId: "session-b" as never,
+			displayName: "Owner B",
+			workspaceId: "ws-b" as never,
+			workspaceName: "beta",
+		};
+		const roomB: TeamGraphReadModel["nodes"][number] = {
+			nodeId: "team-room-b",
+			clusterId: "team:b",
+			kind: "db-room",
+			objectId: "team_y",
+			displayName: "#team",
+			roomKind: "team",
+			memberCount: 1,
+			lastSeq: 0,
+			workspaceId: "ws-b" as never,
+			createdAt: t0,
+			lastActivityAt: t0,
+		};
+		const subroom: TeamGraphReadModel["nodes"][number] = {
+			nodeId: "subroom-api",
+			clusterId: "team:a",
+			kind: "db-room",
+			objectId: "sub_x_api",
+			displayName: "#api",
+			roomKind: "subroom",
+			memberCount: 2,
+			lastSeq: 0,
+			workspaceId: "ws-a" as never,
+			createdAt: t0,
+			lastActivityAt: t0,
+		};
+		const two: TeamGraphReadModel = {
+			...read,
+			clusters: [
+				...read.clusters,
+				{ clusterId: "team:b", kind: "team", label: "Beta", teamId: "b", memberCount: 3 },
+			],
+			nodes: [...read.nodes, ownerB, roomB, subroom],
+			edges: [
+				...read.edges,
+				{ edgeId: "r-b", kind: "room", from: "main-b", to: "team-room-b" },
+				{ edgeId: "r-sub-main", kind: "room", from: "main", to: "subroom-api" },
+				{ edgeId: "r-sub-worker", kind: "room", from: "worker", to: "subroom-api" },
+			],
+		};
+		expect(teamHomeClusters(two).map(cluster => cluster.clusterId)).toEqual(["team:b", "team:a"]);
+		expect(teamHomeTeamRoom(two, "team:a")?.nodeId).toBe("team-room");
+		expect(teamHomeTeamRoom(two, "team:b")?.nodeId).toBe("team-room-b");
+		expect(teamHomeTeamContext(two, "team:b")).toEqual({
+			workspaceId: "ws-b",
+			sessionId: "session-b",
+		});
+		const roster = buildTeamHomeRoster(two);
+		expect(roster.rooms.map(room => room.roomKind)).toEqual(["team", "team", "mains", "leader", "subroom"]);
+		expect(teamHomeRoomMembers(two, subroom as never).map(node => node.nodeId)).toEqual(["main", "worker"]);
 	});
 
 	test("keeps Team Home colour tokens aligned with the shared palette", () => {

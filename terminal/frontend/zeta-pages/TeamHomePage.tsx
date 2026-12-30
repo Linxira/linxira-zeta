@@ -33,6 +33,7 @@ import { useI18n } from "./i18n";
 import { teamAgentColorToken, teamAgentColorVariables, type TeamAgentColorToken } from "./teamColors";
 import {
   buildTeamHomeRoster,
+  teamHomeClusters,
   teamHomeContactKey,
   teamHomeOwnerId,
   teamHomeParentSessionId,
@@ -87,6 +88,7 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
   const [phase, setPhase] = useState<Phase>("loading");
   const [graph, setGraph] = useState<TeamGraphReadModel | undefined>(undefined);
   const [error, setError] = useState("");
+  const [selectedClusterId, setSelectedClusterId] = useState<string | undefined>(undefined);
   const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
   const [bubbles, setBubbles] = useState<readonly ImChatBubble[]>([]);
   const [transcriptLoading, setTranscriptLoading] = useState(false);
@@ -159,15 +161,47 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
     };
   }, [client, nonce, t]);
 
-  const roster = useMemo(() => (graph ? buildTeamHomeRoster(graph) : EMPTY_ROSTER), [graph]);
+  const clusters = useMemo(() => (graph ? teamHomeClusters(graph) : []), [graph]);
+  useEffect(() => {
+    if (!graph) return;
+    if (selectedClusterId !== undefined && graph.clusters.some(cluster => cluster.clusterId === selectedClusterId)) {
+      return;
+    }
+    const preferred =
+      graph.clusters.find(cluster => cluster.kind === "team") ?? teamHomeClusters(graph)[0];
+    setSelectedClusterId(preferred?.clusterId);
+  }, [graph, selectedClusterId]);
+  const selectedCluster = clusters.find(cluster => cluster.clusterId === selectedClusterId);
+  const clusterGraph = useMemo(() => {
+    if (!graph) return undefined;
+    if (selectedClusterId === undefined) return graph;
+    const nodes = graph.nodes.filter(node => node.clusterId === selectedClusterId);
+    const nodeIds = new Set(nodes.map(node => node.nodeId));
+    return {
+      ...graph,
+      nodes,
+      edges: graph.edges.filter(edge => nodeIds.has(edge.from) && nodeIds.has(edge.to)),
+      clusters: graph.clusters.filter(cluster => cluster.clusterId === selectedClusterId),
+    };
+  }, [graph, selectedClusterId]);
+  const roster = useMemo(
+    () => (clusterGraph ? buildTeamHomeRoster(clusterGraph) : EMPTY_ROSTER),
+    [clusterGraph],
+  );
   const ownerByCluster = useMemo(() => {
     const owners = new Map<string, string | undefined>();
     if (!graph) return owners;
     for (const cluster of graph.clusters) owners.set(cluster.clusterId, teamHomeOwnerId(graph, cluster.clusterId));
     return owners;
   }, [graph]);
-  const runningAgents = useMemo(() => (graph ? teamHomeRunningAgents(graph) : []), [graph]);
-  const teamContext = useMemo(() => (graph ? teamHomeTeamContext(graph) : {}), [graph]);
+  const runningAgents = useMemo(
+    () => (clusterGraph ? teamHomeRunningAgents(clusterGraph) : []),
+    [clusterGraph],
+  );
+  const teamContext = useMemo(
+    () => (graph ? teamHomeTeamContext(graph, selectedClusterId) : {}),
+    [graph, selectedClusterId],
+  );
   const quickCreateTeacher = async () => {
     if (quickTeacherBusy) return;
     setQuickTeacherBusy(true);
@@ -185,8 +219,8 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
   };
   const allAgents = useMemo(
     () =>
-      graph
-        ? graph.nodes
+      clusterGraph
+        ? clusterGraph.nodes
             .filter(isAgentNode)
             .sort(
               (a, b) =>
@@ -195,22 +229,27 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
                 a.displayName.localeCompare(b.displayName),
             )
         : [],
-    [graph],
+    [clusterGraph],
   );
 
   useEffect(() => {
-    if (!graph) return;
-    if (selectedKey !== undefined && graph.nodes.some(node => teamHomeContactKey(node) === selectedKey)) return;
+    if (!clusterGraph) return;
+    if (
+      selectedKey !== undefined &&
+      clusterGraph.nodes.some(node => teamHomeContactKey(node) === selectedKey)
+    ) {
+      return;
+    }
     const teamRoom = roster.rooms.find(room => room.roomKind === "team") ?? roster.rooms[0];
     const main = roster.mains.find(agent => agent.role === "owner") ?? roster.mains[0];
     const first = teamRoom ?? main ?? roster.directWorkers[0];
     setSelectedKey(first === undefined ? undefined : teamHomeContactKey(first));
-  }, [graph, roster, selectedKey]);
+  }, [clusterGraph, roster, selectedKey]);
 
   const selected = useMemo(() => {
-    if (!graph || selectedKey === undefined) return undefined;
-    return graph.nodes.find(node => teamHomeContactKey(node) === selectedKey);
-  }, [graph, selectedKey]);
+    if (!clusterGraph || selectedKey === undefined) return undefined;
+    return clusterGraph.nodes.find(node => teamHomeContactKey(node) === selectedKey);
+  }, [clusterGraph, selectedKey]);
   const selectedRoom = selected?.kind === "db-room" ? selected : undefined;
   const selectedAgent = selected && isAgentNode(selected) ? selected : undefined;
   const selectedAgentNodeId = selectedAgent?.nodeId;
@@ -230,7 +269,10 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
     () => (graph && selectedAgent ? teamHomeWorkerContext(graph, selectedAgent) : {}),
     [graph, selectedAgent],
   );
-  const teamRoom = useMemo(() => (graph ? teamHomeTeamRoom(graph) : undefined), [graph]);
+  const teamRoom = useMemo(
+    () => (graph ? teamHomeTeamRoom(graph, selectedClusterId) : undefined),
+    [graph, selectedClusterId],
+  );
   const teamRoomOwnerSessionId = useMemo(() => {
     if (!graph || !teamRoom) return undefined;
     const owner = graph.nodes.find(
@@ -371,7 +413,6 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
     }
   };
 
-  const cluster = graph?.clusters[0];
   const activeAgentCount = roster.mains.length + roster.directWorkers.length + roster.nestedAgents.length;
   const selectedTitle =
     selectedRoom !== undefined
@@ -442,11 +483,34 @@ export function TeamHomePage({ client }: { client: PagesWebClient }) {
         <div>
           <h2 className="team-home-title">
             {t("teamHome.title")}
-            {cluster?.label ? <span className="team-home-team-label"> · {cluster.label}</span> : null}
+            {selectedCluster?.label ? (
+              <span className="team-home-team-label"> · {selectedCluster.label}</span>
+            ) : null}
           </h2>
           <p className="team-home-subtitle">{t("teamHome.subtitle")}</p>
         </div>
         <div className="team-home-head-meta">
+          {clusters.length > 0 ? (
+            <label className="team-home-cluster-select">
+              <span className="muted small">{t("teamHome.cluster")}</span>
+              <select
+                className="team-select"
+                value={selectedClusterId ?? clusters[0]?.clusterId ?? ""}
+                onChange={event => {
+                  setSelectedClusterId(event.target.value);
+                  setSelectedKey(undefined);
+                }}
+              >
+                {clusters.map(cluster => (
+                  <option key={cluster.clusterId} value={cluster.clusterId}>
+                    {cluster.kind === "team"
+                      ? cluster.label ?? t("team.nodeKind.team")
+                      : t("team.container.unassigned")}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           {graph ? (
             <span className="team-home-summary muted small">
               {t("teamHome.summary", {

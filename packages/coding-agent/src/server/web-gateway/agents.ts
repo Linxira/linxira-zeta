@@ -85,6 +85,7 @@ import {
 import { clearDeletedSessionMetadata, deleteSessionFiles } from "../../session/session-delete";
 import { beginSessionDeletion, isSessionDeleted, isSessionTombstoned } from "./session-tombstones";
 import { SubagentSink } from "./subagents";
+import type { TeamRoomTarget } from "../../vibe/team-rooms";
 import { postBackendTeamRoom, readBackendTeamHub } from "./team-hub";
 
 // ---------------------------------------------------------------------------
@@ -144,7 +145,7 @@ export type AgentCommand =
 	| { type: "continue" }
 	| { type: "get_state" }
 	| { type: "get_team_hub" }
-	| { type: "post_team_room"; body: string; room: "team" | "mains" | "leader"; targets?: string[] }
+	| { type: "post_team_room"; body: string; room: string; targets?: string[] }
 	| { type: "set_model"; provider: string; modelId: string }
 	| { type: "fork"; entryId: string }
 	| { type: "navigate_tree"; entryId: string }
@@ -1129,8 +1130,13 @@ export class AgentSessionWrapper {
 			case "get_team_hub":
 				return readBackendTeamHub(this.#inner);
 			case "post_team_room":
-				if (command.room !== "team" && command.room !== "mains" && command.room !== "leader") {
-					throw new Error('room must be "team", "mains", or "leader"');
+				if (
+					command.room !== "team" &&
+					command.room !== "mains" &&
+					command.room !== "leader" &&
+					!/^subroom:[a-z0-9][a-z0-9-]{0,31}$/.test(command.room)
+				) {
+					throw new Error('room must be "team", "mains", "leader", or "subroom:<slug>"');
 				}
 				if (typeof command.body !== "string") throw new Error("body must be a string");
 				if (
@@ -1140,7 +1146,12 @@ export class AgentSessionWrapper {
 				) {
 					throw new Error("targets must be an array of non-empty strings");
 				}
-				return await postBackendTeamRoom(this.#inner, command.body, command.room, command.targets);
+				return await postBackendTeamRoom(
+					this.#inner,
+					command.body,
+					command.room as TeamRoomTarget,
+					command.targets,
+				);
 			case "set_model": {
 				const models = this.#inner.getAvailableModels();
 				const model = models.find(m => m.provider === command.provider && m.id === command.modelId);

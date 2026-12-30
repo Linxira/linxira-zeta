@@ -53,7 +53,7 @@ import {
 	type BackendSessionInfo,
 } from "./client";
 import type { ResolvedBackendTarget } from "./attach-intent";
-import type { ActiveTeamHubSnapshot } from "../modes/view-model/overlays/active-team-hub";
+import type { ActiveTeamHubSnapshot, ActiveTeamRoomKey } from "../modes/view-model/overlays/active-team-hub";
 import type { BackendTeamHubRead } from "../server/web-gateway/team-hub";
 import type { ServeIdentity } from "../server/web-gateway/identity";
 
@@ -878,7 +878,7 @@ export class BackendAttachLink {
 	/** Post into the backend session's active Team room as its captured owner. */
 	async postTeamRoom(
 		body: string,
-		room: "team" | "mains" | "leader",
+		room: ActiveTeamRoomKey,
 		targets?: readonly string[],
 	): Promise<{ readonly seq: number }> {
 		const result = await this.client.send(

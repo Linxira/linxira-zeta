@@ -14,7 +14,13 @@ import type { ActiveTeamHubSnapshot } from "../../modes/view-model/overlays/acti
 import { AgentRegistry, MAIN_AGENT_ID } from "../../registry/agent-registry";
 import { VibeSessionRegistry, type VibeOwnerScope } from "../../vibe/runtime";
 import { projectActiveTeamHub } from "../../vibe/team-hub-data";
-import { ensureLeader, isActiveTeamScope, post, snapshot } from "../../vibe/team-rooms";
+import {
+	ensureLeader,
+	isActiveTeamScope,
+	postTeamRoomTarget,
+	snapshot,
+	type TeamRoomTarget,
+} from "../../vibe/team-rooms";
 
 /** The `AgentSession` surface the Team Hub needs; tests use a plain stub. */
 export interface TeamHubSession {
@@ -84,7 +90,7 @@ export function readBackendTeamHub(session: TeamHubSession): BackendTeamHubRead 
 export async function postBackendTeamRoom(
 	session: TeamHubSession,
 	body: string,
-	room: "team" | "mains" | "leader",
+	room: TeamRoomTarget,
 	targets?: readonly string[],
 ): Promise<{ readonly seq: number }> {
 	if (session.getTeamModeState()?.enabled !== true) {
@@ -94,6 +100,5 @@ export async function postBackendTeamRoom(
 	if (scope === undefined || !isActiveTeamScope(scope)) {
 		throw new Error("This backend session has no active Team.");
 	}
-	const result = await post(scope, scope.ownerId, body, room, targets);
-	return { seq: result.event.seq };
+	return postTeamRoomTarget(scope, scope.ownerId, body, room, targets);
 }

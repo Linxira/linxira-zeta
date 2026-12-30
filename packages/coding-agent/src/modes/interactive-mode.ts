@@ -346,6 +346,7 @@ import {
 	cfgSpellingTypoDetection,
 	cfgStartupChangelogMode,
 	cfgStartupQuiet,
+	cfgStartupTeamMode,
 	cfgStatusLineCompactThinkingLevel,
 	cfgStatusLineContextLine,
 	cfgStatusLineLeftSegments,
@@ -413,6 +414,7 @@ import { cfgGoalContinuationModes, cfgGoalEnabled } from "../goals/settings";
 import { derivePlanGoalObjective, normalizeGoalObjective } from "../goals/plan-objective";
 import { goalContinuationActivity, goalFromModeData } from "../goals/state";
 import { cfgPlanDefaultOnStartup, cfgPlanEnabled } from "../plan-mode/settings";
+import { ensureTeamCatalog } from "../team/bootstrap";
 import { cfgStreamRedactPatterns } from "../stream/settings";
 import { cfgSttEnabled } from "../stt/settings";
 import { combine, type SettingValueOf } from "../config/registry";
@@ -700,6 +702,26 @@ export function shouldEnterPlanModeOnStartup(
 		cfgPlanDefaultOnStartup.get(sessionSettings) &&
 		cfgPlanEnabled.get(sessionSettings)
 	);
+}
+
+/**
+ * Whether a fresh interactive session should enter Team mode from
+ * `startup.teamMode`. Mirrors the plan-startup freshness rule: no conversation
+ * context and no explicit `mode_change` (so a journaled/resumed Team session is
+ * restored by the reconciler and never re-entered here). Resumed launches,
+ * backend attaches, safe/no-tools sessions and explicit `--goal` launches are
+ * excluded by the caller before this predicate runs.
+ */
+export function shouldEnterTeamModeOnStartup(
+	sessionManager: Pick<SessionManager, "buildSessionContext" | "getEntries">,
+	sessionSettings: Settings,
+	options: { readonly allowed?: boolean } = {},
+): boolean {
+	if (options.allowed === false) return false;
+	if (cfgStartupTeamMode.get(sessionSettings) !== "on") return false;
+	const hasConversationContext = sessionManager.buildSessionContext().messages.length > 0;
+	const hasExplicitMode = sessionManager.getEntries().some(entry => entry.type === "mode_change");
+	return !hasConversationContext && !hasExplicitMode;
 }
 
 /** Options for creating an InteractiveMode instance (for future API use) */
@@ -2848,6 +2870,11 @@ export class InteractiveMode implements InteractiveModeContext {
 		// never be dragged back into plan mode; user-initiated /new re-applies the
 		// default through handleNewCommand instead.
 		await this.#applyPlanModeDefault();
+		// Team mode is the product's default working surface for fresh profiles
+		// (`startup.teamMode`); it runs after plan so an explicitly configured
+		// plan startup keeps precedence, and the freshness check skips any
+		// journaled/resumed session the reconciler already restored.
+		await this.#applyTeamModeDefault({ allowed: options.startupTeamMode !== false });
 
 		// Restore unsent editor draft from previous session shutdown (Ctrl+D).
 		// One-shot: consumeDraft removes the sidecar after read so the next
@@ -5391,6 +5418,39 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (shouldEnterPlanModeOnStartup(this.sessionManager, this.session.settings)) {
 			await this.#enterPlanMode();
 		}
+	}
+
+	/** Apply `startup.teamMode` after onboarding scenes, when a fresh profile just chose Team. */
+	async applyStartupTeamMode(options: { readonly allowed?: boolean } = {}): Promise<void> {
+		await this.#applyTeamModeDefault(options);
+	}
+
+	/**
+	 * Enter Team mode when `startup.teamMode` applies to a fresh interactive
+	 * session, bootstrapping a fresh project's catalog first. Safe/no-tools
+	 * sessions, active Plan/Goal/Vibe modes, Personal Harness and non-project
+	 * directories are left alone. Entering opens the Team Hub once for
+	 * orientation through {@link handleTeamModeCommand}.
+	 */
+	async #applyTeamModeDefault(options: { readonly allowed?: boolean } = {}): Promise<void> {
+		if (this.session.restrictToolNames) return;
+		if (!shouldEnterTeamModeOnStartup(this.sessionManager, this.session.settings, options)) return;
+		if (
+			this.planModeEnabled ||
+			this.planModePaused ||
+			this.goalModeEnabled ||
+			this.goalModePaused ||
+			this.vibeModeEnabled
+		) {
+			return;
+		}
+		try {
+			await ensureTeamCatalog(this.sessionManager.getCwd(), { source: "startup" });
+		} catch (error) {
+			this.showWarning(`Team mode was not started: ${error instanceof Error ? error.message : String(error)}`);
+			return;
+		}
+		await this.handleTeamModeCommand(true);
 	}
 
 	async #enterPlanMode(options?: {
@@ -9075,6 +9135,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		await this.handleClearCommand();
 		if (this.sessionManager.getSessionId() === previousSessionId) return;
 		await this.#applyPlanModeDefault();
+		await this.#applyTeamModeDefault();
 	}
 
 	handleFreshCommand(): Promise<void> {

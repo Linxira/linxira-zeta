@@ -1,15 +1,18 @@
 import * as path from "node:path";
 import type {
 	ActiveTeamAgentRow,
+	ActiveTeamEventRow,
 	ActiveTeamHubSnapshot,
 	ActiveTeamHubSource,
 	ActiveTeamRepoRow,
 	ActiveTeamRepoSnapshot,
+	ActiveTeamRoomRow,
+	ActiveTeamSubroomRow,
 } from "../modes/view-model/overlays/active-team-hub";
 import { AgentRegistry, type AgentRegistryApi } from "../registry/agent-registry";
 import { type GitCatalogCache, type GitTarget, type GitTargetRow, loadTeamGitCatalog } from "../team/git-catalog";
 import { VibeSessionRegistry, type VibeOwnerScope, type VibeWorkerView } from "./runtime";
-import { ensureLeader, post, snapshot, type TeamRoomSnapshot } from "./team-rooms";
+import { ensureLeader, postTeamRoomTarget, snapshot, type TeamRoomSnapshot } from "./team-rooms";
 
 export interface ProjectActiveTeamHubOptions {
 	/**
@@ -117,34 +120,51 @@ export function projectActiveTeamHub(
 			canObserve: Boolean(ref?.session || ref?.sessionFile),
 		});
 	}
-	return {
-		teamKey: rooms.teamKey,
-		label: rooms.owner.label,
-		ownerId: rooms.owner.agentId,
-		...(rooms.subroomRecommendation?.recommended ? { warning: rooms.subroomRecommendation.message } : {}),
-		agents,
-		rooms: [rooms.team, rooms.mains, ...(rooms.leader ? [rooms.leader] : [])].map(room => ({
+	const projectEvents = (events: TeamRoomSnapshot["team"]["events"]): readonly ActiveTeamEventRow[] =>
+		events.map(event => {
+			const targets = Array.isArray(event.metadata?.targets)
+				? event.metadata.targets.filter((id): id is string => typeof id === "string" && id !== "")
+				: undefined;
+			return {
+				seq: event.seq,
+				sentAt: event.sentAt,
+				senderId: event.senderId,
+				senderName: event.senderName,
+				body: event.body,
+				...(targets && targets.length > 0 ? { targets } : {}),
+			};
+		});
+	const roomRows: ActiveTeamRoomRow[] = [rooms.team, rooms.mains, ...(rooms.leader ? [rooms.leader] : [])].map(
+		room => ({
 			id: room.roomId,
 			room: room.room,
 			name: room.name,
 			members: room.members,
 			createdAt: room.createdAt,
 			updatedAt: room.updatedAt,
-			events: room.events.map(event => {
-				const targets = Array.isArray(event.metadata?.targets)
-					? event.metadata.targets.filter((id): id is string => typeof id === "string" && id !== "")
-					: undefined;
-				return {
-					seq: event.seq,
-					sentAt: event.sentAt,
-					senderId: event.senderId,
-					senderName: event.senderName,
-					body: event.body,
-					...(targets && targets.length > 0 ? { targets } : {}),
-				};
-			}),
+			events: projectEvents(room.events),
 			lastSeq: room.lastSeq,
-		})),
+		}),
+	);
+	const subroomRows: ActiveTeamSubroomRow[] = (rooms.subrooms ?? []).map(subroom => ({
+		id: subroom.roomId,
+		slug: subroom.slug,
+		name: subroom.name || subroom.slug,
+		...(subroom.lead === undefined ? {} : { lead: subroom.lead }),
+		members: subroom.members,
+		createdAt: subroom.createdAt,
+		updatedAt: subroom.updatedAt,
+		events: projectEvents(subroom.events),
+		lastSeq: subroom.lastSeq,
+	}));
+	return {
+		teamKey: rooms.teamKey,
+		label: rooms.owner.label,
+		ownerId: rooms.owner.agentId,
+		...(rooms.subroomRecommendation?.recommended ? { warning: rooms.subroomRecommendation.message } : {}),
+		agents,
+		rooms: roomRows,
+		subrooms: subroomRows,
 	};
 }
 
@@ -212,8 +232,7 @@ export function createActiveTeamHubSource(
 					},
 				}
 			: {}),
-		post: (body, room, targets) =>
-			post(source, source.ownerId, body, room, targets).then(result => ({ seq: result.event.seq })),
+		post: (body, room, targets) => postTeamRoomTarget(source, source.ownerId, body, room, targets),
 		...(options.spawnWorker ? { spawnWorker: options.spawnWorker } : {}),
 		...(options.configureWorker ? { configureWorker: options.configureWorker } : {}),
 		subscribe: listener => {

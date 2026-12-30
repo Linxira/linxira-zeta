@@ -33,6 +33,7 @@ import { modelScene } from "./scenes/model";
 import { signInScene } from "./scenes/sign-in";
 import { themeScene } from "./scenes/theme";
 import { updatesScene } from "./scenes/updates";
+import { workingModeScene } from "./scenes/working-mode";
 import { isSkipKey, SPLASH_MS, SplashView } from "./splash";
 import type { SceneResult, SceneView, SetupHost, SetupScene } from "./types";
 import { actionKeyId } from "../keys/hints";
@@ -41,6 +42,7 @@ import { keyTitle } from "../styles/panels/common";
 
 /** Every onboarding scene, in order. */
 export const ALL_SCENES: readonly SetupScene[] = [
+	workingModeScene,
 	signInScene,
 	modelScene,
 	glyphScene,

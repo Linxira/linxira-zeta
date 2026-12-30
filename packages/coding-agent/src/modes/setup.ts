@@ -30,6 +30,7 @@ import {
 	cfgColorBlindMode,
 	cfgComposerShape,
 	cfgSetupVersion,
+	cfgStartupTeamMode,
 	cfgSymbolPreset,
 	cfgThemeDark,
 	cfgThemeLight,
@@ -70,7 +71,10 @@ const SCENE_APPLIES: Record<string, () => boolean | Promise<boolean>> = {
 };
 
 /** Bind application preferences and runtime effects to the setup presentation. */
-export function createSetupHost(ctx: InteractiveModeContext): SetupHost {
+export function createSetupHost(
+	ctx: InteractiveModeContext,
+	options: { readonly freshProfile?: boolean } = {},
+): SetupHost {
 	const modelSource = createModelBrowserSource(ctx.settings, model => ctx.session.effectiveServiceTier(model));
 	const configuredLook = (): ThemeLook => ({
 		theme: getCurrentThemeName() ?? "dark",
@@ -95,6 +99,10 @@ export function createSetupHost(ctx: InteractiveModeContext): SetupHost {
 		get autoUpdate() {
 			return cfgUpdateAuto.get(ctx.settings);
 		},
+		get teamMode() {
+			return cfgStartupTeamMode.get(ctx.settings);
+		},
+		...(options.freshProfile === undefined ? {} : { freshProfile: options.freshProfile }),
 		get authStorage() {
 			return ctx.session.modelRegistry.authStorage;
 		},
@@ -109,6 +117,10 @@ export function createSetupHost(ctx: InteractiveModeContext): SetupHost {
 		},
 		saveAutoUpdate: async enabled => {
 			cfgUpdateAuto.set(ctx.settings, enabled);
+			await ctx.settings.flush();
+		},
+		saveTeamMode: async mode => {
+			cfgStartupTeamMode.set(ctx.settings, mode);
 			await ctx.settings.flush();
 		},
 		previewTheme: async look => {
@@ -173,6 +185,7 @@ export async function selectSetupScenes(
 	const selected: SetupScene[] = [];
 	for (const scene of scenes) {
 		if (!options.force && scene.minVersion <= storedVersion) continue;
+		if (!options.force && scene.freshOnly === true && storedVersion > 0) continue;
 		if (await (SCENE_APPLIES[scene.id]?.() ?? true)) selected.push(scene);
 	}
 	return selected;
@@ -198,7 +211,7 @@ export async function runSetupWizard(
 	if (scenes.length === 0) return;
 	const shown = ctx.shell.native() ? scenes.filter(scene => !TERMINAL_ONLY_SCENES[scene.id]) : scenes;
 	if (shown.length > 0) {
-		const host = createSetupHost(ctx);
+		const host = createSetupHost(ctx, { freshProfile: options.freshProfile === true });
 		const clock = setupClock();
 		await presentFullscreen<void>(ctx.shell, screen => {
 			const { promise, resolve } = Promise.withResolvers<void>();
