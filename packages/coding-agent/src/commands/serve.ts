@@ -10,6 +10,7 @@
  */
 
 import { CLI_BIN_NAME, logger, VERSION } from "@linxiraos/pi-utils";
+import { getActiveProfile } from "@linxiraos/pi-utils/dirs";
 import { Command, Flags } from "@linxiraos/pi-utils/cli";
 import chalk from "chalk";
 import { hostPortsFromEnv } from "../backend/ports";
@@ -204,6 +205,30 @@ export default class Serve extends Command {
 
 		if (plan.stale) {
 			console.log(chalk.dim(`  Removed a stale registration (pid ${plan.stale.pid} is no longer running).`));
+		}
+
+		if (plan.action === "profile-mismatch") {
+			const servingProfile = plan.identity.profile ?? "unknown";
+			const activeProfile = getActiveProfile() ?? "personal";
+			console.log(
+				chalk.yellow(
+					`  A ${CLI_BIN_NAME} serve instance for profile "${servingProfile}" is already listening${
+						plan.identity.webUrl ? ` at ${plan.identity.webUrl}` : ""
+					} — it does not own the active profile "${activeProfile}".\n`,
+				),
+			);
+			reportInstance(plan.identity);
+			console.log(chalk.dim(`\n  Refusing to reuse it: profiles never share a Serve.`));
+			console.log(chalk.dim(`  Options:`));
+			console.log(chalk.dim(`    • stop pid ${plan.identity.pid} and start this profile's serve`));
+			console.log(
+				chalk.dim(
+					`    • give this profile different ports: ${CLI_BIN_NAME} serve --web-port <port> --stats-port <port> --gateway-port <port>`,
+				),
+			);
+			console.log(chalk.dim(`    Registry: ${serveRegistryPath()}\n`));
+			process.exitCode = 1;
+			return;
 		}
 
 		if (plan.action === "reuse") {

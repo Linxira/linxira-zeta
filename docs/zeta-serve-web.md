@@ -461,10 +461,13 @@ browser and external-page integration requires the one Serve.
   to confirm) but still participates in the ownership claim so two Serve
   processes cannot race one profile.
 - **Identity probe** — `GET /api/server/identity` reports
-  `{ app: "zeta", version, pid, startedAt, webUrl, statsUrl, gatewayUrl, pages }`
-  from the serving process, so a newcomer can tell *whose* port it is and *which
-  version* answers there. It rides the existing gateway access gate: a
-  non-loopback caller still needs `remote.token`.
+  `{ app: "zeta", version, pid, startedAt, profile, profileRoot, webUrl,
+  statsUrl, gatewayUrl, pages }` from the serving process, so a newcomer can
+  tell *whose* port it is, *which profile* owns it, and *which version* answers
+  there. Discovery never reuses an instance whose `profileRoot`/`profile`
+  differs from the active profile, even on the same default port; `serve`
+  reports the mismatch instead of binding a duplicate. It rides the existing
+  gateway access gate: a non-loopback caller still needs `remote.token`.
 - **Discovery** — before binding, `zetacode serve` probes the URL it is about to
   bind and every live visible registration in this profile, including explicit
   port and per-pid records. Probing the registered URLs (not only the

@@ -42,9 +42,7 @@ describe("resolveInvokedArgv makes every zeta launch standalone", () => {
 
 	test("a subcommand still routes after the standalone flag is stripped", () => {
 		expect(resolveCliArgv(resolveInvokedArgv("zeta", ["serve"]))).toEqual({ argv: ["serve"] });
-		expect(resolveCliArgv(resolveInvokedArgv("zeta", ["backend", "on"]))).toEqual({
-			argv: ["backend", "on"],
-		});
+		expect(resolveCliArgv(resolveInvokedArgv("zeta", ["server"]))).toEqual({ argv: ["server"] });
 	});
 
 	test("zetacode is untouched", () => {
@@ -72,10 +70,25 @@ describe("resolveInvokedArgv makes every zeta launch standalone", () => {
 		expect(resolveInvokedArgv("zeta", ["--", "--backend"])).toEqual(["--standalone", "--", "--backend"]);
 	});
 
-	test("serve and backend subcommands still route normally", () => {
-		expect(resolveCliArgv(resolveInvokedArgv("zeta", ["serve"]))).toEqual({ argv: ["serve"] });
-		expect(resolveCliArgv(resolveInvokedArgv("zeta", ["backend", "status"]))).toEqual({
-			argv: ["backend", "status"],
-		});
+	test("host-client subcommands are a usage error naming zetacode", () => {
+		for (const argv of [
+			["attach"],
+			["attach", "--session", "s1"],
+			["daemon", "start"],
+			["daemon", "status"],
+			["backend", "on"],
+			["backend", "status"],
+			["remote", "attach", "host"],
+			["work", "attach"],
+			["personal", "daemon"],
+			["--profile", "work", "backend", "status"],
+		]) {
+			expect(() => resolveInvokedArgv("zeta", argv)).toThrow(/zetacode/);
+		}
+		// `serve` is the locally owned host and still routes, including the
+		// short profile spellings.
+		expect(resolveInvokedArgv("zeta", ["work", "serve"])).toEqual(["--standalone", "--profile", "work", "serve"]);
+		// A literal prompt after `--` is not a subcommand dispatch.
+		expect(resolveInvokedArgv("zeta", ["--", "attach"])).toEqual(["--standalone", "--", "attach"]);
 	});
 });
