@@ -4,6 +4,9 @@
 
 - The bundled read-only `teacher` (导师) task agent is part of the ordinary, Vibe, and Team default agent groups, so `/agents` lists it in every mode's 默认 group. The unrestricted default spawn agent remains `task`, enhanced-team groups stay opt-in, and user-created groups are unchanged.
 - `/ide`, `/markdown` and pinned answer artifacts use the Terminal's `host-ide` capability when it is advertised, opening zetaide in the native right split while the agent TUI stays live in the left pane; hosts without the capability keep the foreground suspend handoff.
+### Changed
+
+- The Plugin settings footer opens the full manager in the Terminal's native web block when the host advertises `host-pages`, instead of always launching the system browser; plain terminals, older hosts, and hosts that refuse the page query keep the browser fallback.
 ### Fixed
 
 - Stop-time todo reminders no longer go silent when the assistant closes with a courtesy handoff (`Waiting for your input.` / `等待你的指示。`). Only a real blocking question, a concrete need only the user can supply (approval, access, credentials, a decision, a review), or a pause the user asked for defers the reminder, so open todos keep driving the run up to `todo.remindersMax`.

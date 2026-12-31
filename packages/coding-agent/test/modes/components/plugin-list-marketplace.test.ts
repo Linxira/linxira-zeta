@@ -3,7 +3,11 @@ import * as os from "node:os";
 import { PluginManager } from "@linxiraos/zeta/extensibility/plugins";
 import { type InstalledPluginSummary, MarketplaceManager } from "@linxiraos/zeta/extensibility/plugins/marketplace";
 import { createSessionPluginScope } from "@linxiraos/zeta/extensibility/plugins/session-scope";
-import { createPluginSettingsHost } from "@linxiraos/zeta/extensibility/plugins/settings-host";
+import {
+	createPluginSettingsHost,
+	openPluginManagerPage,
+	requestHostPage,
+} from "@linxiraos/zeta/extensibility/plugins/settings-host";
 import type { InstalledPlugin } from "@linxiraos/zeta/extensibility/plugins/types";
 import type { PluginSettingsHost } from "@linxiraos/zeta/modes/view-model/overlays/plugin-settings";
 import type { KeyEvent, UiEvent } from "@linxiraos/pi-tui";
@@ -410,7 +414,10 @@ describe("plugin session controls", () => {
 describe("plugin settings manager action", () => {
 	it("creates a host with the optional session scope and manager opener", () => {
 		const scope = createSessionPluginScope();
-		const openManager = async () => ({ url: "http://127.0.0.1:1234/pages/plugins/" });
+		const openManager = async () => ({
+			target: "browser" as const,
+			url: "http://127.0.0.1:1234/pages/plugins/",
+		});
 		const host = createPluginSettingsHost(process.cwd(), { pluginScope: scope, openManager });
 		expect(host.pluginScope).toBe(scope);
 		expect(host.openManager).toBe(openManager);
@@ -424,16 +431,16 @@ describe("plugin settings manager action", () => {
 		const host = createPluginSettingsHost(process.cwd(), {
 			openManager: async () => {
 				calls++;
-				return { url: "http://127.0.0.1:4321/pages/plugins/" };
+				return { target: "browser" as const, url: "http://127.0.0.1:4321/pages/plugins/" };
 			},
 		});
 		const page = openPage({}, { kind: "list", entries: [] }, host);
 		try {
-			expect(page.screen()).toContain("Open full plugin manager in browser");
+			expect(page.screen()).toContain("Open full plugin manager");
 			page.press("ctrl+o");
 			const text = await page.until("http://127.0.0.1:4321/pages/plugins/");
 			expect(calls).toBe(1);
-			expect(text).toContain("Full plugin manager opened at http://127.0.0.1:4321/pages/plugins/");
+			expect(text).toContain("Full plugin manager opened in browser at http://127.0.0.1:4321/pages/plugins/");
 		} finally {
 			page.dispose();
 		}
@@ -444,7 +451,7 @@ describe("plugin settings manager action", () => {
 		const host = createPluginSettingsHost(process.cwd(), {
 			openManager: async () => {
 				calls++;
-				return { url: "http://127.0.0.1:4321/pages/plugins/" };
+				return { target: "browser" as const, url: "http://127.0.0.1:4321/pages/plugins/" };
 			},
 		});
 		spies.push(spyOn(PluginManager.prototype, "getPlugin").mockResolvedValue(undefined));
@@ -452,10 +459,24 @@ describe("plugin settings manager action", () => {
 		try {
 			await page.until("This session");
 			const action = page.prefs().sections.find(section => section.id === "actions")?.rows[0];
-			expect(action?.label).toBe("Open full plugin manager in browser");
+			expect(action?.label).toBe("Open full plugin manager");
 			page.event({ type: "action", key: "prefs", act: "open-manager", value: "__open_manager__", mods: [] });
 			await page.until("http://127.0.0.1:4321/pages/plugins/");
 			expect(calls).toBe(1);
+		} finally {
+			page.dispose();
+		}
+	});
+
+	it("shows the in-Terminal notice when the host owns the page", async () => {
+		const host = createPluginSettingsHost(process.cwd(), {
+			openManager: async () => ({ target: "terminal" }),
+		});
+		const page = openPage({}, { kind: "list", entries: [] }, host);
+		try {
+			page.press("ctrl+o");
+			const text = await page.until("Full plugin manager opened in Terminal");
+			expect(text).toContain("Full plugin manager opened in Terminal");
 		} finally {
 			page.dispose();
 		}
@@ -477,5 +498,91 @@ describe("plugin settings manager action", () => {
 		} finally {
 			page.dispose();
 		}
+	});
+});
+
+describe("plugin manager host-pages bridge", () => {
+	it("opens the allowlisted plugins page through the host without starting the browser page manager", async () => {
+		const calls: { cmd: string; fields?: Readonly<Record<string, unknown>> }[] = [];
+		let browserCalls = 0;
+		const result = await openPluginManagerPage(
+			{
+				feature: name => name === "host-pages",
+				hostCommand: (cmd, fields) => {
+					calls.push({ cmd, fields });
+					return true;
+				},
+			},
+			async () => {
+				browserCalls++;
+				return { url: "http://127.0.0.1:43141/pages/plugins/" };
+			},
+		);
+		expect(result).toEqual({ target: "terminal" });
+		expect(calls).toEqual([{ cmd: "page.open", fields: { page: "plugins" } }]);
+		expect(browserCalls).toBe(0);
+	});
+
+	it("falls back to the browser when the host does not advertise host-pages", async () => {
+		let commands = 0;
+		let browserCalls = 0;
+		const result = await openPluginManagerPage(
+			{
+				feature: () => false,
+				hostCommand: () => {
+					commands++;
+					return true;
+				},
+			},
+			async () => {
+				browserCalls++;
+				return { url: "http://127.0.0.1:43141/pages/plugins/" };
+			},
+		);
+		expect(result).toEqual({ target: "browser", url: "http://127.0.0.1:43141/pages/plugins/" });
+		expect(commands).toBe(0);
+		expect(browserCalls).toBe(1);
+	});
+
+	it("falls back when the host cannot take the page query", async () => {
+		const browser = async () => ({ url: "http://127.0.0.1:43141/pages/plugins/" });
+		await expect(openPluginManagerPage({ feature: name => name === "host-pages" }, browser)).resolves.toEqual({
+			target: "browser",
+			url: "http://127.0.0.1:43141/pages/plugins/",
+		});
+		await expect(
+			openPluginManagerPage({ feature: name => name === "host-pages", hostCommand: () => false }, browser),
+		).resolves.toEqual({ target: "browser", url: "http://127.0.0.1:43141/pages/plugins/" });
+	});
+
+	it("sends only allowlisted host page ids", () => {
+		const sent: { cmd: string; fields?: Readonly<Record<string, unknown>> }[] = [];
+		const host = {
+			feature: () => true,
+			hostCommand: (cmd: string, fields?: Readonly<Record<string, unknown>>) => {
+				sent.push({ cmd, fields });
+				return true;
+			},
+		};
+		expect(requestHostPage(host, "plugins")).toBe(true);
+		for (const page of ["files", "https://evil.example/pages/plugins/", "../plugins", "session-123"]) {
+			expect(requestHostPage(host, page)).toBe(false);
+		}
+		expect(sent).toEqual([{ cmd: "page.open", fields: { page: "plugins" } }]);
+	});
+
+	it("wires the host channel into the default opener", async () => {
+		const sent: string[] = [];
+		const host = createPluginSettingsHost(process.cwd(), {
+			hostChannel: {
+				feature: name => name === "host-pages",
+				hostCommand: (cmd, fields) => {
+					sent.push(`${cmd} ${String(fields?.page)}`);
+					return true;
+				},
+			},
+		});
+		await expect(host.openManager?.()).resolves.toEqual({ target: "terminal" });
+		expect(sent).toEqual(["page.open plugins"]);
 	});
 });

@@ -620,7 +620,13 @@ export function createPluginSettings(
 		try {
 			const result = await host.openManager();
 			if (disposed) return;
-			notice.set({ kind: "info", text: formatMessage(M.pluginSettingsOpenManagerOpenedFmt, result.url) });
+			notice.set({
+				kind: "info",
+				text:
+					result.target === "terminal"
+						? M.pluginSettingsOpenManagerOpenedTerminal
+						: formatMessage(M.pluginSettingsOpenManagerOpenedFmt, result.url),
+			});
 		} catch (error) {
 			if (disposed) return;
 			notice.set({

@@ -2943,6 +2943,7 @@ export interface Messages {
 	pluginSettingsOpenManagerAction: string;
 	pluginSettingsOpenManagerOpenAction: string;
 	pluginSettingsOpenManagerOpenedFmt: string;
+	pluginSettingsOpenManagerOpenedTerminal: string;
 	pluginSettingsOpenManagerFailedFmt: string;
 	pluginSettingsOpenManagerUnavailable: string;
 	pluginSettingsDetailLead: string;
