@@ -121,6 +121,13 @@
 - **现有 serve 的用户面约束**：个人开发/局域网多机只使用 TS/SQLite 本地面；
   不引入组织层级、企业配额、PostgreSQL、第二套 relay 或跨节点聚合。企业能力只在
   企业 Hub 部署中出现；personal 永不上报，Work 才进入合作模式。
+- **企业 Hub 是一个虚拟本地 provider**：对外只暴露一个 base URL + 每人独立的
+  scoped client key；`/v1/models` 按该 key 的团队/角色权限返回可用模型，视频/图像等
+  媒体模型也按权限开放。key 不是服务商密钥；服务商凭据只留在 auth broker/Hub，
+  客户端永远拿不到。每次请求按 key 记录用量/配额，供个人、团队和领导层分析。
+- **组织层级与 key**：每个 principal 有自己的 key；team/orgUnit 决定模型、媒体能力、
+  配额和聚合读权限；key 可轮换/撤销。企业 Hub 的 key 分发和用量记录使用 PostgreSQL，
+  但只记录认证/用量元数据，不因此获得 personal 内容或个人报告。
 - **密钥平面与上报平面分开：**
   - 密钥/鉴权：Work 和 personal 都可以通过本地或中枢 auth broker/gateway 获取密钥；
     Work 与 personal 的 key 用量可按计费/运维策略计量，但**不代表 personal 内容或

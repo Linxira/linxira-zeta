@@ -40,10 +40,16 @@ contracts rather than create a second credential system.
    protocol handling, report template generation, and local SQLite records. The hub
    consumes existing auth/usage APIs; it must not duplicate provider secrets or refresh
    logic.
-5. **PostgreSQL is hub-only.** Local/personal/Work profiles keep SQLite. The hub store
+5. **The hub is a virtual local provider.** Clients configure one hub base URL and a
+   per-principal scoped key. The key maps to a principal, team/orgUnit, allowed model
+   catalog (including image/video/media entitlements) and quotas; it is never a
+   provider credential. Provider credentials remain in the auth broker/hub and are
+   never returned to clients. Every request is attributed to that key for usage and
+   quota analysis. Keys are rotatable/revocable and hashed at rest where applicable.
+6. **PostgreSQL is hub-only.** Local/personal/Work profiles keep SQLite. The hub store
    must use explicit migrations, tenant/org boundaries, retention, and audit; it is not
    the Terminal database.
-6. **The hub is opt-in and separately deployed.** No default install, no implicit
+7. **The hub is opt-in and separately deployed.** No default install, no implicit
    fallback to a public/unknown hub, and no path from personal data into the hub. The
    same enterprise-internal relay rules in `AGENTS.md` §0.2.2 apply.
 
@@ -76,8 +82,9 @@ deployment target and an enterprise-internal relay variant.
 
 - Exact split of provider proxying: Go hub as edge in front of the TS auth-gateway, or
   a later Go provider data plane. Settle with a benchmark, not assumption.
-- Whether the hub issues scoped client tokens independently or through the existing
-  broker/gateway. No second raw-secret store.
+- The exact issuance API and key format for per-principal keys, and whether the first
+  implementation extends the existing gateway client-token file or the Go hub owns the
+  issuance endpoint. No second raw-provider-secret store in either case.
 - Model-quota policy ownership, PostgreSQL schema/retention defaults, and hub-to-node
   authentication/rotation.
 - Benchmark gates: p95 added latency, stable concurrent streams, non-blocking usage
