@@ -164,8 +164,8 @@ export interface PersonalHarnessChatResult {
  * not narrow tools or move the cwd underneath it; the user has to leave Team
  * mode explicitly first.
  */
-function personalHarnessTeamModeRefusal(session: AgentSession, command: string): string | undefined {
-	if (session.getTeamModeState?.()?.enabled !== true) return undefined;
+function personalHarnessTeamModeRefusal(session: AgentSession | undefined, command: string): string | undefined {
+	if (session?.getTeamModeState?.()?.enabled !== true) return undefined;
 	return `${command} is unavailable while Team mode is active. Exit Team mode first (/team off).`;
 }
 

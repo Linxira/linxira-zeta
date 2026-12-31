@@ -31,6 +31,7 @@ import { SessionManager } from "../src/session/session-manager";
 import { createTools, type ToolSession } from "../src/tools";
 import { LocalRoomPostTool } from "../src/tools/local-rooms";
 import { createTeamTools, createVibeTools } from "../src/tools/vibe";
+import { buildDefaultTeamCatalog } from "../src/team/bootstrap";
 import { initTheme } from "../src/ui/theme/service";
 import { EventBus } from "../src/utils/event-bus";
 import { type VibeOwnerScope, VibeSessionRegistry } from "../src/vibe/runtime";
@@ -76,6 +77,10 @@ describe("Team attach source routing", () => {
 	beforeAll(async () => {
 		initTheme();
 		tempDir = TempDir.createSync("@pi-team-attach-routing-");
+		await Bun.write(
+			path.join(tempDir.path(), ".zeta", "team.json"),
+			JSON.stringify(buildDefaultTeamCatalog(tempDir.path(), { teamId: "attach-routing", name: "Attach routing" })),
+		);
 		previousRoomsDb = process.env.ZETA_ROOMS_DB;
 		authStorage = new AuthStorage(new SqliteAuthCredentialStore(new Database(":memory:")));
 		modelRegistry = new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml"));
@@ -347,6 +352,7 @@ describe("Team attach source routing", () => {
 		const spawned = await VibeSessionRegistry.global().spawn(toolSession, {
 			cli: "fast",
 			role: "worker",
+			cwd: tempDir.path(),
 			prompt: "attached worker assignment",
 		});
 

@@ -43,6 +43,7 @@ export const BUILTIN_PAGES_SLASH_COMMAND: SlashCommandSpec = {
 		{ name: "settings", description: () => M.cmdPagesSettings },
 		{ name: "remote", description: () => M.cmdPagesRemote },
 		{ name: "help", description: () => M.cmdPagesHelp },
+		{ name: "business", description: () => M.cmdPagesBusiness },
 		{ name: "stats", description: () => M.cmdPagesStats },
 	],
 	handle: async (command, runtime) => {

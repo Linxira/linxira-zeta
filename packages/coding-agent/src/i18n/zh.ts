@@ -2216,7 +2216,7 @@ export const zh = {
 	teamHubUsage:
 		"用法：/team [on|off|attach <键> [--takeover]|hub|init [--check]|spawn <role> [参数]|teacher [--model ...] [--thinking ...]|main tools [add|remove|set|reset] [tool ...]|project list|put <json>|role list|put <json>|upgrade|status] —— Team 模式、实时房间/worker、新项目 Team 引导、一级 worker 创建、teacher 模板、主代理工具策略、项目/模块/角色目录与状态。",
 	cmdPages:
-		"在浏览器中打开本机 zetacode serve 托管的 Factory/Resume/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote/Help HTML 页面，或同源统计面板（`stats`）",
+		"在浏览器中打开本机 zetacode serve 托管的 Factory/Resume/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote/Help/Business HTML 页面，或同源统计面板（`stats`）",
 	cmdPagesHome: "打开 Team Home HTML 页面",
 	cmdPagesFactory: "打开个人智能体工厂 HTML 页面（只读）",
 	cmdPagesResume: "打开会话续接 HTML 页面（只读历史）",
@@ -2229,6 +2229,7 @@ export const zh = {
 	cmdPagesSettings: "打开设置 HTML 页面",
 	cmdPagesRemote: "打开远程 SSH 主机 HTML 页面",
 	cmdPagesHelp: "打开只读帮助 HTML 页面（功能概览、IM 命令、插件指南）",
+	cmdPagesBusiness: "打开商业/合作模式概览 HTML 页面",
 	cmdPagesStats: "打开同源统计面板（用量、成本、工具与 trace）",
 	pagesUsageFmt: "用法：/pages [%s]（默认：home）",
 	pagesOpenedFmt: "正在打开 %s",
