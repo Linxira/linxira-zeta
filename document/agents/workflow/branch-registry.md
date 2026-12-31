@@ -79,6 +79,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/go-hub-foundations` | feat | 1.6.0 企业 Hub 基础：`enterprise/hub` Go 数据面、PostgreSQL migrations、key/quota/usage/reporting 契约与容器文件；不进 1.5 本地包；worktree `temp/go-hub-foundations` | parent | 2026-12-31 | 1.6.0 企业线推进时处理，不随 1.5 发布 |
 | `fix/git-concurrency` | fix | git checkout/baseline 走共享 lane 的准入（`isolation-admission`、fanout 压力、`crates/vcs` CLI）；worktree `temp/git-concurrency` | parent | 2026-12-31 | 合入 main 后删 |
 | `fix/git-read-cache` | fix | serve 与侧栏共享 git 读缓存（`git-read-cache`、`git-upstream`、`map-limit`、repo lock）；worktree `temp/git-read-cache` | parent | 2026-12-31 | 合入 main 后删 |
+| `fix/git-p2` | fix | Git isolation storm P2：只读 agent 不再建隔离 worktree/不取 baseline；nested patch 应用后的 status 按 patch 路径字面 pathspec 读取；baseline/delta 的 pathspec 收窄与 cone sparse-checkout 经评估延后；worktree `temp/git-p2` | GitP2Engineer | 2027-01-01 | 合入 main 后删 |
 | `integrate/next-1.5` | integrate | 下一版 1.5 集成评审：docs/teaching/Factory/Go hub/git concurrency/git read-cache 六分支已合并，README 冲突按已发布 Factory 定位解析；不 push、不合 `main`、不打 tag；worktree `temp/next-1.5-integration` | Next15IntegrationEngineer | 2027-01-01 | 评审结论落地后由用户/主代理确认回收 |
 
 
