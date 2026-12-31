@@ -3,7 +3,14 @@
 Status: internal working list. **Not submitted upstream** — no issue, PR, or
 discussion is opened without an explicit owner decision. Current MyGo pin:
 `v1.0.0-beta.19`; items 1–4 were first written against `v1.0.0-beta.13` and
-must be re-checked against beta.19 before filing.
+were re-checked against beta.19 on 2027-01-01.
+
+**Re-check decision (2027-01-01):** keep beta.19; do not bump the pin. Gap 1
+(Windows automation identity) remains a best-effort URL-matched CDP path; gap 2
+(Linux WebKitGTK) remains external-Chromium-only; gap 4 (IME composition) keeps
+the local observe-only workaround. No upstream issue/PR is opened without owner
+approval. Newer beta.19 UI/updater/Windows-renderer fixes come with the existing
+pin and should be verified in Terminal host smoke, not treated as a new fork.
 
 Context: native Go UI rewrite of Zeta Terminal (ADR-0160). These are concrete
 gaps hit while implementing the native shell, the TSP renderer, the terminal

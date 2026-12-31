@@ -14,9 +14,13 @@ owns the TSP contract. The runtime tree is fixed at OMP
 ## Current upstream intake pointer
 
 - **Runtime baseline:** OMP `v19.3.0`; frozen by ADR-0108. No upstream tree/tag/PR is a source.
-- **Last upstream release reviewed:** `v19.8.14` (published 2026-12-24T04:57:55Z); intake recorded as R-19.
+- **Last upstream release reviewed:** `v19.9.1` (published 2026-12-30T21:49:17Z); read-only review recorded 2027-01-01.
 - **Current migration batch:** OMP `v19.8.7`–`v19.8.9` → Zeta **1.5.37**, recorded by
   [ADR-0190](adr/0190-omp-19-8-7-19-8-9-migration-for-1-5-37.md) and R-18 below.
+- **v19.9.1 review:** no intake. Candidate manual adaptations only: ACP session titles/rename,
+  auth-broker credential adoption/key rotation/session-memory cap, subagent background-job
+  performance, Plan Review early-Enter guard, and surrogate-safe remote compaction. Each
+  candidate requires its own Zeta implementation and tests; none was cherry-picked or applied.
 - **Not yet fully itemized:** the `v19.8.5`/`v19.8.6` intake remains `[~]` in R-17; do not
   call the whole v19.8 line synchronized until those rows are closed. `v19.8.5` was tag-only
   (no GitHub Release); its changes are included in the v19.8.6 release notes.
