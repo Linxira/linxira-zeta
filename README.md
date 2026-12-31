@@ -56,6 +56,15 @@ The browser pages are not a second agent runtime. They are scoped projections of
 the same local session, Team and board data; the TUI remains the control surface.
 
 <p align="center">
+  <img src="./assets/readme/zeta-factory.svg" alt="Illustrative Agent Factory leadership view with completed work, member activity, token trend and zero-token reports" width="960">
+</p>
+
+**Agent Factory** — the leadership view: what shipped today and this week, who
+is moving, token/output trends and zero-token daily/weekly report snapshots.
+Work is the only source; personal stays private; leaders see aggregates and
+bounded summaries, never raw prompts or transcripts.
+
+<p align="center">
   <img src="./assets/readme/zeta-board.svg" alt="Illustrative Zeta Board page with Todo, Doing and Done columns" width="960">
 </p>
 

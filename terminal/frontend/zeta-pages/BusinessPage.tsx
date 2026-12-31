@@ -12,15 +12,15 @@ import "./styles/business.css";
 
 type Localized = readonly [zh: string, en: string];
 
-const KICKER: Localized = ["企业方案 · 1.6.0 预览", "Enterprise · 1.6.0 preview"];
-const TITLE: Localized = ["Zeta 商业解决方案", "Zeta for business"];
+const KICKER: Localized = ["Agent Factory · 领导总览", "Agent Factory · leadership overview"];
+const TITLE: Localized = ["让领导看见进展，而不只是模型调用", "Show progress, not just model calls"];
 const SUBTITLE: Localized = [
-	"一个私有的企业 AI 控制面：统一模型入口、按人分 key、团队配额、Work 报告和领导聚合。",
-	"A private AI control plane for teams: one model endpoint, per-person keys, team quotas, Work reports, and leader aggregates.",
+	"今天/本周完成了多少、每个成员和 Agent 正在推进什么、Token 与产出趋势如何，以及零 token 的日报/周报快照——先让领导一眼看懂，再谈网关和 key。",
+	"How much shipped today and this week, what each member and agent is moving, token/output trends, and zero-token daily/weekly snapshots. Start with the picture leaders need; keys and gateways come second.",
 ];
 const NOTE: Localized = [
-	"本地/局域网 serve 已在 1.5 线可用；企业内网 Hub、PostgreSQL 和集中 key 分发属于 1.6.0 规划，当前页面不声称已上线。",
-	"The local/LAN serve is available on the 1.5 line. The enterprise-internal hub, PostgreSQL, and centralized key distribution are planned for 1.6.0; this page does not claim they are live.",
+	"1.5.x 先交付本地/小团队的 Factory 战报和快照；独立 Go 企业 Hub（PostgreSQL、集中 key、配额）属于 1.6.0，采用 AGPL-3.0-only，并提供单独商业授权选项。",
+	"1.5.x ships the local/small-team Factory view and snapshots first. The separate Go enterprise Hub (PostgreSQL, centralized keys, quotas) is 1.6.0, AGPL-3.0-only with an optional separate commercial license.",
 ];
 
 interface Pillar {
@@ -31,35 +31,35 @@ interface Pillar {
 
 const PILLARS: readonly Pillar[] = [
 	{
-		tag: ["统一入口", "One endpoint"],
-		title: ["虚拟本地 provider", "Virtual local provider"],
+		tag: ["战报总览", "Leadership view"],
+		title: ["今天/本周，一眼看懂", "Today and this week at a glance"],
 		body: [
-			"企业 Hub 把一个或多个 provider 包装成一个 base URL。客户端只配置 Hub 地址和自己的 key，不再各自保存服务商密钥。",
-			"The hub packages one or more providers behind one base URL. Clients configure the hub and their own key, not a pile of provider secrets.",
+			"Factory 首屏汇总完成的 Done 卡片、当前进行项、成员/Agent 状态与产出，不只展示抽象图表；适合直接截图做周会汇报。",
+			"The Factory first screen summarizes completed Done cards, current work, and member/agent output, not just abstract charts; it is ready to screenshot for a weekly review.",
 		],
 	},
 	{
-		tag: ["按人归属", "Per person"],
-		title: ["每人一把 scoped key", "A scoped key per person"],
+		tag: ["零 token 报告", "Zero-token reports"],
+		title: ["日报、周报、季报、年报", "Daily, weekly, quarterly, annual"],
 		body: [
-			"key 绑定 principal、team/orgUnit、模型/媒体权限和配额；请求按 key 归属，团队和顶层可逐级聚合用量。",
-			"Each key maps to a principal, team/orgUnit, model/media entitlement, and quota. Requests attribute to the key and roll up by team and org.",
+			"日报、周报、月报、季报、年报和年终总结由现有记录和固定模板生成，不调用模型、不消耗 token；Work agent 可以另写可选叙事版。",
+			"Daily, weekly, monthly, quarterly, annual, and year-end snapshots come from existing records and fixed templates with no model call and no token cost. A Work agent can write an optional narrative.",
 		],
 	},
 	{
-		tag: ["团队自治", "Team autonomy"],
-		title: ["在父级上限内自行配置", "Configure within the parent cap"],
+		tag: ["趋势", "Trends"],
+		title: ["Token、产出与吞吐", "Tokens, output, and throughput"],
 		body: [
-			"顶层/一级管理员分配团队 scope；团队管理员在模型、媒体和配额上限内签发成员 key，不能越权或把 key 挂到别的团队。",
-			"Top-level admins assign a team scope. Team admins issue member keys inside the model, media, and quota cap; they cannot widen it or attach a key to another team.",
+			"把 Token 周报和每人任务日报放在同一视图：完成数、交付节奏、成本趋势和异常波动一起看。",
+			"Put the token weekly and per-person task daily in one view: completed work, delivery cadence, cost trend, and anomalies together.",
 		],
 	},
 	{
-		tag: ["Work 报告", "Work reports"],
-		title: ["模板快照 + 可选 agent 叙事", "Template snapshots + optional agent narrative"],
+		tag: ["技术底座", "Foundation"],
+		title: ["按人 key、团队配额、虚拟 provider", "Per-person keys, team quotas, virtual provider"],
 		body: [
-			"日报、周报、月报、季报、年报和年终总结由现有记录和模板生成，不调用模型、不消耗 token；default workspace 的 Work agent 可另写叙事版。",
-			"Daily, weekly, monthly, quarterly, annual, and year-end snapshots come from existing records and templates with no model call and no token cost. A Work agent in the default workspace can write an optional narrative.",
+			"企业 Hub 把一个或多个 provider 包装成一个 base URL；每个 key 绑定 principal、team/orgUnit、模型/媒体权限和配额，客户端不再保存服务商密钥。",
+			"The hub packages one or more providers behind one base URL. Each key maps to a principal, team/orgUnit, model/media entitlement, and quota; clients do not store provider secrets.",
 		],
 	},
 	{
@@ -99,8 +99,8 @@ const PHASES: readonly Phase[] = [
 		label: ["阶段 2", "Phase 2"],
 		title: ["企业内网 Hub", "Enterprise-internal hub"],
 		body: [
-			"独立可选的 Go 数据面 + PostgreSQL，面向多团队、多级汇报、复杂网关和并发流量；企业内部中转站，不是公网 relay。",
-			"An optional Go data plane + PostgreSQL for multi-team, multi-level reporting, complex gateways, and concurrency. It is an enterprise-internal hub, not a public relay.",
+			"独立可选的 Go 数据面 + PostgreSQL，面向多团队、多级汇报、复杂网关和并发流量；企业内部中转站，不是公网 relay。代码按 AGPL-3.0-only 发布，另提供商业授权选项。",
+			"An optional Go data plane + PostgreSQL for multi-team, multi-level reporting, complex gateways, and concurrency. It is an enterprise-internal hub, not a public relay. The hub is AGPL-3.0-only with an optional commercial license.",
 		],
 	},
 ];
@@ -124,7 +124,7 @@ const SECURITY: readonly Localized[] = [
 	],
 ];
 
-const CONTACT_URL = "https://github.com/Linxira-OS/linxira-zeta/discussions";
+const CONTACT_URL = "https://github.com/Linxira/linxira-zeta/discussions";
 const DOCS_ROUTE: PageRoute = "help";
 
 export function BusinessPage({ onNavigate }: { readonly onNavigate?: (route: PageRoute) => void }) {

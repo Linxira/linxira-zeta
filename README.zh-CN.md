@@ -49,6 +49,14 @@ Zeta 是**终端优先**的 **agent 开发环境**。工作单元是**会话**�
 TUI 仍然是控制面。
 
 <p align="center">
+  <img src="./assets/readme/zeta-factory.svg" alt="Agent Factory 领导总览示意：完成数、成员活动、Token 趋势与零 Token 报告" width="960">
+</p>
+
+**Agent Factory** —— 领导战报总览:今天/本周完成了多少、谁在推进、Token 与产出趋势,
+以及零 token 的日报/周报快照。只从 Work 上报;personal 保持私有;领导只看聚合和有界摘要,
+不看原始 prompt 或 transcript。
+
+<p align="center">
   <img src="./assets/readme/zeta-board.svg" alt="Zeta Board 页面示意：Todo、Doing、Done 三列" width="960">
 </p>
 
