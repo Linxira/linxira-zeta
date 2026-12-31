@@ -3688,6 +3688,83 @@ func (v *BtwHistoryRecord) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
+// Path-free workspace answer artifact metadata; the file stays under `<workspace>/.zeta/answer/`.
+type AnswerArtifactSummary struct {
+	// Canonical `answer://<slug>.html` or `answer://<slug>.md` URL.
+	URL    string                      `json:"url"`
+	Format AnswerArtifactSummaryFormat `json:"format"`
+	Source AnswerArtifactSummarySource `json:"source"`
+	// Persist time, epoch milliseconds.
+	CreatedAt int64 `json:"createdAt"`
+	// UTF-8 bytes of the stored content.
+	Size int64 `json:"size"`
+	// HTML `<title>` or the BTW topic heading.
+	Title *string `json:"title,omitempty"`
+	// Originating question for a `/btw` answer artifact.
+	Question *string `json:"question,omitempty"`
+}
+
+func (v *AnswerArtifactSummary) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "AnswerArtifactSummary", v.decodeFrom)
+}
+
+func (v *AnswerArtifactSummary) decodeFrom(raw map[string]json.RawMessage) error {
+	var out AnswerArtifactSummary
+	d := fieldDecoder{raw: raw, owner: "AnswerArtifactSummary"}
+	d.required("url", &out.URL)
+	d.required("format", &out.Format)
+	d.required("source", &out.Source)
+	d.required("createdAt", &out.CreatedAt)
+	d.required("size", &out.Size)
+	d.optional("title", &out.Title)
+	d.optional("question", &out.Question)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+type AnswerArtifactSummaryFormat string
+
+const (
+	AnswerArtifactSummaryFormatHTML     AnswerArtifactSummaryFormat = "html"
+	AnswerArtifactSummaryFormatMarkdown AnswerArtifactSummaryFormat = "markdown"
+)
+
+func (v *AnswerArtifactSummaryFormat) UnmarshalJSON(data []byte) error {
+	s, err := decodeString(data, "AnswerArtifactSummaryFormat")
+	if err != nil {
+		return err
+	}
+	switch value := AnswerArtifactSummaryFormat(s); value {
+	case AnswerArtifactSummaryFormatHTML, AnswerArtifactSummaryFormatMarkdown:
+		*v = value
+		return nil
+	}
+	return unknownValue("AnswerArtifactSummaryFormat", s)
+}
+
+type AnswerArtifactSummarySource string
+
+const (
+	AnswerArtifactSummarySourceAgent AnswerArtifactSummarySource = "agent"
+	AnswerArtifactSummarySourceBtw   AnswerArtifactSummarySource = "btw"
+)
+
+func (v *AnswerArtifactSummarySource) UnmarshalJSON(data []byte) error {
+	s, err := decodeString(data, "AnswerArtifactSummarySource")
+	if err != nil {
+		return err
+	}
+	switch value := AnswerArtifactSummarySource(s); value {
+	case AnswerArtifactSummarySourceAgent, AnswerArtifactSummarySourceBtw:
+		*v = value
+		return nil
+	}
+	return unknownValue("AnswerArtifactSummarySource", s)
+}
+
 type LoginProvider struct {
 	ID            string `json:"id"`
 	Name          string `json:"name"`
@@ -6003,6 +6080,8 @@ func (v BtwDeltaEvent) MarshalJSON() ([]byte, error) {
 // Full side-question record on every lifecycle change (started, complete, cancelled, error); the last one per id wins.
 type BtwRecordEvent struct {
 	Record BtwHistoryRecord `json:"record"`
+	// Present on the completed record once its Markdown workspace answer artifact is persisted.
+	AnswerArtifact *AnswerArtifactSummary `json:"answerArtifact,omitempty"`
 }
 
 func (v *BtwRecordEvent) UnmarshalJSON(data []byte) error {
@@ -6014,6 +6093,7 @@ func (v *BtwRecordEvent) decodeFrom(raw map[string]json.RawMessage) error {
 	d := fieldDecoder{raw: raw, owner: "BtwRecordEvent"}
 	d.constant("type", "btw_record")
 	d.required("record", &out.Record)
+	d.optional("answerArtifact", &out.AnswerArtifact)
 	if d.err != nil {
 		return d.err
 	}

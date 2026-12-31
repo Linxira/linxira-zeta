@@ -3893,6 +3893,53 @@
 			],
 			"description": "A side-question topic: its first turn's fields plus follow-ups; the latest turn is the last follow-up, else the record."
 		},
+		"AnswerArtifactSummary": {
+			"type": "object",
+			"properties": {
+				"url": {
+					"type": "string",
+					"description": "Canonical `answer://<slug>.html` or `answer://<slug>.md` URL."
+				},
+				"format": {
+					"enum": [
+						"html",
+						"markdown"
+					],
+					"type": "string"
+				},
+				"source": {
+					"enum": [
+						"agent",
+						"btw"
+					],
+					"type": "string"
+				},
+				"createdAt": {
+					"type": "integer",
+					"description": "Persist time, epoch milliseconds."
+				},
+				"size": {
+					"type": "integer",
+					"description": "UTF-8 bytes of the stored content."
+				},
+				"title": {
+					"type": "string",
+					"description": "HTML `<title>` or the BTW topic heading."
+				},
+				"question": {
+					"type": "string",
+					"description": "Originating question for a `/btw` answer artifact."
+				}
+			},
+			"required": [
+				"url",
+				"format",
+				"source",
+				"createdAt",
+				"size"
+			],
+			"description": "Path-free workspace answer artifact metadata; the file stays under `<workspace>/.zeta/answer/`."
+		},
 		"LoginProvider": {
 			"type": "object",
 			"properties": {
@@ -5550,6 +5597,10 @@
 				},
 				"record": {
 					"$ref": "#/$defs/BtwHistoryRecord"
+				},
+				"answerArtifact": {
+					"$ref": "#/$defs/AnswerArtifactSummary",
+					"description": "Present on the completed record once its Markdown workspace answer artifact is persisted."
 				}
 			},
 			"required": [

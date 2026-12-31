@@ -25,6 +25,12 @@ export interface LinkResolveOptions {
     readonly localRoots?: readonly string[];
     /** Extra `artifact://` search roots (tests or custom hosts). */
     readonly artifactRoots?: readonly string[];
+    /**
+     * Workspace roots whose `.zeta/answer/` dirs answer `answer://<basename>`.
+     * The cwd, home, data and config dirs are always searched; this adds the
+     * project roots a host knows about.
+     */
+    readonly workspaceRoots?: readonly string[];
 }
 
 export type LinkDestination =
@@ -118,6 +124,31 @@ function parseInternalHref(href: string, scheme: "local" | "artifact"): string |
     rest = splitLineSuffix(rest).path;
     if (!rest || rest.split("/").some((segment) => segment === "..")) return undefined;
     return rest;
+}
+
+/** One lowercase kebab-case answer basename, matching the `answer://` writer. */
+const ANSWER_BASENAME = /^[a-z0-9][a-z0-9-]{0,63}\.(?:html|md)$/;
+
+/**
+ * Basename of an `answer://<basename>` link, or undefined when the link is not
+ * one answer file. Query/fragment/traversal and nested paths are refused.
+ */
+function parseAnswerHref(href: string): string | undefined {
+    if (!/^answer:/i.test(href)) return undefined;
+    const rest = href.slice("answer:".length);
+    if (!rest.startsWith("//")) return undefined;
+    let decoded: string;
+    try {
+        decoded = decodeURIComponent(rest.slice(2));
+    } catch {
+        return undefined;
+    }
+    if (!decoded || CONTROL_CHARS.test(decoded)) return undefined;
+    if (decoded.includes("?") || decoded.includes("#")) return undefined;
+    decoded = decoded.replace(/\\/g, "/");
+    if (decoded.split("/").some((segment) => segment === ".." || segment === "")) return undefined;
+    const basename = splitLineSuffix(decoded).path;
+    return ANSWER_BASENAME.test(basename) ? basename : undefined;
 }
 
 function containmentRoots(options: LinkResolveOptions): string[] {
@@ -287,6 +318,41 @@ async function findArtifactFile(id: string, options: LinkResolveOptions): Promis
     return pickNewest(matches);
 }
 
+/**
+ * Locate `answer://<basename>` under any known workspace's `.zeta/answer/`.
+ * Each candidate is contained by its own answer directory (after `realpath`),
+ * so a symlinked workspace or file cannot escape; the newest match wins when
+ * several workspaces saved the same slug.
+ */
+async function findAnswerFile(basename: string, options: LinkResolveOptions): Promise<string | undefined> {
+    const zetaDir = options.zetaDir ?? path.join(options.homeDir, ".zeta");
+    const workspaces = [
+        ...(options.workspaceRoots ?? []),
+        options.cwd,
+        options.homeDir,
+        options.dataDir,
+        options.configDir,
+        zetaDir,
+    ].filter((root): root is string => Boolean(root));
+    const matches: { path: string; mtimeMs: number }[] = [];
+    const seen = new Set<string>();
+    for (const workspace of workspaces) {
+        const root = path.resolve(workspace, ".zeta", "answer");
+        const key = path.resolve(root);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const file = await confirmContained(path.join(root, basename), [root]);
+        if (!file) continue;
+        try {
+            const stat = await fs.stat(file);
+            matches.push({ path: file, mtimeMs: stat.mtimeMs });
+        } catch {
+            // Ignore races.
+        }
+    }
+    return pickNewest(matches);
+}
+
 async function resolveAbsoluteFile(candidate: string, options: LinkResolveOptions): Promise<string | undefined> {
     const expanded =
         candidate === "~" || candidate.startsWith("~/") || candidate.startsWith("~\\")
@@ -333,6 +399,12 @@ export async function resolveMarkdownLink(
         const id = parseInternalHref(href, "artifact");
         if (!id || !/^\d+$/.test(id)) return undefined;
         const file = await findArtifactFile(id, options);
+        return file ? { kind: "file", path: file } : undefined;
+    }
+    if (scheme === "answer") {
+        const basename = parseAnswerHref(href);
+        if (!basename) return undefined;
+        const file = await findAnswerFile(basename, options);
         return file ? { kind: "file", path: file } : undefined;
     }
     return undefined;

@@ -3810,6 +3810,26 @@ pub struct BtwHistoryRecord {
 	pub follow_ups: Option<Vec<BtwHistoryTurn>>,
 }
 
+/// Path-free workspace answer artifact metadata; the file stays under `<workspace>/.zeta/answer/`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnswerArtifactSummary {
+	/// Canonical `answer://<slug>.html` or `answer://<slug>.md` URL.
+	pub url: String,
+	pub format: AnswerArtifactSummaryFormat,
+	pub source: AnswerArtifactSummarySource,
+	/// Persist time, epoch milliseconds.
+	#[serde(rename = "createdAt")]
+	pub created_at: i64,
+	/// UTF-8 bytes of the stored content.
+	pub size: i64,
+	/// HTML `<title>` or the BTW topic heading.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub title: Option<String>,
+	/// Originating question for a `/btw` answer artifact.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub question: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LoginProvider {
 	pub id: String,
@@ -4877,6 +4897,9 @@ pub struct BtwDeltaEvent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BtwRecordEvent {
 	pub record: BtwHistoryRecord,
+	/// Present on the completed record once its Markdown workspace answer artifact is persisted.
+	#[serde(rename = "answerArtifact", default, skip_serializing_if = "Option::is_none")]
+	pub answer_artifact: Option<AnswerArtifactSummary>,
 }
 
 /// Output of a builtin slash command.
@@ -6524,6 +6547,42 @@ impl<'de> Deserialize<'de> for LitPlan {
 			Ok(Self)
 		} else {
 			Err(D::Error::custom(format!("expected \"plan\", got {value}")))
+		}
+	}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AnswerArtifactSummaryFormat {
+	#[serde(rename = "html")]
+	Html,
+	#[serde(rename = "markdown")]
+	Markdown,
+}
+
+impl AnswerArtifactSummaryFormat {
+	/// Wire value.
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Html => "html",
+			Self::Markdown => "markdown",
+		}
+	}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AnswerArtifactSummarySource {
+	#[serde(rename = "agent")]
+	Agent,
+	#[serde(rename = "btw")]
+	Btw,
+}
+
+impl AnswerArtifactSummarySource {
+	/// Wire value.
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Agent => "agent",
+			Self::Btw => "btw",
 		}
 	}
 }

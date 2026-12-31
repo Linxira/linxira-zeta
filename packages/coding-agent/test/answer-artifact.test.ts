@@ -5,8 +5,10 @@ import * as path from "node:path";
 import { removeWithRetries } from "@linxiraos/pi-utils";
 import {
 	type AnswerArtifactEvent,
+	answerArtifactSummary,
 	answerArtifactsFromToolDetails,
 	btwAnswerSlug,
+	isAnswerArtifactSummary,
 	persistBtwAnswerArtifact,
 	writeAnswerArtifact,
 } from "@linxiraos/zeta/answer/answer-artifact";
@@ -89,6 +91,36 @@ describe("answer artifacts", () => {
 		// Blank answers never produce a file or event.
 		expect(await persistBtwAnswerArtifact({ ...base, turnIndex: 2, answer: " \n " })).toBeUndefined();
 		expect(await fs.readdir(path.join(workspace, ".zeta", "answer"))).toHaveLength(2);
+	});
+
+	it("projects an artifact to a path-free summary for wire and Pages payloads", () => {
+		const artifact = {
+			url: "answer://x.md",
+			path: path.join(workspace, ".zeta", "answer", "x.md"),
+			format: "markdown" as const,
+			source: "btw" as const,
+			title: "Side answer",
+			question: "Why?",
+			createdAt: 7,
+			size: 12,
+			csp: undefined,
+		};
+		expect(answerArtifactSummary(artifact)).toEqual({
+			url: "answer://x.md",
+			format: "markdown",
+			source: "btw",
+			title: "Side answer",
+			question: "Why?",
+			createdAt: 7,
+			size: 12,
+		});
+		const summary = answerArtifactSummary(artifact);
+		expect("path" in summary).toBe(false);
+		expect(isAnswerArtifactSummary(summary)).toBe(true);
+		expect(isAnswerArtifactSummary(artifact)).toBe(true);
+		expect(isAnswerArtifactSummary({ ...summary, url: "local://x.md" })).toBe(false);
+		expect(isAnswerArtifactSummary({ ...summary, format: "pdf" })).toBe(false);
+		expect(isAnswerArtifactSummary({ ...summary, path: "/tmp/x" })).toBe(true);
 	});
 
 	it("extracts answer artifacts from tool details and ignores malformed entries", () => {
