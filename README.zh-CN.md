@@ -20,8 +20,9 @@
   <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="https://discord.gg/Tt4jpEb2xF">社区 Discord</a> · <a href="https://github.com/Linxira/linxira-zeta/discussions">GitHub Discussions</a>
 </p>
 
-Zeta 是**终端优先**的 **agent 开发环境**。工作单元是**会话**：上下文、工具、子 agent、
-计划与验证一起走。编辑器、终端面板、浏览器和页面是 agent 观察并改变世界的地方。
+Zeta 是**能跟着个人、跟着组织一起进步的 Agent 开发环境**。工作单元是**会话**：
+上下文、工具、子 agent、计划与验证一起走。编辑器、终端面板、浏览器和页面是 agent
+观察并改变世界的地方。
 
 `zeta`/`zetacode` 是 agent，`zetaide` 是终端 IDE，**Zeta Terminal** 是工作区宿主。
 运行时 fork 自 OMP **v19.3.0** 并在这里维护
@@ -37,7 +38,9 @@ Zeta 是**终端优先**的 **agent 开发环境**。工作单元是**会话**�
 - **先计划，再执行，再验证。** `/plan` 与 `/plan-ultra` 产出可审阅的计划；批准后
   进入 `/goal`。TUI、ACP 客户端和网关使用同一套工作流。
 - **多个 agent，但没有假装的管理层。** `/vibe` 是 director 与持久 worker；
-  `/team` 增加持久 Team catalog、房间、角色和 worktree。worker 是任务契约，不是军衔。
+  `/team` 增加持久 Team catalog、房间、角色和 worktree。一级 worker 可以直接是外部
+  ACP agent——Codex、Claude Code、Antigravity、OMP、Pi、DeepSeek Harness——共用同一
+  任务契约、看板和 artifact。worker 是任务契约，不是军衔。
 - **个人与 Work 隔离。** `work` profile 使用独立的 `~/.zeta-work` 根；个人会话、
   memory 和报告绝不回退到 Work 根。
 - **页面也是产品面。** Board、Team、Factory、Resume、Rooms、IM、Models、设置、
@@ -53,8 +56,9 @@ TUI 仍然是控制面。
 </p>
 
 **Agent Factory** —— 领导战报总览:今天/本周完成了多少、谁在推进、Token 与产出趋势,
-以及零 token 的日报/周报快照。只从 Work 上报;personal 保持私有;领导只看聚合和有界摘要,
-不看原始 prompt 或 transcript。
+以及零 token 的日报/周报快照。一级 worker 可以是 Codex、Claude Code 或其他 ACP agent;
+外部 worker 不能回传 token 时,页面明确写“未上报 / 不适用”,不伪造统计。只从 Work 上报;
+personal 保持私有;领导只看聚合和有界摘要,不看原始 prompt 或 transcript。
 
 <p align="center">
   <img src="./assets/readme/zeta-board.svg" alt="Zeta Board 页面示意：Todo、Doing、Done 三列" width="960">

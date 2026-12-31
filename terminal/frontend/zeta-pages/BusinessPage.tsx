@@ -39,11 +39,19 @@ const PILLARS: readonly Pillar[] = [
 		],
 	},
 	{
+		tag: ["异构团队", "Heterogeneous Team"],
+		title: ["Codex、Claude Code 也能是同一个 Team", "Codex and Claude Code under one Team"],
+		body: [
+			"一级 resident worker 可以直接拉起为 Codex、Claude Code、Antigravity、OMP、Pi 或 DeepSeek Harness，共用任务契约、看板、vibe 工具与 artifact；客户不必扔掉现有 agent。",
+			"First-level resident workers can be Codex, Claude Code, Antigravity, OMP, Pi, or DeepSeek Harness under one task contract, board, vibe toolset, and artifact flow. Customers keep the agents they already use.",
+		],
+	},
+	{
 		tag: ["零 token 报告", "Zero-token reports"],
 		title: ["日报、周报、季报、年报", "Daily, weekly, quarterly, annual"],
 		body: [
-			"日报、周报、月报、季报、年报和年终总结由现有记录和固定模板生成，不调用模型、不消耗 token；Work agent 可以另写可选叙事版。",
-			"Daily, weekly, monthly, quarterly, annual, and year-end snapshots come from existing records and fixed templates with no model call and no token cost. A Work agent can write an optional narrative.",
+			"日报、周报、月报、季报、年报和年终总结由现有记录和固定模板生成，不调用模型、不消耗 token；Work agent 可以另写可选叙事版。外部 worker 不回报 token 时明确标注“未上报 / 不适用”。",
+			"Daily, weekly, monthly, quarterly, annual, and year-end snapshots come from existing records and fixed templates with no model call and no token cost. A Work agent can write an optional narrative. External workers that do not report tokens are labeled “not reported / not applicable”.",
 		],
 	},
 	{

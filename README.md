@@ -20,10 +20,10 @@
   <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="https://discord.gg/Tt4jpEb2xF">Community Discord</a> · <a href="https://github.com/Linxira/linxira-zeta/discussions">GitHub Discussions</a>
 </p>
 
-Zeta is a **terminal-first agent development environment**. The **session** is the
-unit of work: its context, tools, subagents, plans and verification travel
-together. The editor, terminal panes, browser and page surfaces are where the
-agent observes and changes the world.
+Zeta is an **agent development environment that grows with the person and the
+organization**. The **session** is the unit of work: its context, tools,
+subagents, plans and verification travel together. The editor, terminal panes,
+browser and page surfaces are where the agent observes and changes the world.
 
 `zeta`/`zetacode` is the agent, `zetaide` is the terminal IDE, and **Zeta
 Terminal** is the workspace host. The runtime is forked at OMP **v19.3.0** and
@@ -42,7 +42,9 @@ maintained here ([ADR-0108](./document/adr/0108-omp-19-3-product-fork.md)).
   ACP clients and the gateway.
 - **Multiple agents without a fake management layer.** `/vibe` gives a director
   persistent workers; `/team` adds a durable Team catalog, rooms, roles and
-  worktrees. Workers are task contracts, not ranks.
+  worktrees. First-level workers can be external ACP agents — Codex, Claude
+  Code, Antigravity, OMP, Pi or DeepSeek Harness — under the same task contract,
+  board and artifacts. Workers are task contracts, not ranks.
 - **Personal and Work stay separate.** The `work` profile uses its own
   `~/.zeta-work` root. Personal sessions, memory and reports never fall back
   into the Work root.
@@ -61,8 +63,10 @@ the same local session, Team and board data; the TUI remains the control surface
 
 **Agent Factory** — the leadership view: what shipped today and this week, who
 is moving, token/output trends and zero-token daily/weekly report snapshots.
-Work is the only source; personal stays private; leaders see aggregates and
-bounded summaries, never raw prompts or transcripts.
+First-level workers can be Codex, Claude Code or other ACP agents; if an
+external worker cannot report tokens, the view says so instead of inventing
+accounting. Work is the only source; personal stays private; leaders see
+aggregates and bounded summaries, never raw prompts or transcripts.
 
 <p align="center">
   <img src="./assets/readme/zeta-board.svg" alt="Illustrative Zeta Board page with Todo, Doing and Done columns" width="960">
