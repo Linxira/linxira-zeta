@@ -111,6 +111,16 @@
   由独立中枢承载密钥分发、token/节点用量分析、模型配额和跨节点报告聚合。它本质上是
   **企业内部中转站**的一种变体，不是公网/Zeta 运营的 relay，也不是第二个 agent
   runtime；客户不启用中枢时仍走阶段 1 直连。这些是高级功能，后置实现。
+- **两条部署线，不共用一个二进制：**
+  - **本地/局域网线**：个人开发者、多台本机、小团队验证；`zetacode serve` 是
+    TypeScript + SQLite，复用现有 auth broker/gateway 做快速鉴权，不填第二份密钥
+    或连接地址；**不携带 Go Hub、不带 PostgreSQL**。
+  - **企业线**：独立可选的 Go Hub + PostgreSQL，只在需要并发、配额、集中密钥/
+    用量、多级聚合的部署里安装；不进入本地 serve、不进入 Terminal 默认包。
+  - 本地 serve 不 import 或内嵌 Go Hub；企业 Hub 也不要求本地 agent 变成 Go。
+- **现有 serve 的用户面约束**：个人开发/局域网多机只使用 TS/SQLite 本地面；
+  不引入组织层级、企业配额、PostgreSQL、第二套 relay 或跨节点聚合。企业能力只在
+  企业 Hub 部署中出现；personal 永不上报，Work 才进入合作模式。
 - **密钥平面与上报平面分开：**
   - 密钥/鉴权：Work 和 personal 都可以通过本地或中枢 auth broker/gateway 获取密钥；
     Work 与 personal 的 key 用量可按计费/运维策略计量，但**不代表 personal 内容或

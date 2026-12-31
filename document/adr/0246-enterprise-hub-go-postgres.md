@@ -29,6 +29,9 @@ contracts rather than create a second credential system.
 2. **Phase 2 adds an optional enterprise hub with a Go data plane and PostgreSQL.**
    The hub is enterprise-internal infrastructure, not the Zeta agent runtime, not a
    second scheduler, and not a replacement for `zetacode serve`.
+   It is a **separate binary/image/release**, not embedded in local `zetacode serve` and
+   not bundled with Zeta Terminal. Local/personal/LAN installations never download Go
+   or PostgreSQL; only deployments that opt into the enterprise hub install it.
 3. **Go owns the concurrency and accounting data plane**: HTTP/TLS ingress, streaming
    connections and backpressure, client-token/rate/quota enforcement, token/node usage
    accounting, PostgreSQL writes, and the cooperation aggregation read model.
@@ -43,6 +46,18 @@ contracts rather than create a second credential system.
 6. **The hub is opt-in and separately deployed.** No default install, no implicit
    fallback to a public/unknown hub, and no path from personal data into the hub. The
    same enterprise-internal relay rules in `AGENTS.md` §0.2.2 apply.
+
+## Deployment profiles
+
+| Profile | Users | Runtime | Store | Go/PostgreSQL |
+| --- | --- | --- | --- | --- |
+| Local/personal | individual developer, same machine | `zetacode serve` TS | SQLite | no |
+| LAN/small team | multi-machine developers, small-team verification | `zetacode serve` TS | SQLite | no |
+| Enterprise | org leaders, multi-level reporting, complex gateways | optional Hub service | PostgreSQL | yes, hub only |
+
+The local serve remains useful without any key form: it can use the existing
+auth broker/gateway for quick LAN authentication. The enterprise hub is a separate
+deployment target and an enterprise-internal relay variant.
 
 ## Consequences
 
