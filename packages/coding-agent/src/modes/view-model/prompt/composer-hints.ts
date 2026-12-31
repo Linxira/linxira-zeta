@@ -10,10 +10,17 @@
 import type { TspSpan } from "@linxiraos/pi-wire";
 import type { KeybindingsManager } from "../../../config/keybindings/keybindings";
 import { M } from "../../../i18n";
+import type { TeachingCardId } from "../../../teaching/card-ids";
 import { formatDoubleTap, formatKeyHint } from "../../../ui/keys/hints";
 
 /** Stable hint ids; persisted as usage-counter keys, so never rename one. */
-export type ComposerHintId = "agents" | "effort";
+export type ComposerHintId =
+	| "agents"
+	| "effort"
+	| "learn"
+	| "learn.fixture"
+	| `learn.seen.${TeachingCardId}`
+	| `learn.done.${TeachingCardId}`;
 
 /** Live state hint conditions read. */
 export interface ComposerHintContext {
@@ -23,6 +30,16 @@ export interface ComposerHintContext {
 	readonly focusedOnAgent: boolean;
 	/** The viewed session already has messages. */
 	readonly conversationStarted: boolean;
+	/** Setup completed at least once (`setupVersion > 0`). */
+	readonly setupComplete: boolean;
+	/** Quiet startup: no proactive offers. */
+	readonly quiet: boolean;
+	/** An on-disk session is being resumed. */
+	readonly resuming: boolean;
+	/** This TUI is attached to a backend. */
+	readonly attached: boolean;
+	/** Safe mode or `--no-tools`: no proactive teaching offer. */
+	readonly safeMode: boolean;
 	readonly keybindings: KeybindingsManager;
 	/** Times the user has performed the gesture a hint teaches. */
 	uses(id: ComposerHintId): number;
@@ -38,6 +55,18 @@ interface ComposerHint {
 
 /** Registered hints, highest priority first. */
 const COMPOSER_HINTS: readonly ComposerHint[] = [
+	{
+		// The only proactive teaching offer: one draw in a fresh local TUI.
+		id: "learn",
+		learnedAfter: 1,
+		resolve: ctx => {
+			if (ctx.conversationStarted) return undefined;
+			if (!ctx.setupComplete) return undefined;
+			if (ctx.quiet || ctx.resuming || ctx.attached || ctx.safeMode) return undefined;
+			if (ctx.uses("learn") >= 1) return undefined;
+			return { key: "/", label: M.composerLearnHint };
+		},
+	},
 	{
 		// The ←← gesture of the input controller: the agent hub from the main session.
 		id: "agents",
@@ -64,12 +93,23 @@ const COMPOSER_HINTS: readonly ComposerHint[] = [
 	},
 ];
 
-/** The highest-priority applicable, not yet learned hint: the key in accent, the label dim italic (`em`). */
-export function resolveComposerHint(ctx: ComposerHintContext): TspSpan[] | undefined {
+/** A hint chosen for this draw: its id for retirement, and the spans to paint. */
+export interface ComposerHintResolution {
+	readonly id: ComposerHintId;
+	readonly spans: TspSpan[];
+}
+
+/** The highest-priority applicable, not yet learned hint. */
+export function resolveComposerHint(ctx: ComposerHintContext): ComposerHintResolution | undefined {
 	for (const hint of COMPOSER_HINTS) {
 		if (ctx.uses(hint.id) >= hint.learnedAfter) continue;
 		const resolved = hint.resolve(ctx);
-		if (resolved) return [{ t: resolved.key, s: "accent" }, { t: " " }, { t: resolved.label, s: "dim em" }];
+		if (resolved) {
+			return {
+				id: hint.id,
+				spans: [{ t: resolved.key, s: "accent" }, { t: " " }, { t: resolved.label, s: "dim em" }],
+			};
+		}
 	}
 	return undefined;
 }

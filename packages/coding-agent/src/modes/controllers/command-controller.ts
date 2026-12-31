@@ -51,6 +51,8 @@ import { computeSessionContextBreakdown, type ContextBreakdownSession } from "..
 import { buildSessionContextView, type ContextViewSession } from "../../session/context-view";
 import type { ContextViewData } from "../../session/context-view-model";
 import { buildSessionTrajectory } from "../../session/trajectory";
+import type { TeachingCardId } from "../../teaching/card-ids";
+import { teachingIndexText } from "../../teaching/teaching-text";
 import { isTranscriptEntry } from "../../session/session-context";
 import type { AgentViewSession } from "../../session/agent-session-handle";
 import { sessionModeRows } from "../../slash-commands/helpers/session-modes";
@@ -124,6 +126,7 @@ import { buildHotkeysMarkdown } from "../../ui/keys/hotkeys";
 import { actionKey } from "../../ui/keys/hints";
 import { ContextViewerModel } from "../../ui/overlays/panels/context-viewer";
 import { InspectController, inspectPageView, type InspectTab } from "../../ui/overlays/panels/inspect-screen";
+import { TeachingDeck } from "../../ui/overlays/panels/teaching-deck";
 import { hasRewindPoint, RewindSelector } from "../../ui/overlays/pickers/rewind-selector";
 import type { OverlayHandle } from "../../ui/shell/overlays";
 import { ExecRun } from "../../ui/transcript/exec-run";
@@ -138,6 +141,7 @@ import {
 	reportTextView,
 	successLineView,
 } from "./command-views";
+import { TeachingDeckController } from "./teaching-deck-controller";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import { bold } from "@linxiraos/pi-tui/theme/theme";
@@ -212,6 +216,8 @@ function hasForkApiKeyOverride(argv: string[]): boolean {
 export class CommandController {
 	/** The report shown: docked above the composer, or a focused sheet/page (`sheet`). */
 	#report: { readonly dispose: () => void; readonly sheet?: OverlayHandle } | undefined;
+	/** Lazy `/learn` deck; progress rows outlive one open. */
+	#teachingDeck: TeachingDeckController | undefined;
 	#forkTerminalDependencies: ForkTerminalDependencies;
 	/** The watcher serving the queued `/compact`, while one runs. */
 	#yieldCompactionWatcher: Promise<void> | undefined;
@@ -338,6 +344,53 @@ export class CommandController {
 		placement.set("inline");
 		this.ctx.shell.dock.slot("report").set(() => node);
 		this.#report = { dispose };
+	}
+
+	/**
+	 * Open the `/learn` deck in the report-sheet frame. The command handler
+	 * already rejects attached, streaming and dialog states; checking again
+	 * keeps direct/test callers on the same contract.
+	 */
+	showTeachingDeck(cardId?: TeachingCardId): Promise<void> {
+		if (this.ctx.backendAttach !== undefined) {
+			this.ctx.showWarning(M.learnAttachNotice);
+			return Promise.resolve();
+		}
+		if (this.ctx.viewSession.isStreaming) {
+			this.ctx.showWarning(M.learnStreamingNotice);
+			return Promise.resolve();
+		}
+		const dialogOpen =
+			this.ctx.composerOwner !== undefined ||
+			this.ctx.hookSelector !== undefined ||
+			this.ctx.hookInput !== undefined ||
+			this.ctx.hookEditor !== undefined ||
+			this.ctx.statusLine.facts().awaitingAnswer === true;
+		if (dialogOpen) {
+			this.ctx.showWarning(M.learnDialogNotice);
+			return Promise.resolve();
+		}
+		const size = untrack(this.ctx.shell.size);
+		if (size.columns < 54 || size.rows < 12) {
+			this.showCommandReport({
+				title: M.learnTitle,
+				body: () => reportTextView(`${teachingIndexText(this.ctx)}\n\n${M.learnNarrowNotice}`),
+			});
+			return Promise.resolve();
+		}
+		this.#clearReport();
+		this.#closeReportSheet();
+		this.#teachingDeck ??= new TeachingDeckController(this.ctx, {
+			mount: model => {
+				this.#showSheet(TeachingDeck({ model, ctx: this.ctx }), () => {}, {
+					page: !this.ctx.shell.native(),
+					head: M.learnTitle,
+					onKey: event => model.key(event),
+				});
+			},
+			close: () => this.#closeReportSheet(),
+		});
+		return this.#teachingDeck.open(cardId);
 	}
 
 	/** A titled markdown report; see {@link showCommandReport}. */

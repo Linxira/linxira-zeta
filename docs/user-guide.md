@@ -156,6 +156,16 @@ so the path, version line and controls respond to clicks and hover highlights.
   sidebar stay hidden, so the screen owns the whole terminal; the first real
   turn brings them back as the settings configure them.
 
+## Learn Zeta (`/learn`)
+
+`/learn` (alias `/tour`) opens a 12-card teaching deck in the TUI. It covers the
+composer, tool cards, edits, shell/Python, plan mode, todos, the board, sessions,
+subagents, and context/cost. The demos are synthetic and static: nothing runs
+until you send a prompt, and `Try it` only fills the composer. A fresh local TUI
+after setup may offer the deck once from the empty composer; `/help` lists it
+permanently. Attached sessions and narrow terminals fall back to the text index.
+See [teaching-cards.md](./teaching-cards.md).
+
 ## Model configuration
 
 Model credentials and definitions are stored in `~/.zeta/agent/models.yml`

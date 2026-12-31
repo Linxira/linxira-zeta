@@ -93,6 +93,14 @@ sheet has its own `app:uimode` key with the same Simple/Advanced filtering and
 page/field tiers. See [settings](./settings.md#interface-mode-uimode) and
 [slash command internals](./slash-command-internals.md#simpleadvanced-tiers-and-help).
 
+### Teaching cards
+
+`/learn` (alias `/tour`) is a TUI-only, 12-card teaching deck. It reuses the
+report sheet, composer hints, `hint_usage`, and `/help`; it adds no mode,
+setting, schema, session field, or global keybinding. Demos are static
+synthetic files under `local://learn/demo/`, and `Try it` only prefills the
+composer. See [teaching-cards.md](./teaching-cards.md).
+
 ## Session history page
 
 `/history` opens one full-screen **Session history** page with five tabs over

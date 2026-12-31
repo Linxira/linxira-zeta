@@ -174,6 +174,11 @@ There is no continuous file watcher for command directories.
 
 Builtin slash commands and TypeScript custom commands may declare `tier: "simple" | "advanced"`; omitted means advanced. The TUI palette/autocomplete honors the live `ui.mode` setting (`simple` keeps only simple-tier entries plus `/help`; `advanced` shows everything), rebuilding when `ui.mode` changes. Simple mode hides non-curated builtins, custom/file/skill commands, and prompt templates from the picker only: dispatch still resolves the full registry, builtin names and aliases stay reserved against templates/extensions, and ACP/RPC command lists remain full. `/help` is a simple-tier builtin that prints a starter card of the curated commands and how to switch interface modes; it works in the TUI report sheet and through its text-mode `handle` in ACP/RPC. Bundled `/review` is marked simple.
 
+`/learn` (alias `/tour`, simple tier) mounts the teaching deck in the TUI. Its
+text-mode `handle` prints the plain-text index for ACP/RPC/print; an attached
+TUI refuses it with the local-TUI notice. It accepts an optional card id and
+adds no protocol or backend API. See [teaching-cards.md](./teaching-cards.md).
+
 ### Other surfacing
 
 The Extensions dashboard also loads `slash-commands` capability and displays active/shadowed command entries, including `_shadowed` duplicates.

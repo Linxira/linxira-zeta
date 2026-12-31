@@ -1,7 +1,9 @@
 import type { Messages } from "./messages";
+import { teachingZh } from "./teaching";
 
 /** Chinese (Simplified) catalogue. */
 export const zh = {
+	...teachingZh,
 	welcomeBack: "欢迎回来！",
 	welcomeTipsTitle: "提示",
 	welcomePromptActionsHint: " 触发提示词操作",

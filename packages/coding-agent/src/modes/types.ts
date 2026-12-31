@@ -50,6 +50,7 @@ import type { SessionContext } from "../session/session-context";
 import type { SessionContinuation } from "../session/session-listing";
 import type { SessionManager } from "../session/session-manager";
 import type { ShakeMode } from "../session/shake-types";
+import type { TeachingCardId } from "../teaching/card-ids";
 import type { CacheInvalidation } from "../session/transcript/cache-invalidation-marker";
 import type { BashExecutionMessage, PythonExecutionMessage } from "../session/transcript/messages";
 import type { ServedModelMismatch, ServedModelTracker } from "../session/transcript/served-model-marker";
@@ -674,6 +675,8 @@ export interface InteractiveModeContext {
 	 */
 	initialChatRendered: boolean;
 	isBashMode: boolean;
+	/** Safe mode is active for this process (read-only tool policy). */
+	readonly safeMode: boolean;
 	/**
 	 * Ctrl+O: tool output, read groups, `!`/`$` runs and expandable messages show in full.
 	 * Reactive like every display flag below ({@link toolActivity}, {@link hideThinkingBlock},
@@ -1232,6 +1235,8 @@ export interface InteractiveModeContext {
 	 * report's root). Replaces the report already shown.
 	 */
 	showCommandReport(options: { title: string; head?: TspText; body: () => JSXNode }): void;
+	/** Open the `/learn` teaching deck (or one card) in the report-sheet frame. */
+	showTeachingDeck(cardId?: TeachingCardId): Promise<void>;
 	/**
 	 * Pin a workspace `answer://` artifact (an agent direct answer or a completed `/btw` answer)
 	 * in the `answerPin` card and auto-open its file in Zeta IDE. The integration seam for the
