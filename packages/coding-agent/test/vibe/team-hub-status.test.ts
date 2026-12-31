@@ -86,6 +86,33 @@ describe("Team Hub worker status projection", () => {
 		]);
 	});
 
+	test("projects an external first-level worker's opaque identity without vendor children", () => {
+		const registry = new AgentRegistry();
+		registry.register({ id: "Main", displayName: "Main", kind: "main", status: "idle", session: null });
+		registry.register({
+			id: "Ext",
+			displayName: "Ext",
+			kind: "sub",
+			parentId: "Main",
+			status: "idle",
+			session: null,
+			sessionFile: "/tmp/Ext.jsonl",
+		});
+		const external: VibeWorkerView = {
+			...worker("Ext", "running"),
+			externalAgent: "codex",
+			externalSessionId: "acp-session-1",
+		};
+		const snapshot = projectActiveTeamHub(rooms(["Ext"]), [external], registry);
+		const row = snapshot.agents.find(agent => agent.id === "Ext");
+		expect(row?.externalAgent).toBe("codex");
+		expect(row?.externalSessionId).toBe("acp-session-1");
+		// The vendor's own child sessions are opaque: the projection adds none.
+		expect(snapshot.agents.filter(agent => agent.kind === "worker").map(agent => agent.id)).toEqual(["Ext"]);
+		expect(row).not.toHaveProperty("children");
+		expect(row).not.toHaveProperty("childSessions");
+	});
+
 	test("keeps idle, parked, aborted, and offline distinctions", () => {
 		const registry = new AgentRegistry();
 		registry.register({ id: "Main", displayName: "Main", kind: "main", status: "idle", session: null });

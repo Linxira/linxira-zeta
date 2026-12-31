@@ -111,13 +111,18 @@ and without it a `release-manager` cannot push/tag/publish and an
 generic worker tier. There is no built-in `coordinator` role: per-group
 functional coordination waits on the ADR-0091/0112 TeamPlan confirmation flow.
 
-`/team status` reports unbound workers, out-of-scope shell changes, stale
+It reports unbound workers, out-of-scope shell changes, stale
 module leases, held leases, resident-cap pressure (`residents/maxResidents`),
 and worker limits (`maxDepth`, `maxWorkers`, `maxEphemeral`). Nested `task`
 descendants under direct workers inherit the worker's write scope/audit and
 appear in the Team Hub and graph with parent links (bounded to 100 descendants
 per snapshot; overflow sets the truncation flag). They are observability rows
-only: Team persona binding and room membership stay first-level.
+only: Team persona binding and room membership stay first-level, and they are
+never direct IRC, `history://`, or `agent://` targets for the Team main. The
+main addresses peer mains and its own direct first-level workers; a first-level
+worker still coordinates with its own children. An external first-level worker
+projects `externalAgent` and its opaque `externalSessionId` on the Hub/graph
+row; the vendor's own child sessions are never enumerated.
 The same project/module/lease/lifecycle/generation/last-summary facts appear in
 `vibe_list` and Worker Hub rows.
 

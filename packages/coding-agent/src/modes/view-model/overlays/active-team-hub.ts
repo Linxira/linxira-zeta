@@ -37,6 +37,10 @@ export interface ActiveTeamAgentRow {
 	readonly model?: string;
 	readonly thinking?: string;
 	readonly personaId?: string;
+	/** External ACP catalog id when this first-level worker is a third-party agent. */
+	readonly externalAgent?: string;
+	/** Opaque vendor session handle; its child sessions are never enumerated. */
+	readonly externalSessionId?: string;
 	readonly assignment?: string;
 	readonly queued?: number;
 	/** Registry generation, used by the host to reject a recycled id on focus. */

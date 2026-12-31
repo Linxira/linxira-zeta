@@ -74,6 +74,7 @@ import subagentSystemPromptTemplate from "../prompts/system/subagent-system-prom
 import submitReminderTemplate from "../prompts/system/subagent-yield-reminder.md" with { type: "text" };
 import { AgentLifecycleManager, type AgentReviver } from "../registry/agent-lifecycle";
 import { AgentRegistry, type AgentRegistryApi, MAIN_AGENT_ID } from "../registry/agent-registry";
+import { isDirectlyAddressable } from "../registry/addressability";
 import { ensurePersistedRoster, isCurrentSessionRosterRef } from "../registry/persisted-agents";
 import {
 	type CreateAgentSessionOptions,
@@ -454,7 +455,9 @@ export function collectIrcPeerRoster(
 ): IrcPeerRosterData {
 	// Running before idle, then newest activity
 	// first — so the cap keeps the newest relevant siblings, not an
-	// insertion-order prefix.
+	// insertion-order prefix. A coordinator only advertises the peers it may
+	// address; its nested descendants stay out of the messageable roster.
+	const self = registry.get(selfId);
 	const live = registry
 		.listVisibleTo(selfId)
 		.sort(
@@ -476,7 +479,8 @@ export function collectIrcPeerRoster(
 			ref.id !== selfId &&
 			ref.kind !== "advisor" &&
 			ref.status === "parked" &&
-			isCurrentSessionRosterRef(ref, rootSessionFile)
+			isCurrentSessionRosterRef(ref, rootSessionFile) &&
+			(self === undefined || isDirectlyAddressable(self, ref))
 		) {
 			parkedCount++;
 		}

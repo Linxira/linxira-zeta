@@ -22,6 +22,7 @@ import { AgentAwaits, type AgentAwaitsApi } from "./agent-awaits";
 import { oneLineLabel } from "../task/task-details";
 
 import { MAIN_AGENT_ID, type AgentMetricsSummary, type AgentStatus } from "./agent-hub-types";
+import { isDirectlyAddressable, isFirstLevelCoordinator } from "./addressability";
 export { MAIN_AGENT_ID };
 export type { AgentStatus, AgentMetricsSummary };
 
@@ -153,7 +154,7 @@ export type RegistryListener = (event: RegistryEvent) => void;
  * pinned root. Subagents always carry a parent; advisors are observability-only.
  */
 export function isRootAgentRef(ref: Pick<AgentRef, "kind" | "parentId">): boolean {
-	return ref.kind === "main" && ref.parentId === undefined;
+	return isFirstLevelCoordinator(ref);
 }
 
 /**
@@ -232,7 +233,7 @@ export interface AgentRegistryApi {
 	get(id: string): AgentRef | undefined;
 	/** Every registered ref. */
 	list(): AgentRef[];
-	/** Every alive non-advisor agent except `id`. */
+	/** Every alive non-advisor agent `id` may address, excluding the caller. */
 	listVisibleTo(id: string): AgentRef[];
 	/** Whether a ref's claimed running state is corroborated by its attached live session's open run. */
 	isRunning(ref: AgentRef): boolean;
@@ -579,13 +580,21 @@ export class AgentRegistry implements AgentRegistryApi {
 	}
 
 	/**
-	 * Returns every alive agent (running | idle) except the caller. Advisor refs
-	 * are observability-only transcripts, never peers, so they are excluded.
-	 * Flat namespace: every other agent is visible.
+	 * Returns every alive agent (running | idle) `id` may address directly,
+	 * except the caller. A top-level main sees peer mains and its own
+	 * first-level workers; nested descendants stay observable through Team
+	 * aggregate surfaces but are not addressable peers. Subagents and unknown
+	 * callers keep the flat namespace they use for parent/sibling work. Advisor
+	 * refs are observability-only transcripts, never peers, so they are excluded.
 	 */
 	listVisibleTo(id: string): AgentRef[] {
+		const sender = this.#refs.get(id);
 		return this.list().filter(
-			ref => ref.id !== id && ref.kind !== "advisor" && (ref.status === "running" || ref.status === "idle"),
+			ref =>
+				ref.id !== id &&
+				ref.kind !== "advisor" &&
+				(ref.status === "running" || ref.status === "idle") &&
+				(sender === undefined || isDirectlyAddressable(sender, ref)),
 		);
 	}
 
