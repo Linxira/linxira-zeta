@@ -213,11 +213,12 @@ leadership view. It does not render the view and does not call a model.
   `board_id`/`item_id`, with `item_kind` (`task`, `milestone`, `review`,
   `issue`, `other`), `status` (`queued`, `in_progress`, `blocked`, `done`,
   `failed`, `cancelled`), and `progress_bp` (0–10000). No task text.
-- Worker status: `worker_status_events` with first-level kinds `codex`,
-  `claude-code`, `antigravity`, `omp`, `pi`, `deepseek-harness`, `other`;
-  transports `native`, `acp`, `http`, `other`; status `online`, `busy`,
-  `idle`, `degraded`, `offline`, `unknown`; and `token_reporting`
-  `reported`, `not_reported`, `not_applicable`.
+- Worker status: `worker_status_events` pins the same enums as the migration:
+  `worker_kind IN ('codex', 'claude-code', 'antigravity', 'omp', 'pi',
+  'deepseek-harness', 'other')`, `transport IN ('native', 'acp', 'http',
+  'other')`, `status IN ('online', 'busy', 'idle', 'degraded', 'offline',
+  'unknown')` and `token_reporting IN ('reported', 'not_reported',
+  'not_applicable')`.
 - Usage/token events: `usage_events` remains the per-request metadata ledger.
   Its `usage_status` marks coverage; aggregates expose
   `tokenKnownRequests` and `notReportedRequests` so unknown usage is visible

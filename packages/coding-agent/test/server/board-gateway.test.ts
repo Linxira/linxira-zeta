@@ -123,10 +123,7 @@ describe("/api/board", () => {
 		expect(createdCard.card.completedAt).toBeNull();
 		const id = createdCard.card.id;
 
-		const done = await call(
-			`/api/board/${id}/move`,
-			json({ cwd: root, column: "done", completedBy: "Builder" }),
-		);
+		const done = await call(`/api/board/${id}/move`, json({ cwd: root, column: "done", completedBy: "Builder" }));
 		const doneCard = (await done.json()) as {
 			card: { completedAt: string | null; completedBy: string | null };
 		};

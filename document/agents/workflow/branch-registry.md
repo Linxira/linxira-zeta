@@ -18,6 +18,7 @@
    | `dev/*` | **只能用户开**的实验 | 用户自己决定；agent 不删不并 |
    | `spike/*` | 可行性验证 | 结论落地后删；删前记 SHA |
    | `park/*` | 有意暂存的半成品 | 明确恢复或放弃前保留 |
+   | `integrate/*` | 跨分支集成评审（临时） | 评审结论落地后由用户/主代理确认回收；**不 push、不合 `main`、不打 tag** |
 
 3. **删除前先登记并归档**：优先用 `bun scripts/branch-cleanup.ts` 审计与退役。
    `--apply` 会先把选中分支相对 `main` 的唯一提交打包进
@@ -73,6 +74,12 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `fix/mcp-sidebar-toggle` | fix | MCP sidebar toggle 收尾；worktree `temp/mcp-sidebar-toggle` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
 | `fix/page-host-ports` | fix | Page host ports 收尾；worktree `temp/page-host-ports` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
 | `fix/stats-serve-unify` | fix | Stats/serve 统一收尾；worktree `temp/stats-serve-unify` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
+| `docs/docs-drift` | docs | 产品定位与规范链接对齐：企业 Hub 管理 UI 定为常规外部 Web UI、AxonHub 只作外部参考（ADR-0246/0247）；worktree `temp/docs-drift`（未提交改动已在集成前提交 `b4d1774c8b9`） | parent | 2026-12-31 | 合入 main 后删 |
+| `feat/factory-leadership` | feat | Factory 领导进度总览：board 读模型、Team 投影、`FactoryPage`/`factoryModel`/`factory.css` 与 i18n；worktree `temp/factory-leadership` | parent | 2026-12-31 | 合入 main 后删 |
+| `feat/go-hub-foundations` | feat | 1.6.0 企业 Hub 基础：`enterprise/hub` Go 数据面、PostgreSQL migrations、key/quota/usage/reporting 契约与容器文件；不进 1.5 本地包；worktree `temp/go-hub-foundations` | parent | 2026-12-31 | 1.6.0 企业线推进时处理，不随 1.5 发布 |
+| `fix/git-concurrency` | fix | git checkout/baseline 走共享 lane 的准入（`isolation-admission`、fanout 压力、`crates/vcs` CLI）；worktree `temp/git-concurrency` | parent | 2026-12-31 | 合入 main 后删 |
+| `fix/git-read-cache` | fix | serve 与侧栏共享 git 读缓存（`git-read-cache`、`git-upstream`、`map-limit`、repo lock）；worktree `temp/git-read-cache` | parent | 2026-12-31 | 合入 main 后删 |
+| `integrate/next-1.5` | integrate | 下一版 1.5 集成评审：docs/teaching/Factory/Go hub/git concurrency/git read-cache 六分支已合并，README 冲突按已发布 Factory 定位解析；不 push、不合 `main`、不打 tag；worktree `temp/next-1.5-integration` | Next15IntegrationEngineer | 2027-01-01 | 评审结论落地后由用户/主代理确认回收 |
 
 
 
