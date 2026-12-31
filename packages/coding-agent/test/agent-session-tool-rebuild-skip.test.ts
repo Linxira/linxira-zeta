@@ -1475,7 +1475,7 @@ Unavailable; invocations fail:
 		expect(mountNoticesIn(contexts[1]).join("\n")).toContain("mcp__nucleus_fetch");
 	});
 
-	const FIND_HINT = "Behavior search → `find`.";
+	const FIND_HINT = "Behavior search → `find` while it is in your tool list";
 
 	for (const prefixBound of [true, false]) {
 		it(`withdraws a judge-gated find ${prefixBound ? "behind the bound prompt prefix" : "from the prompt at once"}`, async () => {

@@ -116,7 +116,7 @@ test("advisor tool availability follows that advisor's grant, not the primary", 
 		expect(schemaText(richBash)).toContain('"ready"');
 		expect(richBash.description).toContain("Long-lived services");
 		expect(richTask.description).toContain("Call `wait`");
-		expect(richGrep.description).toContain("Behavior/unknown symbol → `find`");
+		expect(richGrep.description).toContain("Behavior or unknown location → `find`");
 		expect(schemaText(narrowBash)).toContain('"ready"');
 		expect(narrowBash.description).toContain("Long-lived services");
 		expect(narrowTask.description).not.toContain("Call `wait`");
@@ -131,7 +131,7 @@ test("advisor tool availability follows that advisor's grant, not the primary", 
 		expect(bridgeGrep).toBeDefined();
 		expect(richBridgeGrep).toBeDefined();
 		expect(bridgeGrep!.description).not.toContain("`find`");
-		expect(richBridgeGrep!.description).toContain("Behavior/unknown symbol → `find`");
+		expect(richBridgeGrep!.description).toContain("Behavior or unknown location → `find`");
 
 		await session.setActiveToolsByName(["read", "wait", "find"]);
 		expect(session.getActiveToolNames()).toContain("wait");
@@ -145,7 +145,7 @@ test("advisor tool availability follows that advisor's grant, not the primary", 
 
 		await session.setActiveToolsByName(["read"]);
 		expect(richTask.description).toContain("Call `wait`");
-		expect(richGrep.description).toContain("Behavior/unknown symbol → `find`");
+		expect(richGrep.description).toContain("Behavior or unknown location → `find`");
 		expect(schemaText(primaryBash!)).not.toContain('"ready"');
 	} finally {
 		await session!.dispose();

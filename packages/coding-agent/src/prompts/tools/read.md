@@ -1,4 +1,4 @@
-Use `read` for static web; browser only if needed.
+Use for a known file/dir/URL (static web, directories, archives); browser only if needed. Content search → `grep`, names → `glob`, behavior → `find` (each when it is in your tool list).
 
 Put line ranges in `path`, never a separate range/offset/limit parameter:
 

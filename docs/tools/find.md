@@ -38,7 +38,7 @@ Internal URLs are searched in place: the native listing and lexical scan and the
 
 `find.timeoutMs` (milliseconds, an integer from `1000` to `600000`; default `20000`) is the wall-clock budget of one `find` tool call. A slow or serial judge, such as a self-hosted model answering one request at a time, needs a longer one; `omp find` is not bounded by it.
 
-Use `find` first when the implementing location is unknown. Use `grep` for known literals, regexes, or symbols, and `glob` for names. Scope a known subsystem and batch related questions. Scores below about `0.4` are weak evidence: widen the description or use `grep` before concluding absence. The tool has no hidden-file option; the CLI's `--hidden` is not a tool parameter.
+Use `find` when the implementing location is unknown and the tool is enabled for the session. Use `grep` for known literals, regexes, or symbols, and `glob` for names. A missing native judge or a rejected account withdraws `find` mid-session; a call then reports it disabled, so continue with `grep`/`glob`. Scope a known subsystem and batch related questions. Scores below about `0.4` are weak evidence: widen the description or use `grep` before concluding absence. The tool has no hidden-file option; the CLI's `--hidden` is not a tool parameter.
 
 ## Outputs
 

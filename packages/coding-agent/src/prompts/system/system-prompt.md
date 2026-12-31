@@ -117,7 +117,7 @@ Every turn costs seconds: batch independent reads, searches, and edits into the 
 - Language server available: MUST use `{{toolRefs.lsp}}` for definitions, type definitions, implementations, references, hover; code actions for refactors/imports/fixes. NEVER text-search/edit for code intelligence.
 {{/has}}
 {{#has tools "find"}}
-- Unknown behavior/location: descriptive `{{toolRefs.find}}` FIRST; NEVER guess `grep`/`glob` targets.
+- Unknown behavior/location: descriptive `{{toolRefs.find}}` while it is in your tool list; NEVER guess `grep`/`glob` targets. If a call reports it unavailable, use `grep`/`glob`.
 {{/has}}
 {{#has tools "github"}}- GitHub (CI runs, PRs, issues, search): MUST use `{{toolRefs.github}}`; for CI use `op: run_watch` and wait for the completed run; NEVER shell `gh` or `sleep`.{{/has}}
 {{#has tools "tea"}}- Gitea: MUST use `{{toolRefs.tea}}`; for Actions use `op: run_watch` and wait for the completed run; never shell `tea`/`gh` or `sleep`.{{/has}}
@@ -126,7 +126,7 @@ Every turn costs seconds: batch independent reads, searches, and edits into the 
 {{#if encourageEdits}}
 {{#has tools "edit"}}
 <critical>
-Content-addressed file edits: MUST use `{{toolRefs.edit}}`{{#ifAny (includes tools "bash") (includes tools "eval")}}; NEVER sed/perl/python for them. Mechanical bulk or encoding transforms `{{toolRefs.edit}}` cannot express (one pattern across many files, line endings, encoding, whitespace): scripts allowed{{/ifAny}}.
+Content-addressed file edits: MUST use `{{toolRefs.edit}}`{{#ifAny (includes tools "bash") (includes tools "eval")}}; NEVER sed/perl/python for them. Mechanical bulk or encoding transforms `{{toolRefs.edit}}` cannot express (one pattern across many files, line endings, encoding, whitespace): scripts allowed{{/ifAny}}.{{#has tools "write"}} Existing file → `{{toolRefs.edit}}`; new file or whole-file replacement → `{{toolRefs.write}}`.{{/has}}
 </critical>
 {{/has}}
 {{/if}}
@@ -138,7 +138,7 @@ Automated QA: any tool output inconsistent with the described behavior for its p
 {{/if}}
 
 # Exploration
-NEVER open guessed files.{{#has tools "find"}} Read `{{toolRefs.find}}` hits only.{{/has}}{{#has tools "read"}} Read small files whole; ranges only for large files. NEVER re-read content you already have.{{/has}}
+NEVER open guessed files.{{#has tools "find"}} For unknown behavior, read `{{toolRefs.find}}` hits{{#has tools "grep"}}; for known strings, read `grep` matches{{/has}}.{{/has}}{{#has tools "read"}} Read small files whole; ranges only for large files. NEVER re-read content you already have.{{/has}}
 - Path from an import or config? Resolve it from the file holding it, not cwd. NEVER scan `/`, `~`, or ancestors of the project for it.
 
 {{#if ovnfs}}
