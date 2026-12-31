@@ -17,7 +17,7 @@ Route a problem by where it reproduces. The full protocol is
 
 | Area | Where to report |
 | --- | --- |
-| OMP runtime, tools, models, or TUI; upstream bot updates | <https://github.com/Linxira-OS/linxira-zeta/issues> |
+| OMP runtime, tools, models, or TUI; upstream bot updates | <https://github.com/Linxira/linxira-zeta/issues> |
 | OMP Studio renderer or host-contract defect that reproduces without the Zeta fork | <https://github.com/the-snowpear/omp-studio/issues> (follow the ownership route in [`document/maintenance-ownership.md`](document/maintenance-ownership.md) for a Zeta-only defect) |
 | TermIDE terminal/editor/LSP/DAP | <https://github.com/termide/termide/issues> |
 | Zeta-owned behavior: Z Work Studio, server/Studio host, desktop editions, IM, CLI/TUI product behavior, `zetaide` deviations, `android/`, plugins, docs | This repository's issue tracker |
@@ -133,6 +133,6 @@ changes.
 Report security issues through the private channel in
 [`SECURITY.md`](.github/SECURITY.md), not a public issue or pull request. The
 advisory form is
-<https://github.com/Linxira-OS/linxira-zeta/security/advisories/new>.
+<https://github.com/Linxira/linxira-zeta/security/advisories/new>.
 
 **English** · [简体中文](CONTRIBUTING.zh-CN.md)

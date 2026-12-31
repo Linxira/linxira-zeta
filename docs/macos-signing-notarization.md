@@ -126,12 +126,12 @@ and Key ID.
 ```sh
 scripts/ci-macos-upload-secrets.sh ~/zeta-signing --dry-run   # validate first
 scripts/ci-macos-upload-secrets.sh ~/zeta-signing             # upload all five
-gh secret list --repo Linxira-OS/linxira-zeta                       # confirm
+gh secret list --repo Linxira/linxira-zeta                       # confirm
 ```
 
 Re-run it whenever the certificate is renewed. `OMP_SIGNING_DIR` changes the
 default input directory; `OMP_REPO=owner/repo` changes the target repository
-(default `Linxira-OS/linxira-zeta`). The validation path requires macOS `security`;
+(default `Linxira/linxira-zeta`). The validation path requires macOS `security`;
 uploading also requires an authenticated `gh` CLI.
 
 ### Finding your signing identity / Team ID (sanity check)

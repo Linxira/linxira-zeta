@@ -14,6 +14,13 @@
  * unknown commit is 404, an oversized patch is 413, so a caller can tell a
  * refusal from an empty result.
  *
+ * Status, branch and worktree answers are shared per worktree through
+ * `utils/git-read-cache`: concurrent callers and every tab join one read, and
+ * a write (gateway mutation or repo-lock critical section) invalidates the
+ * entry, so an answer is at most the cache TTL old instead of one status walk
+ * per request. Linked worktrees never share entries — same refs, different
+ * index.
+ *
  * Facts the addon's rows do not carry are read from the repository's own
  * metadata (never a `git` child process): `unborn` from HEAD's resolved state,
  * `stashCount` from the stash reflog, worktree `bare`/`locked`/`prunable` from
@@ -28,6 +35,9 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { VcsGitRepo } from "@linxiraos/pi-natives";
 import { git, isVcsError } from "@linxiraos/pi-natives/vcs";
+import { gitReadCache } from "../../utils/git-read-cache";
+import { branchDivergence, resolveBranchUpstream } from "../../utils/git-upstream";
+import { mapLimit } from "../../utils/map-limit";
 
 function json(data: unknown, status = 200): Response {
 	return Response.json(data, { status });
@@ -150,51 +160,6 @@ function parseStatusEntries(text: string, limit: number): { changes: GitStatusCh
 	return { changes, truncated: false };
 }
 
-export interface BranchUpstream {
-	/** Display form, e.g. `origin/main`. */
-	name: string;
-	oid: string;
-}
-
-/**
- * The tracking ref configured for `branch`, or null when the branch has no
- * upstream (or the remote-tracking ref does not exist yet). Mirrors
- * `branch.<name>.remote` / `branch.<name>.merge`; no implicit `origin` guess,
- * so a branch without a configured upstream reports no divergence.
- */
-export async function resolveBranchUpstream(repo: VcsGitRepo, branch: string): Promise<BranchUpstream | null> {
-	const [remote, merge] = await Promise.all([
-		repo.configGet(`branch.${branch}.remote`).catch(() => null),
-		repo.configGet(`branch.${branch}.merge`).catch(() => null),
-	]);
-	if (!remote || !merge) return null;
-	const shortMerge = merge.startsWith("refs/heads/") ? merge.slice("refs/heads/".length) : merge;
-	const tracking = remote === "." ? merge : `refs/remotes/${remote}/${shortMerge}`;
-	const oid = await repo.resolveRef(tracking).catch(() => null);
-	if (!oid) return null;
-	return { name: remote === "." ? shortMerge : `${remote}/${shortMerge}`, oid };
-}
-
-export interface BranchDivergence {
-	ahead: number;
-	behind: number;
-}
-
-/** Commits HEAD has that the upstream does not, and the reverse. */
-export async function branchDivergence(repo: VcsGitRepo, upstream: BranchUpstream | null): Promise<BranchDivergence> {
-	if (!upstream) return { ahead: 0, behind: 0 };
-	try {
-		const [outgoing, incoming] = await Promise.all([
-			repo.revListRange(upstream.oid, "HEAD"),
-			repo.revListRange("HEAD", upstream.oid),
-		]);
-		return { ahead: outgoing.length, behind: incoming.length };
-	} catch {
-		// Unborn HEAD or a ref that vanished between the two reads.
-		return { ahead: 0, behind: 0 };
-	}
-}
-
 /** Resolve a repository handle, or the refusal response. */
 function openRepo(cwd: string): { repo: VcsGitRepo } | { response: Response } {
 	let repo: VcsGitRepo | null;
@@ -224,6 +189,47 @@ function readStashCount(commonDir: string): number {
 		.filter(line => line.trim() !== "").length;
 }
 
+/** The status DTO, as one cached read per worktree. */
+interface GitStatusRead {
+	isGitRepository: true;
+	current: string | null;
+	unborn: boolean;
+	ahead: number;
+	behind: number;
+	stashCount?: number;
+	changes: GitStatusChange[];
+	truncated: boolean;
+}
+
+/**
+ * The one status read behind {@link handleGitStatus}, shared per worktree: a
+ * page and every sidebar tab asking at once get one status walk, and a write
+ * invalidates it instead of each caller polling again.
+ */
+async function readGitStatus(repo: VcsGitRepo): Promise<GitStatusRead> {
+	// Detached HEAD → null; the DTO then reports no tracked divergence.
+	const head = repo.headSync();
+	const current = head.branch ?? null;
+	// A symbolic HEAD whose ref has no commit yet: git reports the branch
+	// name, the state has no commit. An unreadable HEAD reads the same way.
+	const unborn = !head.commit;
+	const upstream = current ? await resolveBranchUpstream(repo, current) : null;
+	const { ahead, behind } = await branchDivergence(repo, upstream);
+	const porcelain = await repo.statusPorcelain({ untracked: "normal", nulTerminated: true });
+	const { changes, truncated } = parseStatusEntries(porcelain, MAX_STATUS_CHANGES);
+	const info = repo.info();
+	return {
+		isGitRepository: true,
+		current,
+		unborn,
+		ahead,
+		behind,
+		...(info.isReftable ? {} : { stashCount: readStashCount(info.commonDir) }),
+		changes,
+		truncated,
+	};
+}
+
 /** GET /api/git/status — working-tree status, one row per changed path. */
 export async function handleGitStatus(req: Request): Promise<Response> {
 	const cwd = new URL(req.url).searchParams.get("cwd");
@@ -232,27 +238,8 @@ export async function handleGitStatus(req: Request): Promise<Response> {
 	if ("response" in opened) return opened.response;
 	const { repo } = opened;
 	try {
-		// Detached HEAD → null; the DTO then reports no tracked divergence.
-		const head = repo.headSync();
-		const current = head.branch ?? null;
-		// A symbolic HEAD whose ref has no commit yet: git reports the branch
-		// name, the state has no commit. An unreadable HEAD reads the same way.
-		const unborn = !head.commit;
-		const upstream = current ? await resolveBranchUpstream(repo, current) : null;
-		const { ahead, behind } = await branchDivergence(repo, upstream);
-		const porcelain = await repo.statusPorcelain({ untracked: "normal", nulTerminated: true });
-		const { changes, truncated } = parseStatusEntries(porcelain, MAX_STATUS_CHANGES);
-		const info = repo.info();
-		return json({
-			isGitRepository: true,
-			current,
-			unborn,
-			ahead,
-			behind,
-			...(info.isReftable ? {} : { stashCount: readStashCount(info.commonDir) }),
-			changes,
-			truncated,
-		});
+		const root = repo.info().repoRoot;
+		return json(await gitReadCache.read(root, "status", {}, () => readGitStatus(repo)));
 	} catch (error) {
 		if (isVcsError(error) && error.code === "OutputTooLarge") {
 			return json({ error: "status too large", limit: MAX_STATUS_CHANGES }, 413);
@@ -571,6 +558,45 @@ function worktreeKey(path: string): string {
 	return resolve(path).replace(/\\/g, "/").replace(/\/+$/, "");
 }
 
+interface WorktreeRow {
+	path: string;
+	branch: string | null;
+	head: string | null;
+	detached: boolean;
+	bare: boolean;
+	locked: boolean;
+	lockReason?: string;
+	prunable: boolean;
+}
+
+/**
+ * The worktree rows behind {@link handleGitWorktrees}; one read per worktree,
+ * because the linked-worktree facts are re-derived from the admin directories.
+ */
+async function readWorktrees(repo: VcsGitRepo): Promise<{ worktrees: WorktreeRow[] }> {
+	const linked = linkedWorktreeFacts(repo.info().commonDir);
+	const entries = await repo.worktrees();
+	return {
+		worktrees: entries.map(entry => {
+			const root = resolve(entry.path);
+			const facts: WorktreeFacts = linked.get(worktreeKey(root)) ?? {
+				bare: !existsSync(join(root, ".git")),
+				locked: false,
+				prunable: false,
+			};
+			return {
+				path: entry.path,
+				// The addon reports the checked-out ref (`refs/heads/x`); the DTO
+				// carries the branch name a caller can pass back.
+				branch: entry.branch === undefined ? null : entry.branch.replace(/^refs\/heads\//, ""),
+				head: entry.head ?? null,
+				detached: entry.detached,
+				...facts,
+			};
+		}),
+	};
+}
+
 /**
  * GET /api/git/worktrees — the primary checkout plus its linked worktrees.
  *
@@ -585,27 +611,8 @@ export async function handleGitWorktrees(req: Request): Promise<Response> {
 	if ("response" in opened) return opened.response;
 	const { repo } = opened;
 	try {
-		const linked = linkedWorktreeFacts(repo.info().commonDir);
-		const entries = await repo.worktrees();
-		return json({
-			worktrees: entries.map(entry => {
-				const root = resolve(entry.path);
-				const facts: WorktreeFacts = linked.get(worktreeKey(root)) ?? {
-					bare: !existsSync(join(root, ".git")),
-					locked: false,
-					prunable: false,
-				};
-				return {
-					path: entry.path,
-					// The addon reports the checked-out ref (`refs/heads/x`); the DTO
-					// carries the branch name a caller can pass back.
-					branch: entry.branch === undefined ? null : entry.branch.replace(/^refs\/heads\//, ""),
-					head: entry.head ?? null,
-					detached: entry.detached,
-					...facts,
-				};
-			}),
-		});
+		const root = repo.info().repoRoot;
+		return json(await gitReadCache.read(root, "worktrees", {}, () => readWorktrees(repo)));
 	} catch (error) {
 		return json({ error: errorMessage(error) }, 500);
 	}
@@ -629,21 +636,22 @@ export type EnrichedLogRow = LogRow & {
 	relation?: "head" | "outgoing" | "incoming" | "common";
 };
 
+/** Ref resolutions in flight while a log page decorates its rows. */
+const REF_READ_CONCURRENCY = 4;
+
 /** Local branch heads, keyed by commit id; skipped past the enrichment cap. */
 async function branchHeads(repo: VcsGitRepo, current: string | null): Promise<Map<string, string[]>> {
 	const heads = new Map<string, string[]>();
 	const branches = await repo.listBranches(false).catch(() => [] as string[]);
 	if (branches.length > MAX_ENRICHED_BRANCHES) return heads;
-	await Promise.all(
-		branches.map(async branch => {
-			const oid = await repo.resolveRef(`refs/heads/${branch}`).catch(() => null);
-			if (!oid) return;
-			const label = branch === current ? `HEAD -> ${branch}` : branch;
-			const existing = heads.get(oid);
-			if (existing) existing.push(label);
-			else heads.set(oid, [label]);
-		}),
-	);
+	await mapLimit(branches, REF_READ_CONCURRENCY, async branch => {
+		const oid = await repo.resolveRef(`refs/heads/${branch}`).catch(() => null);
+		if (!oid) return;
+		const label = branch === current ? `HEAD -> ${branch}` : branch;
+		const existing = heads.get(oid);
+		if (existing) existing.push(label);
+		else heads.set(oid, [label]);
+	});
 	return heads;
 }
 

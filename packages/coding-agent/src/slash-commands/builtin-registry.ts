@@ -26,6 +26,7 @@ import { BUILTIN_MODE_SLASH_COMMANDS } from "./builtin-modes";
 import { BUILTIN_PAGES_SLASH_COMMAND } from "./builtin-pages";
 import { BUILTIN_SESSION_SLASH_COMMANDS } from "./builtin-session";
 import { BUILTIN_SKILLS_SLASH_COMMANDS } from "./builtin-skills";
+import { BUILTIN_TEACHING_SLASH_COMMAND } from "./builtin-teaching";
 import { BUILTIN_TWO_FACTOR_SLASH_COMMAND } from "./builtin-two-factor";
 import { BUILTIN_ZETA_SLASH_COMMANDS } from "./builtin-zeta";
 import { resolveCommandDescription } from "./helpers/description";
@@ -73,6 +74,7 @@ const HELP_STARTER_NAMES = [
 	"usage",
 	"login",
 	"logout",
+	"learn",
 	"help",
 ] as const;
 
@@ -122,6 +124,7 @@ const BUILTIN_SLASH_COMMAND_REGISTRY: ReadonlyArray<SlashCommandSpec> = [
 	BUILTIN_AMBIENT_SLASH_COMMAND,
 	BUILTIN_CHANNELS_SLASH_COMMAND,
 	BUILTIN_TWO_FACTOR_SLASH_COMMAND,
+	BUILTIN_TEACHING_SLASH_COMMAND,
 	BUILTIN_HELP_SLASH_COMMAND,
 ];
 

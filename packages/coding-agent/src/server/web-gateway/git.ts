@@ -13,7 +13,9 @@
 
 import type { VcsGitRepo } from "@linxiraos/pi-natives";
 import { git, isVcsError } from "@linxiraos/pi-natives/vcs";
-import { branchDivergence, resolveBranchUpstream } from "./git-reads";
+import { gitReadCache } from "../../utils/git-read-cache";
+import { branchDivergence, resolveBranchUpstream } from "../../utils/git-upstream";
+import { mapLimit } from "../../utils/map-limit";
 
 function json(data: unknown, status = 200): Response {
 	return Response.json(data, { status });
@@ -29,6 +31,9 @@ function isValidBranchName(name: string): boolean {
 /** Past this many branches the listing stops resolving per-branch detail. */
 const MAX_ENRICHED_BRANCHES = 100;
 
+/** Per-branch ref/upstream reads in flight; 100 branches must not mean 100 concurrent walks. */
+const BRANCH_READ_CONCURRENCY = 4;
+
 interface BranchRow {
 	name: string;
 	current: boolean;
@@ -43,24 +48,38 @@ interface BranchRow {
  * enough to answer cheaply, the head commit, its tracking ref and how far the
  * branch has moved from it. Beyond {@link MAX_ENRICHED_BRANCHES} the extra
  * fields are absent rather than stale or guessed.
+ *
+ * Rows are filled {@link BRANCH_READ_CONCURRENCY} at a time: each one costs a
+ * ref resolution, two config reads and two revision walks, so an unbounded
+ * `Promise.all` over a wide repository turned one page load into hundreds of
+ * simultaneous reads of the same checkout.
  */
-async function branchRows(repo: VcsGitRepo, current: string | null): Promise<BranchRow[]> {
+export async function branchRows(repo: VcsGitRepo, current: string | null): Promise<BranchRow[]> {
 	const names = await repo.listBranches(false);
 	if (names.length > MAX_ENRICHED_BRANCHES) return names.map(name => ({ name, current: name === current }));
-	return Promise.all(
-		names.map(async name => {
-			const row: BranchRow = { name, current: name === current };
-			const headOid = await repo.resolveRef(`refs/heads/${name}`).catch(() => null);
-			if (headOid) row.headOid = headOid;
-			const upstream = await resolveBranchUpstream(repo, name);
-			if (!upstream) return row;
-			row.upstream = upstream.name;
-			const { ahead, behind } = await branchDivergence(repo, upstream);
-			row.ahead = ahead;
-			row.behind = behind;
-			return row;
-		}),
-	);
+	return mapLimit(names, BRANCH_READ_CONCURRENCY, async name => {
+		const row: BranchRow = { name, current: name === current };
+		const headOid = await repo.resolveRef(`refs/heads/${name}`).catch(() => null);
+		if (headOid) row.headOid = headOid;
+		const upstream = await resolveBranchUpstream(repo, name);
+		if (!upstream) return row;
+		row.upstream = upstream.name;
+		const { ahead, behind } = await branchDivergence(repo, upstream);
+		row.ahead = ahead;
+		row.behind = behind;
+		return row;
+	});
+}
+
+/** The branch listing DTO; cached per worktree until a write invalidates it. */
+async function readBranches(repo: VcsGitRepo): Promise<{
+	isGitRepository: true;
+	current: string | null;
+	branches: BranchRow[];
+}> {
+	// Detached HEAD → null; no local branch is then flagged current.
+	const current = repo.headSync().branch ?? null;
+	return { isGitRepository: true, current, branches: await branchRows(repo, current) };
 }
 
 /** GET /api/git/branches?cwd=… — local branches plus the current one. */
@@ -69,10 +88,8 @@ export async function handleGitBranches(req: Request): Promise<Response> {
 	if (!cwd) return json({ error: "cwd query parameter is required" }, 400);
 	const repo = git(cwd);
 	if (!repo) return json({ isGitRepository: false });
-	// Detached HEAD → null; no local branch is then flagged current.
-	const current = repo.headSync().branch ?? null;
-	const branches = await branchRows(repo, current);
-	return json({ isGitRepository: true, current, branches });
+	const root = repo.info().repoRoot;
+	return json(await gitReadCache.read(root, "branches", {}, () => readBranches(repo)));
 }
 
 /** POST /api/git/checkout { cwd, branch } — switch branch, refusing a dirty tree. */
@@ -94,6 +111,8 @@ export async function handleGitCheckout(req: Request): Promise<Response> {
 		}
 		return json({ error: error instanceof Error ? error.message : String(error) }, 500);
 	}
+	// The checkout moved HEAD and the working tree: every cached read of it is stale.
+	gitReadCache.invalidate(repo.info().repoRoot);
 	return json({ ok: true, branch });
 }
 
@@ -114,5 +133,7 @@ export async function handleGitBranch(req: Request): Promise<Response> {
 	} catch (error) {
 		return json({ error: error instanceof Error ? error.message : String(error) }, 500);
 	}
+	// A new branch changes the listing and every decorated log page.
+	gitReadCache.invalidate(repo.info().repoRoot);
 	return json({ ok: true, branch: name });
 }

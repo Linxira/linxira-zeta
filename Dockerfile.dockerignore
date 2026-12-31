@@ -2,6 +2,11 @@
 # .dockerignore for this file only. Robzeta uses Dockerfile.robzeta +
 # Dockerfile.robzeta.dockerignore alongside.
 
+# Enterprise hub source is built by its own image and context
+# (enterprise/hub/deploy/Dockerfile + Dockerfile.dockerignore). It must never
+# enter the zeta/pi or robzeta image.
+enterprise/
+
 # Heavy build outputs — must never reach the build context. Patterns are
 # depth-agnostic (`**/`) to match .gitignore semantics: dockerignore anchors
 # bare `target/`/`dist/` at the context root only, which leaked

@@ -93,6 +93,14 @@ sheet has its own `app:uimode` key with the same Simple/Advanced filtering and
 page/field tiers. See [settings](./settings.md#interface-mode-uimode) and
 [slash command internals](./slash-command-internals.md#simpleadvanced-tiers-and-help).
 
+### Teaching cards
+
+`/learn` (alias `/tour`) is a TUI-only, 12-card teaching deck. It reuses the
+report sheet, composer hints, `hint_usage`, and `/help`; it adds no mode,
+setting, schema, session field, or global keybinding. Demos are static
+synthetic files under `local://learn/demo/`, and `Try it` only prefills the
+composer. See [teaching-cards.md](./teaching-cards.md).
+
 ## Session history page
 
 `/history` opens one full-screen **Session history** page with five tabs over
@@ -425,11 +433,33 @@ auto-start are not included.
 
 ## Business / cooperation overview
 
+Zeta is an agent development environment that grows with the individual and the
+organization. Personal data is private; Work/Team is the only reporting source.
+The differentiator is heterogeneous Team scheduling: Codex, Claude Code,
+Antigravity, OMP, Pi and DeepSeek Harness run as first-level workers under the
+same task contract, with their own children opaque to Zeta.
+
 `/pages business` (also `zetacode pages open business`) is a read-only overview
 for the Work/cooperation model: scoped per-person keys, team quotas, report
 visibility, and the distinction between phase-1 local aggregation and the
 1.6.0 enterprise Hub preview. It does not expose or manage credentials; key
 administration stays with IT/operations, while leaders see bounded summaries.
+
+`/pages factory` (also `zetacode pages open factory`) is the read-only Agent
+Factory projection over existing records: board progress from the existing
+`.zeta/board` cards, the first-level worker graph (including the heterogeneous
+workers above), and honest usage gaps. It writes nothing and keeps no second
+store. Snapshots are deterministic and zero-token. Each usage field is
+`reported`, `not reported`, or `not applicable`; token and cost values are
+never inferred. Cross-host federation and organization-scoped leader views
+remain proposed design work, not part of this local page.
+
+The 1.6.0 enterprise Hub preview (a separate component, not bundled with local
+`zetacode` or Terminal) adds a conventional browser admin UI served by the Hub
+under a configurable base path for IT/operations keys, quotas, and usage. It is
+not MyGo, a Terminal native shell, or the local `zeta-pages` bundle, and it
+never displays provider credentials. AxonHub is an external reference only; no
+source, `llm/` transformer, or credential model is imported.
 
 ## Plugin registry
 

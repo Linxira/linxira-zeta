@@ -18,6 +18,7 @@ See `docs/cli-reference.md`, `docs/user-guide.md`, `docs/zeta-features.md`.
 ## Daily agent use
 
 - Interactive TUI with slash commands, sidebar, turn footer, and keyboard shortcuts (`docs/user-guide.md`, `docs/keybindings.md`).
+- Teaching cards — `/learn` opens 12 short cards covering the composer, tools, edits, shell/Python, plan, todo, board, sessions, subagents, and usage; demos are synthetic (`docs/teaching-cards.md`).
 - Start screen with working-directory picker (`/cd`, path menu), update checks, and what's-new card.
 - Models/providers in `~/.zeta/agent/models.yml`; OAuth/API-key login (`/login`, `/logout`), `/model`, `/modelpreset`, `/effort`, `zetacode models`, `zetacode usage`.
 - Approval modes (`tools.approvalMode`, YOLO default), allowed tools, and `--safe-mode` for isolating startup conflicts.
@@ -54,7 +55,7 @@ See `docs/cli-reference.md`, `docs/user-guide.md`, `docs/zeta-features.md`.
 - External sources / connectors: hosted Slack MCP knowledge, GitHub/GitLab issues/PRs/MRs, LKB read-only knowledge base, board and calendar (`docs/board.md`, `docs/tools/github.md`, `docs/tools/gitlab.md`).
 - Plugins, marketplaces, and self-evolution (`docs/plugins.md`, `docs/marketplace.md`, `docs/writing-a-plugin.md`).
 - Plan/Goal/Vibe/Team automation, macros, ambient feed (`/ambient`), and `/loop`.
-- Pages: `/pages <home|factory|resume|team|rooms|im|models|board|plugins|settings|remote|help|business|stats>` and `zetacode pages open <name>`; `business` is the read-only Work/cooperation overview (`docs/zeta-serve-web.md`, `docs/web-ui/api.md`).
+- Pages: `/pages <home|factory|resume|team|rooms|im|models|board|plugins|settings|remote|help|business|stats>` and `zetacode pages open <name>`; `business` is the read-only Work/cooperation overview and `factory` is the read-only Agent Factory projection (board progress, first-level heterogeneous worker status, zero-token snapshots, honest `reported`/`not reported`/`not applicable` usage fields) (`docs/zeta-serve-web.md`, `docs/zeta-features.md#business--cooperation-overview`).
 
 ## Platforms and remote access
 

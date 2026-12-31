@@ -46,10 +46,14 @@ export class UsageCounter<Name extends string = string> {
 		return this.#counts[name] ?? 0;
 	}
 
-	/** Increment a count; persists when the counter is loaded. */
+	/** Increment a count; a persistence failure is logged and never thrown. */
 	record(name: Name): void {
 		this.#counts[name] = (this.#counts[name] ?? 0) + 1;
-		this.#storage?.recordUsage(this.kind, name);
+		try {
+			this.#storage?.recordUsage(this.kind, name);
+		} catch (err) {
+			logger.warn("Failed to record usage count", { kind: this.kind, name, error: String(err) });
+		}
 	}
 }
 

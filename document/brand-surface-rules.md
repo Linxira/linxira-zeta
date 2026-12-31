@@ -92,7 +92,7 @@ party's registry carries the string.
 |---|---|---|
 | Reading upstream npm release manifests (`omp.rename`, `omp.dist`) | Consuming the upstream ecosystem | `cli/update-cli.ts` |
 | Reading upstream plugin packages (`pkg.zeta \|\| pkg.omp \|\| pkg.pi`) | Consuming the upstream ecosystem | `plugins/manager.ts` |
-| `my.omp.sh`（中继/分享） | **已随协作功能于 2026-11-07 完全退役**：不再有 wire 常量、客户端或默认端点 | AGENTS registry + `document/upstream-commercial-assets.md` |
+| `my.omp.sh`（中继/分享） | **已退役**：`my.omp.sh` 无代码落点；wire 保留 loopback `DEFAULT_RELAY_URL`，`packages/collab-web/` 源码保留为参考实现；产品不发布上游中继主机或托管客户端 | AGENTS registry + `document/upstream-commercial-assets.md` |
 | `live.omp.sh`, `skills.omp.sh`, `catalog.stencil.so`, `omp.sh/docs/...` … | Ledger-tracked upstream services (keep / replace per entry) | 台账 + `scripts/check-shared-infra.ts`（`replace-*`）。**品牌 sweep 不再豁免主机名**（2026-10-14 收窄）；`qa.omp.sh`、`scl.so`、`build.stencil.so`、`omp.sh/install` 已替换/移除，复活即红 |
 | `__omp_*` cross-process symbols | Inter-process protocol between our own components | AGENTS damage class 9/11 |
 | `omp/muxConnect`-style handshakes | Single in-repo constant (`MUX_CONNECT_METHOD`) — renaming both ends together is safe; a hand-rolled string on one side is not | `lsp/mux/protocol.ts` |

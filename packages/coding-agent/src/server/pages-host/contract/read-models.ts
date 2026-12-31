@@ -447,6 +447,21 @@ export interface TeamAgentNode extends TeamGraphNodeBase {
 		readonly personaId?: string;
 		/** External ACP catalog id when this first-level worker is a third-party agent. */
 		readonly externalAgent?: string;
+		/**
+		 * Human-facing catalog name for `externalAgent` (`Codex`, `Claude`,
+		 * `Antigravity`, `OMP`, `Pi`, `DeepSeek Harness`, …). Absent when the
+		 * host cannot resolve the id; never guessed from the binary name.
+		 */
+		readonly externalAgentName?: string;
+		/**
+		 * Where this worker's token usage is recorded, as a source fact:
+		 * - `aggregate-only`: the profile's stats database records the worker's
+		 *   turns, but the graph never attributes tokens per worker;
+		 * - `not-reported`: an external ACP worker that reports no token usage
+		 *   into this profile, so the surface labels it "not reported".
+		 * Absent on a legacy host; the surface reports that instead of 0.
+		 */
+		readonly usageReporting?: "aggregate-only" | "not-reported";
 		/** Opaque vendor session handle; its child sessions are never enumerated. */
 		readonly externalSessionId?: string;
 		readonly queued?: number;
@@ -540,6 +555,18 @@ export interface OpsBoardCard {
 	readonly tags: ReadonlyArray<string>;
 	readonly assignee: "user" | "agent";
 	readonly due: string | null;
+	/**
+	 * When the board store recorded the card entering `done`, as an ISO
+	 * timestamp. `null` means the fact is absent (legacy or hand-edited card);
+	 * the surface reports that gap instead of deriving a time from age or status.
+	 */
+	readonly completedAt: string | null;
+	/**
+	 * Display name of the member or first-level worker the board store recorded
+	 * when the card entered `done`. `null` means unattributed; it is never
+	 * inferred from `assignee`.
+	 */
+	readonly completedBy: string | null;
 	readonly file: string;
 }
 

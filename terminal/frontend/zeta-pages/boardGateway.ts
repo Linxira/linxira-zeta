@@ -20,6 +20,8 @@ export interface BoardCard {
 	readonly tags: readonly string[];
 	readonly assignee: BoardAssignee;
 	readonly due: string | null;
+	readonly completedAt: string | null;
+	readonly completedBy: string | null;
 	readonly body: string;
 	readonly file: string;
 }
@@ -78,6 +80,8 @@ function parseCard(value: unknown): BoardCard | null {
 		tags,
 		assignee: value.assignee === "agent" ? "agent" : "user",
 		due: typeof value.due === "string" && value.due !== "" ? value.due : null,
+		completedAt: typeof value.completedAt === "string" && value.completedAt !== "" ? value.completedAt : null,
+		completedBy: typeof value.completedBy === "string" && value.completedBy !== "" ? value.completedBy : null,
 		body: text(value.body),
 		file: text(value.file),
 	};
@@ -101,11 +105,7 @@ export function boardCardUrl(cwd: string, id: string): string {
 	return `/api/board/${encodeURIComponent(id)}${query}`;
 }
 
-export async function loadBoardCards(
-	fetcher: GatewayFetch,
-	cwd: string,
-	signal?: AbortSignal,
-): Promise<BoardSnapshot> {
+export async function loadBoardCards(fetcher: GatewayFetch, cwd: string, signal?: AbortSignal): Promise<BoardSnapshot> {
 	const payload = await gatewayJson(fetcher, boardListUrl(cwd), signal ? { signal } : undefined);
 	if (!isRecord(payload) || !Array.isArray(payload.cards) || !Array.isArray(payload.warnings)) {
 		throw new Error("Board response is malformed");
@@ -191,7 +191,8 @@ export function projectRootsFromPayload(payload: unknown): ProjectRoots {
 			if (workspacePath === "" || seen.has(workspacePath)) continue;
 			seen.add(workspacePath);
 			const workspaceName = text(workspace.displayName) || text(workspace.name) || workspacePath;
-			const label = projectName === "" || projectName === workspaceName ? workspaceName : `${projectName} / ${workspaceName}`;
+			const label =
+				projectName === "" || projectName === workspaceName ? workspaceName : `${projectName} / ${workspaceName}`;
 			options.push({ path: workspacePath, label });
 			if (workspace.key === text(payload.defaultWorkspaceKey)) defaultPath = workspacePath;
 		}

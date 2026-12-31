@@ -22,7 +22,7 @@
 | stats 子进程、桌面端点、终端 WS | 同文件各段 |
 
 后果：所有前端（TUI、Web pages、bot）都要先有 `zeta serve` 才"完整"；GUI 少了它就没有
-统计页（`main/crates/zetawork-gui/src/embed.rs` 的 `DEFAULT_STATS_URL`）、IM 回落
+统计页（`retired/zetawork/crates/zetawork-gui/src/embed.rs` 的 `DEFAULT_STATS_URL`）、IM 回落
 （`notify.rs:115` 打 `127.0.0.1:43141`）、插件页。**这是耦合，不是设计**。
 
 Work Studio 已退役。当前浏览器面只有范围受控的 Team/Rooms/IM/Models/Board
@@ -79,7 +79,7 @@ graph TD
    `packages/coding-agent/src/host/`，`zeta-server.ts` 只剩：起 Host → 挂 HTTP 适配器
    → 起子进程（web-ui/stats）。
 4. **GUI 不再要求 serve**：GUI 进程内起 Host；stats 用进程内采样（
-   `main/crates/sysmon` 已有），只有"打开 web-ui 页面"这一件事需要 HTTP。
+   `retired/zetawork/crates/sysmon` 已有），只有"打开 web-ui 页面"这一件事需要 HTTP。
 5. **web-ui 保持两职责**：浏览器对话 + HTML 插件宿主。
 
 ## 4. 插件层能不能在 Rust GUI 里原生开发（回答）

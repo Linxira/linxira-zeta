@@ -93,6 +93,10 @@ export function projectWork(payload: unknown): OpsBoardWork | undefined {
 		const tags = Array.isArray(value.tags) ? value.tags : undefined;
 		const assignee = value.assignee === "user" || value.assignee === "agent" ? value.assignee : undefined;
 		const due = value.due === null ? null : nonEmpty(value.due);
+		const completedAt =
+			value.completedAt === undefined || value.completedAt === null ? null : nonEmpty(value.completedAt);
+		const completedBy =
+			value.completedBy === undefined || value.completedBy === null ? null : nonEmpty(value.completedBy);
 		if (
 			id === undefined ||
 			title === undefined ||
@@ -100,12 +104,14 @@ export function projectWork(payload: unknown): OpsBoardWork | undefined {
 			file === undefined ||
 			tags === undefined ||
 			assignee === undefined ||
-			(value.due !== null && due === undefined)
+			(value.due !== null && due === undefined) ||
+			completedAt === undefined ||
+			completedBy === undefined
 		) {
 			return undefined;
 		}
 		if (!tags.every((tag): tag is string => typeof tag === "string")) return undefined;
-		cards.push({ id, title, column, tags, assignee, due: due ?? null, file });
+		cards.push({ id, title, column, tags, assignee, due: due ?? null, completedAt, completedBy, file });
 	}
 	const warnings: Array<{ file: string; reason: string }> = [];
 	for (const value of payload.warnings) {

@@ -1,6 +1,12 @@
 # @linxiraos/browser-panel
 
-Web client for [zeta collab sessions](../../docs/collab.md). Paste a `/collab` link into the browser and you get the same live session guests see in the TUI: streaming transcript, tool-call cards, subagent panel with live transcripts, and a composer that prompts (or interrupts) the host agent.
+> **Retired feature, retained source (2026-11-07).** Live-session sharing and the
+> hosted browser client are retired. This private workspace package remains as the
+> content-blind local relay reference; its tool-render components were forked into
+> `packages/export-web` for the HTML export viewer. It is not a supported hosted
+> surface, and no production client URL is published.
+
+Web client source for the retired zeta collab live-session feature. Paste a `/collab` link into the browser and you get the same live session guests see in the TUI: streaming transcript, tool-call cards, subagent panel with live transcripts, and a composer that prompts (or interrupts) the host agent.
 
 ## Quick start
 
@@ -20,10 +26,10 @@ Host a session from any zeta instance (`/collab`, or `/collab ws://localhost:746
 bun run build   # static site in dist/
 ```
 
-`dist/` is a fully static SPA — host it anywhere. JS/CSS bundles are content-hashed; favicons, `manifest.webmanifest`, `robots.txt`, `sitemap.xml`, and `og-image.png` come from `public/` and are emitted at the site root under stable names (canonical URL: `https://my.zeta.sh/`). Two runtime requirements:
+`dist/` is a fully static SPA — host it anywhere. JS/CSS bundles are content-hashed; favicons, `manifest.webmanifest`, `robots.txt`, `sitemap.xml`, and `og-image.png` come from `public/` and are emitted at the site root under stable names (the historical hosted client was `https://my.zeta.sh/`, now retired). Two runtime requirements:
 
 - **Secure context**: room keys are unwrapped with WebCrypto (`crypto.subtle`), which browsers expose only on `https://` or `localhost`.
-- **Relay reachability**: the client connects straight to the relay over WebSocket (`wss://` for anything that isn't localhost). The default relay is `wss://my.zeta.sh`; bare `<roomId>.<key>` links resolve against it (legacy `<roomId>#<key>` and `%23`-mangled links still parse).
+- **Relay reachability**: the client connects straight to the relay over WebSocket (`wss://` for anything that isn't localhost). The wire default is the loopback `ws://127.0.0.1:9222` (`DEFAULT_RELAY_URL`); guests must configure a relay. The old `wss://my.zeta.sh` hosted default is retired.
 
 The room key never leaves the URL fragment — it is not sent to the relay or any server.
 
@@ -32,6 +38,6 @@ The room key never leaves the URL fragment — it is not sent to the relay or an
 - `src/lib/` — vendored wire codec (`codec.ts` AES-256-GCM, `link.ts` envelope + link grammar), `socket.ts` reconnecting relay socket, `client.ts` guest session store (`GuestClient` + immutable snapshots for `useSyncExternalStore`). Shared protocol shapes come from `@linxiraos/pi-wire`.
 - `src/components/` — `transcript/` (entries, markdown, tool cards), `agents/` (panel + transcript drawer), `shell/` (connect screen, header, composer, banners, toasts).
 - `src/tool-render/` — per-tool React renderers shared with coding-agent HTML session exports: one view per built-in tool, common `ToolView` chrome, theme-adaptive `tv-` design tokens, and an `<zeta-tool-view>` web-component wrapper. The `ToolRenderHost` seam lets hosts wire agent-id chips to a sub-session view (drawer here, sidebar navigation in exports).
-- `scripts/` — `local-relay.ts` (content-blind relay on `Bun.serve`), `mock-host.ts` + `fixture.ts` (scripted host for offline dev), `build-export-viewer.ts` (bundles the tool/trace renderers, React, export shell and styles into a content-addressed JS file under `packages/coding-agent/export-assets/`; release CI publishes it to `build.stencil.so`).
+- `scripts/` — `local-relay.ts` (content-blind relay on `Bun.serve`), `mock-host.ts` + `fixture.ts` (scripted host for offline dev), `build-export-viewer.ts` (bundles the tool/trace renderers, React, export shell and styles into a content-addressed JS file under `packages/coding-agent/export-assets/`; the maintained generator now lives in `packages/export-web`, and release CI no longer publishes to `build.stencil.so`).
 
 The package is intentionally standalone — no dependency on `@linxiraos/zeta` at runtime or type level. Wire-shape drift is prevented by consuming the same `@linxiraos/pi-wire` contracts as the host, with sealed-frame interop still covered by `test/codec.test.ts`.

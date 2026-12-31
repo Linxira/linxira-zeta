@@ -6,6 +6,10 @@ copies, known migration gaps, target paths, and the deletion gate. It is an
 internal migration record under `document/`, not a product surface and not an
 owner hold.
 
+> **Current path:** the workbench tree moved to `retired/zetawork/`; the
+> `main/` paths below are the historical names at `main@381acebe` and in the
+> archive branch.
+
 ## Archive
 
 | Fact | Value |

@@ -14,7 +14,7 @@
 **来源：`AGENTS.md`（Zeta Direction / Brand Surface Registry）、本批次 spec §13、
 `roadmap.md`（Deferred Queue TUI 套件条）。**
 
-Zeta 是 OMP（oh-my-pi，github.com/Linxira-OS/linxira-zeta）的 19.3.0 分叉：运行时树、
+Zeta 是 OMP（oh-my-pi，github.com/can1357/oh-my-pi）的 19.3.0 分叉：运行时树、
 包布局、Bun workflow、内部 `@linxiraos/*` 命名**刻意**跟随 OMP，目的是便于阅读、
 对照和手工移植。上游更新不再自动或直接合并，分叉后的运行时、呈现层和产品面由
 Zeta 自己维护。
@@ -32,7 +32,7 @@ Zeta 自己维护。
 
 | 产品线 | 包 | 标准名（唯一对外文案） | 形态 |
 |---|---|---|---|
-| Zetawork 工作台 | `@linxiraos/main`（`main/` 独立 Rust workspace） | `zetawork`（打开工作台；裸 `zeta` = 打印套件索引 help） | 嵌套终端工作台：tab = 窗格布局快照，窗格 = 真 PTY 终端（zetacode / zetaide / shell 为子进程）；零快捷键基线——一切元素可鼠标高效点击，快捷键只是可选加速器 |
+| Zetawork 工作台（已退役） | `@linxiraos/main`（`retired/zetawork/` 独立 Rust workspace） | `zetawork`（打开工作台；裸 `zeta` = 打印套件索引 help） | 嵌套终端工作台：tab = 窗格布局快照，窗格 = 真 PTY 终端（zetacode / zetaide / shell 为子进程）；零快捷键基线——一切元素可鼠标高效点击，快捷键只是可选加速器 |
 | Zetacode 编码 CLI | `@linxiraos/zeta`（`packages/coding-agent`，仓库主包） | `zetacode` | 编码 agent CLI + `zetacode serve` 网关 + IM 渠道；`APP_NAME`("zeta") 仍是产品身份（配置根/日志名/归因头/splash） |
 | Zetaide | `@linxiraos/ide`（termide） | `zetaide` | 终端 IDE |
 
@@ -115,7 +115,7 @@ vendored 载荷于 2026-10-16 退场，包载荷入口 `termide-editor` 只是�
   branding-overlay commit 恢复。
   为什么：v18.0.3 合并曾静默回翻 ζ 品牌——散文规则不可执行，机械守卫才
   挡得住合并。
-- **刻意不品牌化**：中继/分享 URL `my.omp.sh` 已随协作功能于 2026-11-07 完全退役，不再随包发布；native
+- **刻意不品牌化**：`my.omp.sh` 上游中继/分享端点已随协作功能于 2026-11-07 退役，不再随包发布；wire 仅保留 loopback `DEFAULT_RELAY_URL` 作为链接语法常量；native
   Tokio 安装导出 `__ompInstallTokioRuntime`
   （crate/index.js/loader 三方一致协议，sweep 会让 Tokio 静默不装）、上游
   进程间协议符号（`__omp_with_call_site__` 等负断言 marker）。
@@ -124,7 +124,7 @@ vendored 载荷于 2026-10-16 退场，包载荷入口 `termide-editor` 只是�
 - **安装提示指向我们自己的站**（2026-10-13 起）：更新器的恢复提示用
   `https://linxira-os.github.io/install.sh`（POSIX）/ `install.ps1`（Windows）
   ——用户可见的恢复路径必须落在我们运维的脚本上，上游 `omp.sh/install`
-  不再出现在任何提示里（`my.omp.sh` 等中继仍是共享基础设施，不改）。
+  不再出现在任何提示里（中继由用户自建；产品不内置上游主机）。
   为什么：提示是用户唯一能照着做的恢复步骤，指到别人的站上等于没有恢复路径。
 
 ## 3. 数据主权教义
@@ -326,15 +326,15 @@ marketplace、ACP、渠道、远程 token 鉴权、trajectory、mermaid、`/shar
 ### 6.2 三大 UI 面 + 渠道面（代码各归其家，依赖方向永不倒置）
 
 ```
-zetawork (Rust: main/crates/zetawork-gui = GUI/egui · main/crates/zeta-main = TUI/ratatui)
+zetawork (Rust, retired: retired/zetawork/crates/zetawork-gui = GUI/egui · retired/zetawork/crates/zeta-main = TUI/ratatui)
                      ──进程内 / PTY──▶  zetacode（TS TUI / CLI）  ──▶  packages/coding-agent/src/**
 web-ui/ (Next.js)    ──HTTP──▶  webGatewayFetch (/api/*)        ──▶  packages/coding-agent/src/server/web-gateway/
 TUI (packages/tui + InteractiveMode, zetacode 自带)  ──进程内──▶  packages/coding-agent/src/**
 channels (src/channels)  ──嵌入 zetacode serve──▶  ChannelHost + channel_send/workspace_run 工具
 ```
 
-- **zetawork = 唯一桌面应用**（`main/`，Rust）：GUI 与 TUI 同仓，GUI 走 egui/eframe
-  （`main/crates/zetawork-gui`）。面板内容用**虚拟终端**承载（pty + VT 渲染）；zetacode 的
+- **zetawork = 已退役桌面应用**（`retired/zetawork/`，Rust；ADR-0100 后不再发布）：GUI 与 TUI 同仓，GUI 走 egui/eframe
+  （`retired/zetawork/crates/zetawork-gui`）。面板内容用**虚拟终端**承载（pty + VT 渲染）；zetacode 的
   TS TUI 与 zetawork 自己的 ratatui TUI **都只当面板内容**。**TUI 只保基本功能**（减法为主）。
 - **web-ui/**：Next.js 独立快照，自有包管理器与规则（`web-ui/AGENTS.md`），不是根 Bun workspace 包，
   不 carry 自己的 workflow（检查全在根 `ci.yml`）。**2026-10-16 起降级**：职责只剩

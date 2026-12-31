@@ -115,4 +115,26 @@ describe("/api/board", () => {
 		expect(bad.status).toBe(400);
 		expect(await bad.json()).toEqual({ error: "column must be one of todo, doing, done" });
 	});
+
+	test("stamps completion on done, keeps the attribution, and clears both when reopened", async () => {
+		const root = directory.path();
+		const created = await call("/api/board", json({ cwd: root, title: "Ship it" }));
+		const createdCard = (await created.json()) as { card: { id: string; completedAt: string | null } };
+		expect(createdCard.card.completedAt).toBeNull();
+		const id = createdCard.card.id;
+
+		const done = await call(`/api/board/${id}/move`, json({ cwd: root, column: "done", completedBy: "Builder" }));
+		const doneCard = (await done.json()) as {
+			card: { completedAt: string | null; completedBy: string | null };
+		};
+		expect(typeof doneCard.card.completedAt).toBe("string");
+		expect(Number.isFinite(Date.parse(doneCard.card.completedAt ?? ""))).toBe(true);
+		expect(doneCard.card.completedBy).toBe("Builder");
+
+		const reopened = await call(`/api/board/${id}/move`, json({ cwd: root, column: "doing" }));
+		const reopenedCard = (await reopened.json()) as {
+			card: { completedAt: string | null; completedBy: string | null };
+		};
+		expect(reopenedCard.card).toMatchObject({ completedAt: null, completedBy: null });
+	});
 });

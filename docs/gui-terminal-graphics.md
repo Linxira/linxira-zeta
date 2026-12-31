@@ -4,7 +4,7 @@
 
 
 > **Status (2026-11-06).** This page documents the paused Rust GUI
-> (`main/crates/zetawork-gui`), which does not ship. The desktop surface is
+> (`retired/zetawork/crates/zetawork-gui`), which does not ship. The desktop surface is
 > **Work Studio** in the browser (`zetacode serve`); see
 > [`desktop-app.md`](./desktop-app.md).
 
@@ -19,8 +19,8 @@ two paths a pane's bytes can take.
 | --- | --- |
 | Kitty subset (decode, placements, replies) | `termide/crates/panel-terminal/src/kitty.rs` |
 | Reply text (DA1, XTVERSION, `CSI 14/16/18 t`) | `termide/crates/panel-terminal/src/reports.rs` |
-| Device-pixel cell measurement + painting | `main/crates/zetawork-gui/src/blit.rs` |
-| Pane wiring (both backends) | `main/crates/zetawork-gui/src/center.rs`, `terminal_service.rs` |
+| Device-pixel cell measurement + painting | `retired/zetawork/crates/zetawork-gui/src/blit.rs` |
+| Pane wiring (both backends) | `retired/zetawork/crates/zetawork-gui/src/center.rs`, `terminal_service.rs` |
 | Client side (which protocol a program picks) | `packages/tui/src/terminal-capabilities.ts` |
 | Screenshot | `cargo test -p zetawork-gui --test shots kitty_image_shot -- --ignored` → `11-kitty-image.png` |
 
@@ -107,7 +107,7 @@ JSON = {"v":1,"node":<TSP node>}
 
 An empty body means "clear the column". Both backends strip the APC from the
 byte stream before it reaches the grid or the graphics store, and
-`main/crates/zetawork-gui/src/sidebar_tsp.rs` draws the flattened rows with
+`retired/zetawork/crates/zetawork-gui/src/sidebar_tsp.rs` draws the flattened rows with
 egui over the pane's last `ZETA_SIDEBAR_COLS` (36) cells: an opaque column with
 a one-pixel left edge, replacing the ANSI gutter rather than duplicating it.
 A pane narrower than 36 columns keeps the ANSI gutter, and so does a body that

@@ -22,7 +22,7 @@
 | 对象 | 约束强度 |
 |---|---|
 | Zetacode coding-agent（`packages/coding-agent`，bin zetacode 系） | 全规范 |
-| Zetawork Rust 工作台（`main/`，bin zetawork/zeta） | §2 边界 + §3 命名 |
+| Zetawork Rust 工作台（`retired/zetawork/`，bin zetawork/zeta；已退役） | §2 边界 + §3 命名 |
 | Zetaide（vendored termide，bin zetaide） | §2 边界（零接触面） |
 | 插件（`~/.zeta/plugins` 装载的全部扩展） | §4 契约，红线级 |
 | 仓库 `scripts/` 下的运维/统计脚本 | §2 路径地图（只读为主） |
@@ -344,7 +344,7 @@ Zeta 管辖的 pi 安装仍在使用。
 ### 6.2 守卫测试方向（可选实现）
 
 - **grep 断言**：新增轻量 CI 检查（模式同 brand-rules.ts 的机械守卫）：
-  - `packages/` 与 `main/crates/`（豁免清单除外）内禁止
+  - `packages/` 与 `retired/zetawork/crates/`（豁免清单除外）内禁止
     `\.zeta["'/]`、`homedir\(\).*zeta` 之类裸拼；命中必须能对上 dirs.ts
     导入。
   - 插件官方目录内禁止 `\.pi[/"]`、`\.omp[/"]` 字面量。

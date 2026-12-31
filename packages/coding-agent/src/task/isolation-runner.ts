@@ -35,6 +35,7 @@ import { trackLateCleanup } from "../utils/late-cleanup";
 import { withRepoLock } from "../utils/repo-lock";
 import type { ExecutorOptions } from "./executor";
 import { runSubprocess } from "./executor";
+import { withIsolationAdmission } from "./isolation-admission";
 import { needsNativeTeardown, writeRetainedBackend } from "./isolation-ownership";
 import type { NestedRepoPatch, SingleResult } from "./task-details";
 import {
@@ -574,10 +575,24 @@ export async function runIsolatedSubprocess(opts: IsolatedRunOptions): Promise<S
 		return releasePromise;
 	};
 	try {
-		workspace = await opts.openWorkspace(opts.context.repoRoot, opts.agentId);
-		const isolationDir = workspace.dir;
-		const runChanges = await trackChanges(workspace, opts.context.repoRoot);
+		// Checkout materialisation and the baseline capture are one admitted
+		// unit: the machine-wide lane bounds how many isolated spawns walk a whole
+		// working tree at once, while the model work that follows stays fully
+		// parallel. Post-run captures reuse the same lane through
+		// `captureDeltaPatch`.
+		const started = await withIsolationAdmission(async () => {
+			const isolated = await opts.openWorkspace(opts.context.repoRoot, opts.agentId);
+			// Assign before the baseline can throw: the `finally` below tears the
+			// workspace down on every failure path.
+			workspace = isolated;
+			return { isolated, changes: await trackChanges(isolated, opts.context.repoRoot) };
+		});
+		const runChanges = started.changes;
 		changes = runChanges;
+		// The admitted workspace handle for this run's body, so the capture and
+		// retain paths never re-check what the settled open returned.
+		const isolatedWorkspace = started.isolated;
+		const isolationDir = isolatedWorkspace.dir;
 		const result = await runSubprocess({
 			...opts.baseOptions,
 			worktree: isolationDir,
@@ -644,7 +659,7 @@ export async function runIsolatedSubprocess(opts: IsolatedRunOptions): Promise<S
 					});
 				} catch (patchErr) {
 					retainWorkspace = true;
-					const retained = await workspace.retain();
+					const retained = await isolatedWorkspace.retain();
 					return rememberAgentArtifacts({
 						...result,
 						error: renderIsolationError({
@@ -676,7 +691,7 @@ export async function runIsolatedSubprocess(opts: IsolatedRunOptions): Promise<S
 				});
 			} catch (persistErr) {
 				retainWorkspace = true;
-				const retained = await workspace.retain();
+				const retained = await isolatedWorkspace.retain();
 				return rememberAgentArtifacts({
 					...result,
 					branchName: commitResult?.branchName,
@@ -698,7 +713,7 @@ export async function runIsolatedSubprocess(opts: IsolatedRunOptions): Promise<S
 				return rememberAgentArtifacts({ ...result, ...capture.artifacts });
 			} catch (patchErr) {
 				retainWorkspace = true;
-				const retained = await workspace.retain();
+				const retained = await isolatedWorkspace.retain();
 				return rememberAgentArtifacts({
 					...result,
 					error: renderIsolationError({

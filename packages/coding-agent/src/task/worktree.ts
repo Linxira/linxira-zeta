@@ -11,6 +11,7 @@ import type { SettingValueOf } from "../config/registry";
 
 import { patchSectionPaths, splitPatchSections } from "../utils/git-diff-paths";
 import { withRepoLock } from "../utils/repo-lock";
+import { withIsolationAdmission } from "./isolation-admission";
 import { needsNativeTeardown, writeIsolationOwner, writeRetainedBackend } from "./isolation-ownership";
 import { mapWithConcurrencyLimit } from "./parallel";
 import type { cfgIsolationBackend } from "./settings";
@@ -329,6 +330,18 @@ export async function captureBaseline(
 	budgetBytes: number = ISOLATION_BASELINE_MAX_CONTENT_BYTES,
 	ownRepos: readonly string[] = [repoRoot],
 ): Promise<WorktreeBaseline> {
+	// Baseline capture renders two whole-worktree diffs per repo plus one
+	// `--no-index` diff per untracked file. Every caller goes through the
+	// process-wide checkout/baseline lane; the isolation runner, which admits
+	// its setup+baseline as one unit, reuses that slot instead of queueing.
+	return withIsolationAdmission(() => captureBaselineWork(repoRoot, budgetBytes, ownRepos));
+}
+
+async function captureBaselineWork(
+	repoRoot: string,
+	budgetBytes: number,
+	ownRepos: readonly string[],
+): Promise<WorktreeBaseline> {
 	const [root, nestedPaths] = await Promise.all([
 		captureRepoBaseline(repoRoot, budgetBytes),
 		discoverNestedRepos(repoRoot, ownRepos),
@@ -419,6 +432,12 @@ async function hasGitEntry(dir: string): Promise<boolean> {
 }
 
 export async function captureDeltaPatch(isolationDir: string, baseline: WorktreeBaseline): Promise<DeltaPatchResult> {
+	// Synthetic tree construction renders the whole worktree twice per repo;
+	// the post-run capture shares the lane with the baseline that preceded it.
+	return withIsolationAdmission(() => captureDeltaPatchWork(isolationDir, baseline));
+}
+
+async function captureDeltaPatchWork(isolationDir: string, baseline: WorktreeBaseline): Promise<DeltaPatchResult> {
 	// Synthetic tree construction may read a new gitlink commit before the
 	// root patch exists. Keep isolation-local objects in the source ODB first;
 	// this does not change its refs, HEAD, or index. Submodules added inside
@@ -664,6 +683,13 @@ export async function ensureIsolation(
 	id: string,
 	preferred?: IsoBackendKind,
 ): Promise<IsolationHandle> {
+	// Materialising a checkout is the front half of the git storm: a copy or a
+	// `git worktree add` per isolated spawn. Every entry point shares the
+	// process-wide lane, including the CLI and remediation paths.
+	return withIsolationAdmission(() => ensureIsolationWork(baseCwd, id, preferred));
+}
+
+async function ensureIsolationWork(baseCwd: string, id: string, preferred?: IsoBackendKind): Promise<IsolationHandle> {
 	const repoRoot = await getRepoRoot(baseCwd);
 	const sourceCommonDir = vcs.requireGit(repoRoot).info().commonDir;
 	const baseDir = taskIsolationBaseDir(repoRoot, id);

@@ -54,6 +54,18 @@ The runtime has two layers:
 
 If your extension/tool can run headless, guard with `ctx.hasUI` / `pi.hasUI`. RPC can expose `hasUI === true` for protocol-backed dialogs while still not supporting `custom()`; `hasUI` alone does not guarantee a component can be mounted.
 
+## Teaching deck (`/learn`)
+
+`/learn` uses the focused report-sheet frame rather than a new screen: natively
+a centered `zeta.overlay.report` sheet (`size: "lg"`, modal), and in a
+text/full-screen TUI a full-screen `zeta.app.screen` page on the alternate
+screen. The body is the `TeachingDeck` component; the keys are handled by
+`TeachingDeckModel` through the sheet's `onKey` (`tui.select.*`,
+`app.tools.expand`, `app.interrupt`). Mouse reporting is off. Below 54 columns
+or 12 rows `/learn` prints the plain-text index through the report panel. The
+deck closes with the report on a session switch and adds no keybinding. See
+[teaching-cards.md](./teaching-cards.md).
+
 ## Project-local TUI debug tool
 
 `.omp/tools/tui.ts` provides the repository's `tui` debug tool. `start` accepts

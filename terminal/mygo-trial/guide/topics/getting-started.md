@@ -47,4 +47,4 @@ zetacode acp                     # Agent Client Protocol server over stdio
 - In Zeta Terminal press `F1` for the user guide and short topic pages.
 - In a session, ask the agent for `zeta://feature-index.md` for a curated overview of Zeta features and IM commands.
 - Detailed pages live in `docs/` and are served through `zeta://` (`zeta://docs` lists them in a source checkout). Start with `docs/cli-reference.md`, `docs/user-guide.md`, and `docs/zeta-features.md`.
-- Report bugs at <https://github.com/Linxira-OS/linxira-zeta/issues> or with the agent's `report_issue` tool.
+- Report bugs at <https://github.com/Linxira/linxira-zeta/issues> or with the agent's `report_issue` tool.

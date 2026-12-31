@@ -4,25 +4,25 @@
 
 
 > **Status (2026-11-06).** This page documents the paused Rust GUI
-> (`main/crates/zetawork-gui`), which does not ship. The desktop surface is
+> (`retired/zetawork/crates/zetawork-gui`), which does not ship. The desktop surface is
 > **Work Studio** in the browser (`zetacode serve`); see
 > [`desktop-app.md`](./desktop-app.md).
 
 
 The desktop app (`zetawork`) can display a PDF inside a pane. The terminal app
-(`zetawork`'s TUI, `main/crates/zeta-main`) never renders a PDF; this page is
+(`zetawork`'s TUI, `retired/zetawork/crates/zeta-main`) never renders a PDF; this page is
 the only PDF surface in the product.
 
 ## Where it lives
 
 | Piece | Location |
 | --- | --- |
-| Page implementation | `main/crates/zetawork-gui/src/pdf.rs` |
+| Page implementation | `retired/zetawork/crates/zetawork-gui/src/pdf.rs` |
 | Page kind | `state::SessionKind::Pdf` (a centre-pane session tab) |
 | Open path | `AppState::open_file` → `AppState::open_pdf` when the path ends in `.pdf` (case-insensitive) |
 | Document/texture cache | `pdf::PdfCache`, keyed by session-tab id, pruned when the tab closes (`Shell::tick`) |
 | Screenshot | `cargo test -p zetawork-gui --test shots pdf_viewer -- --ignored --nocapture` → `16-pdf-viewer.png` |
-| Fixture | `main/crates/zetawork-gui/tests/fixtures/two-pages.pdf` (1.9 KB, two A4 pages, text + vector fills) |
+| Fixture | `retired/zetawork/crates/zetawork-gui/tests/fixtures/two-pages.pdf` (1.9 KB, two A4 pages, text + vector fills) |
 
 A `.pdf` clicked in the right column's file tree reaches the same dispatch as
 any other file: `right.rs` hands the path to `AppState::open_file`, which routes

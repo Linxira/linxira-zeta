@@ -13,6 +13,9 @@ The two models are not merged. An agent may be handed a card's brief or edit a
 card when the user asks, but the board is not the agent's task list and the
 agent's todo is not written to disk by this feature.
 
+The `/learn` board card teaches this file format with a static example; the
+board schema itself is unchanged. See [teaching-cards.md](./teaching-cards.md).
+
 ## Agent tool
 
 `board` is a built-in tool (`BUILTIN_TOOLS.board`), not a plugin. It is

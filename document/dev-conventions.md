@@ -416,8 +416,8 @@ Location: `packages/*/CHANGELOG.md` (per package).
 
 **Attribution:**
 
-- Internal (from issues): `Fixed foo bar ([#123](https://github.com/Linxira-OS/linxira-zeta/issues/123))`.
-- External contributions: `Added feature X ([#456](https://github.com/Linxira-OS/linxira-zeta/pull/456) by [@username](https://github.com/username))`.
+- Internal (from issues): `Fixed foo bar ([#123](https://github.com/Linxira/linxira-zeta/issues/123))`.
+- External contributions: `Added feature X ([#456](https://github.com/Linxira/linxira-zeta/pull/456) by [@username](https://github.com/username))`.
 
 ### Release log completeness (pre-tag gate)
 

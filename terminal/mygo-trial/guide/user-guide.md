@@ -117,4 +117,4 @@ Open Settings with the gear button at the bottom of the right widget rail (`Ctrl
 - **Package updates**: Terminal does not silently self-update. Use **Settings → Version Management** to check releases and explicitly stage/download updates or manage Zeta Code / Zeta IDE versions; finish Terminal updates through the installer or your package manager.
 - **Headless or remote sessions**: open files in the connected terminal or IDE; remote preview is not rendered natively.
 ## Help and feedback
-Open the user guide with `F1` (or from the workspace/Help menu). The **About Zeta Terminal** button in the guide shows version, build and platform information. Report Zeta Terminal issues to the Zeta maintainers at <https://github.com/Linxira-OS/linxira-zeta/issues>; do not report Zeta-specific issues to the upstream Wave Terminal project.
+Open the user guide with `F1` (or from the workspace/Help menu). The **About Zeta Terminal** button in the guide shows version, build and platform information. Report Zeta Terminal issues to the Zeta maintainers at <https://github.com/Linxira/linxira-zeta/issues>; do not report Zeta-specific issues to the upstream Wave Terminal project.

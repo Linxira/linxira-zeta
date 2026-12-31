@@ -58,12 +58,17 @@ read-only honeycomb view.
 
 `/zeta-pages/*` remains the mounted alias the page bundle uses for in-app
 navigation. `GET /api/server/identity` advertises the ADR-0101 URLs as
-`pages: {home, factory, resume, team, rooms, im, models, board, plugins, settings, remote, help}` **only when the bundle actually resolves**
+`pages: {home, factory, resume, team, rooms, im, models, board, plugins, settings, remote, help, business}` **only when the bundle actually resolves**
 (`resolvePagesDir()` finds `index.html`); without a build the `pages` field is
 omitted so clients are not sent to a placeholder. `/api/board*` backs the board
 page, and `/api/models/control` backs the model page and never returns
 credentials. The pages use the normal `/api/*` cookies, CSRF and event socket;
 they are not the retired Work Studio renderer.
+
+The 1.6.0 enterprise Hub admin UI is not part of this local page target set: it
+is served by the separate Hub component as a conventional browser app under a
+configurable base path. It is not MyGo, a Terminal native shell, or a `zeta-pages`
+route.
 
 ### Embeddable conversation rail (`?embed=rail`)
 
