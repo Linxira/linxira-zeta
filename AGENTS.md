@@ -61,6 +61,19 @@
 - **外部源**：IM、文档、日历、工作项、board 等外部源只有在显式绑定、同意和可见性
   配置后才进入合作模式报告；报告带来源/provenance，不做隐藏采集，不读取用户目录、
   凭据或会话文件，不把原始外部正文默认送进领导视图。
+- **Serve 是集成面，不是第三种执行模式**：IM、外部源 ingress、共享/常驻会话、2FA、
+  pages/Stats 都由同一 profile 的本地 `zetacode serve` 承担。纯 Zeta 仍是一个 agent
+  会话，但启用这些能力时必须启动/附着本地 serve；serve 不新增第二运行时、第二调度器
+  或第二套页面/Stats 服务。执行模式仍是 standalone（Zeta）或 attach（Zeta Code）。
+- **纯 Zeta + IM**：只用一个 Zeta 会话的用户启用 IM/远程源时，由显式动作
+  `ensureHost` 启动同 profile 的本地 serve；serve 拥有 channel adapter 和 session
+  binding，standalone 进程不监听 IM。没有 serve 或启动失败时明确报错，不加载 adapter，
+  也不假装已连接。
+- **Pages/Stats 归属**：所有页面和 Stats target 都由 serve 承载；纯 Zeta 打开页面/
+  Stats 前先启动/附着本地 serve，不另起第二套统计或页面服务。Team 页面绑定所属
+  serve，不做跨端口聚合；不可达时显示 host unavailable。
+- **一个 profile 一个 serve**：IM 每个外部账号只能有一个机器级 owner；同一 profile
+  不得并行启动两个 channel owner。跨 profile/跨 host 只能走显式连接或合作模式数据面。
 
 ## 0.3 中途补充铁纪律（agent 失败模式）
 
@@ -127,9 +140,10 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
   `zetacode` = CLI/TUI agent（含 Team/IM 模式，可本地、attach 或启动 host）；
   `zetaide` = Rust 终端 IDE（当前 TUI，未来 GUI 需独立 renderer/ADR）；
   **Zeta Terminal** = `terminal/` 的 TSP 终端产品线，其前端替换目标是 MyGo，
-  MyGo 不是归档产物。`zetacode serve` 是**可选**的 headless backend/API，负责
-  共享/常驻会话、IM 入口、2FA，并托管范围受控的 Resume/Team/Rooms/IM/Models/Board
-  页面；这些页面是保底，不是第四个产品面。`retired/zetawork/`、`desktop/`、
+  MyGo 不是归档产物。`zetacode serve` 是**可选启动、按能力必需的集成面**：
+  轻量本地 agent 可不启动；IM、外部源、共享/常驻会话、2FA、pages/Stats 需要它。
+  serve 负责这些集成与页面托管，但不新增第二运行时/调度器；这些页面是保底，
+  不是第四个产品面。`retired/zetawork/`、`desktop/`、
   `retired/web-app/`、`retired/web-ui/` 已放弃，不构建、不发布、不被 import；
   详细边界见 `document/agents/surface/surfaces.md` 和
   `document/archived-surfaces.md`。
@@ -137,8 +151,9 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
   可选。Team 永远在 agent runtime 内（由 serve 托管会话时也一样），不是 serve
   控制面功能。IM 每个外部账号只能有一个机器级 owner，只有 serve 加载 channel
   adapter；standalone 进程绝不监听 IM。2FA 状态只在 serve。`zeta` 裸启动不隐式
-  启动或发现 host。standalone TUI 是验收基线，attach/TSP 的显示缺陷不能反过来
-  改变单进程语义。详见 `document/adr/0139-standalone-first-serve-optional.md`。
+  启动或发现 host；只有显式启用 IM、外部源、pages/Stats 时才 ensure 同 profile 的
+  本地 serve。standalone TUI 是验收基线，attach/TSP 的显示缺陷不能反过来改变单进程
+  语义。详见 `document/adr/0139-standalone-first-serve-optional.md`。
 - **品牌面不许被上游改回。** `.zeta` / `~/.zeta`；**已发布 bin 名**保留
   `zetawork` / `zetacode` / `zetaide`（`zetawork` 是 `@linxiraos/main` 的暂停面，
   不代表产品形态）；内部文档协议 `zeta://`；npm scope `@linxiraos/*`；release 资产名
