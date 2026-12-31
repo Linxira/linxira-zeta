@@ -74,7 +74,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/agent-guardrails` | feat | Anti-sycophancy / report / hierarchy prompt guardrails; worktree `temp/agent-guardrails`；已并入 main（merge 9b29bd48b00） | AgentGuardrailsEngineer | 2026-12-31 | worktree 待回收 |
 | `docs/factory-adr` | docs | Proposed ADR-0245 Agent Factory; worktree `temp/factory-adr`；未合入，Proposed | FactoryADRWriter | 2026-12-31 | 待 owner 决策后更新/合并 |
 | `feat/factory-personal` | feat | Personal `/factory` read-only page; worktree `temp/factory-personal` | FactoryPersonalPrototype | 2026-12-31 | 合入 main 后删 |
-| `feat/safe-mode-hardening` | feat | Bounded ADR-0243 safe-mode hardening; worktree `temp/safe-mode-hardening` | SafeModeHardeningEngineer | 2026-12-31 | 合入 main 后删 |
+| `feat/safe-mode-hardening` | feat | Bounded ADR-0243 safe-mode hardening; worktree `temp/safe-mode-hardening`；已并入 main（merge 53692accf26） | SafeModeHardeningEngineer | 2026-12-31 | worktree 待回收 |
 | `feat/terminal-autostart` | feat | Terminal/serve autostart and attach reliability; worktree `temp/terminal-autostart` | TerminalAutostartEngineer | 2026-12-31 | 合入 main 后删 |
 | `release/1.5.48-prep` | docs | Paused 1.5.48 release metadata prep; worktree `temp/release-1.5.48` | main | 2026-12-31 | 恢复发布时处理 |
 | `feat/install-scope-ui` | feat | Install-scope UI 收尾；指向已合入 main 的 `720156525bb`，worktree `temp/install-scope-ui` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
