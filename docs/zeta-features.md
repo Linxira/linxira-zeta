@@ -423,6 +423,14 @@ transcript or local numbering. See [vibe-mode.md](./vibe-mode.md) and
 [team-hub.md](./team-hub.md). Board rows, channel bindings, and Vibe
 auto-start are not included.
 
+## Business / cooperation overview
+
+`/pages business` (also `zetacode pages open business`) is a read-only overview
+for the Work/cooperation model: scoped per-person keys, team quotas, report
+visibility, and the distinction between phase-1 local aggregation and the
+1.6.0 enterprise Hub preview. It does not expose or manage credentials; key
+administration stays with IT/operations, while leaders see bounded summaries.
+
 ## Plugin registry
 
 Plugins come from the marketplace plus npm, git and local-link sources; the
