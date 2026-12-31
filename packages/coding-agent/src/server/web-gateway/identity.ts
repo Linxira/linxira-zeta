@@ -11,6 +11,7 @@
  */
 
 import * as os from "node:os";
+import { getActiveProfile } from "@linxiraos/pi-utils/dirs";
 import { VERSION } from "@linxiraos/pi-utils";
 import { getActiveProfile, getConfigRootDir } from "@linxiraos/pi-utils/dirs";
 import { resolvePagesDir, pagesSurfacePath, type PagesSurfaceId } from "../pages-web-app";
@@ -42,6 +43,12 @@ export interface ServeIdentity {
 	 * so the host names itself; absent on a server older than this field.
 	 */
 	hostname?: string;
+	/**
+	 * Active named profile that scopes this process's agent state. The default
+	 * profile is reported as `personal`; a named profile (for example `work`)
+	 * keeps its own root and is never mixed with another profile's pages data.
+	 */
+	profile?: string;
 	/** ISO timestamp the serving process started (registered start when known). */
 	startedAt: string;
 	/**
@@ -58,6 +65,8 @@ export interface ServeIdentity {
 	/** ADR-0101 external page entries on this server. */
 	pages?: {
 		home?: string;
+		/** Personal read-only Factory projection. */
+		factory?: string;
 		/** Session history page; absent on a serve older than this field. */
 		resume?: string;
 		team: string;
@@ -101,6 +110,7 @@ export function serveIdentity(): ServeIdentity {
 		version: VERSION,
 		pid: process.pid,
 		hostname: os.hostname(),
+		profile: getActiveProfile() ?? "personal",
 		startedAt,
 		profile: getActiveProfile() ?? "default",
 		profileRoot: getConfigRootDir(),
@@ -111,6 +121,7 @@ export function serveIdentity(): ServeIdentity {
 			? {
 					pages: {
 						home: page("home"),
+						factory: page("factory"),
 						resume: page("resume"),
 						team: page("team"),
 						rooms: page("rooms"),

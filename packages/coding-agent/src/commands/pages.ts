@@ -1,5 +1,5 @@
 /**
- * `zetacode pages open <home|resume|team|rooms|im|models|board|plugins|settings|remote|help>` — open a scoped page
+ * `zetacode pages open <home|factory|resume|team|rooms|im|models|board|plugins|settings|remote|help>` — open a scoped page
  * hosted by the registered local `zetacode serve`.
  */
 import { Args, CliUsageError, Command, Flags } from "@linxiraos/pi-utils/cli";

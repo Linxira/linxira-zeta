@@ -1,5 +1,6 @@
 /**
- * Static serving for the scoped fallback pages (Resume/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote/Help).
+ * Static serving for the scoped fallback pages
+ * (Resume/Factory/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote/Help).
  *
  * The pages are a bounded HTML fallback, not a general web renderer. `serve`
  * answers `/api/*` on the same origin and serves the built bundle at
@@ -48,6 +49,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
  */
 export const PAGES_SURFACE_MANIFEST = [
 	{ id: "home", path: "/home" },
+	{ id: "factory", path: "/factory" },
 	{ id: "resume", path: "/resume" },
 	{ id: "team", path: "/team" },
 	{ id: "rooms", path: "/rooms" },
@@ -200,12 +202,13 @@ function fileResponse(req: Request, target: string, extension: string, immutable
 }
 
 /**
- * The Resume/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote/Help client
+ * The Factory/Resume/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote/Help client
  * route a request names, or `null` for another path.
  *
- * `/zeta-pages/*` is the mounted bundle path; `/home`, `/resume`, `/team`,
- * `/rooms`, `/im`, `/models`, `/board`, `/plugins`, `/settings`, `/remote` and
- * `/help` are the direct entries; `/pages/*` is the ADR-0101 stable alias.
+ * `/zeta-pages/*` is the mounted bundle path; `/home`, `/factory`, `/resume`,
+ * `/team`, `/rooms`, `/im`, `/models`, `/board`, `/plugins`, `/settings`,
+ * `/remote` and `/help` are the direct entries; `/pages/*` is the ADR-0101
+ * stable alias.
  * Trailing slashes collapse to the same client route, and the bundle's
  * `/assets/*` files are returned with the mount stripped.
  */

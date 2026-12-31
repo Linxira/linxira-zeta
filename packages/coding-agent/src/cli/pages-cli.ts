@@ -13,6 +13,7 @@ import { openPath } from "../utils/open";
 
 export const PAGE_NAMES = [
 	"home",
+	"factory",
 	"resume",
 	"team",
 	"rooms",

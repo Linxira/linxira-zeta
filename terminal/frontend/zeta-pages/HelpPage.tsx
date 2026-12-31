@@ -52,6 +52,10 @@ const FEATURE_DESCRIPTIONS: Readonly<Record<Exclude<PageRoute, "help">, Localize
 		"Team Home：聊天式团队主页，汇总会话、团队活动与用量。",
 		"Team Home: chat-style landing page for Team sessions, activity, and usage.",
 	],
+	factory: [
+		"个人智能体工厂：只读查看当前 Host 配置下的智能体、一级边界与工作项。",
+		"Personal Agent Factory: read-only agents, first-level boundary, and work items on the active Host profile.",
+	],
 	resume: [
 		"只读会话历史：搜索、查看转录，并在确认后清理旧会话内容。",
 		"Read-only session history with search, transcript viewing, and confirmed cleanup of old sessions.",

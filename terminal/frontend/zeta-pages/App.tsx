@@ -1,7 +1,8 @@
 /**
  * Standalone Team/Rooms/IM entry.
  *
- * Routes: `/` and `/home` open Team Home (the chat-app view); `/resume` opens
+ * Routes: `/` and `/home` open Team Home (the chat-app view); `/factory` opens
+ * the read-only personal Factory; `/resume` opens
  * the read-only session history page; `/team` opens the active Team graph;
  * `/rooms` opens local rooms; `/im` opens the IM chat page; `/models` opens the
  * read-only model-control page; `/board` opens the user project board;
@@ -16,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { isLocale } from "../i18n";
 import { hostErrorMessage } from "./hostError";
+import { FactoryPage } from "./FactoryPage";
 import { HelpPage } from "./HelpPage";
 import { pickLocale, useI18n } from "./i18n";
 import { BoardPage } from "./BoardPage";
@@ -250,6 +252,7 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 			);
 		}
 		if (route === "home") return <TeamHomePage client={client} />;
+		if (route === "factory") return <FactoryPage client={client} />;
 		if (route === "resume")
 			return (
 				<ResumePage
