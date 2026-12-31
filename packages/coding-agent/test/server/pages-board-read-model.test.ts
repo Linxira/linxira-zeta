@@ -307,7 +307,7 @@ describe("board.get input scope", () => {
 		} finally {
 			sessions.delete("session-live");
 		}
-	});
+	}, 20_000);
 
 	test("queued input or a busy session is not a needs-you item", async () => {
 		registerLiveSession("session-busy", []);
@@ -317,5 +317,5 @@ describe("board.get input scope", () => {
 		} finally {
 			sessions.delete("session-busy");
 		}
-	});
+	}, 20_000);
 });

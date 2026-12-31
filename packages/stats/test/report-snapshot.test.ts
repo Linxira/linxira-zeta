@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { USER_PROMPT_SCHEMA_VERSION } from "@linxiraos/pi-ai";
 import {
 	initDb,
 	insertMessageStats,
@@ -100,6 +101,8 @@ function userMessage(entryId: string, timestamp: number, prose: string): UserMes
 		unsupportedScript: 0,
 		prose,
 		proseHash: `hash-${entryId}`,
+		turnKind: "intent",
+		promptSchemaVersion: USER_PROMPT_SCHEMA_VERSION,
 	};
 }
 
@@ -375,7 +378,7 @@ describe("report snapshots", () => {
 		expect(snapshot.visibility).toBe("private");
 		expect(snapshot.source).toBe("local-stats-db");
 		expect(snapshot.markdown).toContain("never reported upward");
-		expect(snapshot.markdown).toContain("not judged for this period yet");
+		expect(snapshot.markdown).toContain("Prompt quality");
 		const serialized = JSON.stringify(snapshot);
 		expect(serialized).not.toContain("secret prompt prose");
 		expect(serialized).not.toContain("/tmp/");
