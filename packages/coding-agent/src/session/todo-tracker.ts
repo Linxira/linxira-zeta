@@ -580,17 +580,36 @@ function closingAsk(paragraph: string): ClosingAsk {
 	return asks.includes("question") ? "question" : "none";
 }
 
-const DECLARED_PAUSE_RE =
-	/^(?:i(?:'ll| will| am| have|'ve)?\s*)?(?:paus(?:e|ed|ing)|wait(?:ed|ing)?|stop(?:ped|ping)?|halt(?:ed|ing)?)\b[^\n]*(?:you|your|instruction|approval|confirmation|input|reply)\b|^(?:i(?:'ve| have)?\s*)?(?:paused|stopped|waiting)(?:\s+(?:here|now))?[.!]*$|^(?:先)?(?:暂停|停下|停止|等待)[^\n]*(?:你|您)/iu;
+// A courtesy sign-off ("Waiting for your input.", "等待你的指示。") is not a pause:
+// with incomplete todos it must keep the reminder ladder driving the run, otherwise a
+// polite closing line silently ends a run with open work. Only a need the user alone
+// can satisfy, an explicit blocker, or a pause the user asked for defers the reminder.
+const BLOCKING_NEED_RE =
+	/\b(?:waiting (?:on|for)|awaiting|need(?:s|ed)?|requir(?:e|es|ed))\b[^\n]*\b(?:your|you to|from you)\b[^\n]*\b(?:approv(?:al|e)|confirmation|confirm|decision|decide|access|credentials?|permission|authori[sz]ation|sign-?off|review|go-?ahead)\b/i;
 
-/** A closing line that explicitly hands the turn back to the user rather than stopping silently. */
-const DECLARED_HANDOFF_RE =
-	/\b(?:waiting|awaiting|standing by)\b[^\n]*\b(?:you|your|instructions?|reply|response|decision|approval|confirmation|input|feedback|review|direction)\b|\b(?:ready for your|over to you|handing (?:this )?back to you|leave (?:this|it) with you|let me know (?:how|what|when|whether|if) you)\b[^\n]*|(?:等待|等你|等您)[^\n]*(?:回复|指示|决定|确认|反馈|审查|意见|下一步|安排|批准)|请你(?:确认|决定|指示|回复)/iu;
+/** A pause the user asked for, not one the model declares on its own. */
+const USER_INSTRUCTED_PAUSE_RE =
+	/\b(?:as|at|per)\s+your\s+(?:instruction|request|direction)\b|\byou\s+(?:asked|instructed|told)\s+me\s+to\s+(?:stop|pause|halt)\b/i;
 
-/** A closing line that says the model itself is pausing or waiting, not that it is out of work. */
+const BLOCKED_RE = /\b(?:blocked|stalled)\s+(?:on|by|until)\b|\b(?:待|等)(?:解锁|授权|批准|确认)\b/iu;
+
+const BLOCKING_NEED_ZH_RE =
+	/(?:等待|等你|等您|需要|需你|需您)[^\n]*(?:批准|核准|确认|决定|授权|权限|凭据|凭证|许可|审查|审核)|请你(?:确认|决定|批准|授权|审阅|审核)|(?:已)?(?:按照|依照|遵照|按)(?:你的|您的)(?:指示|要求|命令)[^\n]*(?:暂停|停止|停下)/u;
+
+/** A bare stop acknowledgement ("Stopped.", "已暂停。") is an explicit pause. */
+const BARE_PAUSE_RE =
+	/^(?:i(?:'ve| have)?\s*)?(?:paused|stopped|waiting)(?:\s+(?:here|now))?[.!]*$|^(?:已)?(?:暂停|停止|停下)[。.!！]*$/iu;
+
+/** A closing line that says the model itself is pausing for a reason the user owns. */
 function isDeclaredPause(text: string): boolean {
 	const lastLine = text.split(/\r?\n/).at(-1)?.trim() ?? "";
-	return DECLARED_PAUSE_RE.test(lastLine) || DECLARED_HANDOFF_RE.test(lastLine);
+	return (
+		BARE_PAUSE_RE.test(lastLine) ||
+		BLOCKED_RE.test(lastLine) ||
+		USER_INSTRUCTED_PAUSE_RE.test(lastLine) ||
+		BLOCKING_NEED_RE.test(lastLine) ||
+		BLOCKING_NEED_ZH_RE.test(lastLine)
+	);
 }
 
 const CONTINUE_PERMISSION_RE =

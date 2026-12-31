@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Fixed
+
+- Stop-time todo reminders no longer go silent when the assistant closes with a courtesy handoff (`Waiting for your input.` / `等待你的指示。`). Only a real blocking question, a concrete need only the user can supply (approval, access, credentials, a decision, a review), or a pause the user asked for defers the reminder, so open todos keep driving the run up to `todo.remindersMax`.
+
 ## [1.5.47] - 2026-12-30
 
 ### Changed

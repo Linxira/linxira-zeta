@@ -430,8 +430,11 @@ describe("AgentSession todo reminder budget and pause handling", () => {
 
 	it.each([
 		"Pushed the branch and opened CI.\n\nWaiting for your review before continuing.",
-		"已完成本轮推送并触发 CI。\n\n等待你的指示。",
-	])("honors an explicit user handoff without spending a reminder: %s", async text => {
+		"已完成本轮推送并触发 CI。\n\n等待你的确认。",
+		"The migration is staged; I need your approval before the backfill.",
+		"Blocked on credentials for the deploy.",
+		"按照你的指示暂停，等待你的回复。",
+	])("defers to a concrete blocker or a pause the user asked for: %s", async text => {
 		const continueSpy = vi.spyOn(session.agent, "continue").mockResolvedValue();
 
 		emitTextOnlyStop(text);
@@ -442,6 +445,23 @@ describe("AgentSession todo reminder budget and pause handling", () => {
 		expect(continueSpy).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		"剩余 25 项仍在 todo 中（Answer TSP/Terminal surface、Zeta IDE split layout）。等待你的指示。",
+		"Queued the remaining slices.\n\nWaiting for your input.",
+		"Two reports are still open.\n\nOver to you.",
+		"等待你的指示。",
+	])("keeps reminding through a courtesy handoff while todos remain: %s", async text => {
+		vi.spyOn(session.agent, "continue").mockImplementation(async () => {
+			emitTextOnlyStop(text);
+		});
+
+		emitTextOnlyStop(text);
+		await session.waitForIdle();
+
+		expect(reminderAttempts).toEqual([1, 2, 3]);
+		expect(todoReminderTranscriptEntry()).toBeDefined();
+	});
+
 	it("still reminds when waiting on external work without handing off to the user", async () => {
 		vi.spyOn(session.agent, "continue").mockResolvedValue();
 
@@ -450,6 +470,25 @@ describe("AgentSession todo reminder budget and pause handling", () => {
 
 		expect(reminderAttempts).toEqual([1]);
 		expect(todoReminderTranscriptEntry()).toBeDefined();
+	});
+
+	it("stays silent after a user clears the list and rearms the budget for new work", async () => {
+		vi.spyOn(session.agent, "continue").mockResolvedValue();
+		emitTextOnlyStop();
+		await session.waitForIdle();
+		expect(reminderAttempts).toEqual([1]);
+
+		// `/todo` clear empties the list: the stop is honored without a reminder and
+		// the per-prompt budget rearms for whatever the user adds next.
+		session.setTodoPhases([]);
+		emitTextOnlyStop("The list is clear.");
+		await session.waitForIdle();
+		expect(reminderAttempts).toEqual([1]);
+
+		session.setTodoPhases([{ name: "New work", tasks: [{ content: "Fresh item", status: "pending" }] }]);
+		emitTextOnlyStop();
+		await session.waitForIdle();
+		expect(reminderAttempts).toEqual([1, 1]);
 	});
 
 	it.each(["Paused at your instruction; I will wait for your reply.", "Stopped."])(
@@ -478,6 +517,35 @@ describe("AgentSession todo reminder budget and pause handling", () => {
 		});
 
 		emitTextOnlyStop();
+		await session.waitForIdle();
+
+		expect(reminderAttempts).toEqual([1, 2, 3]);
+	});
+
+	it("keeps reminding after a mid-run todo append and a courtesy handoff", async () => {
+		let continueCount = 0;
+		vi.spyOn(session.agent, "continue").mockImplementation(async () => {
+			continueCount += 1;
+			if (continueCount === 1) {
+				// The mid-run addition lands in the live list, then the model reports it
+				// and signs off politely while three items remain open.
+				session.setTodoPhases([
+					{
+						name: "Pending review",
+						tasks: [
+							{ content: "Slice 81", status: "completed" },
+							{ content: "Slice 82", status: "pending" },
+							{ content: "Slice 83", status: "pending" },
+							{ content: "Slice 84", status: "pending" },
+						],
+					},
+				]);
+				emitToolResult("todo", { op: "append", phases: session.getTodoPhases() });
+			}
+			emitTextOnlyStop("剩余 3 项仍在 todo 中。等待你的指示。");
+		});
+
+		emitTextOnlyStop("剩余 2 项仍在 todo 中。等待你的指示。");
 		await session.waitForIdle();
 
 		expect(reminderAttempts).toEqual([1, 2, 3]);
