@@ -1,0 +1,57 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: zeta_hub
+      POSTGRES_USER: zeta_hub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: [hub_pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zeta_hub -d zeta_hub"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [data]
+
+  migrate:
+    build:
+      context: ../../..
+      dockerfile: enterprise/hub/deploy/Dockerfile
+    command: ["migrate", "up"]
+    environment:
+      ZETA_HUB_DATABASE_URL: postgres://zeta_hub:${POSTGRES_PASSWORD}@postgres:5432/zeta_hub?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [data]
+    restart: "no"
+
+  hub:
+    build:
+      context: ../../..
+      dockerfile: enterprise/hub/deploy/Dockerfile
+    command: ["serve", "--config", "/etc/zeta-hub/config.yml", "--insecure-http"]
+    environment:
+      ZETA_HUB_DATABASE_URL: postgres://zeta_hub:${POSTGRES_PASSWORD}@postgres:5432/zeta_hub?sslmode=disable
+      ZETA_HUB_GATEWAY_URL: ${ZETA_HUB_GATEWAY_URL:?set the TS auth-gateway URL}
+      ZETA_HUB_GATEWAY_TOKEN: ${ZETA_HUB_GATEWAY_TOKEN:?set the gateway token}
+    volumes:
+      - ./zeta-hub.example.yml:/etc/zeta-hub/config.yml:ro
+    ports:
+      - "8080:8080"            # public inference behind a TLS proxy
+      - "127.0.0.1:9090:9090"  # health/metrics only; never publish publicly
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 130s
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge, data]
+
+volumes:
+  hub_pgdata: {}
+
+networks:
+  edge: {}
+  data: { internal: true }

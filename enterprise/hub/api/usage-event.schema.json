@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://linxira.dev/zeta-hub/usage-event.schema.json",
+  "title": "zeta-hub usage event (body-free)",
+  "description": "Metadata recorded once per settled request. It never contains a prompt, transcript, tool output, request or response body, header bag, or URL.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "requestId",
+    "occurredAt",
+    "orgId",
+    "teamId",
+    "principalId",
+    "keyId",
+    "ownerType",
+    "provider",
+    "model",
+    "kind",
+    "protocol",
+    "stream",
+    "statusCode",
+    "billable",
+    "usage",
+    "client",
+    "durationMs"
+  ],
+  "properties": {
+    "requestId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Hub-generated request id."
+    },
+    "occurredAt": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix epoch milliseconds at request start, so a request spanning a period boundary is attributed to the period it began in."
+    },
+    "orgId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "teamId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "principalId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Null for team-owned service keys."
+    },
+    "keyId": {
+      "type": "string",
+      "pattern": "^zhk_[0-9A-HJKMNP-TV-Z]{26}_[A-Za-z0-9_-]{43}$",
+      "description": "The key's public id, never its secret or hash."
+    },
+    "ownerType": {
+      "enum": [
+        "principal",
+        "team"
+      ]
+    },
+    "provider": {
+      "type": "string",
+      "minLength": 1
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "enum": [
+        "chat",
+        "judge",
+        "image",
+        "tts",
+        "stt",
+        "embedding",
+        "rerank",
+        "video"
+      ]
+    },
+    "protocol": {
+      "enum": [
+        "pi-native",
+        "openai-chat"
+      ]
+    },
+    "stream": {
+      "type": "boolean"
+    },
+    "statusCode": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 599
+    },
+    "billable": {
+      "type": "boolean"
+    },
+    "usage": {
+      "$ref": "#/$defs/usage"
+    },
+    "client": {
+      "$ref": "#/$defs/client"
+    },
+    "durationMs": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "$defs": {
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requests",
+        "inputTokens",
+        "outputTokens",
+        "cacheReadTokens",
+        "cacheWriteTokens",
+        "costUsd",
+        "costSource",
+        "usageStatus"
+      ],
+      "properties": {
+        "requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cacheReadTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cacheWriteTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "costUsd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "costSource": {
+          "enum": [
+            "gateway",
+            "response_header",
+            "catalog",
+            "unknown"
+          ]
+        },
+        "usageStatus": {
+          "enum": [
+            "reported",
+            "not_reported",
+            "not_applicable"
+          ]
+        }
+      }
+    },
+    "client": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "installId",
+        "app"
+      ],
+      "properties": {
+        "installId": {
+          "type": "string"
+        },
+        "app": {
+          "type": "string"
+        },
+        "hostname": {
+          "type": "string",
+          "description": "Only stored when metering.store_hostname is enabled."
+        }
+      }
+    }
+  }
+}
