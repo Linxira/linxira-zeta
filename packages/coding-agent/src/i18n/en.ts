@@ -2754,9 +2754,10 @@ export const en = {
 	pluginSettingsResetSessionLabel: "Reset to all-sessions default",
 	pluginSettingsResetSessionDesc: "Clear this session's override and follow the all-sessions setting",
 	pluginSettingsResetAction: "Reset",
-	pluginSettingsOpenManagerAction: "Open full plugin manager in browser",
+	pluginSettingsOpenManagerAction: "Open full plugin manager",
 	pluginSettingsOpenManagerOpenAction: "Open",
-	pluginSettingsOpenManagerOpenedFmt: "Full plugin manager opened at %s",
+	pluginSettingsOpenManagerOpenedFmt: "Full plugin manager opened in browser at %s",
+	pluginSettingsOpenManagerOpenedTerminal: "Full plugin manager opened in Terminal",
 	pluginSettingsOpenManagerFailedFmt: "Could not open plugin manager: %s",
 	pluginSettingsOpenManagerUnavailable:
 		"Full plugin manager page is not available; start or update zetacode serve and retry",

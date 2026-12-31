@@ -56,6 +56,11 @@ export interface PluginSettingsMarketplaceManager {
 	setPluginEnabled(pluginId: string, enabled: boolean, scope?: "user" | "project"): Promise<void>;
 }
 
+/** Where the full plugin manager opened: the Terminal's hosted page or the system browser. */
+export type PluginManagerOpenResult =
+	| { readonly target: "terminal" }
+	| { readonly target: "browser"; readonly url: string };
+
 /** Host-owned managers and plugin identifier parsing. */
 export interface PluginSettingsHost {
 	manager: PluginSettingsManager;
@@ -63,8 +68,11 @@ export interface PluginSettingsHost {
 	parsePluginId(id: string): { name: string } | null;
 	/** Live session scope for session-only enable overrides; absent when no session is attached. */
 	readonly pluginScope?: SessionPluginScope;
-	/** Open the full plugin management page in the browser; resolves to its URL. */
-	openManager?(): Promise<{ url: string }>;
+	/**
+	 * Open the full plugin management page in the Terminal when it advertises
+	 * `host-pages`, else in the browser; resolves with where it opened.
+	 */
+	openManager?(): Promise<PluginManagerOpenResult>;
 }
 
 // =============================================================================
