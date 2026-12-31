@@ -1524,6 +1524,7 @@ export class ZetaServer {
 					: "No Personal Harness roleplay subagent is active.";
 			}
 			const result = await enterPersonalHarnessRoleplay(session);
+			if (result.refused) return result.refused;
 			const tools = result.allowed.join(", ");
 			return result.changed
 				? `Personal Harness roleplay subagent active (tools: ${tools}); main agent remains controller. Use !roleplay off to close it.`

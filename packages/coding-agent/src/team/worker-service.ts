@@ -10,7 +10,6 @@ import type { AgentSession } from "../session/agent-session";
 import type { StructuredSubagentSchemaMode } from "../task/task-details";
 import type { VibeSessionState, VibeSpawnOutcome } from "../tools/details/vibe";
 import type { ToolSession } from "../tools";
-import { ToolError } from "../tools/tool-errors";
 import { formatModelString } from "../config/model-resolver";
 import {
 	findCatalogRole,
@@ -41,6 +40,9 @@ export function assertSpawnRole(
 		catalog?: TeamCatalogMarker;
 		/** Present when the Team marker is still v1; spawning requires `team.upgrade`. */
 		legacyTeamId?: string;
+		/** The caller is a live Team mode main; a missing catalog must fail closed. */
+		teamModeActive?: boolean;
+		cwd?: string;
 	},
 ): void {
 	assertTeamSpawnAdmitted(
@@ -52,6 +54,8 @@ export function assertSpawnRole(
 		role,
 		{
 			...(options.newGeneration === undefined ? {} : { newGeneration: options.newGeneration }),
+			...(options.teamModeActive === undefined ? {} : { teamModeActive: options.teamModeActive }),
+			...(options.cwd === undefined ? {} : { cwd: options.cwd }),
 			...(existing ? { existing } : {}),
 		},
 	);
@@ -83,10 +87,13 @@ export async function spawnWorkerSession(
 	const role = args.role.trim().toLowerCase();
 	const registry = VibeSessionRegistry.global();
 	const resolution = resolveTeamSpawnCatalog(session.cwd);
+	const ownerScope = registry.ownerScope(session);
 	assertSpawnRole(role, registry.findRole(session, role), {
 		...(args.newGeneration === undefined ? {} : { newGeneration: args.newGeneration }),
 		...(resolution.kind === "catalog" ? { catalog: resolution.catalog } : {}),
 		...(resolution.kind === "legacy" ? { legacyTeamId: resolution.teamId } : {}),
+		...(registry.isTeamScopeActive(ownerScope) ? { teamModeActive: true } : {}),
+		cwd: session.cwd,
 	});
 	return registry.spawn(session, { ...args, role });
 }

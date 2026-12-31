@@ -62,7 +62,9 @@ view, not a second Team backend and not a second transcript store.
 ## Fresh-project bootstrap and default Team entry
 
 A fresh project has no `.zeta/team.json`; without a catalog the Team main can
-enter Team mode but cannot spawn roles. `/team init [--check]` creates a minimal
+enter Team mode but cannot spawn roles. A spawn in that state fails closed with
+a refusal that names `/team init`; it never degrades to a plain Vibe worker
+without role, module scope, lease, or audit. `/team init [--check]` creates a minimal
 schema-v2 catalog at the git project root (project `root: "."`, module `root`,
 one ephemeral write role `worker`), writing atomically under the marker lock and
 recording `team.init` in the Team audit ledger. It is idempotent and never

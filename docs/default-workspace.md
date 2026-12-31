@@ -115,6 +115,12 @@ to Coding Agent). `/roleplay` (alias `/rp`) enters the roleplay surface with
 the active persona and the small working toolset; `/chat` remains the minimal
 chat box (ADR-0221).
 
+Personal Harness is a workspace role, not a session mode. While Team mode is
+active, `/chat`, `/roleplay`, `/role`, and `/bind` refuse with an explicit
+`Exit Team mode first (/team off)` message: they would otherwise narrow the
+Team main's toolset or move the cwd its Team scope and catalog are resolved
+from. Leaving Team mode restores those commands.
+
 ## Memory
 
 `memory.backend` is a layered key. The default workspace opts into `mnemopi`

@@ -40,8 +40,12 @@ reporting line or rank
   with `vibe_send`, never respawned. Unknown or retired catalog roles fail with the available
   role list; `newGeneration: true` only replaces an idle or dead role. A v1 Team remains readable
   but cannot spawn new workers until `/team upgrade` / `team_config team.upgrade`.
-  Team policy caps admission: `maxDepth` (default 3, Team levels below the main) overlays the
-  worker's `task.maxRecursionDepth` so main→L1→L2→L3 works and L4 is blocked; `maxWorkers`
+  Team mode without any catalog refuses the spawn with a `/team init` hint instead of
+  falling back to a plain Vibe worker; plain Vibe outside a Team root keeps its own
+  worker semantics. Team policy caps admission: `maxDepth` (default 3, Team levels below the main) overlays the
+  worker's `task.maxRecursionDepth` so main→L1→L2→L3 works and L4 is blocked; nested task
+  spawns also re-check the same catalog limit from the worker's Team root, so a missing
+  settings overlay cannot admit L4. `maxWorkers`
   (default 32, 0 = unlimited) counts live Team workers plus nested task descendants in the
   scope; `maxEphemeral` (0 = unlimited) caps ephemeral workers and their descendants.
 - `lifecycle: "resident" | "ephemeral"` controls retention. Residents use the task executor's

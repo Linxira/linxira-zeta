@@ -222,13 +222,21 @@ export interface TeamSpawnAdmissionOptions {
 	readonly newGeneration?: boolean;
 	/** Role already owning this catalog role in the current owner scope, if any. */
 	readonly existing?: { readonly id: string; readonly state: VibeSessionState };
+	/**
+	 * The calling session belongs to an active Team mode scope. With no catalog
+	 * this must fail closed instead of degrading to a plain Vibe spawn.
+	 */
+	readonly teamModeActive?: boolean;
+	/** Workspace the catalog was resolved from, for the refusal text. */
+	readonly cwd?: string;
 }
 
 /**
  * One admission check for every spawn path: `vibe_spawn`, `/team spawn`, the
  * Pages operation, and direct `VibeSessionRegistry.spawn` callers. The catalog
- * is the only role source (a v1 marker blocks spawning until `team.upgrade`),
- * and one worker owns one durable role.
+ * is the only role source (a v1 marker blocks spawning until `team.upgrade`,
+ * and a Team-mode session without a marker is refused with a `/team init`
+ * hint), and one worker owns one durable role.
  */
 export function assertTeamSpawnAdmitted(
 	resolution: TeamSpawnCatalogResolution,
@@ -239,6 +247,16 @@ export function assertTeamSpawnAdmitted(
 		throw new ToolError(
 			`Team "${resolution.teamId}" uses schema v1. Run team_config { op: "team.upgrade" } (or /team upgrade) before spawning new workers; existing workers remain addressable.`,
 		);
+	}
+	if (resolution.kind === "none") {
+		if (options.teamModeActive) {
+			throw new ToolError(
+				`Team mode is active but no Team catalog (.zeta/team.json) was found from ${options.cwd ?? "this workspace"}. ` +
+					"Run /team init to create a catalog before spawning workers; plain Vibe workers are not admitted in Team mode.",
+			);
+		}
+		// Plain Vibe outside a Team root keeps its own worker semantics.
+		return;
 	}
 	// An existing owner is reported before the catalog lookup: its worker stays
 	// reachable with `vibe_send` even when the role was retired or removed.
@@ -269,6 +287,30 @@ export interface TeamPolicyAdmissionInput {
 	readonly activeEphemeral: number;
 }
 
+function teamDepthLimitMessage(nextDepth: number, maxDepth: number): string {
+	return (
+		`Team maxDepth reached (next level ${nextDepth} > maxDepth ${maxDepth}). ` +
+		"Raise policy.maxDepth in team.json to admit deeper Team levels."
+	);
+}
+
+/**
+ * Team depth refusal for a nested spawn whose session carries a Team worker
+ * scope. The executor already propagates `policy.maxDepth` through
+ * `task.maxRecursionDepth`; this second check reads the catalog at the worker's
+ * Team root so a session that lost or never received that settings overlay
+ * (revived session, explicit tool list) still cannot create an L4 descendant.
+ * Returns undefined outside a Team worker or when the catalog is unreadable.
+ */
+export function teamDepthDenial(teamRoot: string, parentDepth: number): string | undefined {
+	const catalog = readTeamCatalogSync(teamRoot)?.catalog;
+	if (!catalog) return undefined;
+	const maxDepth = teamPolicyLimits(catalog.policy).maxDepth;
+	const nextDepth = parentDepth + 1;
+	if (maxDepth <= 0 || nextDepth > maxDepth) return teamDepthLimitMessage(nextDepth, maxDepth);
+	return undefined;
+}
+
 /**
  * Enforce Team policy limits shared by every spawn path. `maxDepth` counts
  * Team levels below the main (default 3 = L1–L3 allowed, L4 refused);
@@ -282,10 +324,7 @@ export function assertTeamPolicyAdmitted(
 	const limits = teamPolicyLimits(catalog.policy);
 	const nextDepth = input.parentDepth + 1;
 	if (limits.maxDepth <= 0 || nextDepth > limits.maxDepth) {
-		throw new ToolError(
-			`Team maxDepth reached (next level ${nextDepth} > maxDepth ${limits.maxDepth}). ` +
-				"Raise policy.maxDepth in team.json to admit deeper Team levels.",
-		);
+		throw new ToolError(teamDepthLimitMessage(nextDepth, limits.maxDepth));
 	}
 	if (limits.maxWorkers > 0 && input.activeWorkers >= limits.maxWorkers) {
 		throw new ToolError(

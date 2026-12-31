@@ -312,7 +312,11 @@ export async function resolveTeamRootFromCwd(cwd: string): Promise<string> {
 	const location = await resolveTeamLocation(cwd).catch(error => {
 		throw new TeamError(error instanceof Error ? error.message : String(error));
 	});
-	if (!location) throw new TeamError(`No Team marker (.zeta/team.json) found from ${cwd}.`);
+	if (!location) {
+		throw new TeamError(
+			`No Team marker (.zeta/team.json) found from ${cwd}. Run /team init to create the Team catalog first.`,
+		);
+	}
 	return location.teamRoot;
 }
 
