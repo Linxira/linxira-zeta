@@ -98,6 +98,7 @@ import {
 } from "../../utils/changelog";
 import { copyToClipboard } from "../../utils/clipboard";
 import { formatDumpArchiveReport, type SessionDumpArchive } from "../../session/session-dump-format";
+import { openPageTarget } from "../../cli/pages-cli";
 import { openPath } from "../../utils/open";
 import { resumeCommand } from "../../utils/resume-command";
 import { setSessionTerminalTitle } from "../../utils/title-generator";
@@ -424,13 +425,17 @@ export class CommandController {
 			return;
 		}
 		try {
-			// Lazy: the stats dashboard (server + sqlite) loads on demand only,
-			// matching src/cli/stats-cli.ts, to keep CLI startup fast.
-			const { formatStatsDashboardUrl, startServer } = await import("@linxiraos/pi-stats");
-			const { hostname, port } = await startServer();
-			const url = `${formatStatsDashboardUrl(hostname, port)}/#/traces?s=${encodeURIComponent(sessionFile)}`;
-			this.openInBrowser(url);
-			this.ctx.showStatus(`Trace: ${url}`);
+			// Same Stats target as `/pages stats`: the dashboard served by the
+			// host that owns this session, with this session's trace route.
+			const baseUrl = this.ctx.backendAttach?.client.baseUrl;
+			const result = await openPageTarget("stats", {
+				open: false,
+				trace: sessionFile,
+				...(baseUrl ? { baseUrl } : {}),
+				ensureLocalHost: baseUrl === undefined && this.ctx.runtimeHostStartAllowed === false,
+			});
+			this.openInBrowser(result.url);
+			this.ctx.showStatus(`Trace: ${result.url}`);
 		} catch (error: unknown) {
 			this.ctx.showError(`Failed to open trace: ${error instanceof Error ? error.message : "Unknown error"}`);
 		}

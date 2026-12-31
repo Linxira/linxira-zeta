@@ -1,11 +1,13 @@
 /**
- * `/pages [home|factory|resume|team|rooms|im|models|board|plugins|settings|remote|help]` — open a scoped HTML page hosted
- * by the registered local `zetacode serve` in the system browser.
+ * `/pages [home|factory|resume|team|rooms|im|models|board|plugins|settings|remote|help|stats]` — open a page target hosted
+ * by the Zeta host that owns this profile (Serve, the attached backend, or the
+ * standalone page host) in the system browser.
  *
- * `/team home` and `/team hub` remain TUI views; this command is the browser
- * surface. Discovery and URL resolution reuse `openServePage`.
+ * IDs and URLs come from the `PAGE_TARGETS` registry, so `/pages`, the CLI and
+ * `/trace` resolve the same targets. `/team home` and `/team hub` remain TUI
+ * views; this command is the browser surface.
  */
-import { isPageName, openServePage, PAGE_NAMES, type PageName } from "../cli/pages-cli";
+import { isPageName, openPageTarget, PAGE_NAMES, type PageName } from "../cli/pages-cli";
 import { M } from "../i18n";
 import { clearSubmittedText } from "./helpers/draft";
 import { commandConsumed, errorMessage, usage } from "./helpers/parse";
@@ -41,12 +43,13 @@ export const BUILTIN_PAGES_SLASH_COMMAND: SlashCommandSpec = {
 		{ name: "settings", description: () => M.cmdPagesSettings },
 		{ name: "remote", description: () => M.cmdPagesRemote },
 		{ name: "help", description: () => M.cmdPagesHelp },
+		{ name: "stats", description: () => M.cmdPagesStats },
 	],
 	handle: async (command, runtime) => {
 		const page = parsePagesPage(command.args);
 		if (!page) return usage(M.pagesUsageFmt.replace("%s", PAGE_NAMES.join("|")), runtime);
 		try {
-			const result = await openServePage(page);
+			const result = await openPageTarget(page);
 			await runtime.output(M.pagesOpenedFmt.replace("%s", result.url));
 			return commandConsumed();
 		} catch (error) {
@@ -62,8 +65,12 @@ export const BUILTIN_PAGES_SLASH_COMMAND: SlashCommandSpec = {
 			return;
 		}
 		try {
-			const result = await openServePage(page, {
-				localHost: runtime.ctx.runtimeHostStartAllowed === false,
+			const baseUrl = runtime.ctx.backendAttach?.client.baseUrl;
+			const result = await openPageTarget(page, {
+				// An attached TUI must open the page on the serve that owns its
+				// session; standalone zeta mounts its own in-process host (ADR-0237).
+				...(baseUrl ? { baseUrl } : {}),
+				ensureLocalHost: baseUrl === undefined && runtime.ctx.runtimeHostStartAllowed === false,
 			});
 			runtime.ctx.showStatus(M.pagesOpenedFmt.replace("%s", result.url));
 		} catch (error) {

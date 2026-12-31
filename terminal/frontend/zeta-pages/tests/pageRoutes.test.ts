@@ -219,14 +219,14 @@ describe("page ownership and navigation model", () => {
 
 	test("routes, aliases and direct paths agree with the server surface manifest", () => {
 		const serverSource = readFileSync(
-			fileURLToPath(new URL("../../../../packages/coding-agent/src/server/pages-web-app.ts", import.meta.url)),
+			fileURLToPath(new URL("../../../../packages/coding-agent/src/server/page-targets.ts", import.meta.url)),
 			"utf8",
 		);
-		const manifestBlock = serverSource.match(/export const PAGES_SURFACE_MANIFEST = \[([\s\S]*?)\] as const;/u)?.[1];
+		const manifestBlock = serverSource.match(/export const PAGE_TARGETS = \[([\s\S]*?)\] as const satisfies/u)?.[1];
 		expect(manifestBlock).toBeDefined();
-		const serverEntries = [...(manifestBlock ?? "").matchAll(/\{\s*id:\s*"([^"]+)",\s*path:\s*"([^"]+)"\s*\}/gu)].map(
-			match => ({ id: match[1]!, path: match[2]! }),
-		);
+		const serverEntries = [
+			...(manifestBlock ?? "").matchAll(/\{\s*id:\s*"([^"]+)",\s*kind:\s*"pages",\s*path:\s*"([^"]+)"\s*\}/gu),
+		].map(match => ({ id: match[1]!, path: match[2]! }));
 		expect(serverEntries.length).toBeGreaterThan(0);
 		expect(serverEntries.length).toBe(PAGE_DEFINITIONS.length);
 		expect(PAGE_DEFINITIONS.map(definition => ({ id: definition.route, path: definition.path }))).toEqual(

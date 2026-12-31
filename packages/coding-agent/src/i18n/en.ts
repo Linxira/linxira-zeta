@@ -2246,7 +2246,7 @@ export const en = {
 	teamHubUsage:
 		"Usage: /team [on|off|attach <key> [--takeover]|hub|init [--check]|spawn <role> [flags]|teacher [--model ...] [--thinking ...]|main tools [add|remove|set|reset] [tool ...]|project list|put <json>|role list|put <json>|upgrade|status] — Team mode, live rooms/workers, fresh-project Team bootstrap, first-level worker spawn, teacher template, main tool policy, project/module/role catalog, and status.",
 	cmdPages:
-		"Open a Factory/Resume/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote/Help HTML page from the local zetacode serve in your browser",
+		"Open a Factory/Resume/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote/Help HTML page, or the same-origin Stats dashboard (`stats`), from the local zetacode serve in your browser",
 	cmdPagesHome: "Open the Team Home HTML page",
 	cmdPagesFactory: "Open the personal Agent Factory HTML page (read-only)",
 	cmdPagesResume: "Open the session Resume HTML page (read-only history)",
@@ -2259,6 +2259,7 @@ export const en = {
 	cmdPagesSettings: "Open the Settings HTML page",
 	cmdPagesRemote: "Open the Remote SSH hosts HTML page",
 	cmdPagesHelp: "Open the read-only Help HTML page (feature overview, IM commands, plugin guidance)",
+	cmdPagesStats: "Open the same-origin Stats dashboard (usage, cost, tools, traces)",
 	pagesUsageFmt: "Usage: /pages [%s] (default: home)",
 	pagesOpenedFmt: "Opening %s",
 	cmdFork: "Fork this session, or open it in a multiplexer pane or window",

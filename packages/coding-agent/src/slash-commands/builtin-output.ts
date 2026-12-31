@@ -10,7 +10,8 @@ import { parseExportArgs } from "../export/html/args";
 import { loadCustomShare } from "../export/custom-share";
 import { buildGithubSharePrompt, prepareShareForGithub } from "../export/share-github";
 import type { AgentSession } from "../session/agent-session";
-import { currentLanguage, M } from "../i18n";
+import { openPageTarget } from "../cli/pages-cli";
+import { M } from "../i18n";
 import { applyBrowserModeChange } from "../tools/browser";
 import { cfgBrowserEnabled, cfgBrowserHeadless } from "../tools/browser/settings";
 import { copyToClipboard } from "../utils/clipboard";
@@ -212,12 +213,10 @@ export const BUILTIN_OUTPUT_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				return commandConsumed();
 			}
 			try {
-				// Lazy: the stats dashboard (server + sqlite) loads on demand only,
-				// matching src/cli/stats-cli.ts, to keep CLI startup fast.
-				const { formatStatsDashboardUrl, startServer } = await import("@linxiraos/pi-stats");
-				const { hostname, port } = await startServer(undefined, undefined, { language: currentLanguage() });
-				const url = `${formatStatsDashboardUrl(hostname, port)}/#/traces?s=${encodeURIComponent(sessionFile)}`;
-				await runtime.output(url);
+				// One resolver: the Stats target on the serve that owns this
+				// profile, never a second dashboard process.
+				const result = await openPageTarget("stats", { open: false, trace: sessionFile });
+				await runtime.output(result.url);
 				return commandConsumed();
 			} catch (err) {
 				return usage(`Failed to open trace: ${errorMessage(err)}`, runtime);

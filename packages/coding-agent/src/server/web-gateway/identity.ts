@@ -13,6 +13,7 @@
 import * as os from "node:os";
 import { VERSION } from "@linxiraos/pi-utils";
 import { getActiveProfile, getConfigRootDir } from "@linxiraos/pi-utils/dirs";
+import { PAGE_SURFACE_TARGETS } from "../page-targets";
 import { resolvePagesDir, pagesSurfacePath, type PagesSurfaceId } from "../pages-web-app";
 
 /** Value of `app` — a non-Zeta server on the port must not be mistaken for ours. */
@@ -55,24 +56,8 @@ export interface ServeIdentity {
 	webUrl?: string;
 	statsUrl?: string;
 	gatewayUrl?: string | null;
-	/** ADR-0101 external page entries on this server. */
-	pages?: {
-		home?: string;
-		/** Personal read-only Factory projection. */
-		factory?: string;
-		/** Session history page; absent on a serve older than this field. */
-		resume?: string;
-		team: string;
-		rooms: string;
-		im: string;
-		models: string;
-		board: string;
-		plugins: string;
-		settings: string;
-		remote: string;
-		/** Read-only curated Help page; absent on a serve older than this field. */
-		help?: string;
-	};
+	/** ADR-0101 external page entries on this server, keyed by target ID. */
+	pages?: Partial<Record<PagesSurfaceId, string>>;
 }
 
 let instanceUrls: ServeInstanceUrls | null = null;
@@ -98,6 +83,12 @@ export function serveIdentity(): ServeIdentity {
 	// placeholder instead of letting them know the surface is absent.
 	const pagesAvailable = pageBase !== undefined && resolvePagesDir() !== null;
 	const page = (id: PagesSurfaceId): string => `${pageBase}${pagesSurfacePath(id)}`;
+	const pages = pagesAvailable
+		? (Object.fromEntries(PAGE_SURFACE_TARGETS.map(target => [target.id, page(target.id)])) as Record<
+				PagesSurfaceId,
+				string
+			>)
+		: undefined;
 	return {
 		app: SERVE_IDENTITY_APP,
 		version: VERSION,
@@ -109,24 +100,7 @@ export function serveIdentity(): ServeIdentity {
 		...(instanceUrls
 			? { webUrl: instanceUrls.webUrl, statsUrl: instanceUrls.statsUrl, gatewayUrl: instanceUrls.gatewayUrl }
 			: {}),
-		...(pagesAvailable
-			? {
-					pages: {
-						home: page("home"),
-						factory: page("factory"),
-						resume: page("resume"),
-						team: page("team"),
-						rooms: page("rooms"),
-						im: page("im"),
-						models: page("models"),
-						board: page("board"),
-						plugins: page("plugins"),
-						settings: page("settings"),
-						remote: page("remote"),
-						help: page("help"),
-					},
-				}
-			: {}),
+		...(pages ? { pages } : {}),
 	};
 }
 

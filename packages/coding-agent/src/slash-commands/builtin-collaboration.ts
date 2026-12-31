@@ -22,6 +22,7 @@ import { refreshStatusLine } from "./builtin-modes";
 import { CollabQrCode } from "../ui/transcript/figures/collab";
 import { commandConsumed, parseSubcommand, usage } from "./helpers/parse";
 import { formatDumpArchiveReport } from "../session/session-dump-format";
+import { openPageTarget } from "../cli/pages-cli";
 import type { SlashCommandSpec } from "./types";
 
 import { cfgBrowserEnabled, cfgBrowserHeadless } from "../tools/browser/settings";
@@ -235,12 +236,10 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 				return commandConsumed();
 			}
 			try {
-				// Lazy: the stats dashboard (server + sqlite) loads on demand only,
-				// matching src/cli/stats-cli.ts, to keep CLI startup fast.
-				const { formatStatsDashboardUrl, startServer } = await import("@linxiraos/pi-stats");
-				const { hostname, port } = await startServer();
-				const url = `${formatStatsDashboardUrl(hostname, port)}/#/traces?s=${encodeURIComponent(sessionFile)}`;
-				await runtime.output(url);
+				// One resolver: the dashboard is the Stats target on the serve
+				// that owns this profile, never a second dashboard process.
+				const result = await openPageTarget("stats", { open: false, trace: sessionFile });
+				await runtime.output(result.url);
 				return commandConsumed();
 			} catch (err) {
 				return usage(`Failed to open trace: ${errorMessage(err)}`, runtime);
