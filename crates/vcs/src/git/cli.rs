@@ -23,11 +23,11 @@ use std::{
 	ffi::OsStr,
 	path::Path,
 	process::Stdio,
-	sync::{Arc, Mutex},
-	time::Duration,
+	sync::{Arc, Condvar, Mutex},
+	time::{Duration, Instant},
 };
 
-use tokio::io::AsyncReadExt;
+use tokio::{io::AsyncReadExt, sync::Notify};
 use tokio_util::sync::CancellationToken;
 
 use super::GitRepo;
@@ -54,6 +54,277 @@ const DRAIN_GRACE: Duration = Duration::from_secs(1);
 /// EOF.
 const READER_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const TRUNCATION_MARKER: &str = "\n[git subprocess output truncated at the capture limit]\n";
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Process-wide admission control
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// How much host work one invocation may start.
+///
+/// Classification is deliberately conservative: only commands that read an
+/// object, a ref family, or a worktree range bounded by an explicit pathspec
+/// are light. A checkout, a `worktree` operation, a whole-worktree
+/// `status`/`diff`, and every subcommand this list does not recognize queue on
+/// the heavy lane. Every worktree and both runners in the process share the
+/// lanes, so parallel isolated tasks cannot stack checkouts and status walks
+/// into a CPU/IO storm (Windows is where that storm wedges the host).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AdmissionClass {
+	Heavy,
+	Light,
+}
+
+/// Heavy invocations admitted at once.
+///
+/// Windows checkouts and whole-worktree walks saturate the file cache with far
+/// fewer processes than POSIX; two keep an isolated task progressing while a
+/// second one waits. POSIX keeps the same conservative ceiling as light work.
+const fn heavy_admission_limit() -> usize {
+	if cfg!(windows) { 2 } else { 4 }
+}
+
+/// Light invocations admitted at once: object/ref reads that stay responsive
+/// while a checkout is running.
+const LIGHT_ADMISSION_LIMIT: usize = 4;
+
+/// Classify one invocation. `args` are the caller's arguments (the hardened
+/// prefix is added later); leading global options are skipped to find the
+/// subcommand.
+fn admission_class(args: &[String]) -> AdmissionClass {
+	let Some(subcommand) = subcommand(args) else {
+		return AdmissionClass::Heavy;
+	};
+	// A pathspec after `--` bounds the walk; without one, `status` and `diff`
+	// traverse the whole worktree.
+	let pathspec_limited = args.iter().any(|arg| arg == "--");
+	match subcommand {
+		// Object and ref reads, and network transfers that must not be stuck
+		// behind a checkout: no whole-worktree traversal.
+		"rev-parse" | "rev-list" | "log" | "merge-base" | "cat-file" | "show-ref"
+		| "for-each-ref" | "symbolic-ref" | "config" | "ls-files" | "hash-object" | "commit-tree"
+		| "update-ref" | "check-ref-format" | "version" | "fetch" | "push" => AdmissionClass::Light,
+		"status" | "diff" if pathspec_limited => AdmissionClass::Light,
+		_ => AdmissionClass::Heavy,
+	}
+}
+
+/// The git subcommand in `args`, skipping global options that take a value
+/// (`-c`, `-C`, `--git-dir`, …) and valueless ones.
+fn subcommand(args: &[String]) -> Option<&str> {
+	let mut iter = args.iter();
+	while let Some(arg) = iter.next() {
+		match arg.as_str() {
+			"-c" | "-C" | "--config-env" | "--git-dir" | "--work-tree" | "--namespace" => {
+				iter.next();
+			},
+			_ if arg.starts_with('-') => {},
+			_ => return Some(arg),
+		}
+	}
+	None
+}
+
+/// One admission lane: a permit count with a synchronous waiter queue
+/// (condvar) and an asynchronous one (tokio `Notify`). Both runners share the
+/// lanes, so work started from a render thread and work started from the
+/// runtime count against the same ceiling.
+struct AdmissionPool {
+	limit:   usize,
+	state:   Mutex<PoolState>,
+	condvar: Condvar,
+	notify:  Notify,
+}
+
+#[derive(Default)]
+struct PoolState {
+	in_use: usize,
+	queued: usize,
+}
+
+/// A held permit. Dropping it — on success, error, deadline, cancellation, or
+/// panic unwinding — returns the slot and wakes a waiter.
+struct AdmissionPermit<'a> {
+	pool: &'a AdmissionPool,
+}
+
+impl Drop for AdmissionPermit<'_> {
+	fn drop(&mut self) {
+		{
+			let mut state = lock(&self.pool.state);
+			state.in_use = state.in_use.saturating_sub(1);
+		}
+		self.pool.condvar.notify_all();
+		// Wake every async waiter; they re-check the count and re-register, so
+		// a synchronous waiter winning the race cannot strand an async one.
+		self.pool.notify.notify_waiters();
+	}
+}
+
+/// A panic in another thread must not turn a released git slot into a
+/// process-wide failure: the counters are plain integers with no invariant a
+/// panic could leave half-updated.
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+	mutex
+		.lock()
+		.unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl AdmissionPool {
+	fn new(limit: usize) -> Self {
+		Self {
+			limit,
+			state: Mutex::new(PoolState::default()),
+			condvar: Condvar::new(),
+			notify: Notify::new(),
+		}
+	}
+
+	#[cfg(test)]
+	fn in_use(&self) -> usize {
+		lock(&self.state).in_use
+	}
+
+	#[cfg(test)]
+	fn queued(&self) -> usize {
+		lock(&self.state).queued
+	}
+
+	/// Take a free permit without waiting. `queued` says the caller already
+	/// holds a queue entry that this acquisition consumes.
+	fn try_take(&self, queued: bool) -> Option<AdmissionPermit<'_>> {
+		let mut state = lock(&self.state);
+		if state.in_use >= self.limit {
+			return None;
+		}
+		if queued {
+			state.queued = state.queued.saturating_sub(1);
+		}
+		state.in_use += 1;
+		Some(AdmissionPermit { pool: self })
+	}
+
+	/// Wait for a permit on the calling thread. `timeout` bounds the wait; the
+	/// caller still applies its own deadline to the child, so one invocation
+	/// can take up to twice its timeout only while the lane is saturated.
+	fn acquire_sync(&self, args: &[String], timeout: Duration) -> Result<AdmissionPermit<'_>> {
+		if let Some(permit) = self.try_take(false) {
+			return Ok(permit);
+		}
+		let deadline = Instant::now() + timeout;
+		let mut state = lock(&self.state);
+		state.queued += 1;
+		loop {
+			if state.in_use < self.limit {
+				state.queued = state.queued.saturating_sub(1);
+				state.in_use += 1;
+				return Ok(AdmissionPermit { pool: self });
+			}
+			let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+				state.queued = state.queued.saturating_sub(1);
+				drop(state);
+				return Err(Error::CliTimeout {
+					command: format!("git {} (waiting for a git admission permit)", args.join(" ")),
+				});
+			};
+			let (next, _wait) = match self.condvar.wait_timeout(state, remaining) {
+				Ok(pair) => pair,
+				Err(poisoned) => poisoned.into_inner(),
+			};
+			state = next;
+		}
+	}
+
+	/// Wait for a permit on the current task. Cancellation removes the queue
+	/// entry, so a caller that stops waiting never consumes a later release.
+	async fn acquire_async(
+		&self,
+		cancel: Option<&CancellationToken>,
+	) -> Result<AdmissionPermit<'_>> {
+		if let Some(token) = cancel
+			&& token.is_cancelled()
+		{
+			return Err(Error::Canceled);
+		}
+		if let Some(permit) = self.try_take(false) {
+			return Ok(permit);
+		}
+		lock(&self.state).queued += 1;
+		loop {
+			let notified = self.notify.notified();
+			tokio::pin!(notified);
+			// Register before the re-check: a release between the check and the
+			// await would otherwise be lost.
+			notified.as_mut().enable();
+			if let Some(permit) = self.try_take(true) {
+				return Ok(permit);
+			}
+			match cancel {
+				Some(token) => {
+					tokio::select! {
+						() = notified => {},
+						() = token.cancelled() => {
+							let mut state = lock(&self.state);
+							state.queued = state.queued.saturating_sub(1);
+							return Err(Error::Canceled);
+						},
+					}
+				},
+				None => notified.await,
+			}
+		}
+	}
+}
+
+/// The process-wide lanes: every worktree and every runner shares one pair.
+struct AdmissionGate {
+	heavy: AdmissionPool,
+	light: AdmissionPool,
+}
+
+impl AdmissionGate {
+	fn new(heavy_limit: usize, light_limit: usize) -> Self {
+		Self { heavy: AdmissionPool::new(heavy_limit), light: AdmissionPool::new(light_limit) }
+	}
+
+	fn class(&self, args: &[String]) -> &AdmissionPool {
+		match admission_class(args) {
+			AdmissionClass::Heavy => &self.heavy,
+			AdmissionClass::Light => &self.light,
+		}
+	}
+}
+
+/// The process-wide gate, created on first use from the platform defaults.
+fn admission_gate() -> &'static AdmissionGate {
+	static GATE: std::sync::LazyLock<AdmissionGate> = std::sync::LazyLock::new(|| {
+		AdmissionGate::new(heavy_admission_limit(), LIGHT_ADMISSION_LIMIT)
+	});
+	&GATE
+}
+
+/// Run `work` with one permit from the invocation's lane, returning it on every
+/// path — success, error, or panic unwinding.
+fn with_admission_sync<T>(
+	gate: &AdmissionGate,
+	args: &[String],
+	timeout: Duration,
+	work: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+	let _permit = gate.class(args).acquire_sync(args, timeout)?;
+	work()
+}
+
+/// [`with_admission_sync`] for the async runner: cancellation while queued
+/// fails with [`Error::Canceled`], and the permit drops with this future.
+async fn with_admission_async<T>(
+	gate: &AdmissionGate,
+	args: &[String],
+	cancel: Option<&CancellationToken>,
+	work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+	let _permit = gate.class(args).acquire_async(cancel).await?;
+	work.await
+}
 
 /// Publish each chunk so a bounded drain can return the bytes already captured.
 #[derive(Default)]
@@ -269,9 +540,22 @@ pub(crate) fn detach_from_terminal(cmd: &mut std::process::Command) {
 )]
 pub(crate) const fn detach_from_terminal(_cmd: &mut std::process::Command) {}
 
-/// Run `git` asynchronously with bounded capture and a deadline.
-/// Non-zero exits are returned in [`CliOutput`], not raised.
+/// Run `git` asynchronously with bounded capture and a deadline, under the
+/// process-wide admission gate. Non-zero exits are returned in [`CliOutput`],
+/// not raised.
 pub(crate) async fn run(cwd: &Path, args: &[String], options: &RunOptions) -> Result<CliOutput> {
+	with_admission_async(
+		admission_gate(),
+		args,
+		options.cancel.as_ref(),
+		run_unadmitted(cwd, args, options),
+	)
+	.await
+}
+
+/// The ungated body of [`run`]. Kept separate so the permit wraps the whole
+/// invocation — spawn, pipe drain, and termination — on every return path.
+async fn run_unadmitted(cwd: &Path, args: &[String], options: &RunOptions) -> Result<CliOutput> {
 	let argv = hardened_args(args, options.read_only);
 	let mut cmd = tokio::process::Command::new("git");
 	cmd.args(&argv)
@@ -440,6 +724,21 @@ pub(crate) fn run_sync_capped(
 
 /// Shared synchronous runner: read-only when `write` is `None`.
 fn run_sync_impl(
+	cwd: &Path,
+	args: &[String],
+	timeout: Duration,
+	limit: usize,
+	write: Option<&SyncWrite<'_>>,
+) -> Result<CliOutput> {
+	with_admission_sync(admission_gate(), args, timeout, || {
+		run_sync_unadmitted(cwd, args, timeout, limit, write)
+	})
+}
+
+/// The ungated body of [`run_sync_impl`]. Both runners share one process-wide
+/// pair of lanes, so a render-path read never races a checkout storm started by
+/// an isolated task.
+fn run_sync_unadmitted(
 	cwd: &Path,
 	args: &[String],
 	timeout: Duration,
@@ -877,6 +1176,168 @@ fn is_full_commit_sha(sha: &str) -> bool {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	fn args_of(args: &[&str]) -> Vec<String> {
+		args.iter().map(|arg| (*arg).to_owned()).collect()
+	}
+
+	#[test]
+	fn admission_defaults_are_platform_conservative() {
+		assert_eq!(heavy_admission_limit(), if cfg!(windows) { 2 } else { 4 });
+		assert_eq!(LIGHT_ADMISSION_LIMIT, 4);
+		let gate = admission_gate();
+		assert_eq!(gate.heavy.limit, heavy_admission_limit());
+		assert_eq!(gate.light.limit, LIGHT_ADMISSION_LIMIT);
+	}
+
+	#[test]
+	fn admission_classifies_whole_worktree_work_as_heavy() {
+		for heavy in [
+			&["status", "--porcelain"][..],
+			&["diff", "--binary"][..],
+			&["checkout", "--detach", "FETCH_HEAD"][..],
+			&["worktree", "add", "--detach", "/tmp/x", "HEAD"][..],
+			&["add", "-A"][..],
+			&["stash", "create"][..],
+			&["some-future-subcommand"][..],
+			&["-c", "core.fsmonitor=false", "status"][..],
+		] {
+			assert_eq!(admission_class(&args_of(heavy)), AdmissionClass::Heavy, "{heavy:?}");
+		}
+		assert_eq!(admission_class(&[]), AdmissionClass::Heavy, "empty argv is heavy");
+		for light in [
+			&["rev-parse", "--verify", "HEAD"][..],
+			&["log", "-1", "--format=%H"][..],
+			&["status", "--porcelain", "--", "src"][..],
+			&["diff", "--", "src/lib.rs"][..],
+			&["-c", "safe.directory=*", "commit-tree", "HEAD^{tree}"][..],
+			&["fetch", "origin", "+main:refs/heads/x"][..],
+			&["push", "--no-follow-tags", "origin", "HEAD"][..],
+		] {
+			assert_eq!(admission_class(&args_of(light)), AdmissionClass::Light, "{light:?}");
+		}
+	}
+
+	#[test]
+	fn admission_pool_caps_work_and_releases_permits() {
+		let gate = AdmissionGate::new(2, 2);
+		let first = gate.heavy.try_take(false).expect("first heavy permit");
+		let second = gate.heavy.try_take(false).expect("second heavy permit");
+		assert!(gate.heavy.try_take(false).is_none(), "third heavy permit must queue");
+		assert_eq!(gate.heavy.in_use(), 2);
+		drop(first);
+		assert_eq!(gate.heavy.in_use(), 1);
+		let third = gate
+			.heavy
+			.try_take(false)
+			.expect("a released permit is reusable");
+		drop((second, third));
+		assert_eq!(gate.heavy.in_use(), 0);
+		assert_eq!(gate.heavy.queued(), 0);
+		assert!(gate.light.try_take(false).is_some(), "lanes are independent");
+	}
+
+	#[test]
+	fn sync_admission_releases_the_permit_when_the_work_fails() {
+		let gate = AdmissionGate::new(1, 1);
+		let args = args_of(&["status", "--porcelain"]);
+		let result: Result<()> =
+			with_admission_sync(&gate, &args, SYNC_TIMEOUT, || Err(Error::Canceled));
+		let err = result.expect_err("work failed");
+		assert!(matches!(err, Error::Canceled), "{err}");
+		assert_eq!(gate.heavy.in_use(), 0);
+		assert_eq!(gate.heavy.queued(), 0);
+	}
+
+	#[tokio::test]
+	async fn async_admission_releases_the_permit_when_the_work_fails() {
+		let gate = AdmissionGate::new(1, 1);
+		let args = args_of(&["status", "--porcelain"]);
+		let result: Result<()> =
+			with_admission_async(&gate, &args, None, async { Err(Error::Canceled) }).await;
+		let err = result.expect_err("work failed");
+		assert!(matches!(err, Error::Canceled), "{err}");
+		assert_eq!(gate.heavy.in_use(), 0);
+		assert_eq!(gate.heavy.queued(), 0);
+	}
+
+	#[test]
+	fn sync_admission_waits_for_a_release_and_times_out_without_a_queue_entry() {
+		let gate = Arc::new(AdmissionGate::new(1, 1));
+		let args = args_of(&["status", "--porcelain"]);
+		let held = gate
+			.heavy
+			.try_take(false)
+			.expect("hold the only heavy permit");
+
+		let started = Instant::now();
+		let err = gate
+			.heavy
+			.acquire_sync(&args, Duration::from_millis(50))
+			.map(drop)
+			.expect_err("a queued wait must time out");
+		assert!(matches!(err, Error::CliTimeout { .. }), "{err}");
+		assert!(started.elapsed() >= Duration::from_millis(40), "{started:?}");
+		assert_eq!(gate.heavy.queued(), 0, "a timed-out waiter must not consume a later release");
+		assert_eq!(gate.heavy.in_use(), 1);
+
+		let waiting = {
+			let gate = Arc::clone(&gate);
+			std::thread::spawn(move || {
+				gate
+					.heavy
+					.acquire_sync(&args, Duration::from_secs(5))
+					.map(drop)
+			})
+		};
+		let queue_deadline = Instant::now() + Duration::from_secs(2);
+		while gate.heavy.queued() == 0 && Instant::now() < queue_deadline {
+			std::thread::sleep(Duration::from_millis(5));
+		}
+		assert_eq!(gate.heavy.queued(), 1, "the waiter must be queued behind the holder");
+		drop(held);
+		waiting
+			.join()
+			.expect("waiter thread")
+			.expect("permit after release");
+		assert_eq!(gate.heavy.in_use(), 0);
+	}
+
+	#[tokio::test]
+	async fn async_admission_cancels_a_queued_waiter_without_leaking_the_slot() {
+		let gate = AdmissionGate::new(1, 1);
+		let held = gate
+			.heavy
+			.try_take(false)
+			.expect("hold the only heavy permit");
+		let token = CancellationToken::new();
+		{
+			let waiting = gate.heavy.acquire_async(Some(&token));
+			tokio::pin!(waiting);
+			tokio::select! {
+				_ = waiting.as_mut() => panic!("admitted without a free permit"),
+				() = tokio::time::sleep(Duration::from_millis(20)) => {},
+			}
+			assert_eq!(gate.heavy.queued(), 1, "the waiter must be queued");
+			token.cancel();
+			let err = waiting
+				.as_mut()
+				.await
+				.map(drop)
+				.expect_err("cancelled wait must fail");
+			assert!(matches!(err, Error::Canceled), "{err}");
+		}
+		assert_eq!(gate.heavy.queued(), 0, "a cancelled waiter must not consume a later release");
+		drop(held);
+
+		let permit = gate
+			.heavy
+			.acquire_async(None)
+			.await
+			.expect("permit after the holder released");
+		drop(permit);
+		assert_eq!(gate.heavy.in_use(), 0);
+	}
 
 	#[cfg(unix)]
 	struct PipeHolder(tempfile::TempDir);
