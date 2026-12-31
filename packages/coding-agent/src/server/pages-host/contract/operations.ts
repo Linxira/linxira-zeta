@@ -69,6 +69,7 @@ import type {
 	McpLogsReadModel,
 	McpReadModel,
 	McpTestResult,
+	OpsBoardReadModel,
 	AgentDefinitionsReadModel,
 	AgentThinkingLevel,
 	HomeReadModel,
@@ -196,6 +197,16 @@ export interface QueryInputMap
 		/** Previous graph `version`; an unchanged poll returns a stub. */
 		readonly sinceVersion?: string;
 	};
+	/**
+	 * Body-free personal Factory projection: the Team graph without room event
+	 * bodies, the board without card briefs, profile identity, and the real
+	 * "needs you" dialogs of live sessions.
+	 */
+	"board.get": {
+		readonly workspaceId?: WorkspaceId;
+		/** Previous graph `version`; a match omits `graph` and sets `graphUnchanged`. */
+		readonly sinceVersion?: string;
+	};
 	/** Local Super/Repo/Main rooms (contacts layer), independent of Team DB rooms. */
 	"rooms.list": { readonly viewerId?: string };
 	"room.get": { readonly roomId: string };
@@ -293,6 +304,8 @@ export interface QueryResultMap
 	"agents.definitions.get": AgentDefinitionsReadModel;
 	/** Team nodes/edges/clusters; empty arrays plus `gaps` when producers are missing. */
 	"team.graph.get": TeamGraphReadModel;
+	/** Body-free Factory projection; missing parts are `undefined` plus `gaps`. */
+	"board.get": OpsBoardReadModel;
 	"rooms.list": { readonly rooms: ReadonlyArray<LocalRoomSummaryReadModel> };
 	"room.get": LocalRoomSnapshotReadModel;
 	"room.log.read": {

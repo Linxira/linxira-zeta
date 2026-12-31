@@ -1,13 +1,12 @@
 /**
  * Personal Factory rendering: one Host profile, the existing Team graph shape,
- * the existing board snapshot, and the read-only boundary. No action controls
- * and no invented "Needs you" items are allowed on this prototype.
+ * the body-free work projection, and the honest "needs you" queue. No action
+ * controls and no invented needs-you items are allowed on this surface.
  */
-import type { TeamAgentNode, TeamGraphReadModel } from "@linxiraos/pages-contract";
+import type { OpsAttentionItem, OpsBoardWork, TeamAgentNode, TeamGraphReadModel } from "@linxiraos/pages-contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
 import { setLocale } from "../../i18n";
-import type { BoardCard, BoardSnapshot } from "../boardGateway";
 import { FactoryPageView } from "../FactoryPage";
 
 afterEach(() => setLocale("en"));
@@ -43,6 +42,7 @@ function graph(): TeamGraphReadModel {
                 status: "running",
                 executionMode: "team",
                 lifetime: "persistent",
+                sessionId: "session-main" as never,
                 workspaceName: "zeta",
             }),
             agent({
@@ -50,6 +50,7 @@ function graph(): TeamGraphReadModel {
                 displayName: "Builder",
                 parentNodeId: "main",
                 status: "running",
+                sessionId: "session-worker" as never,
                 activity: "building the Factory page",
                 worker: { role: "ui", lifecycle: "resident", model: "model-a" },
             }),
@@ -67,20 +68,19 @@ function graph(): TeamGraphReadModel {
     };
 }
 
-function card(overrides: Partial<BoardCard> & Pick<BoardCard, "id" | "title" | "column">): BoardCard {
+function card(overrides: Partial<OpsBoardWork["cards"][number]> & Pick<OpsBoardWork["cards"][number], "id" | "title">) {
     return {
+        column: "todo",
         tags: [],
-        assignee: "user",
+        assignee: "user" as const,
         due: null,
-        body: "",
         file: `${overrides.id}.md`,
         ...overrides,
     };
 }
 
-function board(): BoardSnapshot {
+function work(): OpsBoardWork {
     return {
-        cwd: "/repo/zeta",
         cards: [
             card({ id: "a", title: "Plan rollout", column: "todo", tags: ["ops"] }),
             card({ id: "b", title: "Ship prototype", column: "doing", assignee: "agent", due: "2026-12-31" }),
@@ -90,16 +90,29 @@ function board(): BoardSnapshot {
     };
 }
 
+function needs(overrides: Partial<OpsAttentionItem> = {}): OpsAttentionItem {
+    return {
+        id: "dialog:session-worker:req-1",
+        source: "session-dialog",
+        method: "ask",
+        sessionId: "session-worker" as never,
+        since: "2026-12-31T09:59:00.000Z",
+        ...overrides,
+    };
+}
+
 function render(overrides: Partial<Parameters<typeof FactoryPageView>[0]> = {}): string {
     return renderToStaticMarkup(
         <FactoryPageView
             graph={graph()}
             graphLoading={false}
             graphError=""
-            board={board()}
-            boardLoading={false}
-            boardError=""
+            work={work()}
+            workLoading={false}
+            workError=""
             identity={{ profile: "work", hostname: "build-box", version: "1.2.3" }}
+            needsYou={[]}
+            needsError=""
             now={Date.parse("2026-12-31T10:00:05.000Z")}
             homeHref="/home"
             teamHref="/team"
@@ -174,23 +187,57 @@ describe("Factory page rendering", () => {
         expect(markup).not.toContain(">Approve<");
     });
 
-    test("shows an honest not-wired note instead of fake needs-you items", () => {
+    test("renders an honest empty needs-you queue with no invented rows", () => {
         setLocale("en");
         const markup = render();
         expect(markup).toContain("Needs you");
-        expect(markup).toContain("Not wired yet");
-        expect(markup).toContain('data-factory-needs="not-wired"');
+        expect(markup).toContain('data-factory-needs="empty"');
+        expect(markup).toContain("Nothing is waiting on you.");
+        expect(markup).not.toContain('data-factory-need="');
+        expect(markup).not.toContain("Not wired yet");
+    });
+
+    test("renders only real producer rows in needs-you", () => {
+        setLocale("en");
+        const markup = render({
+            needsYou: [
+                needs(),
+                needs({ id: "dialog:elsewhere:req-2", sessionId: "elsewhere" as never, method: "confirm" }),
+            ],
+        });
+        expect(markup).toContain('data-factory-needs="live"');
+        expect(markup).toContain('data-factory-need="ask"');
+        expect(markup).toContain('data-factory-need="confirm"');
+        expect(markup).toContain("Question");
+        expect(markup).toContain("Confirmation");
+        // The graph resolves the first row to the real agent; an unresolved
+        // session keeps its own opaque id instead of a guessed name.
+        expect(markup).toContain("Builder");
+        expect(markup).toContain("elsewhere");
+        expect(markup).toContain("Real producer only");
+    });
+
+    test("shows a producer gap instead of an empty needs-you claim", () => {
+        setLocale("en");
+        const markup = render({
+            needsError: "The live-session dialog producer did not answer; needs-you is unknown.",
+            needsYou: [],
+        });
+        expect(markup).toContain('data-factory-needs="unavailable"');
+        expect(markup).toContain("needs-you is unknown");
+        expect(markup).toContain(">Retry</button>");
+        expect(markup).not.toContain("Nothing is waiting on you.");
     });
 
     test("renders loading, empty, error, and stale states", () => {
         setLocale("en");
-        expect(render({ graph: undefined, board: undefined, graphLoading: true, boardLoading: true })).toContain(
+        expect(render({ graph: undefined, work: undefined, graphLoading: true, workLoading: true })).toContain(
             "Loading Factory…"
         );
-        expect(render({ graph: { ...graph(), nodes: [], clusters: [] }, board: undefined })).toContain(
+        expect(render({ graph: { ...graph(), nodes: [], clusters: [] }, work: undefined })).toContain(
             "No agents are currently registered for this Host profile."
         );
-        const errors = render({ graphError: "graph unavailable", boardError: "board unavailable" });
+        const errors = render({ graphError: "graph unavailable", workError: "board unavailable" });
         expect(errors).toContain("graph unavailable");
         expect(errors).toContain("board unavailable");
         expect(errors).toContain(">Retry</button>");
@@ -205,5 +252,13 @@ describe("Factory page rendering", () => {
         expect(markup).toContain('data-factory-profile="personal"');
         expect(markup.match(/data-factory-profile=/gu)).toHaveLength(1);
         expect(markup).not.toContain("<select");
+    });
+
+    test("marks the graph stale from the host's own stale window", () => {
+        setLocale("en");
+        const fresh = render({ staleAfterMs: 60_000, now: Date.parse("2026-12-31T10:00:30.000Z") });
+        expect(fresh).not.toContain(">Stale<");
+        const stale = render({ staleAfterMs: 1_000, now: Date.parse("2026-12-31T10:00:30.000Z") });
+        expect(stale).toContain(">Stale<");
     });
 });

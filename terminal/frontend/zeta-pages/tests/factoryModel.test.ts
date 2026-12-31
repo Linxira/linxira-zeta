@@ -3,15 +3,14 @@
  * columns without hard-coding a universal schema, and the agent tree exposes
  * existing lifecycle/parentage facts while preserving the first-level boundary.
  */
-import type { TeamAgentNode, TeamGraphReadModel } from "@linxiraos/pages-contract";
+import type { OpsAttentionItem, OpsBoardCard, TeamAgentNode, TeamGraphReadModel } from "@linxiraos/pages-contract";
 import { describe, expect, test } from "vitest";
-import type { BoardCard } from "../boardGateway";
 import {
     FACTORY_DEFAULT_STAGES,
     factoryAgentGroups,
+    factoryAttentionRows,
     factoryBoardStages,
     factoryFreshness,
-    factoryIdentityFromPayload,
 } from "../factoryModel";
 
 const T0 = "2026-12-31T10:00:00.000Z";
@@ -71,12 +70,11 @@ function graph(): TeamGraphReadModel {
     };
 }
 
-function card(overrides: Partial<BoardCard> & Pick<BoardCard, "id" | "title" | "column">): BoardCard {
+function card(overrides: Partial<OpsBoardCard> & Pick<OpsBoardCard, "id" | "title" | "column">): OpsBoardCard {
     return {
         tags: [],
         assignee: "user",
         due: null,
-        body: "",
         file: `${overrides.id}.md`,
         ...overrides,
     };
@@ -155,7 +153,7 @@ describe("Factory agent tree", () => {
     });
 });
 
-describe("Factory freshness and identity", () => {
+describe("Factory freshness and needs-you rows", () => {
     test("marks only a known, old host snapshot as stale", () => {
         expect(factoryFreshness(T0, Date.parse("2026-12-31T10:00:10.000Z"))).toMatchObject({
             known: true,
@@ -171,15 +169,29 @@ describe("Factory freshness and identity", () => {
         expect(factoryFreshness(undefined, Date.now())).toEqual({ known: false, stale: false });
     });
 
-    test("reads only the identity fields the Factory header displays", () => {
-        expect(
-            factoryIdentityFromPayload({ app: "zeta", profile: "work", hostname: "build-box", version: "1.2.3" })
-        ).toEqual({
-            profile: "work",
-            hostname: "build-box",
-            version: "1.2.3",
-        });
-        expect(factoryIdentityFromPayload({ profile: "  personal  ", hostname: "" })).toEqual({ profile: "personal" });
-        expect(factoryIdentityFromPayload(null)).toEqual({});
+    test("pairs needs-you rows with real graph agents and never invents a name", () => {
+        const items: OpsAttentionItem[] = [
+            {
+                id: "dialog:session-worker:req-1",
+                source: "session-dialog",
+                method: "ask",
+                sessionId: "session-worker" as never,
+                since: T0,
+            },
+            {
+                id: "dialog:unknown:req-2",
+                source: "session-dialog",
+                method: "confirm",
+                sessionId: "unknown" as never,
+                since: T0,
+            },
+        ];
+        const source = graph();
+        const nodes = source.nodes.map((node) =>
+            node.nodeId === "worker" ? { ...node, sessionId: "session-worker" as never } : node
+        );
+        const rows = factoryAttentionRows(items, { ...source, nodes });
+        expect(rows.map((row) => row.agentName)).toEqual(["Builder", undefined]);
+        expect(factoryAttentionRows(items, undefined).map((row) => row.agentName)).toEqual([undefined, undefined]);
     });
 });

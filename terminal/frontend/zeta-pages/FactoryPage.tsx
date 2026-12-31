@@ -2,33 +2,38 @@
  * Personal Factory (`/factory`): a read-only operations face over the active
  * Host profile.
  *
- * Data comes only from existing sources: `team.graph.get` for the agent tree
- * and the board gateway for work items. There is no Factory store, scheduler,
- * spawn/configure/stop/approve action, or cross-profile read in this slice.
- * Nested agents are aggregate structure: the surface communicates only at the
- * first-level worker boundary and never displays child message bodies.
+ * One Host query (`board.get`) supplies the whole surface: the existing Team
+ * graph without room bodies, the existing board without card briefs, the
+ * profile identity fields, and the real "needs you" dialogs of live sessions.
+ * Missing parts arrive as explicit `gaps[]`; the page shows the gap instead of
+ * inventing data. There is no Factory store, scheduler, spawn/configure/stop/
+ * approve action, or cross-profile read in this slice. Nested agents are
+ * aggregate structure: the surface communicates only at the first-level worker
+ * boundary and never displays child message bodies or transcripts.
  */
-import type { TeamGraphReadModel } from "@linxiraos/pages-contract";
+import type {
+    OpsAttentionItem,
+    OpsBoardIdentity,
+    OpsBoardReadModel,
+    OpsBoardWork,
+    TeamGraphReadModel,
+} from "@linxiraos/pages-contract";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { loadBoardCards, type BoardSnapshot } from "./boardGateway";
 import type { PagesWebClient } from "./client";
+import { FactoryGraph } from "./FactoryGraphView";
 import {
     factoryAgentGroups,
+    factoryAttentionRows,
     factoryBoardStages,
     factoryFreshness,
-    factoryIdentityFromPayload,
     type FactoryAgentEntry,
-    type FactoryHostIdentity,
     type FactoryStageDefinition,
 } from "./factoryModel";
-import { FactoryGraph } from "./FactoryGraphView";
-import { defaultGatewayFetch, gatewayJson, type GatewayFetch } from "./gatewayRequest";
 import { hostErrorMessage } from "./hostError";
 import { useHostInvalidation } from "./hostEvents";
 import { useI18n, type Translate } from "./i18n";
 import { pagePathFor } from "./pageRoutes";
 import "./styles/factory.css";
-import { TeamHomeGraphSource } from "./teamHomeGraph";
 
 const POLL_MS = 5_000;
 
@@ -83,10 +88,15 @@ export interface FactoryPageViewProps {
     readonly graph: TeamGraphReadModel | undefined;
     readonly graphLoading: boolean;
     readonly graphError: string;
-    readonly board: BoardSnapshot | undefined;
-    readonly boardLoading: boolean;
-    readonly boardError: string;
-    readonly identity: FactoryHostIdentity | undefined;
+    readonly work: OpsBoardWork | undefined;
+    readonly workLoading: boolean;
+    readonly workError: string;
+    readonly identity: OpsBoardIdentity | undefined;
+    /** Real producer rows only; an empty array means "nothing is waiting". */
+    readonly needsYou: ReadonlyArray<OpsAttentionItem>;
+    /** Non-empty when the attention producer could not be read. */
+    readonly needsError: string;
+    readonly staleAfterMs?: number;
     readonly now: number;
     readonly homeHref: string;
     readonly teamHref: string;
@@ -94,15 +104,18 @@ export interface FactoryPageViewProps {
     readonly onRefresh: () => void;
 }
 
-/** Presentational Factory surface; the loader below supplies existing Host data. */
+/** Presentational Factory surface; the loader below supplies the Host read model. */
 export function FactoryPageView({
     graph,
     graphLoading,
     graphError,
-    board,
-    boardLoading,
-    boardError,
+    work,
+    workLoading,
+    workError,
     identity,
+    needsYou,
+    needsError,
+    staleAfterMs = 30_000,
     now,
     homeHref,
     teamHref,
@@ -112,13 +125,15 @@ export function FactoryPageView({
     const { t, locale } = useI18n();
     const groups = useMemo(() => (graph === undefined ? [] : factoryAgentGroups(graph)), [graph]);
     const agentCount = groups.reduce((count, group) => count + group.agents.length, 0);
-    const cards = board?.cards;
+    const cards = work?.cards;
     const stages = useMemo(() => factoryBoardStages(cards ?? []), [cards]);
-    const freshness = factoryFreshness(graph?.generatedAt, now);
+    const freshness = factoryFreshness(graph?.generatedAt, now, staleAfterMs);
+    const attention = useMemo(() => factoryAttentionRows(needsYou, graph), [needsYou, graph]);
     const profile = identity?.profile;
     const hostname = identity?.hostname;
     const updated = graph === undefined ? "—" : formatTime(graph.generatedAt, locale);
-    const busy = graphLoading || boardLoading;
+    const busy = graphLoading || workLoading;
+    const needsState = needsError !== "" ? "unavailable" : attention.length === 0 ? "empty" : "live";
 
     return (
         <div className="factory-page">
@@ -217,78 +232,111 @@ export function FactoryPageView({
                         {t("factory.work.open")}
                     </a>
                 </header>
-                {boardLoading && board === undefined ? <p className="factory-note">{t("factory.loading")}</p> : null}
-                {boardError !== "" ? (
+                {workLoading && work === undefined ? <p className="factory-note">{t("factory.loading")}</p> : null}
+                {workError !== "" ? (
                     <div className="factory-banner error" role="alert">
-                        <span>{boardError}</span>
+                        <span>{workError}</span>
                         <button type="button" className="btn small outline" onClick={onRefresh}>
                             {t("factory.retry")}
                         </button>
                     </div>
                 ) : null}
-                {board !== undefined && board.warnings.length > 0 ? (
-                    <p className="factory-warning">{t("factory.work.warnings", { count: board.warnings.length })}</p>
+                {work !== undefined && work.warnings.length > 0 ? (
+                    <p className="factory-warning">{t("factory.work.warnings", { count: work.warnings.length })}</p>
                 ) : null}
-                <div className="factory-stages" data-stage-count={stages.length}>
-                    {stages.map((stage) => (
-                        <section
-                            key={stage.id}
-                            className="factory-stage"
-                            data-factory-stage={stage.id}
-                            aria-label={stageLabel(t, stage)}
-                        >
-                            <header className="factory-stage-head">
-                                <h3>{stageLabel(t, stage)}</h3>
-                                <span className="factory-count">{stage.cards.length}</span>
-                            </header>
-                            <div className="factory-stage-body">
-                                {stage.cards.length === 0 ? (
-                                    <p className="factory-note">{t("factory.work.empty")}</p>
-                                ) : (
-                                    stage.cards.map((card) => (
-                                        <a
-                                            key={card.id}
-                                            className="factory-card"
-                                            href={boardHref}
-                                            title={t("factory.work.openCard", { title: card.title })}
-                                        >
-                                            <strong className="factory-card-title">{card.title}</strong>
-                                            <span className="factory-card-meta">
-                                                <span className={`factory-assignee assignee-${card.assignee}`}>
-                                                    {t(`board.assignee.${card.assignee}`)}
+                {work === undefined ? null : (
+                    <div className="factory-stages" data-stage-count={stages.length}>
+                        {stages.map((stage) => (
+                            <section
+                                key={stage.id}
+                                className="factory-stage"
+                                data-factory-stage={stage.id}
+                                aria-label={stageLabel(t, stage)}
+                            >
+                                <header className="factory-stage-head">
+                                    <h3>{stageLabel(t, stage)}</h3>
+                                    <span className="factory-count">{stage.cards.length}</span>
+                                </header>
+                                <div className="factory-stage-body">
+                                    {stage.cards.length === 0 ? (
+                                        <p className="factory-note">{t("factory.work.empty")}</p>
+                                    ) : (
+                                        stage.cards.map((card) => (
+                                            <a
+                                                key={card.id}
+                                                className="factory-card"
+                                                href={boardHref}
+                                                title={t("factory.work.openCard", { title: card.title })}
+                                            >
+                                                <strong className="factory-card-title">{card.title}</strong>
+                                                <span className="factory-card-meta">
+                                                    <span className={`factory-assignee assignee-${card.assignee}`}>
+                                                        {t(`board.assignee.${card.assignee}`)}
+                                                    </span>
+                                                    {card.due === null ? null : (
+                                                        <span>{t("board.card.due", { date: card.due })}</span>
+                                                    )}
                                                 </span>
-                                                {card.due === null ? null : (
-                                                    <span>{t("board.card.due", { date: card.due })}</span>
+                                                {card.tags.length === 0 ? null : (
+                                                    <span className="factory-card-tags">
+                                                        {card.tags.map((tag) => (
+                                                            <span key={tag} className="factory-tag">
+                                                                {tag}
+                                                            </span>
+                                                        ))}
+                                                    </span>
                                                 )}
-                                            </span>
-                                            {card.tags.length === 0 ? null : (
-                                                <span className="factory-card-tags">
-                                                    {card.tags.map((tag) => (
-                                                        <span key={tag} className="factory-tag">
-                                                            {tag}
-                                                        </span>
-                                                    ))}
-                                                </span>
-                                            )}
-                                        </a>
-                                    ))
-                                )}
-                            </div>
-                        </section>
-                    ))}
-                </div>
+                                            </a>
+                                        ))
+                                    )}
+                                </div>
+                            </section>
+                        ))}
+                    </div>
+                )}
                 <p className="factory-readonly muted small">{t("factory.work.readonly")}</p>
             </section>
 
             <section
                 className="factory-panel factory-needs"
-                data-factory-needs="not-wired"
+                data-factory-needs={needsState}
                 aria-labelledby="factory-needs-title"
             >
                 <header className="factory-panel-head">
-                    <h2 id="factory-needs-title">{t("factory.needs.title")}</h2>
+                    <div>
+                        <h2 id="factory-needs-title">{t("factory.needs.title")}</h2>
+                        <p className="factory-panel-subtitle">{t("factory.needs.subtitle")}</p>
+                    </div>
+                    {needsError === "" ? <span className="factory-count">{attention.length}</span> : null}
                 </header>
-                <p className="factory-note">{t("factory.needs.notWired")}</p>
+                {needsError !== "" ? (
+                    <div className="factory-banner error" role="alert">
+                        <span>{needsError}</span>
+                        <button type="button" className="btn small outline" onClick={onRefresh}>
+                            {t("factory.retry")}
+                        </button>
+                    </div>
+                ) : attention.length === 0 ? (
+                    <p className="factory-note">{t("factory.needs.empty")}</p>
+                ) : (
+                    <ul className="factory-needs-list">
+                        {attention.map((row) => (
+                            <li
+                                key={row.item.id}
+                                className="factory-need"
+                                data-factory-need={row.item.method}
+                                data-factory-need-session={row.item.sessionId}
+                            >
+                                <span className={`factory-need-kind kind-${row.item.method}`}>
+                                    {t(`factory.needs.method.${row.item.method}`)}
+                                </span>
+                                <span className="factory-need-agent">{row.agentName ?? row.item.sessionId}</span>
+                                <time dateTime={row.item.since}>{formatTime(row.item.since, locale)}</time>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                <p className="factory-readonly muted small">{t("factory.needs.source")}</p>
             </section>
 
             <footer className="factory-foot">
@@ -303,83 +351,54 @@ export function FactoryPageView({
     );
 }
 
-/** Loader for the personal Factory: existing Host graph + existing board read. */
-export function FactoryPage({
-    client,
-    fetcher = defaultGatewayFetch,
-}: {
-    readonly client: PagesWebClient;
-    readonly fetcher?: GatewayFetch;
-}) {
+/** One missing producer's sentence, or "" when the part is present. */
+function gapMessage(surface: OpsBoardReadModel | undefined, id: "graph" | "board" | "identity" | "attention"): string {
+    return surface?.gaps.find((gap) => gap.id === id)?.detail ?? "";
+}
+
+/** Loader for the personal Factory: one body-free Host read model. */
+export function FactoryPage({ client }: { readonly client: PagesWebClient }) {
     const { t } = useI18n();
+    const [surface, setSurface] = useState<OpsBoardReadModel | undefined>(undefined);
     const [graph, setGraph] = useState<TeamGraphReadModel | undefined>(undefined);
-    const [graphLoading, setGraphLoading] = useState(true);
-    const [graphError, setGraphError] = useState("");
-    const [board, setBoard] = useState<BoardSnapshot | undefined>(undefined);
-    const [boardLoading, setBoardLoading] = useState(true);
-    const [boardError, setBoardError] = useState("");
-    const [identity, setIdentity] = useState<FactoryHostIdentity | undefined>(undefined);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
     const [now, setNow] = useState(() => Date.now());
     const [nonce, setNonce] = useState(0);
-    const sourceRef = useRef<TeamHomeGraphSource | undefined>(undefined);
-    const boardGeneration = useRef(0);
-
-    const loadBoard = useCallback(
-        async (signal?: AbortSignal) => {
-            const generation = ++boardGeneration.current;
-            setBoardLoading(true);
-            setBoardError("");
-            try {
-                const next = await loadBoardCards(fetcher, "", signal);
-                if (generation === boardGeneration.current && signal?.aborted !== true) {
-                    setBoard(next);
-                    setNow(Date.now());
-                }
-            } catch (cause) {
-                if (generation === boardGeneration.current && signal?.aborted !== true) {
-                    setBoardError(hostErrorMessage(cause, t("factory.error.board")));
-                }
-            } finally {
-                if (generation === boardGeneration.current && signal?.aborted !== true) setBoardLoading(false);
-            }
-        },
-        [fetcher, t]
-    );
-
-    const loadIdentity = useCallback(
-        async (signal?: AbortSignal) => {
-            try {
-                const payload = await gatewayJson(fetcher, "/api/server/identity", signal ? { signal } : undefined);
-                if (signal?.aborted !== true) setIdentity(factoryIdentityFromPayload(payload));
-            } catch {
-                // The profile/host chip shows "unknown"; the page's existing data
-                // sources still work on a Host older than the identity field.
-            }
-        },
-        [fetcher]
-    );
+    const versionRef = useRef<string | undefined>(undefined);
 
     useEffect(() => {
         let active = true;
         let inFlight = false;
-        const source = new TeamHomeGraphSource(client);
-        sourceRef.current = source;
         const load = async (showLoading: boolean) => {
             if (inFlight || document.visibilityState === "hidden") return;
             inFlight = true;
-            if (showLoading) setGraphLoading(true);
+            if (showLoading) setLoading(true);
             try {
-                const result = await source.load();
+                const sinceVersion = versionRef.current;
+                const result = await client.query("board.get", sinceVersion === undefined ? {} : { sinceVersion });
                 if (!active) return;
-                if (result.unchanged !== true) setGraph(result);
-                setGraphError("");
+                versionRef.current = result.version;
+                // An unchanged graph is omitted; keep the rendered graph but move
+                // its verified-at stamp forward, because the Host just compared it.
+                // A graph gap clears it so stale topology is never shown as current.
+                if (result.graph !== undefined) setGraph(result.graph);
+                else if (result.graphUnchanged === true) {
+                    setGraph((previous) =>
+                        previous === undefined ? previous : { ...previous, generatedAt: result.generatedAt }
+                    );
+                }
+                if (gapMessage(result, "graph") !== "") setGraph(undefined);
+                setSurface(result);
+                setError("");
                 setNow(Date.now());
             } catch (cause) {
                 if (!active) return;
-                setGraphError(hostErrorMessage(cause, t("factory.error.graph")));
+                setError(hostErrorMessage(cause, t("factory.error.surface")));
+                setNow(Date.now());
             } finally {
                 inFlight = false;
-                if (active) setGraphLoading(false);
+                if (active) setLoading(false);
             }
         };
         void load(true);
@@ -390,37 +409,30 @@ export function FactoryPage({
         document.addEventListener("visibilitychange", onVisibility);
         return () => {
             active = false;
-            if (sourceRef.current === source) sourceRef.current = undefined;
             clearInterval(timer);
             document.removeEventListener("visibilitychange", onVisibility);
         };
     }, [client, nonce, t]);
 
-    useEffect(() => {
-        const controller = new AbortController();
-        void loadBoard(controller.signal);
-        void loadIdentity(controller.signal);
-        return () => controller.abort();
-    }, [loadBoard, loadIdentity, nonce]);
-
-    const refresh = useCallback(() => {
-        sourceRef.current?.invalidate();
-        setNonce((value) => value + 1);
-    }, []);
-
+    const refresh = useCallback(() => setNonce((value) => value + 1), []);
     useHostInvalidation(client, refresh, { coalesceMs: 250 });
 
     const pathname = typeof window === "undefined" ? "/" : window.location.pathname;
+    const graphGap = gapMessage(surface, "graph");
+    const boardGap = gapMessage(surface, "board");
 
     return (
         <FactoryPageView
             graph={graph}
-            graphLoading={graphLoading}
-            graphError={graphError}
-            board={board}
-            boardLoading={boardLoading}
-            boardError={boardError}
-            identity={identity}
+            graphLoading={loading && graph === undefined}
+            graphError={graphGap !== "" ? graphGap : error}
+            work={surface?.work}
+            workLoading={loading && surface?.work === undefined}
+            workError={boardGap !== "" ? boardGap : error}
+            identity={surface?.identity}
+            needsYou={surface?.needsYou ?? []}
+            needsError={gapMessage(surface, "attention")}
+            staleAfterMs={surface?.staleAfterMs}
             now={now}
             homeHref={pagePathFor("home", pathname)}
             teamHref={pagePathFor("team", pathname)}

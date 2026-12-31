@@ -126,6 +126,43 @@ describe("standalone per-process page host", () => {
 			const result = (await query.json()) as { ok?: boolean; result?: { nodes?: unknown[] } };
 			expect(result.ok).toBe(true);
 			expect(Array.isArray(result.result?.nodes)).toBe(true);
+
+			// The personal Factory reads one body-free projection over the same
+			// profile: identity, work, an empty needs-you queue with no producer
+			// items, and no room/card bodies.
+			const board = await fetch(`${host.url}/api/v1/query`, {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					origin: host.url,
+					cookie,
+					"x-pages-csrf": csrf,
+				},
+				body: JSON.stringify({ queryName: "board.get", input: {} }),
+			});
+			expect(board.status).toBe(200);
+			const boardResult = (await board.json()) as {
+				ok?: boolean;
+				result?: {
+					identity?: { profile?: string; profileRoot?: string };
+					work?: { cards?: unknown[]; warnings?: unknown[] };
+					needsYou?: unknown[];
+					gaps?: unknown[];
+					graph?: { nodes?: unknown[] };
+				};
+			};
+			expect(boardResult.ok).toBe(true);
+			expect(boardResult.result?.identity?.profile).toBe("personal");
+			expect(boardResult.result?.identity?.profileRoot).toBeUndefined();
+			expect(Array.isArray(boardResult.result?.work?.cards)).toBe(true);
+			expect(Array.isArray(boardResult.result?.work?.warnings)).toBe(true);
+			expect(Array.isArray(boardResult.result?.needsYou)).toBe(true);
+			for (const item of boardResult.result?.needsYou ?? []) {
+				expect(item).toMatchObject({ source: "session-dialog" });
+			}
+			expect(boardResult.result?.gaps).toEqual([]);
+			expect(Array.isArray(boardResult.result?.graph?.nodes)).toBe(true);
+			expect(JSON.stringify(boardResult.result)).not.toContain('"body"');
 		} finally {
 			host.stop();
 		}
