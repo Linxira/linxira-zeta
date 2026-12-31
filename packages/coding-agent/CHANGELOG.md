@@ -2,6 +2,7 @@
 
 ### Added
 
+- Safe Mode recovery: `zetacode safe-mode backup|quarantine|restore|bundle` creates bounded timestamped recovery points for the marker, user plugin state, and global agent settings; moves a broken plugin aside reversibly without deleting it or rewriting the lockfile; restores with a pre-restore point, manifest/SHA-256 validation, atomic writes, and rollback of partially applied changes; and exports a redacted diagnostics bundle plus repair notes for a user-launched external repair agent. Points are manifest-first (an interrupted point is incomplete, not restorable) and never copy auth stores, `.env` files, or raw keys.
 - The bundled read-only `teacher` (导师) task agent is part of the ordinary, Vibe, and Team default agent groups, so `/agents` lists it in every mode's 默认 group. The unrestricted default spawn agent remains `task`, enhanced-team groups stay opt-in, and user-created groups are unchanged.
 - `/ide`, `/markdown` and pinned answer artifacts use the Terminal's `host-ide` capability when it is advertised, opening zetaide in the native right split while the agent TUI stays live in the left pane; hosts without the capability keep the foreground suspend handoff.
 ### Changed

@@ -78,7 +78,8 @@ export const compressHelp = {
 export const configHelp = { description: "Manage configuration settings" } satisfies CommandMetadata;
 
 export const safeModeHelp = {
-	description: "Turn global Safe Mode on or off, or show its status (core-only session recovery)",
+	description:
+		"Manage global Safe Mode (core-only session recovery), plus recovery points, plugin quarantine/restore, and redacted diagnostics",
 } satisfies CommandMetadata;
 
 export const daemonHelp = {

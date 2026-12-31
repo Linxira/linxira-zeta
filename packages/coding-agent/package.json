@@ -575,6 +575,14 @@
       "types": "./src/binja/*.ts",
       "import": "./src/binja/*.ts"
     },
+    "./recovery": {
+      "types": "./src/recovery/index.ts",
+      "import": "./src/recovery/index.ts"
+    },
+    "./recovery/*": {
+      "types": "./src/recovery/*.ts",
+      "import": "./src/recovery/*.ts"
+    },
     "./mcp/host/*": {
       "types": "./src/mcp/host/*.ts",
       "import": "./src/mcp/host/*.ts"
