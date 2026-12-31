@@ -329,7 +329,11 @@ The `btw_record` frame for the started turn and then the response arrive once
 the question is checkpointed as running; the turn starts only after that, so
 every `btw_delta` and later `btw_record` follows the response. A `btw_record`
 frame carries the full record at every lifecycle change (started, complete,
-cancelled, error); the last one for an id wins. Side questions run beside the
+cancelled, error); the last one for an id wins. The frame that completes a
+turn also carries `answerArtifact` — a path-free `{ url, format, source,
+createdAt, size, title?, question? }` summary of the Markdown workspace answer
+the Runtime persisted under `.zeta/answer/`; the file itself stays on the host
+and is read through the workspace answer API. Side questions run beside the
 main agent: they neither wait for nor block a running prompt.
 
 One side question runs at a time per session. `btw_cancel` bypasses the

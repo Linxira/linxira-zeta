@@ -44,7 +44,7 @@ test("IRC writes paint the preset's direction arrow, receipt badge and error sep
 		false,
 	);
 	const rows = plainToolRows(call, env);
-	expect(rows.some(row => row.includes("IRC  Reviewer"))).toBe(true);
+	expect(rows.some(row => row.includes("IRC ▶ Reviewer"))).toBe(true);
 	expect(rows.some(row => row.includes("└─ Reviewer ⟨failed⟩ – not running"))).toBe(true);
 	// Outgoing IRC messages draw as a small window, matching incoming IRC cards.
 	const boxed = rows.filter(row => row.length > 0);
@@ -68,7 +68,7 @@ test("outgoing IRC writes stay visible when tool activity is hidden", () => {
 	call.setActivityVisible(false);
 	call.setPresentation("concise");
 	const rows = plainToolRows(call, env);
-	expect(rows.some(row => row.includes("IRC ⟶ Reviewer"))).toBe(true);
+	expect(rows.some(row => row.includes("IRC ▶ Reviewer"))).toBe(true);
 	expect(rows.some(row => row.includes("Still visible"))).toBe(true);
 	const boxed = rows.filter(row => row.length > 0);
 	expect(boxed[0]).toMatch(/^╭─/);

@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { createRoot, type JSXNode, resolveChildren, type UiEvent, type UiNode } from "@linxiraos/pi-tui";
+import { createRoot, type Host, type JSXNode, resolveChildren, type UiEvent, type UiNode } from "@linxiraos/pi-tui";
 import { TempDir } from "@linxiraos/pi-utils";
 import { AnswerController } from "@linxiraos/zeta/modes/controllers/answer-controller";
 import { ANSWER_ARTIFACT_EVENT_CHANNEL } from "@linxiraos/zeta/answer/answer-artifact";
-import { runZetaIdeHandoff, zetaIdeAnswerArgs } from "@linxiraos/zeta/modes/utils/zeta-ide";
+import {
+	requestHostAnswerOpen,
+	runZetaIdeHandoff,
+	zetaIdeAnswerArgs,
+	type ZetaIdeHostBridge,
+} from "@linxiraos/zeta/modes/utils/zetaide";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import { type AnswerArtifactView, AnswerPin, AnswerPinModel } from "../../../src/ui/dock/answer-pin";
 import { printRows } from "@linxiraos/zeta/ui/print-rows";
@@ -190,6 +195,36 @@ describe("AnswerPin presentation", () => {
 	});
 });
 
+describe("requestHostAnswerOpen", () => {
+	const artifact: AnswerArtifactView = {
+		url: "answer://hosted.html",
+		path: path.resolve(scratch, ".zeta", "answer", "hosted.html"),
+		format: "html",
+		source: "agent",
+		createdAt: 1_700_000_000_000,
+		size: 64,
+	};
+
+	it("opens only through a host advertising host-ide and keeps the answer fields", () => {
+		expect(requestHostAnswerOpen(undefined, artifact)).toBe(false);
+		expect(requestHostAnswerOpen({ feature: () => false }, artifact)).toBe(false);
+		expect(requestHostAnswerOpen({ feature: name => name === "host-ide" }, artifact)).toBe(false);
+		const calls: Array<{ cmd: string; fields: Readonly<Record<string, unknown>> | undefined }> = [];
+		const opened = requestHostAnswerOpen(
+			{
+				feature: name => name === "host-ide",
+				hostCommand: (cmd, fields) => {
+					calls.push({ cmd, fields });
+					return true;
+				},
+			},
+			artifact,
+		);
+		expect(opened).toBe(true);
+		expect(calls).toEqual([{ cmd: "ide.open", fields: { mode: "answer", format: "html", arg: artifact.path } }]);
+	});
+});
+
 describe("AnswerController", () => {
 	it("pins a direct answer, pauses transcript follow, and auto-opens the real workspace path after typing stops", async () => {
 		await withWorkspace(async root => {
@@ -245,7 +280,7 @@ describe("AnswerController", () => {
 				command,
 				windows
 					? '@echo off\r\nif "%~1"=="--help" (\r\n echo Usage: zetaide [--ide] [--no-restore] [--view-markdown=PATH]\r\n exit /b 0\r\n)\r\n> observed.txt echo %*\r\nexit /b 0\r\n'
-					: '#!/bin/sh\nif [ "$1" = "--help" ]; then\n  echo "Usage: zetaide [--ide] [--no-restore] [--view-markdown=PATH]"\n  exit 0\nfi\nprintf "%s\\n" "$@" > observed.txt\nexit 0\n',
+					: '#!/bin/sh\nif [ "$1" = "--help" ]; then\n  echo "Usage: zetaide [--ide] [--no-restore] [--view-markdown=PATH]"\n  exit 0\nfi\nprintf "%s " "$@" > observed.txt\nexit 0\n',
 			);
 			if (!windows) await fs.chmod(command, 0o755);
 			const prior = process.env.ZETA_BIN_DIR;
@@ -377,6 +412,76 @@ describe("AnswerController", () => {
 			);
 			expect(third).toBeDefined();
 			expect(ctx.shell.transcript.stowed(third!)).toBe(false);
+			controller.dispose();
+		});
+	});
+
+	it("asks a hosted Terminal to open the answer instead of suspending for zetaide", async () => {
+		await withWorkspace(async root => {
+			const ctx = createInteractiveModeContext({ sessionManager: { getCwd: () => root.absolute() } });
+			const calls: Array<{ cmd: string; fields: Readonly<Record<string, unknown>> | undefined }> = [];
+			const host: ZetaIdeHostBridge = {
+				feature: name => name === "host-ide",
+				hostCommand: (cmd, fields) => {
+					calls.push({ cmd, fields });
+					return true;
+				},
+			};
+			// The fixture only implements the two members the handoff reads.
+			Object.defineProperty(ctx.shell, "host", {
+				configurable: true,
+				get: () => host as unknown as Host,
+			});
+			let localOpens = 0;
+			const controller = new AnswerController(ctx, {
+				openInIde: async () => {
+					localOpens++;
+					return { ok: true, exitCode: 0 };
+				},
+			});
+			const artifact = await writeArtifact(root, "hosted", "markdown", "# Hosted", { title: "Hosted answer" });
+			controller.acceptArtifact(artifact);
+			await settle();
+			expect(localOpens).toBe(0);
+			expect(calls).toEqual([
+				{ cmd: "ide.open", fields: { mode: "answer", format: "markdown", arg: artifact.path } },
+			]);
+			expect(host.hostCommand?.("ide.open", {})).toBe(true);
+			Reflect.deleteProperty(ctx.shell, "host");
+			controller.dispose();
+		});
+	});
+
+	it("keeps the local zetaide handoff when the host declines or lacks host-ide", async () => {
+		await withWorkspace(async root => {
+			const ctx = createInteractiveModeContext({ sessionManager: { getCwd: () => root.absolute() } });
+			const artifact = await writeArtifact(root, "local", "markdown", "# Local", { title: "Local answer" });
+			let localOpens = 0;
+			const controller = new AnswerController(ctx, {
+				openInIde: async () => {
+					localOpens++;
+					return { ok: true, exitCode: 0 };
+				},
+			});
+
+			const declining: ZetaIdeHostBridge = { feature: name => name === "host-ide", hostCommand: () => false };
+			Object.defineProperty(ctx.shell, "host", {
+				configurable: true,
+				get: () => declining as unknown as Host,
+			});
+			controller.acceptArtifact(artifact);
+			await settle();
+			expect(localOpens).toBe(1);
+
+			const noFeature: ZetaIdeHostBridge = { feature: () => false, hostCommand: () => true };
+			Object.defineProperty(ctx.shell, "host", {
+				configurable: true,
+				get: () => noFeature as unknown as Host,
+			});
+			controller.acceptArtifact({ ...artifact, createdAt: artifact.createdAt + 1 });
+			await settle();
+			expect(localOpens).toBe(2);
+			Reflect.deleteProperty(ctx.shell, "host");
 			controller.dispose();
 		});
 	});

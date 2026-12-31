@@ -1080,6 +1080,23 @@ class BtwHistoryRecord:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class AnswerArtifactSummary:
+    """Path-free workspace answer artifact metadata; the file stays under `<workspace>/.zeta/answer/`."""
+    url: str
+    """Canonical `answer://<slug>.html` or `answer://<slug>.md` URL."""
+    format: Literal["html", "markdown"]
+    source: Literal["agent", "btw"]
+    created_at: int
+    """Persist time, epoch milliseconds."""
+    size: int
+    """UTF-8 bytes of the stored content."""
+    title: str | None = None
+    """HTML `<title>` or the BTW topic heading."""
+    question: str | None = None
+    """Originating question for a `/btw` answer artifact."""
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class LoginProvider:
     id: str
     name: str
@@ -1629,6 +1646,8 @@ class BtwRecordEvent:
     """Full side-question record on every lifecycle change (started, complete, cancelled, error); the last one per id wins."""
     type: Literal["btw_record"] = "btw_record"
     record: BtwHistoryRecord
+    answer_artifact: AnswerArtifactSummary | None = None
+    """Present on the completed record once its Markdown workspace answer artifact is persisted."""
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -2655,6 +2674,19 @@ def parse_btw_history_record(value: object, path: str = "BtwHistoryRecord") -> B
     )
 
 
+def parse_answer_artifact_summary(value: object, path: str = "AnswerArtifactSummary") -> AnswerArtifactSummary:
+    payload = expect_object(value, path)
+    return AnswerArtifactSummary(
+        url=required(payload, "url", decode_str, path),
+        format=required(payload, "format", cast('Decoder[Literal["html", "markdown"]]', literal(frozenset({"html", "markdown"}))), path),
+        source=required(payload, "source", cast('Decoder[Literal["agent", "btw"]]', literal(frozenset({"agent", "btw"}))), path),
+        created_at=required(payload, "createdAt", decode_int, path),
+        size=required(payload, "size", decode_int, path),
+        title=optional(payload, "title", decode_str, path),
+        question=optional(payload, "question", decode_str, path),
+    )
+
+
 def parse_login_provider(value: object, path: str = "LoginProvider") -> LoginProvider:
     payload = expect_object(value, path)
     return LoginProvider(
@@ -3275,6 +3307,7 @@ def parse_btw_record_event(value: object, path: str = "BtwRecordEvent") -> BtwRe
     required(payload, "type", cast('Decoder[Literal["btw_record"]]', literal(frozenset({"btw_record"}))), path)
     return BtwRecordEvent(
         record=required(payload, "record", parse_btw_history_record, path),
+        answer_artifact=optional(payload, "answerArtifact", parse_answer_artifact_summary, path),
     )
 
 
@@ -4456,6 +4489,7 @@ __all__ = [
     "AgentMessage",
     "AgentSource",
     "AgentStartEvent",
+    "AnswerArtifactSummary",
     "AnthropicServerToolContent",
     "AskAnswer",
     "AskOption",
@@ -4679,6 +4713,7 @@ __all__ = [
     "parse_agent_end_event",
     "parse_agent_message",
     "parse_agent_start_event",
+    "parse_answer_artifact_summary",
     "parse_anthropic_server_tool_content",
     "parse_ask_answer",
     "parse_ask_option",

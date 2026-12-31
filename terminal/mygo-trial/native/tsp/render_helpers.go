@@ -256,7 +256,7 @@ func safeHref(v any) string {
 			}
 		}
 		switch scheme {
-		case "http", "https", "mailto", "file":
+		case "http", "https", "mailto", "file", "answer":
 			return href
 		default:
 			return ""

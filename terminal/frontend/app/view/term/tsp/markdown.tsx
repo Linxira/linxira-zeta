@@ -110,7 +110,7 @@ function parseFileHref(raw: string): { path: string; relative: boolean; line?: n
 
 function parseInternalHref(
     raw: string,
-    scheme: "local" | "artifact"
+    scheme: "local" | "artifact" | "answer"
 ): { path: string; line?: number; column?: number } | undefined {
     const prefix = `${scheme}:`;
     if (!raw.toLowerCase().startsWith(prefix)) return undefined;
@@ -129,6 +129,9 @@ function parseInternalHref(
     if (decoded.split("/").some(segment => segment === "..")) return undefined;
     const suffix = splitLineSuffix(decoded);
     if (!suffix.path) return undefined;
+    // A workspace answer is one lowercase kebab-case basename under `.zeta/answer/`,
+    // matching the host's `answer://` writer; anything else is not linkable.
+    if (scheme === "answer" && !/^[a-z0-9][a-z0-9-]{0,63}\.(?:html|md)$/.test(suffix.path)) return undefined;
     return {
         path: suffix.path,
         ...(suffix.line === undefined ? {} : { line: suffix.line }),
@@ -162,7 +165,7 @@ export function classifyMarkdownHref(raw: unknown): MarkdownLinkPlan | undefined
         if (!parsed) return undefined;
         return { kind: "file", href, scheme: proto, ...parsed };
     }
-    if (proto === "local" || proto === "artifact") {
+    if (proto === "local" || proto === "artifact" || proto === "answer") {
         const parsed = parseInternalHref(href, proto);
         if (!parsed) return undefined;
         return { kind: "internal", href, scheme: proto, ...parsed };

@@ -134,7 +134,14 @@ export const frameDefs = {
 		"Text appended to the running side question's latest answer.",
 	),
 	BtwRecordEvent: doc(
-		{ type: "'btw_record'", record: "BtwHistoryRecord" },
+		{
+			type: "'btw_record'",
+			record: "BtwHistoryRecord",
+			"answerArtifact?": doc(
+				"AnswerArtifactSummary",
+				"Present on the completed record once its Markdown workspace answer artifact is persisted.",
+			),
+		},
 		"Full side-question record on every lifecycle change (started, complete, cancelled, error); the last one per id wins.",
 	),
 	CommandOutputEvent: doc({ type: "'command_output'", text: "string" }, "Output of a builtin slash command."),

@@ -208,6 +208,7 @@ export class PagesAgentBtwService {
 						...(snapshot.question ? { question: snapshot.question } : {}),
 						...(snapshot.turnIndex === undefined ? {} : { turnIndex: snapshot.turnIndex }),
 						...(snapshot.title ? { title: snapshot.title } : {}),
+						...(snapshot.answerArtifact ? { answerArtifact: snapshot.answerArtifact } : {}),
 						...(snapshot.error ? { error: snapshot.error } : {}),
 					}
 				: null,

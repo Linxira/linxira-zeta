@@ -91,7 +91,7 @@ function catalogDocument(
 				write: true,
 			},
 			{
-				id: "zeta-cli",
+				id: "zetacode",
 				purpose: "zeta cli edit",
 				lifecycle: "resident",
 				scopes: [{ projectId: "zeta", modules: ["cli"] }],
@@ -480,7 +480,7 @@ describe("Team spawn policy, multi-repo materialization and nested descendants",
 	test("spawn admission enforces maxDepth, maxWorkers and maxEphemeral", async () => {
 		await writeCatalog({ maxDepth: 0 });
 		const depthHarness = await spawnHarness();
-		const depthZero = await runTeamSpawnCommand(depthHarness.mainSession, ["zeta-cli", "--name", "blocked-depth"]);
+		const depthZero = await runTeamSpawnCommand(depthHarness.mainSession, ["zetacode", "--name", "blocked-depth"]);
 		expect(depthZero.ok).toBe(false);
 		expect(depthZero.text).toContain("maxDepth reached");
 
@@ -492,7 +492,7 @@ describe("Team spawn policy, multi-repo materialization and nested descendants",
 		RoomService.resetGlobalForTests();
 		resetRoomRuntimeForTests();
 		const workerHarness = await spawnHarness(true);
-		const first = await runTeamSpawnCommand(workerHarness.mainSession, ["zeta-cli", "--name", "worker-one"]);
+		const first = await runTeamSpawnCommand(workerHarness.mainSession, ["zetacode", "--name", "worker-one"]);
 		expect(first.ok).toBe(true);
 		// A nested task descendant counts toward maxWorkers even before a second
 		// direct worker exists: one worker + one descendant reaches the cap of 2.

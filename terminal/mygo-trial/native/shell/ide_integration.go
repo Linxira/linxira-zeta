@@ -217,6 +217,20 @@ func (a *App) hostIdeCommand(blockID string, fields map[string]any) bool {
 	if !ok {
 		return false
 	}
+	if req.mode == ideModeAnswer {
+		// A guest may send the canonical answer:// URL; the host resolves it
+		// against the workspace instead of trusting a path.
+		if basename, isAnswer := parseAnswerURL(req.arg); isAnswer {
+			path, resolved := a.resolveAnswerURL("answer://" + basename)
+			if !resolved {
+				return false
+			}
+			req.arg = path
+			if req.format == "" {
+				req.format = zetaIDEFormatForPath(path)
+			}
+		}
+	}
 	a.post(func() { a.openZetaIDEFromHost(blockID, req) })
 	return true
 }

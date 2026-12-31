@@ -23,6 +23,7 @@ import type { Theme } from "@linxiraos/pi-tui/theme/contract";
 import type { TspSpan } from "@linxiraos/pi-wire";
 import { formatDuration } from "@linxiraos/pi-utils";
 import { nodePlain, nodeStyle } from "./agent-common";
+import { ircArrow } from "../../tools/irc";
 import { diagnosticsRows, fileLink, sectionDiagnostics, wrapGutterRow } from "./file-common";
 import { bracketed, expandHint, frameInner, frameRows, isActive, spinnerGlyph, statusIcon } from "./frame";
 import { defineToolLook, type ToolProps, toolProps } from "./look";
@@ -312,7 +313,7 @@ function paintCard(node: UiNode, cx: PaintContext): Block {
 	const { card } = term;
 	if (!card) return EMPTY_BLOCK;
 	const message = term.message === true;
-	const title = message ? `IRC ${theme.symbols.symbol("nav.forward")} ${card.title}` : card.title;
+	const title = message ? `IRC ${ircArrow(theme, "out")} ${card.title}` : card.title;
 	let head = `${cardIcon(theme, card.icon)} ${theme.fg("accent", title)}`;
 	if (card.description) head += `: ${theme.fg("muted", card.description)}`;
 	const meta = (card.meta ?? []).map(span => theme.style(span.s, span.t));

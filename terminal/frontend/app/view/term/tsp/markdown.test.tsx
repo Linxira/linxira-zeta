@@ -651,21 +651,41 @@ describe("rich markdown fences and link routing", () => {
             scheme: "artifact",
             path: "3",
         });
+        expect(classifyMarkdownHref("answer://release-notes.md")).toMatchObject({
+            kind: "internal",
+            scheme: "answer",
+            path: "release-notes.md",
+        });
+        expect(classifyMarkdownHref("answer://audit-report.html:12")).toMatchObject({
+            kind: "internal",
+            scheme: "answer",
+            path: "audit-report.html",
+            line: 12,
+        });
+        // One lowercase kebab-case basename with a known extension, matching the host writer.
+        expect(classifyMarkdownHref("answer://Upper.md")).toBeUndefined();
+        expect(classifyMarkdownHref("answer://a/b.md")).toBeUndefined();
+        expect(classifyMarkdownHref("answer://notes.txt")).toBeUndefined();
+        expect(classifyMarkdownHref("answer://notes.md?raw=1")).toBeUndefined();
+        expect(classifyMarkdownHref("answer://../secret.md")).toBeUndefined();
         expect(classifyMarkdownHref("docs/plan.md")).toMatchObject({ kind: "relative", path: "docs/plan.md" });
 
         expect(activateMarkdownLink("https://example.com/a", env)).toBe(true);
         expect(activateMarkdownLink("file:src/a.ts:12:3", env)).toBe(true);
         expect(activateMarkdownLink("local://notes/plan.md", env)).toBe(true);
         expect(activateMarkdownLink("artifact://3", env)).toBe(true);
+        expect(activateMarkdownLink("answer://release-notes.md", env)).toBe(true);
         expect(activateMarkdownLink("docs/plan.md", env)).toBe(true);
         expect(activateMarkdownLink("javascript:alert(1)", env)).toBe(false);
         expect(activateMarkdownLink("data:image/png;base64,AA", env)).toBe(false);
+        expect(activateMarkdownLink("answer://Upper.md", env)).toBe(false);
         expect(activateMarkdownLink("#section", env)).toBe(false);
         expect(opened).toEqual([
             "external:https://example.com/a",
             "markdown:file:src/a.ts:12:3",
             "markdown:local://notes/plan.md",
             "markdown:artifact://3",
+            "markdown:answer://release-notes.md",
             "markdown:docs/plan.md",
         ]);
     });
@@ -694,6 +714,9 @@ describe("electron markdown link router", () => {
         await fs.writeFile(path.join(session, "local", "PLAN.md"), "# Local plan\n");
         await fs.writeFile(path.join(session, "3.bash.log"), "artifact\n");
         await fs.writeFile(path.join(root, "outside.txt"), "outside\n");
+        await fs.mkdir(path.join(workspace, ".zeta", "answer"), { recursive: true });
+        await fs.writeFile(path.join(workspace, ".zeta", "answer", "release-notes.md"), "# Notes\n");
+        await fs.writeFile(path.join(workspace, ".zeta", "answer", "audit.html"), "<!doctype html><title>Audit</title>");
         options = {
             cwd: workspace,
             homeDir: home,
@@ -701,6 +724,7 @@ describe("electron markdown link router", () => {
             configDir: path.join(root, "config"),
             tempDir: path.join(root, "temp"),
             zetaDir: zeta,
+            workspaceRoots: [workspace],
         };
     });
 
@@ -743,6 +767,26 @@ describe("electron markdown link router", () => {
         expect(await resolveMarkdownLink(outsideUrl, options)).toBeUndefined();
     });
 
+    it("resolves answer:// links to the workspace answer directory", async () => {
+        const markdown = await resolveMarkdownLink("answer://release-notes.md", options);
+        expect(markdown).toEqual({
+            kind: "file",
+            path: await fs.realpath(path.join(workspace, ".zeta", "answer", "release-notes.md")),
+        });
+        const html = await resolveMarkdownLink("answer://audit.html", options);
+        expect(html).toEqual({
+            kind: "file",
+            path: await fs.realpath(path.join(workspace, ".zeta", "answer", "audit.html")),
+        });
+
+        expect(await resolveMarkdownLink("answer://missing.md", options)).toBeUndefined();
+        expect(await resolveMarkdownLink("answer://Upper.md", options)).toBeUndefined();
+        expect(await resolveMarkdownLink("answer://../outside.txt", options)).toBeUndefined();
+        expect(await resolveMarkdownLink("answer://notes.txt", options)).toBeUndefined();
+        expect(await resolveMarkdownLink("answer://release-notes.md?raw=1", options)).toBeUndefined();
+        expect(await resolveMarkdownLink("answer:///release-notes.md", options)).toBeUndefined();
+    });
+
     it("opens external and contained file destinations through the shell bridge", async () => {
         const calls: string[] = [];
         const shell = {
@@ -755,10 +799,12 @@ describe("electron markdown link router", () => {
         };
         expect(await openLinkDestination(shell, "https://example.com/a", options)).toBe(true);
         expect(await openLinkDestination(shell, "docs/plan.md", options)).toBe(true);
+        expect(await openLinkDestination(shell, "answer://release-notes.md", options)).toBe(true);
         expect(await openLinkDestination(shell, "javascript:alert(1)", options)).toBe(false);
         expect(calls).toEqual([
             "external:https://example.com/a",
             `path:${await fs.realpath(path.join(workspace, "docs", "plan.md"))}`,
+            `path:${await fs.realpath(path.join(workspace, ".zeta", "answer", "release-notes.md"))}`,
         ]);
     });
 });

@@ -421,6 +421,18 @@ export const stateDefs = {
 		},
 		"A side-question topic: its first turn's fields plus follow-ups; the latest turn is the last follow-up, else the record.",
 	),
+	AnswerArtifactSummary: doc(
+		{
+			url: doc("string", "Canonical `answer://<slug>.html` or `answer://<slug>.md` URL."),
+			format: "'html' | 'markdown'",
+			"title?": doc("string", "HTML `<title>` or the BTW topic heading."),
+			"question?": doc("string", "Originating question for a `/btw` answer artifact."),
+			source: "'agent' | 'btw'",
+			createdAt: doc("number.integer", "Persist time, epoch milliseconds."),
+			size: doc("number.integer", "UTF-8 bytes of the stored content."),
+		},
+		"Path-free workspace answer artifact metadata; the file stays under `<workspace>/.zeta/answer/`.",
+	),
 	LoginProvider: { id: "string", name: "string", available: "boolean", authenticated: "boolean" },
 	LogoutAccount: doc(
 		{

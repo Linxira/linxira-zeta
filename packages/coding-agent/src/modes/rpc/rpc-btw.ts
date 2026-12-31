@@ -8,7 +8,12 @@
  * RPC hosts read and continue the same topics.
  */
 import { logger, toError } from "@linxiraos/pi-utils";
-import { type AnswerArtifactHook, persistBtwAnswerArtifact } from "../../answer/answer-artifact";
+import {
+	type AnswerArtifactHook,
+	type AnswerArtifactSummary,
+	answerArtifactSummary,
+	persistBtwAnswerArtifact,
+} from "../../answer/answer-artifact";
 import type { AgentSession } from "../../session/agent-session";
 import {
 	type BtwHistoryRecord,
@@ -55,6 +60,8 @@ export class RpcBtwController {
 	readonly #writes = new Set<Promise<void>>();
 	/** Terminal checkpoints that failed, keyed by record id (latest wins); retried before any move. */
 	readonly #unsaved = new Map<string, RunningBtw>();
+	/** Persisted answer artifacts, keyed by record id and the turn they belong to. */
+	readonly #artifacts = new Map<string, { readonly turnIndex: number; readonly artifact: AnswerArtifactSummary }>();
 
 	constructor(
 		session: Pick<AgentSession, "model" | "runEphemeralTurn" | "sessionManager">,
@@ -94,7 +101,7 @@ export class RpcBtwController {
 			}
 			const running: RunningBtw = { record, store, abort: new AbortController() };
 			this.#running = running;
-			this.#output({ type: "btw_record", record: toRpcRecord(record) });
+			this.#output(this.#recordFrame(record));
 			if (epoch !== this.#epoch) {
 				// Cancelled or the session changed while the first checkpoint was written.
 				this.#finish(running, { status: "cancelled", updatedAt: Date.now() });
@@ -236,20 +243,36 @@ export class RpcBtwController {
 			if (this.#running !== running) return;
 			const workspaceRoot = this.#session.sessionManager?.getCwd?.();
 			if (workspaceRoot) {
-				await persistBtwAnswerArtifact({
+				const turnIndex = running.record.followUps?.length ?? 0;
+				const artifact = await persistBtwAnswerArtifact({
 					workspaceRoot,
 					topicId: running.record.id,
-					turnIndex: running.record.followUps?.length ?? 0,
+					turnIndex,
 					question,
 					title: running.record.title,
 					answer: replyText,
 					onAnswerArtifact: event => this.onAnswerArtifact?.(event),
 				});
+				if (artifact) {
+					this.#artifacts.set(running.record.id, { turnIndex, artifact: answerArtifactSummary(artifact) });
+				}
 			}
+			if (this.#running !== running) return;
 			this.#finish(running, { answer: replyText, status: "complete", updatedAt: Date.now() });
 		} catch (error) {
 			this.#finish(running, { status: "error", error: toError(error).message, updatedAt: Date.now() });
 		}
+	}
+
+	/** One `btw_record` frame, carrying the current turn's artifact when one was persisted. */
+	#recordFrame(record: BtwHistoryRecord): RpcBtwRecordFrame {
+		const saved = this.#artifacts.get(record.id);
+		const turnIndex = record.followUps?.length ?? 0;
+		return {
+			type: "btw_record",
+			record: toRpcRecord(record),
+			...(saved && saved.turnIndex === turnIndex ? { answerArtifact: saved.artifact } : {}),
+		};
 	}
 
 	/** Record the turn's terminal state once; later outcomes of the same turn are ignored. */
@@ -257,7 +280,7 @@ export class RpcBtwController {
 		if (this.#running !== running) return;
 		this.#running = undefined;
 		running.record = patchLatestBtwTurn(running.record, patch);
-		this.#output({ type: "btw_record", record: toRpcRecord(running.record) });
+		this.#output(this.#recordFrame(running.record));
 		const write = running.store.upsert(running.record).then(
 			() => {
 				this.#unsaved.delete(running.record.id);

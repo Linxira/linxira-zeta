@@ -47,6 +47,7 @@ import {
 	handleOAuthProviders,
 } from "./web-gateway/auth";
 import { handleBlobGet } from "./web-gateway/blobs";
+import { handleAnswerGet, handleAnswersGet } from "./web-gateway/answers";
 import {
 	handleBoardCreate,
 	handleBoardDelete,
@@ -421,6 +422,11 @@ const CALENDAR_RE = /^\/api\/calendar$/;
 const BOARD_MOVE_RE = new RegExp(`^/api/board/(${BOARD_ID_PART})/move$`);
 const BOARD_HANDOFF_RE = new RegExp(`^/api/board/(${BOARD_ID_PART})/handoff$`);
 const BOARD_ID_RE = new RegExp(`^/api/board/(${BOARD_ID_PART})$`);
+// Workspace answers (`answer://`): the list and one saved basename under the
+// selected workspace's `.zeta/answer/`. The basename is validated by the
+// handler after decoding; the route only splits at a single path segment.
+const ANSWERS_RE = /^\/api\/answer$/;
+const ANSWER_FILE_RE = /^\/api\/answer\/([^/]+)$/;
 
 function json(data: unknown, status = 200): Response {
 	return Response.json(data, { status });
@@ -1564,6 +1570,17 @@ export async function webGatewayFetch(req: Request, remoteAddr?: string): Promis
 	if (BOARD_RE.test(pathname)) {
 		if (req.method === "GET") return handleBoardList(req);
 		if (req.method === "POST") return handleBoardCreate(req);
+		return json({ error: "Method not allowed" }, 405);
+	}
+
+	if (ANSWERS_RE.test(pathname)) {
+		if (req.method === "GET") return handleAnswersGet(req);
+		return json({ error: "Method not allowed" }, 405);
+	}
+
+	const answerFile = capture(pathname, ANSWER_FILE_RE);
+	if (answerFile) {
+		if (req.method === "GET") return handleAnswerGet(req, answerFile[0]);
 		return json({ error: "Method not allowed" }, 405);
 	}
 

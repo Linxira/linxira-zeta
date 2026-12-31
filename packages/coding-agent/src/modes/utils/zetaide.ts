@@ -127,7 +127,7 @@ async function readZetaIdeHelp(command: string, cwd: string): Promise<string | n
 	if (cached && stamp && cached.stamp === stamp) return cached.help;
 	let proc: { kill(): void } | undefined;
 	try {
-		const { cmd, windowsVerbatimArguments, windowsHide } = await resolveStdioSpawnCommand(
+		const { cmd, windowsVerbatimArguments } = await resolveStdioSpawnCommand(
 			{ command, args: ["--help"] },
 			{ cwd, env: process.env, platform: process.platform, hostHasInheritableConsole: hostHasInheritableConsole() },
 		);
@@ -137,7 +137,8 @@ async function readZetaIdeHelp(command: string, cwd: string): Promise<string | n
 			stdout: "pipe",
 			stderr: "pipe",
 			windowsVerbatimArguments,
-			windowsHide,
+			// Background probe: it never needs the user's console.
+			windowsHide: true,
 		});
 		proc = spawned;
 		let timedOut = false;
@@ -218,7 +219,11 @@ export async function runZetaIdeHandoff(
 	const unsupported = await probeZetaIdeCapabilities(command, args, cwd);
 	if (unsupported) return unsupported;
 	try {
-		const { cmd, windowsVerbatimArguments, windowsHide } = await resolveStdioSpawnCommand(
+		const {
+			cmd,
+			windowsVerbatimArguments,
+			windowsHide: hideConsoleWindow,
+		} = await resolveStdioSpawnCommand(
 			{ command, args: [...args] },
 			{ cwd, env: process.env, platform: process.platform, hostHasInheritableConsole: hostHasInheritableConsole() },
 		);
@@ -230,7 +235,9 @@ export async function runZetaIdeHandoff(
 					stdout: "inherit",
 					stderr: "inherit",
 					windowsVerbatimArguments,
-					windowsHide,
+					// Foreground TUI: share the user's console when one exists; a
+					// windowless host must not get a new console window.
+					windowsHide: hideConsoleWindow,
 				}).exited,
 		);
 		return exitCode === 0
@@ -250,4 +257,20 @@ export function zetaIdeAnswerArgs(artifact: { readonly path: string; readonly fo
 	return artifact.format === "markdown"
 		? [`--view-markdown=${artifact.path}`]
 		: ["--ide", "--no-restore", "--", artifact.path];
+}
+
+/** The TSP host surface the answer handoff needs; Tern advertises `host-ide`. */
+export type ZetaIdeHostBridge = ZetaIdeHostChannel;
+
+/**
+ * Ask a hosted Terminal to open the artifact in its split IDE (`ide.open`,
+ * `mode: "answer"`). True when the host accepted it, so the caller must not
+ * suspend the TUI for a local `zetaide` run. Hosts without `host-ide`, or a
+ * host that ignores the command, keep the local handoff.
+ */
+export function requestHostAnswerOpen(
+	host: ZetaIdeHostBridge | undefined,
+	artifact: { readonly path: string; readonly format: "html" | "markdown" },
+): boolean {
+	return openInHostZetaIde(host, { mode: "answer", arg: artifact.path, format: artifact.format });
 }

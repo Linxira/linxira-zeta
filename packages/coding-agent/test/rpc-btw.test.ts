@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { RpcClient, RpcCommandError } from "@linxiraos/zeta/modes/rpc/rpc-client";
-import { btwAnswerSlug } from "@linxiraos/zeta/answer/answer-artifact";
+import { type AnswerArtifactSummary, btwAnswerSlug } from "@linxiraos/zeta/answer/answer-artifact";
 import type { BtwHistoryRecord } from "@linxiraos/zeta/session/btw-history";
 import { isRecord, readJsonl, removeWithRetries } from "@linxiraos/pi-utils";
 
@@ -36,6 +36,7 @@ describe("RPC /btw", () => {
 		client = rpc;
 		const deltas: string[] = [];
 		const records: BtwHistoryRecord[] = [];
+		const artifacts: Array<{ recordId: string; artifact?: AnswerArtifactSummary }> = [];
 		const waiters: Array<() => void> = [];
 		const wake = () => {
 			for (const resolve of waiters.splice(0)) resolve();
@@ -44,8 +45,9 @@ describe("RPC /btw", () => {
 			deltas.push(frame.delta);
 			wake();
 		});
-		rpc.onBtwRecord(record => {
+		rpc.onBtwRecord((record, artifact) => {
 			records.push(record);
+			artifacts.push({ recordId: record.id, ...(artifact ? { artifact } : {}) });
 			wake();
 		});
 		rpc.onSessionEvent(wake);
@@ -68,7 +70,7 @@ describe("RPC /btw", () => {
 			return done;
 		};
 		await rpc.start();
-		return { rpc, deltas, until, settled };
+		return { rpc, deltas, artifacts, until, settled };
 	}
 
 	test("streams a side answer into history without touching the transcript", async () => {
@@ -85,13 +87,21 @@ describe("RPC /btw", () => {
 	}, 30_000);
 
 	test("persists completed answers as workspace Markdown artifacts without duplicates", async () => {
-		const { rpc, settled } = await start();
+		const { rpc, settled, artifacts } = await start();
 		const first = await rpc.btw("persist my answer");
 		const done = await settled(first.id);
 		const answerDir = path.join(directory!, ".zeta", "answer");
 		const firstPath = path.join(answerDir, `${btwAnswerSlug(first.id, 0)}.md`);
 		expect(await fs.readFile(firstPath, "utf8")).toBe(done.answer);
 		expect(await fs.readdir(answerDir)).toHaveLength(1);
+		expect(artifacts.findLast(item => item.recordId === first.id)?.artifact).toEqual({
+			url: `answer://${btwAnswerSlug(first.id, 0)}.md`,
+			format: "markdown",
+			source: "btw",
+			question: "persist my answer",
+			createdAt: expect.any(Number),
+			size: Buffer.byteLength(done.answer, "utf8"),
+		});
 
 		const followUp = await rpc.btw("and a follow-up", first.id);
 		expect(followUp.id).toBe(first.id);
@@ -101,6 +111,10 @@ describe("RPC /btw", () => {
 		expect((await fs.readdir(answerDir)).sort()).toEqual(
 			[`${btwAnswerSlug(first.id, 0)}.md`, `${btwAnswerSlug(first.id, 1)}.md`].sort(),
 		);
+		expect(artifacts.findLast(item => item.recordId === first.id)?.artifact).toMatchObject({
+			url: `answer://${btwAnswerSlug(first.id, 1)}.md`,
+			question: "and a follow-up",
+		});
 	}, 30_000);
 
 	test("a follow-up replays the topic's earlier turn as context", async () => {

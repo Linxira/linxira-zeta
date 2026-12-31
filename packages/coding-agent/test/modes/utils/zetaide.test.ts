@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { InteractiveModeContext } from "../../../src/modes/types";
-import { openInHostZetaIde, zetaIdeHostFields, type ZetaIdeHostChannel } from "../../../src/modes/utils/zeta-ide";
+import { openInHostZetaIde, zetaIdeHostFields, type ZetaIdeHostChannel } from "../../../src/modes/utils/zetaide";
 import { BUILTIN_ZETA_SLASH_COMMANDS } from "../../../src/slash-commands/builtin-zeta";
 import type { ParsedSlashCommand, TuiSlashCommandRuntime } from "../../../src/slash-commands/types";
 
