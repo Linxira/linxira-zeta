@@ -128,6 +128,14 @@
 - **组织层级与 key**：每个 principal 有自己的 key；team/orgUnit 决定模型、媒体能力、
   配额和聚合读权限；key 可轮换/撤销。企业 Hub 的 key 分发和用量记录使用 PostgreSQL，
   但只记录认证/用量元数据，不因此获得 personal 内容或个人报告。
+- **Key 归属必须单一且可审计**：每个 key 只属于一个 team/orgUnit 和一个 owner
+  （principal 或 team service）；不能同时属于两个团队。person key 由所属团队签发，
+  人离开/换团队时撤销重发，不做静默迁移。team key 归团队，服务账号单独标记。
+  key 的创建、签发者、父级 scope、模型/媒体权限、配额、轮换、撤销和归属变更全部
+  进审计；数据库中只存 key 哈希/引用。团队只能在父级权限与配额内自行签发成员 key。
+- **用量按事件归属**：每次请求记录 key、principal、team/orgUnit 和当时的归属；
+  汇总按 key→principal→team→orgUnit 逐级聚合。历史用量不因后续 key 迁移被改写；
+  团队只能看自己范围内，顶层看全局聚合；personal 内容/报告仍不可见。
 - **密钥平面与上报平面分开：**
   - 密钥/鉴权：Work 和 personal 都可以通过本地或中枢 auth broker/gateway 获取密钥；
     Work 与 personal 的 key 用量可按计费/运维策略计量，但**不代表 personal 内容或
