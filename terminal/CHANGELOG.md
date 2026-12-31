@@ -1,4 +1,4 @@
-$1## [Unreleased]
+## [Unreleased]
 
 ### Added
 
