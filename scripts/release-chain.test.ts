@@ -227,10 +227,10 @@ describe("release asset surfaces", () => {
 		);
 		expect(fileList(zetaide, "create_release", "Create zetaide GitHub Release")).not.toContain("zeta-cli-");
 		const publish = zetaide.jobs?.publish_packages?.steps?.find(
-			step => step.name === "Dispatch editor-publish.yml and ide-publish.yml",
+			step => step.name === "Dispatch ide-publish.yml",
 		)?.run;
-		expect(publish).toContain("editor-publish.yml");
 		expect(publish).toContain("ide-publish.yml");
+		expect(publish).not.toContain("editor-publish.yml");
 		expect(publish).toContain('--ref "$TAG"');
 	});
 

@@ -1,11 +1,12 @@
 name: zetaide release
 
 # zetaide is an independent product line: the vendored TermIDE workbench and
-# editor npm packages (@linxiraos/ide*, @linxiraos/editor*) plus the bare
-# zeta-ide-* binaries. It tags `zetaide-vX.Y.Z` and publishes its own GitHub
-# Release; the Zetacode `v*` release no longer builds or uploads any of it.
+# IDE npm packages (@linxiraos/ide*) plus the bare zeta-ide-* binaries. It tags
+# `zetaide-vX.Y.Z` and publishes its own GitHub Release; the Zetacode `v*`
+# release no longer builds or uploads any of it. `@linxiraos/editor` is a paused
+# legacy payload and is intentionally not dispatched from this release.
 #
-# The payload gate runs before both npm dispatches: the committed leaf
+# The payload gate runs before the IDE npm dispatch: the committed leaf
 # binaries must report the same product version as the manifests, otherwise a
 # launcher at the new tag would install a binary announcing the old release.
 on:
@@ -113,31 +114,30 @@ jobs:
               version="${tag#zetaide-v}"
               bun scripts/check-component-versions.ts --line zetaide --version "$version"
          # npm trusted publishing binds the workflow FILE that executes the
-         # publish, so dispatch the dedicated workflows instead of calling them
-         # with `uses:` (v1.1.19's E404 lesson). Both must be green before the
-         # GitHub Release is created.
-         - name: Dispatch editor-publish.yml and ide-publish.yml
+         # publish, so dispatch the dedicated workflow instead of calling it
+         # with `uses:` (v1.1.19's E404 lesson). The IDE workflow must be green
+         # before the GitHub Release is created.
+         - name: Dispatch ide-publish.yml
            shell: bash
            env:
               GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               TAG: ${{ inputs.tag || github.ref_name }}
            run: |
               set -euo pipefail
-              for workflow in editor-publish.yml ide-publish.yml; do
-                 gh workflow run "$workflow" --ref "$TAG"
-                 rid=""
-                 for _ in $(seq 1 30); do
-                    sleep 10
-                    rid=$(gh run list --workflow="$workflow" --limit 20 --json databaseId,headSha \
-                       --jq ".[] | select(.headSha == \"${GITHUB_SHA}\") | .databaseId" 2>/dev/null | head -n1 || true)
-                    [ -n "$rid" ] && break
-                 done
-                 if [ -z "$rid" ]; then
-                    echo "::error::$workflow run never appeared for ${GITHUB_SHA}"
-                    exit 1
-                 fi
-                 gh run watch "$rid" --exit-status --interval 15
+              workflow=ide-publish.yml
+              gh workflow run "$workflow" --ref "$TAG"
+              rid=""
+              for _ in $(seq 1 30); do
+                 sleep 10
+                 rid=$(gh run list --workflow="$workflow" --limit 20 --json databaseId,headSha \
+                    --jq ".[] | select(.headSha == \"${GITHUB_SHA}\") | .databaseId" 2>/dev/null | head -n1 || true)
+                 [ -n "$rid" ] && break
               done
+              if [ -z "$rid" ]; then
+                 echo "::error::$workflow run never appeared for ${GITHUB_SHA}"
+                 exit 1
+              fi
+              gh run watch "$rid" --exit-status --interval 15
 
    create_release:
       name: Create zetaide GitHub Release
