@@ -226,7 +226,7 @@ Zeta 手机端应定位为：
   `zeta-desktop` 行。这是纯维护成本，不产生产品价值。
 - `desktop/` 下本地可能有 `node_modules/`、`dist/`，不应提交；删除时用
   `bun scripts/safe-remove-tree.ts`，不要直接 `rm -rf`。
-- `main/` 里的 `zetawork-gui` 是另一个已退役 Rust GUI，不是 Electron；
+- `retired/zetawork/` 里的 `zetawork-gui` 是另一个已退役 Rust GUI，不是 Electron；
   CI 中仍有它的 release-feature 检查。两者不要混为一谈。
 
 建议的“关法”：
@@ -240,7 +240,7 @@ Zeta 手机端应定位为：
    不进提交；用安全删除脚本。
 5. **暂不删除源码。** 保留许可证、历史实现和可能的迁移参考；彻底删除是另一次
    明确决策，不应和“停止发布”混在一起。
-6. **不要顺手删 `main/zetawork-gui`。** 它是独立退役面，清理需要单独评估 CI 和包布局。
+6. **不要顺手删 `retired/zetawork/crates/zetawork-gui`。** 它是独立退役面，清理需要单独评估 CI 和包布局。
 
 结论：**Electron 可以“关产品面、关版本 bump、加归档标记”，但不必现在删源码。**
 手机端用 TSP，Electron 不是前置依赖；先停止为它付出发布成本即可。

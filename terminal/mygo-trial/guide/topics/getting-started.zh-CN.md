@@ -46,4 +46,4 @@ zetacode acp                     # 通过 stdio 提供 Agent Client Protocol 服
 - 在 Zeta Terminal 中按 `F1` 打开用户指南和简短主题页。
 - 在会话中可让 Agent 读取 `zeta://feature-index.md`，获得 Zeta 功能与 IM 命令的精选索引。
 - 详细页面位于 `docs/`，通过 `zeta://` 提供（源码检出中 `zeta://docs` 会列出全部页面）。建议从 `docs/cli-reference.md`、`docs/user-guide.md`、`docs/zeta-features.md` 开始。
-- 问题反馈：<https://github.com/Linxira-OS/linxira-zeta/issues>，或使用 Agent 的 `report_issue` 工具。
+- 问题反馈：<https://github.com/Linxira/linxira-zeta/issues>，或使用 Agent 的 `report_issue` 工具。

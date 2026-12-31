@@ -20,10 +20,11 @@
   <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="https://discord.gg/Tt4jpEb2xF">Community Discord</a> · <a href="https://github.com/Linxira/linxira-zeta/discussions">GitHub Discussions</a>
 </p>
 
-Zeta is a **terminal-first agent development environment**. The **session** is the
-unit of work: its context, tools, subagents, plans and verification travel
-together. The editor, terminal panes, browser and page surfaces are where the
-agent observes and changes the world.
+Zeta is a **terminal-first agent development environment that grows with the
+individual and the organization**. The **session** is the unit of work: its
+context, tools, subagents, plans and verification travel together. The editor,
+terminal panes, browser and page surfaces are where the agent observes and
+changes the world.
 
 `zeta`/`zetacode` is the agent, `zetaide` is the terminal IDE, and **Zeta
 Terminal** is the workspace host. The runtime is forked at OMP **v19.3.0** and
@@ -42,7 +43,10 @@ maintained here ([ADR-0108](./document/adr/0108-omp-19-3-product-fork.md)).
   ACP clients and the gateway.
 - **Multiple agents without a fake management layer.** `/vibe` gives a director
   persistent workers; `/team` adds a durable Team catalog, rooms, roles and
-  worktrees. Workers are task contracts, not ranks.
+  worktrees. Workers are task contracts, not ranks. The differentiator is
+  heterogeneous Team scheduling: Codex, Claude Code, Antigravity, OMP, Pi and
+  DeepSeek Harness run as first-level workers under the same task contract,
+  with their own children opaque to Zeta.
 - **Personal and Work stay separate.** The `work` profile uses its own
   `~/.zeta-work` root. Personal sessions, memory and reports never fall back
   into the Work root.

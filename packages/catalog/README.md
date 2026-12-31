@@ -1,6 +1,6 @@
 # @linxiraos/pi-catalog
 
-Model catalog for [omp](https://github.com/Linxira-OS/linxira-zeta): bundled model database, provider discovery, model identity, classification, and equivalence.
+Model catalog for [omp](https://github.com/Linxira/linxira-zeta): bundled model database, provider discovery, model identity, classification, and equivalence.
 
 ## What's inside
 
@@ -62,5 +62,5 @@ Schedules are materialized from the [`time-based-cost` KDL axis](src/compat/rule
 
 ## References
 
-- [Monorepo README](https://github.com/Linxira-OS/linxira-zeta#readme)
+- [Monorepo README](https://github.com/Linxira/linxira-zeta#readme)
 - [CHANGELOG](./CHANGELOG.md)

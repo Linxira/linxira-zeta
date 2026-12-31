@@ -440,7 +440,7 @@ Enforcement points, all in the agent process:
 - `getEnabledPlugins()` drops `manifest.ui` (without a warning: the plugin is
   not broken, it has no host) and includes the gate in its cache key.
 - The workbench GUI stamps `ZETA_WORKBENCH=1` on every `zetacode` child it
-  spawns (`main/crates/zetawork-gui/src/zetacode.rs`). The GUI may itself have
+  spawns (`retired/zetawork/crates/zetawork-gui/src/zetacode.rs`). The GUI may itself have
   been launched from an ordinary shell, and a child inherits that environment;
   without the stamp its own panel-data call would be refused as "outside the
   workbench". The panel host is inside by construction.

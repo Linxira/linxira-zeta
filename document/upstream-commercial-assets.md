@@ -29,7 +29,7 @@ bun scripts/brand/brand-check.ts
 
 | 处置 | 域名 / 面 | 一句话依据 |
 |---|---|---|
-| **保留（模型发现）** | `catalog.stencil.so`（模型发现数据源） | 共享基础设施：改 URL 等于切断模型发现。`my.omp.sh` 协作中继与分享上传面均已于 2026-11-07 / 2026-11-02 退役，不再随包发布 |
+| **保留（模型发现）** | `catalog.stencil.so`（模型发现数据源） | 共享基础设施：改 URL 等于切断模型发现。`my.omp.sh` 已无代码落点；上游协作中继与分享上传面按 2026-11-07 / 2026-11-02 裁决退役，`packages/collab-web/` 仅保留为参考实现 |
 | **保留代码，凭证自填** | `api.stencil.so` / `auth.stencil.so`（Stencil 账号体系）、`client-id "omp"`、Tern 客户端适配 | 代码留着（将来可能有同类商业产品），凭证改成用户自填 `STENCIL_API_KEY`；OIDC public client id 与 issuer/scope 名是协议契约，**改名即登录失败** |
 | **待替代** | `skills.omp.sh`（P2）、`live.omp.sh`（P3）；`qa.omp.sh` 已替换 ✓（见 §3c） | 用户可主动触达的外部依赖，上游关停即失效 |
 | **已移除** | `scl.so`（Tern 推广文案链接，2026-10-14 用户裁决）；`qa.omp.sh`、`build.stencil.so` 已替换/退役、`omp.sh/install` 已换成自家安装器（见 §3c） | 上游产品推广面 / 指错产品；守卫标为 `replaced`，复活即红 |
@@ -38,7 +38,7 @@ bun scripts/brand/brand-check.ts
 
 | 服务 | 非测试落点 | 依据 |
 |---|---|---|
-| `my.omp.sh` — 已退役 | 无（`packages/collab-web/` 与 `packages/wire/src/index.ts` 的协作类型已删除） | live-session 协作于 2026-11-07 完全退役；产品不发布中继常量、客户端或默认端点 |
+| `my.omp.sh` — 已退役 | 无（`packages/wire/src/index.ts` 的 `DEFAULT_RELAY_URL` 现为 loopback `ws://127.0.0.1:9222`；`packages/collab-web/` 源码保留为参考实现） | live-session 协作于 2026-11-07 退役；产品不发布上游中继主机或托管客户端 |
 | `catalog.stencil.so/models.json.zstd` | `packages/catalog/scripts/generate-models.ts`、`packages/catalog/src/provider-models/openai-compat.ts`、`scripts/update-catalog-snapshot.ts` | 模型发现数据源；替换需自建模型目录服务，未列入计划。注意 `packages/catalog/src/compat/rules.json` 是生成物 |
 | `docs.stencil.so/tern/protocol/` | `packages/tui/src/native/node.ts`、`packages/wire/src/tsp.ts` | 协议文档出处（注释），不是 API 调用 |
 
@@ -92,16 +92,14 @@ bun scripts/brand/brand-check.ts
 | 落点 | 内容 | 处置 |
 |---|---|---|
 | `src/modes/rpc/wire/index.ts` + `rpc-wire.schema.json` | JSON-Schema `$id: "https://omp.sh/schemas/rpc-wire.json"`（上游 `c4d3204151a` 引入，从未扫过） | 待换成 Zeta URL（改 `$id` 需同步再生成 SDK 产物） |
-| `packages/collab-web/index.html` | JSON-LD publisher = Stencil Labs, Inc. / `stencil.so`，另引用 `https://omp.sh/` | 待换成我们的组织身份 |
+| `packages/collab-web/index.html` | JSON-LD publisher = Stencil Labs, Inc. / `stencil.so`，另引用 `https://omp.sh/` | 源保留为参考实现，不发布、不托管；不需要品牌替换 |
 
 ### 3d. v18.13.1 / v18.13.2 合并复核（2026-10-28）
 
 > **门禁的真实语义（2026-11-02 核对，防止误读）**：`scripts/check-shared-infra.ts`
 > 只对"**未登记**的域名/新落点"报红；`replace-P1` 等状态只被**统计**（结尾打印
 > "N marked for replacement"），**没有任何期限或强制机制**。正因为如此，分享面没有
-> 等门禁：2026-11-02 直接退役了上传路径——`/share` 只把脱敏后的转录稿交给 agent，
-> `share.serverUrl` / `share.store` 已删除，`my.omp.sh` 只剩中继常量
-> `DEFAULT_RELAY_URL`（绝对冻结）。台账仍只统计 `replace-*`，不设期限。
+> 等待门禁就于 2026-11-02 退役上游 `my.omp.sh` 上传路径；当前 `/share` 使用自家 share viewer base（`DEFAULT_SHARE_URL = https://linxira-os.github.io/s`），`share.serverUrl` / `share.store` 仍存在；wire 的 `DEFAULT_RELAY_URL` 是 loopback 常量，不是 `my.omp.sh`。台账仍只统计 `replace-*`，不设期限。
 
 两台 tag 合并进树后 `check-shared-infra` 仍是 15 个已登记端点、0 个新增域名：
 `v18.13.1..v18.13.2` 里新增的外部 URL 全是 GitHub issue/PR 链接与示例域名。
@@ -109,7 +107,7 @@ bun scripts/brand/brand-check.ts
 
 | 项 | 落点 | 现状 | 处置 |
 |---|---|---|---|
-| **CLI `share` 的默认上传（已退役）**（更正 §1/§4 旧说法） | `packages/wire/src/index.ts`（`DEFAULT_SHARE_URL` 已删）、`packages/coding-agent/src/commands/settings.ts`（`share.serverUrl` / `share.store` 已删）、`src/commands/share.ts`（已删） | **2026-11-02 退役**：`/share` 不再上传，只把脱敏后的转录稿交给 agent 走 GitHub 发布；CLI 命令与加密上传路径一并删除 | **完成**：`my.omp.sh` 只剩中继常量 `DEFAULT_RELAY_URL`（绝对冻结）；与 §3d 顶部「门禁语义」一节一致 |
+| **CLI `share` 的默认上传（上游路径已退役）**（更正 §1/§4 旧说法） | `packages/wire/src/index.ts`（`DEFAULT_SHARE_URL` 指向自家站点 `https://linxira-os.github.io/s`）、`packages/coding-agent/src/commands/settings.ts`（`share.serverUrl` / `share.store` 仍存在）、`src/commands/share.ts`（已删） | **2026-11-02 上游 `my.omp.sh` 上传路径退役**：`/share` 不再使用 `my.omp.sh`；当前由自家 share viewer/gist 路径承载，旧 CLI 命令已删 | **完成**：`my.omp.sh` 无代码落点；`DEFAULT_SHARE_URL` 与 `DEFAULT_RELAY_URL` 均为 Zeta 自有常量（后者 loopback），与 §3d 顶部一致 |
 | **`github.com/stencil-hq/wasm-grammars`** | `src/utils/grammars.ts` 的 `DEFAULT_GRAMMARS_URL`；生成物/注释：`crates/pi-ast/src/language/wasm_grammars.rs`、`crates/pi-ast/src/language/grammar.rs`、`crates/pi-natives/src/grammars.rs`、`packages/natives/native/index.d.ts` | 运行时按需下载 WASM 语法包；生成物记上游 release 来源 | **保留**：GitHub Releases 无运营方锁定；守卫新增该域名，新落点必须先过台账。将来可镜像到自有 release |
 | **`@stencil-hq/vibemon`** | `packages/metaharness/package.json`、`src/tb/{cli,vmon}.ts` | metaharness（开发工具，不随产品发布）依赖上游 scope 的 npm 包 | **保留（开发面）**：URL 守卫覆盖不到 npm scope，以本行为准 |
 | **Homebrew tap 文案** | `docs/macos-signing-notarization.md`（称「本仓库维护 Homebrew tap」） | macOS 发布面已于 2026-10-01 裁掉（README 写明 "no macOS build"），该文档整体是上游遗留 | **P2 待删**：删除或改写为「Zeta 不发布 macOS 构建」 |
@@ -134,10 +132,10 @@ bun scripts/brand/brand-check.ts
 用户裁决：协作不能依赖我们无法掌控的基础设施。落地形态（实现保留、默认关）：
 
 - **`collab.enabled`（新设置，默认 `false`）**：关时 `/collab`、`/join` 不在命令表里、明确拒绝并提示如何开启、`collab.autoStart` 失效、欢迎页 tips 不再出现协作条（`packages/coding-agent/src/collab/tips.ts` + pi-tui 的 `setTuiTipFilter`）。
-- **`collab.relayUrl` 默认由 `wss://my.omp.sh` 改为空**：开启后若没配端点，`/collab` 报「Collab is enabled but no relay is configured」，**不回退**到任何内置主机（`collab/settings.ts`、`config/settings-schema.ts`、`collab/controller.ts`）。
+- **`collab.relayUrl` 默认由 `wss://my.omp.sh` 改为空**（后续 wire 默认值改为 loopback `DEFAULT_RELAY_URL`）：开启后若没配端点，`/collab` 报「Collab is enabled but no relay is configured」，**不回退**到任何内置主机（`collab/settings.ts`、`collab/controller.ts`）。
 - **无主机的裸链接**（`<roomId>.<key>`）：wire 语法原本把它解析到上游中继；现在 `/join` 先按 `collab.relayUrl` 解析（`collab/join-link.ts`），没配就拒绝。
-- **自托管入口**：`packages/collab-web/scripts/local-relay.ts`（`bun run relay`，内容不可见、`Bun.serve`）是协议参考实现，也是 `docs/collab.md` 里「Self-hosting the relay」一节的依据；上游中继本体仍未分发，故自托管 = 用户自建。
-- 守卫：`packages/coding-agent/test/collab/gate.test.ts`（真实面：命令表、`executeBuiltinSlashCommand`、splash tip、真 `CollabController` + in-memory relay 断言实际拨号端点），其中一条钉死「relayUrl 默认值不是 `DEFAULT_RELAY_URL`、不含 `omp.sh`」。
+- **自托管入口**：`packages/collab-web/scripts/local-relay.ts`（`bun run relay`，内容不可见、`Bun.serve`）是协议参考实现，也是 `packages/collab-web/README.md` 与相关测试的依据；上游中继本体仍未分发，故自托管 = 用户自建。`docs/collab.md` 已随 live-session 退役删除。
+- 守卫（历史）：`packages/coding-agent/test/collab/gate.test.ts` 曾钉死命令表、splash tip 与 relay 默认值；该测试已随 live-session 退役删除，不再存在。
 - `DEFAULT_RELAY_URL`（`packages/wire/src/index.ts`）**保留**：它是 wire 语法常量（浏览器 guest 客户端与 `parseCollabLink` 共享），不是本产品的默认端点。
 
 另有两处**保留**的引用需要知晓：`src/discovery/builtin.ts` 的
@@ -152,7 +150,7 @@ bun scripts/brand/brand-check.ts
 | `OMP_*` / `PI_*` 环境变量（约 190 个） | 文档化的用户配置项；改名破坏现有配置，且要求生产者/消费者同时改，漏一处即静默失效。正确路径是读旧写新分阶段迁移 |
 | Stencil `client-id "omp"` | 改则登录失败（见 §2） |
 | `.omp-plugin` / `zeta-plugins.lock.json` | OMP/Claude 插件兼容面，刻意保留 |
-| `my.omp.sh` | 共享基础设施（见 §1）。**仅剩中继常量**：协作面默认端点已于 2026-10-15 移除（`collab.enabled` 默认关、`collab.relayUrl` 默认空，§1b）；分享上传面已于 2026-11-02 退役（`share.serverUrl` / `share.store` / CLI `share` 全删，§3d），`DEFAULT_RELAY_URL` 是唯一用途。安装提示 `omp.sh/install` **不在其列**：已换成自家站点安装器，见 §3c |
+| `my.omp.sh` | 共享基础设施（见 §1）。**已退役**：产品不发布上游中继主机或托管客户端。上游默认端点已于 2026-10-15 移除；当前 `collab.relayUrl` 的 wire 默认值是 loopback `DEFAULT_RELAY_URL`（`ws://127.0.0.1:9222`），不是 `my.omp.sh`。分享面使用自家 `DEFAULT_SHARE_URL`（`https://linxira-os.github.io/s`），不再使用 `my.omp.sh`。安装提示 `omp.sh/install` **不在其列**：已换成自家站点安装器，见 §3c |
 
 ## 5. 遥测（已硬关闭）
 

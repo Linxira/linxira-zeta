@@ -425,11 +425,26 @@ auto-start are not included.
 
 ## Business / cooperation overview
 
+Zeta is an agent development environment that grows with the individual and the
+organization. Personal data is private; Work/Team is the only reporting source.
+The differentiator is heterogeneous Team scheduling: Codex, Claude Code,
+Antigravity, OMP, Pi and DeepSeek Harness run as first-level workers under the
+same task contract, with their own children opaque to Zeta.
+
 `/pages business` (also `zetacode pages open business`) is a read-only overview
 for the Work/cooperation model: scoped per-person keys, team quotas, report
 visibility, and the distinction between phase-1 local aggregation and the
 1.6.0 enterprise Hub preview. It does not expose or manage credentials; key
 administration stays with IT/operations, while leaders see bounded summaries.
+
+`/pages factory` (also `zetacode pages open factory`) is the read-only Agent
+Factory projection over existing records: board progress from the existing
+`.zeta/board` cards, the first-level worker graph (including the heterogeneous
+workers above), and honest usage gaps. It writes nothing and keeps no second
+store. Snapshots are deterministic and zero-token. Each usage field is
+`reported`, `not reported`, or `not applicable`; token and cost values are
+never inferred. Cross-host federation and organization-scoped leader views
+remain proposed design work, not part of this local page.
 
 ## Plugin registry
 

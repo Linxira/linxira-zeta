@@ -20,8 +20,9 @@
   <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="https://discord.gg/Tt4jpEb2xF">社区 Discord</a> · <a href="https://github.com/Linxira/linxira-zeta/discussions">GitHub Discussions</a>
 </p>
 
-Zeta 是**终端优先**的 **agent 开发环境**。工作单元是**会话**：上下文、工具、子 agent、
-计划与验证一起走。编辑器、终端面板、浏览器和页面是 agent 观察并改变世界的地方。
+Zeta 是**终端优先**、**随个人与组织共同成长**的 **agent 开发环境**。工作单元是
+**会话**：上下文、工具、子 agent、计划与验证一起走。编辑器、终端面板、浏览器和
+页面是 agent 观察并改变世界的地方。
 
 `zeta`/`zetacode` 是 agent，`zetaide` 是终端 IDE，**Zeta Terminal** 是工作区宿主。
 运行时 fork 自 OMP **v19.3.0** 并在这里维护
@@ -38,6 +39,8 @@ Zeta 是**终端优先**的 **agent 开发环境**。工作单元是**会话**�
   进入 `/goal`。TUI、ACP 客户端和网关使用同一套工作流。
 - **多个 agent，但没有假装的管理层。** `/vibe` 是 director 与持久 worker；
   `/team` 增加持久 Team catalog、房间、角色和 worktree。worker 是任务契约，不是军衔。
+  差异点是异构 Team 调度：Codex、Claude Code、Antigravity、OMP、Pi、DeepSeek Harness
+  作为同一任务契约下的 first-level worker，它们自己的子 agent 对 Zeta 不透明。
 - **个人与 Work 隔离。** `work` profile 使用独立的 `~/.zeta-work` 根；个人会话、
   memory 和报告绝不回退到 Work 根。
 - **页面也是产品面。** Board、Team、Factory、Resume、Rooms、IM、Models、设置、

@@ -15,7 +15,7 @@
 > `ImChannelsPane.tsx` remains only as a legacy component and is not mounted;
 > QQ/Discord credentials are configured on the runtime instance, not through
 > the removed legacy credential section. Neither the paused Rust GUI
-> (`main/crates/zetawork-gui`) nor the frozen `web-ui/` snapshot is a channel
+> (`retired/zetawork/crates/zetawork-gui`) nor the frozen `web-ui/` snapshot is a channel
 > settings surface.
 
 > **Owner pause (2026-11-12).** QQ (OneBot v11) and WeCom (企业微信) are
@@ -174,4 +174,4 @@ see [Work Studio surfaces](./work-studio-archive.md) for the per-surface matrix.
   `/?panel=settings` to Work Studio's settings route (only when the renderer
   build is absent), and treat the old channel page as read-only. No new feature
   lands there.
-- `main/crates/zetawork-gui` is paused and ships nothing.
+- `retired/zetawork/crates/zetawork-gui` is paused and ships nothing.

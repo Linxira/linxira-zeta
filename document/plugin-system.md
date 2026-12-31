@@ -51,7 +51,7 @@ plugins/
   "id": "example-panel",
   "name": "Example Panel",
   "description": "Built-in self-evolution example ...",
-  "source": "https://github.com/linxira-os/zeta/tree/main/plugins/examples/example-panel",
+  "source": "https://github.com/Linxira/linxira-zeta/tree/main/plugins/examples/example-panel",
   "distribution": "bundled",        // 进入内置 builtin 目录
   "compat": { "zeta": "^1.3.0" },
   "unuse": false,

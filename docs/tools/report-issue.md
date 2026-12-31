@@ -1,7 +1,7 @@
 # Tool fault reports (`xd://report_issue`)
 
 When a tool misbehaves, the agent can file a **public GitHub issue** on
-`Linxira-OS/linxira-zeta`. There is no collector server: nothing is sent to
+`Linxira/linxira-zeta`. There is no collector server: nothing is sent to
 upstream OMP infrastructure, and no telemetry endpoint is involved.
 
 ## How the agent writes a report
@@ -34,7 +34,7 @@ Never include secrets, tokens, or personal data in the report text.
   `gh auth token`, in that order. Without a token nothing is submitted; the
   caller gets the composed issue and a prefilled `.../issues/new` URL instead.
 - Destination repository: `ZETA_ISSUE_REPO` (`owner/repo`), default
-  `Linxira-OS/linxira-zeta`.
+  `Linxira/linxira-zeta`.
 
 ## Inspecting and cleaning the queue
 

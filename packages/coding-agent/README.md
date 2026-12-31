@@ -11,7 +11,7 @@ Personal Harness are **OFFICIAL/PARTIAL**; Work Studio and the desktop shell are
 For installation, setup, provider configuration, model roles, slash commands, and full CLI reference, see:
 
 - [Monorepo README (local)](../../README.md)
-- [Monorepo README (GitHub)](https://github.com/Linxira-OS/linxira-zeta#readme)
+- [Monorepo README (GitHub)](https://github.com/Linxira/linxira-zeta#readme)
 
 Package-specific references:
 

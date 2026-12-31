@@ -107,10 +107,10 @@ the legacy Windows shell.
 
 ## Links
 
-- Zeta website — https://linxira-os.github.io/zh/
+- Zeta website — https://linxira.github.io/zeta/
 - Brand assets — https://linxira-os.github.io/zh/docs/brand-assets/
-- Zeta repository — https://github.com/Linxira-OS/linxira-zeta
-- This fork — https://github.com/Linxira-OS/linxira-zeta/tree/main/terminal
+- Zeta repository — https://github.com/Linxira/linxira-zeta
+- This fork — https://github.com/Linxira/linxira-zeta/tree/main/terminal
 
 ## License and attribution
 

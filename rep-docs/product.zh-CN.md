@@ -124,7 +124,7 @@ OMP Studio 只作为归档 `retired/web-app/` 渲染器的 MIT 谱系保留，�
 | `zeta` | `@linxiraos/zeta` | 完整单进程 Agent；不隐式启动 Host | `npm i -g @linxiraos/zeta` |
 | `zetacode` | `@linxiraos/zeta` | 编码 Agent CLI/TUI；本地或 attach；`zetacode serve` 是可选 Host | `npm i -g @linxiraos/zeta` |
 | `zetaide` | `@linxiraos/ide` | 终端 IDE（TermIDE，vendored Rust） | `npm i -g @linxiraos/ide` |
-| Zeta Terminal | `terminal/` | 终端产品线（Wave 分支，MyGo host，开源 TSP host） | [Terminal 发布页](https://github.com/Linxira-OS/linxira-zeta/releases) |
+| Zeta Terminal | `terminal/` | 终端产品线（Wave 分支，MyGo host，开源 TSP host） | [Terminal 发布页](https://github.com/Linxira/linxira-zeta/releases) |
 
 `zeta` 启动完整的 standalone Agent；`zetacode` 以本地或 attach 模式启动 Agent，
 `zetaide` 直达 IDE。
@@ -174,7 +174,7 @@ OMP Studio 只作为归档 `retired/web-app/` 渲染器的 MIT 谱系保留，�
 | --- | --- |
 | **Zeta Code** | [![Zeta Code](https://img.shields.io/npm/v/@linxiraos/zeta?label=Zeta%20Code&color=8B5CF6)](https://www.npmjs.com/package/@linxiraos/zeta) |
 | **IDE** | [![IDE](https://img.shields.io/npm/v/@linxiraos/ide?label=IDE&color=8B5CF6)](https://www.npmjs.com/package/@linxiraos/ide) |
-| **Zeta Terminal** | [![Terminal](https://img.shields.io/github/v/release/Linxira-OS/linxira-zeta?label=Terminal&filter=zeta-terminal-v*&color=8B5CF6)](https://github.com/Linxira-OS/linxira-zeta/releases?q=zeta-terminal-v) |
+| **Zeta Terminal** | [![Terminal](https://img.shields.io/github/v/release/Linxira/linxira-zeta?label=Terminal&filter=zeta-terminal-v*&color=8B5CF6)](https://github.com/Linxira/linxira-zeta/releases?q=zeta-terminal-v) |
 
 Terminal 压缩包大小显示在对应 release 资产中，这里不重复维护。
 
@@ -227,7 +227,7 @@ Terminal 从 [`terminal/`](../terminal) 单独发布为 release 资产，不是 
 
 ### Zeta Terminal 与一体化包
 
-从[发布页](https://github.com/Linxira-OS/linxira-zeta/releases)下载对应平台的
+从[发布页](https://github.com/Linxira/linxira-zeta/releases)下载对应平台的
 Terminal 资产。Windows 与 Linux 包内含一个**版本匹配的 `zetacode`**，放在应用
 旁边（以及包内的 CLI 目录，供 shell 使用），所以 Terminal 不需要 npm，也不需要
 改 PATH。`ZETACODE_PATH` 仍是显式覆盖。服务器、脚本和其他客户端仍可直接使用

@@ -200,7 +200,7 @@ Historical 1.5.10 readiness notes are archived in [`release-archive.md`](./relea
   id-token, and the publish silently falls back to a token), Node ≥ 22.14
   (runners already force Node 24). Local dev npm should be at or above the same
   floor (current: 12.2.0). On npmjs.com, bind each package to the repository
-  `Linxira-OS/linxira-zeta` and the workflow that executes `npm publish`.
+  `Linxira/linxira-zeta` and the workflow that executes `npm publish`.
   Workspace packages and native leaves use `ci.yml`.
   The zetaide release workflow dispatches `editor-publish.yml` and
   `ide-publish.yml` for their npm groups. Run
@@ -224,7 +224,7 @@ Historical 1.5.10 readiness notes are archived in [`release-archive.md`](./relea
 - **Trusted-publisher 配置是逐包的**（v1.1.9 教训：`@linxiraos/pi-natives-win32-arm64`
   首发时 npm 侧无匹配 trusted publisher，OIDC 静默回退到 `NODE_AUTH_TOKEN`，而该
   token 无新包首发权限 → `PUT 404`）。新包第一次发布前，在 npmjs.com 上为该包
-  （或账号级默认）配置 Publishing access：Repository `Linxira-OS/linxira-zeta`、
+  （或账号级默认）配置 Publishing access：Repository `Linxira/linxira-zeta`、
   Workflow filename 按包对应上文的发布 workflow，Environment 留空。工作区发布清单 =
   `workspaces.catalog` 的 `@linxiraos/*` 13 个键 + 2 个已发布 `pi-natives-<tag>`
   leaf（`linux-x64` / `win32-x64`，见 `SHIPPED_LEAF_TAGS`）。
@@ -308,7 +308,7 @@ is waste, not extra assurance.
   never moved or recreated.
 - `main` keeps its name so `scripts/release-v2.ts` and all release workflows
   continue to target it. Actions and npm trusted publishing remain bound to
-  `Linxira-OS/linxira-zeta` and the same workflow filenames.
+  `Linxira/linxira-zeta` and the same workflow filenames.
 - `scripts/check-clean-release-history.ts` is the main branch guard: one root,
   owner-only author/committer identities, no external `Co-Authored-By`
   trailers, no upstream baseline ancestor, and required license/notice/branch
@@ -705,10 +705,9 @@ Rules:
   host). `termide` leaves only need a fresh stamp when their binary is
   unchanged.
 
-- `release-v2.ts` rewrites **every** member of the `main/` Cargo workspace in
-  `main/Cargo.lock` (not just `zeta-main`): a straggler makes
-  `cargo build --locked` in `main/` refuse to run, which takes the workbench
-  build legs down with it.
+- The retired `main/` Cargo workspace is no longer part of `release-v2.ts`: the
+  script updates only the root `Cargo.toml`/`Cargo.lock` runtime workspace, and
+  `retired/zetawork/` is not built or versioned with releases.
 
 The changelog-side pre-tag gate (`[Unreleased]` completeness, no upstream
 version sections, `UPDATE-LOG.md` entry) lives in

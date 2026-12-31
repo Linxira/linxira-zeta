@@ -48,7 +48,7 @@ remain mandatory.
 ## Actions, npm and contributor display
 
 - Actions workflows and npm trusted publishing stay on
-  `Linxira-OS/linxira-zeta` with the same workflow filenames; no trusted
+  `Linxira/linxira-zeta` with the same workflow filenames; no trusted
   publisher migration is needed.
 - Old npm provenance links remain resolvable through the archive branch and
   immutable published tags.

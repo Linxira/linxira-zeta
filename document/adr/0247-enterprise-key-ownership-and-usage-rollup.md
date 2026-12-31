@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-31
-- **Deciders:** Owner direction (key ownership and hierarchical usage are core)
+- **Deciders:** Owner direction (key ownership and hierarchical usage are core; Hub AGPL-3.0-only with an optional commercial license; Factory aggregation contract)
 - **Release target:** 1.6.0 enterprise line; not 1.5.x
 - **Links:** [ADR-0246](0246-enterprise-hub-go-postgres.md), [auth broker/gateway](../../docs/auth-broker-gateway.md), [AGENTS.md §0.2.2](../../AGENTS.md)
 
@@ -42,6 +42,25 @@ one owner while usage is reported against another.
   this ledger or leader views.
 - Key lifecycle and inventory are an IT/operations admin plane. Leaders receive the
   aggregated report stream, not key inventory or secret-management actions.
+- **Licence.** The key/usage service is part of the enterprise Hub component and is
+  licensed AGPL-3.0-only; an optional separate commercial license is available for
+  organizations that cannot accept AGPL terms. The core Zeta runtime and local
+  `zetacode serve` remain MIT; Zeta Terminal remains Apache-2.0. This does not change
+  the key-ownership model or expose provider credentials.
+- **Factory aggregation read model.** The append-only usage events feed the read-only
+  Factory/`/business` projection; they are not a second fact store and never expose
+  key secrets or inventory to leaders. The same contract as
+  [ADR-0246](0246-enterprise-hub-go-postgres.md) decision 9 applies:
+  - Board progress is projected from existing `.zeta/board` cards and task/handoff
+    events; first-level heterogeneous workers (Codex, Claude Code, Antigravity, OMP,
+    Pi, DeepSeek Harness) are projected from the existing external-session/ACP status.
+  - Snapshots are deterministic and zero-token; an optional model summary is a
+    labelled display aid, never a source of a stage, state, or usage fact.
+  - Every usage field is `reported`, `not reported`, or `not applicable`. Tokens/cost
+    are never inferred from text or provider averages; a missing report stays missing
+    and the aggregate states its coverage.
+  - Only Work/Team data enters the organization view; personal data never does.
+    Unauthorized, unregistered, and unreachable seats are distinct gaps, not zeroes.
 
 ## Consequences
 
@@ -55,6 +74,10 @@ one owner while usage is reported against another.
   usage event table; local SQLite remains unrelated.
 - A person/service can hold multiple keys (for example one per device) only when each
   key is explicitly created under the same principal/team; the UI must show all of them.
+- The Hub's AGPL-3.0-only + optional commercial licence boundary is settled; local
+  serve, the agent runtime, and Terminal keep their existing licences.
+- The Factory read model consumes usage aggregates without key inventory, and reports
+  unreported/not-applicable usage as gaps rather than fabricated zeros.
 
 ## Open points
 
@@ -65,6 +88,8 @@ one owner while usage is reported against another.
 - Exact key-transfer UX and whether a person can hold keys in two teams while a move
   is in progress (default: no; revoke old, issue new).
 - Service-account ownership and approval flow.
+- Read-model aggregation cadence and the exact field set exposed to the Factory; the
+  `reported`/`not reported`/`not applicable` semantics are fixed by the decision.
 
 ## Alternatives
 
@@ -81,4 +106,5 @@ one owner while usage is reported against another.
 
 - [ADR-0246](0246-enterprise-hub-go-postgres.md)
 - [Auth broker/gateway](../../docs/auth-broker-gateway.md)
+- [Business/cooperation overview](../../docs/zeta-features.md#business--cooperation-overview)
 - [AGENTS.md §0.2.2](../../AGENTS.md)

@@ -55,9 +55,9 @@ and this feature does not widen that.
 
 ## Implementation
 
-- GUI: `main/crates/zetawork-gui/src/link.rs` (text model, root check),
+- GUI: `retired/zetawork/crates/zetawork-gui/src/link.rs` (text model, root check),
   `src/center.rs` (`link_pointer`, `markdown_body`), `src/lib.rs`
   (`Shell::open_linked`), `src/state.rs` (`open_ide_linked`, `is_markdown`).
-- TUI (`zetawork`): `main/crates/zeta-main/src/link_target.rs` (text model,
+- TUI (`zetawork`): `retired/zetawork/crates/zeta-main/src/link_target.rs` (text model,
   URI mapping), `src/app.rs` (`open_path_in_editor`, `PanelEvent::OpenLink`),
   `src/tab.rs` (`PaneKind::Markdown`, `PaneKind::IdePage`).

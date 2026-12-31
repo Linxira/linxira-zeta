@@ -1,7 +1,7 @@
 # Zetawork UI / 功能缺陷修复报告（下一版本）
 
 - **日期**：2026-11-04
-- **范围**：`main/crates/zetawork-gui/`、相关 gateway session API、主题/控件、托盘与后台驻留
+- **范围**：`retired/zetawork/crates/zetawork-gui/`、相关 gateway session API、主题/控件、托盘与后台驻留
 - **方法**：5 个只读子审计并行检查（会话删除、分栏/页脚、托盘、视觉系统、其他交互）
 - **状态**：**P0/P1 与可验证的 P2 已实施**，代码在当前工作树，尚未提交。本文件作为下一版本（建议 `1.4.10`）的修复记录。
 - **明确不做**：TSP host / TSP 协议实现；本报告只处理现有 UI 与本地交互。
