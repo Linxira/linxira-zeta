@@ -23,7 +23,7 @@ Webhook → durable queue → async dispatcher → per-issue git worktree → om
 - `src/prompts/` — Mustache-style `{{var}}` templates loaded by `persona.py` via `@cache` and `importlib.resources`. Shipped as package data (`pyproject.toml` `package-data`).
 - `tests/` — pytest suite. `test_worker_smoke.py` is gated on `ROBZETA_INTEGRATION=1`.
 - `data/` — runtime state (sqlite + WAL, `workspaces/`, `logs/`). Never committed.
-- `/Dockerfile` (pi root) — produces `oh-my-pi/pi:dev` (pi runtime image: python + bun + rustup + omp-natives + zeta_rpc + `/usr/local/bin/zetacode` shim + the full pi source under `/pi`). Stages: `natives-builder` → `wheel-builder` → `pi-base` → `pi-runtime` (default). Built via `bun run pi:image`. Robzeta's image extends `pi-base` via `FROM ${PI_BASE}` in `/Dockerfile.robzeta`.
+- `/Dockerfile` (pi root) — produces `zeta/pi:dev` (pi runtime image: python + bun + rustup + omp-natives + zeta_rpc + `/usr/local/bin/zetacode` shim + the full pi source under `/pi`). Stages: `natives-builder` → `wheel-builder` → `pi-base` → `pi-runtime` (default). Built via `bun run pi:image`. Robzeta's image extends `pi-base` via `FROM ${PI_BASE}` in `/Dockerfile.robzeta`.
 
 ## Development Commands
 
@@ -38,8 +38,8 @@ bun run robzeta:serve              # python -m robzeta serve on the host
 Docker inner loop:
 
 ```
-bun run pi:image                  # build oh-my-pi/pi:dev (one-time / on pi change)
-bun run pi:run                    # docker run -it oh-my-pi/pi:dev (smoke-test the shim)
+bun run pi:image                  # build zeta/pi:dev (one-time / on pi change)
+bun run pi:run                    # docker run -it zeta/pi:dev (smoke-test the shim)
 bun run robzeta:build              # pi:image (if pi changed) + docker compose build
 bun run robzeta:dev                # build + up -d + follow logs
 bun run robzeta:up / robzeta:down / robzeta:restart / robzeta:logs
@@ -97,7 +97,7 @@ Lint + format: TypeScript via Biome (config in `biome.json`), Python via Ruff (c
 - `src/cli.py` — Click CLI (`serve`, `triage`, `replay`, `status`, `cleanup`).
 - `src/dashboard.py` — single-page HTML dashboard served from `/`.
 - `pyproject.toml` — packaging + pytest config (`asyncio_mode = "auto"`, `testpaths = ["tests"]`).
-- `/Dockerfile.robzeta` (pi root) — robzeta's image. `FROM ${PI_BASE}` (default `oh-my-pi/pi:dev`), adds the SolidJS dashboard bundle, the robzeta Python package, and the `robzeta-entrypoint` shim. Tini entrypoint, exposes `8080`, `VOLUME /data`. The toolchain (python + bun + rustup + omp-natives + zeta_rpc + `zetacode` shim) comes from `pi-base` — no duplication in this file.
+- `/Dockerfile.robzeta` (pi root) — robzeta's image. `FROM ${PI_BASE}` (default `zeta/pi:dev`), adds the SolidJS dashboard bundle, the robzeta Python package, and the `robzeta-entrypoint` shim. Tini entrypoint, exposes `8080`, `VOLUME /data`. The toolchain (python + bun + rustup + omp-natives + zeta_rpc + `zetacode` shim) comes from `pi-base` — no duplication in this file.
 - `docker-compose.yml` — `build.args.PI_BASE`, mounts `$PI_ROOT:/work/pi:ro`, `./data:/data`, `~/.zeta/agent/models.container.yml:ro` (mapped to `models.yml` inside the container — kept separate from the host's `~/.zeta/agent/models.yml` so the host omp doesn't pick up gateway routing intended only for the container), `extra_hosts: llm-gateway.internal:host-gateway`.
 - `entrypoint.sh` — validates `PI_ROOT`, creates `/data/{workspaces,logs}` + build caches.
 - `.env.example` — authoritative list of required runtime env vars.
@@ -110,7 +110,7 @@ Lint + format: TypeScript via Biome (config in `biome.json`), Python via Ruff (c
 - **Task runner**: `bun` (root `package.json` `scripts`). Always reach for an existing `bun run` recipe before invoking `docker compose` or `pytest` directly.
 - **Container runtime**: Docker Compose v2. The image embeds Bun 1.4.4 + a rustup launcher and exposes `zetacode` via a `/usr/local/bin/zetacode` shim; `ROBZETA_ZETA_COMMAND=zetacode` should not need changing.
 - **Required env** (set in `.env`, see `.env.example`): `GITHUB_WEBHOOK_SECRET`, `ROBZETA_BOT_LOGIN`, `ROBZETA_GIT_AUTHOR_NAME`, `ROBZETA_GIT_AUTHOR_EMAIL`, `ROBZETA_REPO_ALLOWLIST`, plus model knobs (`ROBZETA_MODEL`, `ROBZETA_THINKING`, optional `ROBZETA_PROVIDER`) and rate-limit / concurrency / timeout overrides. Set `ROBZETA_BOT_LOGIN` to the lowercase mention handle (`robzeta` in production, no leading `@` or `[bot]`; config normalizes common variants). `ROBZETA_MAINTAINER_LOGINS` is optional comma-separated bare logins (`@`/`[bot]` optional, case-insensitive) for non-owner implementation authorizers. **GitHub auth is mode-exclusive**: either set `ROBZETA_GH_PROXY_URL` + `ROBZETA_GH_PROXY_HMAC_KEY` (gh-proxy mode; PAT lives only in the sidecar container — the bundled compose default), or set `GITHUB_TOKEN` directly (single-process PAT mode). `Settings._validate_proxy_or_pat` rejects a `.env` that sets both.
-- **PI_ROOT resolution**: robzeta lives inside the omp monorepo at `python/robzeta/`. `bun run pi:image` builds the parent monorepo (`../..`) as its docker build context to produce `oh-my-pi/pi:dev`; `docker-compose.yml` extends that image via `PI_BASE` and mounts the same parent path read-only at `/work/pi` for the orchestrator to see live source. Override `PI_ROOT` only when pointing the build/mount at a different omp checkout. Inside the container the path is always `/work/pi`. Build invalidation stays bounded: Python-only edits in robzeta never trigger a natives recompile.
+- **PI_ROOT resolution**: robzeta lives inside the omp monorepo at `python/robzeta/`. `bun run pi:image` builds the parent monorepo (`../..`) as its docker build context to produce `zeta/pi:dev`; `docker-compose.yml` extends that image via `PI_BASE` and mounts the same parent path read-only at `/work/pi` for the orchestrator to see live source. Override `PI_ROOT` only when pointing the build/mount at a different omp checkout. Inside the container the path is always `/work/pi`. Build invalidation stays bounded: Python-only edits in robzeta never trigger a natives recompile.
 - **Forbidden**: no docker-in-docker, no extra service containers, no new background workers outside `WorkerPool`. The container itself is the isolation boundary; per-issue isolation is the git worktree.
 
 ## Testing & QA

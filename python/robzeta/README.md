@@ -77,7 +77,7 @@ $EDITOR .env
 openssl rand -hex 32              # ROBZETA_GH_PROXY_HMAC_KEY
 openssl rand -hex 32              # GITHUB_WEBHOOK_SECRET
 
-bun run pi:image                  # build oh-my-pi/pi:dev (one-time / on pi change)
+bun run pi:image                  # build zeta/pi:dev (one-time / on pi change)
 bun run robzeta:build && bun run robzeta:up
 curl -fsS http://localhost:8080/healthz
 ```
@@ -89,7 +89,7 @@ comment out `ROBZETA_GH_PROXY_URL` / `ROBZETA_GH_PROXY_HMAC_KEY` and set
 rejects a `.env` setting both).
 
 Build invalidation is bounded: editing robzeta Python touches only the
-runtime layer; editing pi source rebuilds `oh-my-pi/pi:dev`, which
+runtime layer; editing pi source rebuilds `zeta/pi:dev`, which
 robzeta's `Dockerfile.robzeta` extends via `FROM ${PI_BASE}`.
 
 ### Public URL

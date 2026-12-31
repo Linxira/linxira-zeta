@@ -2,21 +2,21 @@
 ###############################################################################
 # robzeta — GitHub triage+fix bot orchestrator.
 #
-# Extends `pi-base` (from /Dockerfile, default target oh-my-pi/pi:dev) and adds
+# Extends `pi-base` (from /Dockerfile, default target zeta/pi:dev) and adds
 # the robzeta Python package + a Vite-built SolidJS dashboard bundle. The pi
 # toolchain (python + bun + rustup launcher + pi-natives + zeta_rpc wheel +
 # /usr/local/bin/omp shim) all comes from PI_BASE; this file only layers what's
 # robzeta-specific.
 #
 # Build (from pi root):
-#     bun run pi:image                              # build oh-my-pi/pi:dev first
+#     bun run pi:image                              # build zeta/pi:dev first
 #     docker build -f Dockerfile.robzeta -t robzeta:dev .
 #
 # Compose (recommended):
 #     docker compose --project-directory python/robzeta build
 ###############################################################################
 
-ARG PI_BASE=oh-my-pi/pi:dev
+ARG PI_BASE=zeta/pi:dev
 ARG BUN_VERSION=1.4.5
 
 ############################

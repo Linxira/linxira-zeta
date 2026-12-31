@@ -9,7 +9,7 @@ import { SessionManager } from "@linxiraos/zeta/session/session-manager";
 import { createPersona, readPersona, resolveEnabledPersona } from "@linxiraos/zeta/team/personas";
 import { writeTeamMarker } from "@linxiraos/zeta/team/paths";
 import { buildSystemPrompt } from "@linxiraos/zeta/system-prompt";
-import { TempDir } from "@linxiraos/pi-utils";
+import { setProjectDir, TempDir } from "@linxiraos/pi-utils";
 import {
 	bindPersonalHarnessRepository,
 	enterPersonalHarnessChat,
@@ -31,6 +31,9 @@ const EMPTY_TREE = {
 	agentsMdFiles: [],
 };
 
+/** Binding a repository chdirs the process; restore it before temp-dir cleanup. */
+const ORIGINAL_CWD = process.cwd();
+
 describe("Personal Harness surfaces", () => {
 	let registry: ModelRegistry;
 	const cleanups: Array<() => Promise<void> | void> = [];
@@ -42,13 +45,14 @@ describe("Personal Harness surfaces", () => {
 	});
 
 	afterEach(async () => {
+		setProjectDir(ORIGINAL_CWD);
 		for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 		resetSettingsForTest();
 	});
 
 	async function tempDir(prefix: string): Promise<string> {
 		const dir = TempDir.createSync(prefix);
-		cleanups.push(() => dir.removeSync());
+		cleanups.push(() => dir.remove());
 		return path.resolve(dir.path());
 	}
 
@@ -81,7 +85,7 @@ describe("Personal Harness surfaces", () => {
 	}
 
 	it("chat prompt uses general conversation template without coding rules or project context", async () => {
-		const dir = await tempDir("zeta-chat-prompt-");
+		const dir = await tempDir("@zeta-chat-prompt-");
 		const { systemPrompt } = await buildSystemPrompt({
 			cwd: dir,
 			contextFiles: [
@@ -179,8 +183,8 @@ describe("Personal Harness surfaces", () => {
 	});
 
 	it("switches to chat tools/prompt and restores coding behavior on bind", async () => {
-		const workspace = await tempDir("zeta-chat-workspace-");
-		const repo = await tempDir("zeta-chat-repo-");
+		const workspace = await tempDir("@zeta-chat-workspace-");
+		const repo = await tempDir("@zeta-chat-repo-");
 		const session = await createSession(workspace);
 		await session.setActiveToolsByName(session.getEnabledToolNames());
 		const codingPrompt = session.systemPrompt.join("\n");
@@ -207,7 +211,7 @@ describe("Personal Harness surfaces", () => {
 	});
 
 	it("roleplay surface keeps working tools, switches to chat, and restores on leave", async () => {
-		const workspace = await tempDir("zeta-roleplay-");
+		const workspace = await tempDir("@zeta-roleplay-");
 		const session = await createSession(workspace);
 		await session.setActiveToolsByName(session.getEnabledToolNames());
 		const initialTools = session.getEnabledToolNames();
@@ -264,7 +268,7 @@ describe("Personal Harness surfaces", () => {
 	});
 
 	it("replays PERSONA.md as a role and clears it on off", async () => {
-		const workspace = await tempDir("zeta-role-persona-");
+		const workspace = await tempDir("@zeta-role-persona-");
 		await fs.writeFile(path.join(workspace, "PERSONA.md"), "PERSONA_MARKER: patient tutor.\n");
 		const session = await createSession(workspace);
 
@@ -284,7 +288,7 @@ describe("Personal Harness surfaces", () => {
 	});
 
 	it("reuses Team personas read-only and keeps them isolated from other sessions", async () => {
-		const teamRoot = await tempDir("zeta-role-team-");
+		const teamRoot = await tempDir("@zeta-role-team-");
 		await writeTeamMarker(teamRoot, { schemaVersion: 1, kind: "team", teamId: "team-1", name: "Acme" });
 		const created = createPersona({
 			teamRoot,
@@ -308,7 +312,7 @@ describe("Personal Harness surfaces", () => {
 	});
 
 	it("leavePersonalHarnessChat restores the previous tools.disabled layer", async () => {
-		const workspace = await tempDir("zeta-chat-restore-");
+		const workspace = await tempDir("@zeta-chat-restore-");
 		const session = await createSession(workspace, { "tools.disabled": ["todo"] });
 		const before = session.getEnabledToolNames();
 		await enterPersonalHarnessChat(session);
