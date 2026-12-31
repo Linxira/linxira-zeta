@@ -108,8 +108,9 @@
   不要求中枢服务器、不做 relay。客户公司内部的浏览器、路由器、NAT、专线差异属于
   部署适配，不在阶段 1 偷加第二调度器或隐藏转发。
 - **阶段 2：中枢服务器。** 面向多级汇报、部门/路由器隔离、专线或复杂网关的客户；
-  由独立中枢承载密钥分发、网关和跨节点报告聚合。中枢是集成/聚合服务，不是第二个
-  agent runtime；客户不启用中枢时仍走阶段 1 直连。
+  由独立中枢承载密钥分发、token/节点用量分析、模型配额和跨节点报告聚合。它本质上是
+  **企业内部中转站**的一种变体，不是公网/Zeta 运营的 relay，也不是第二个 agent
+  runtime；客户不启用中枢时仍走阶段 1 直连。这些是高级功能，后置实现。
 - **密钥平面与上报平面分开：**
   - 密钥/鉴权：Work 和 personal 都可以通过本地或中枢 auth broker/gateway 获取密钥；
     Work 与 personal 的 key 用量可按计费/运维策略计量，但**不代表 personal 内容或
@@ -121,6 +122,7 @@
   基础；报告模板/Stats 读现有记录；不新建第二套 SDK、密钥库或统计管道。
 - **默认配置（设计值）：**
   - `cooperation.deployment = "direct"`（阶段 1；阶段 2 显式设为 `"hub"`）
+  - `cooperation.hub.mode = "enterprise-internal"`（企业内部中转站，不是公网 relay）
   - `cooperation.hub.url = ""`（未配置时绝不回退到公网/未知中枢）
   - `auth.keyDistribution = "local"`（阶段 2 显式设为 `"central"`）
   - `auth.usageMetering = true`（只计量 key/usage，不授予内容可见性）
