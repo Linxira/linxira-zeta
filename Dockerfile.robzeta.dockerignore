@@ -5,6 +5,11 @@
 # the cost of per-Dockerfile shadows (no shared file to factor common rules
 # into). Keep them roughly in sync.
 
+# Enterprise hub source is built by its own image and context
+# (enterprise/hub/deploy/Dockerfile + Dockerfile.dockerignore). It must never
+# enter the zeta/pi or robzeta image.
+enterprise/
+
 # Heavy build outputs — must never reach the build context. Depth-agnostic for
 # the same reason as Dockerfile.dockerignore: bare `target/`/`dist/` only match
 # the context root, so nested build dirs (go-port/*/target, packages/*/dist)

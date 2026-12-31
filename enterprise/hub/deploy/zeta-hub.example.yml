@@ -1,0 +1,63 @@
+# zeta-hub configuration example.
+#
+# This file contains no provider credentials. The gateway token is a private
+# hub-to-auth-gateway credential; prefer ZETA_HUB_GATEWAY_TOKEN or a 0600 file
+# over writing it here.
+
+server:
+  bind: "0.0.0.0:8080"
+  admin_bind: "127.0.0.1:9090"
+  public_url: "https://hub.example.com"
+  read_header_timeout: 10s
+  idle_timeout: 255s
+  shutdown_timeout: 125s
+  max_header_bytes: 65536
+  max_inflight: 256
+  max_inflight_per_key: 4
+  trust_proxy_headers: false
+  tls:
+    cert_file: ""
+    key_file: ""
+
+database:
+  url: "${ZETA_HUB_DATABASE_URL}"
+  max_conns: 20
+  min_conns: 2
+  connect_timeout: 5s
+  statement_timeout: 30s
+
+upstream:
+  gateway_url: "http://127.0.0.1:4000"
+  gateway_token: "${ZETA_HUB_GATEWAY_TOKEN}"
+  gateway_token_file: ""
+  allow_no_auth: false
+  catalog_ttl: 5m
+  catalog_stale_after: 15m
+  response_header_timeout: 120s
+  idle_conn_timeout: 90s
+  max_idle_conns_per_host: 100
+
+auth:
+  default_key_ttl: 2160h
+
+quota:
+  defaults:
+    org:  { period: month, tokens: 10000000, requests: 100000 }
+    team: { period: month, tokens: 1000000,  requests: 10000 }
+
+metering:
+  enabled: true
+  store_client_install_id: true
+  store_hostname: false
+  max_body_bytes: 16777216
+  max_response_scan_bytes: 8388608
+  pending_max: 1000
+
+retention:
+  usage_events_days: 400
+  audit_events_days: 730
+  request_ledger_days: 30
+
+logging:
+  level: "info"
+  format: "json"

@@ -146,3 +146,6 @@ packages/coding-agent/bench/boot-baseline.json
 
 # Local Bun binary cache (never commit)
 .bun-cache/
+
+# Go binaries from the enterprise hub module (never commit)
+/enterprise/hub/bin/

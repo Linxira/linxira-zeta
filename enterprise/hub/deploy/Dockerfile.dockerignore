@@ -1,0 +1,10 @@
+# Build context filter for enterprise/hub/deploy/Dockerfile, which builds from
+# the repository root. The root .dockerignore deliberately excludes
+# enterprise/ from the main zeta/pi image; this file re-includes only what the
+# hub build needs.
+*
+!LICENSE
+!THIRD-PARTY-NOTICES.txt
+!enterprise
+!enterprise/hub
+!enterprise/hub/**
