@@ -65,7 +65,8 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/terminal-host-actions` | feat | Terminal TSP host-action bridge (`page.open` allowlist); worktree `temp/terminal-host-actions`；内容已并入 main（25ec8fc9230） | TerminalHostActionsEngineer | 2026-12-30 | worktree 待回收 |
 | `fix/release-1.5.48-blockers` | fix | Brand/Windows console/Linux install-test blockers; worktree `temp/release-1.5.48-blockers`；已并入 main（merge 0e30db263e7） | ReleaseBlockerEngineer | 2026-12-31 | worktree 待回收 |
 | `feat/profile-isolation` | feat | Personal `~/.zeta` / work `~/.zeta-work` roots and session profile stamps; worktree `temp/profile-isolation`；已并入 main（merge c234756a10b） | ProfileIsolationEngineer | 2026-12-31 | worktree 待回收 |
-| `docs/factory-adr` | docs | Proposed ADR-0245 Agent Factory; worktree `temp/factory-adr`；未合入，Proposed | FactoryADRWriter | 2026-12-31 | 待 owner 决策后更新/合并 |
+| `docs/factory-adr` | docs | 早期 ADR-0245 Agent Factory 草稿；worktree `temp/factory-adr`；已由 `docs/adr-0245` 的 Accepted 版本取代 | FactoryADRWriter | 2026-12-31 | 用户确认后回收 |
+| `docs/adr-0245` | docs | ADR-0245 Accepted：D1–D10 默认、Factory 只读投影、1.6 Federation/floor/mesh 边界；worktree `temp/adr-0245`；已合入 main `1baa10bbb32` | ADR0245Engineer | 2026-12-31 | 合入 main 后删 |
 | `release/1.5.48-prep` | docs | Paused 1.5.48 release metadata prep; worktree `temp/release-1.5.48` | main | 2026-12-31 | 恢复发布时处理 |
 | `feat/install-scope-ui` | feat | Install-scope UI 收尾；指向已合入 main 的 `720156525bb`，worktree `temp/install-scope-ui` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
 | `feat/robzeta-core` | feat | Robzeta core 收尾；指向已合入 main 的 `720156525bb`，worktree `temp/robzeta-core` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
