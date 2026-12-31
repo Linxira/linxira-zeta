@@ -210,6 +210,7 @@ describe("serve identity and the pages command", () => {
 			"settings",
 			"remote",
 			"help",
+			"business",
 		]);
 		expect(new Set(ids).size).toBe(ids.length);
 		// `PAGE_NAMES` is the full target list: the bundle pages plus Stats.
@@ -238,6 +239,7 @@ describe("serve identity and the pages command", () => {
 		expect(PAGE_NAMES).toContain("settings");
 		expect(PAGE_NAMES).toContain("remote");
 		expect(PAGE_NAMES).toContain("help");
+		expect(PAGE_NAMES).toContain("business");
 		const identity = {
 			app: "zeta",
 			version: "0.0.0",
@@ -288,6 +290,7 @@ describe("page target registry", () => {
 			"settings",
 			"remote",
 			"help",
+			"business",
 			"stats",
 		]);
 		expect(new Set(PAGE_TARGET_IDS).size).toBe(PAGE_TARGET_IDS.length);

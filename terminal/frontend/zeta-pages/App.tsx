@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { isLocale } from "../i18n";
 import { hostErrorMessage } from "./hostError";
 import { FactoryPage } from "./FactoryPage";
+import { BusinessPage } from "./BusinessPage";
 import { HelpPage } from "./HelpPage";
 import { pickLocale, useI18n } from "./i18n";
 import { BoardPage } from "./BoardPage";
@@ -198,6 +199,7 @@ export function App({ client, pairCode }: { client: PagesWebClient; pairCode: st
 		// Help is a static read-only reference: show it even before pairing or
 		// when the Host is unreachable, so the user can read how to recover.
 		if (route === "help") return <HelpPage onNavigate={navigate} />;
+		if (route === "business") return <BusinessPage onNavigate={navigate} />;
 		if (phase === "connecting") {
 			return <div className="zp-center muted">{t("teamPages.loading")}</div>;
 		}

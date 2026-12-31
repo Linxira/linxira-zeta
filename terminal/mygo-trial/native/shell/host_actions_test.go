@@ -224,7 +224,7 @@ func TestHostPageAllowlistMirrorsRegistry(t *testing.T) {
 	want := []string{
 		hostPageHome, hostPageFactory, hostPageResume, hostPageTeam, hostPageRooms, hostPageIM,
 		hostPageModels, hostPageBoard, hostPagePlugins, hostPageSettings, hostPageRemote,
-		hostPageHelp, hostPageStats,
+		hostPageHelp, hostPageBusiness, hostPageStats,
 	}
 	if len(hostPageTargets) != len(want) {
 		t.Fatalf("allowlist has %d targets, want %d", len(hostPageTargets), len(want))

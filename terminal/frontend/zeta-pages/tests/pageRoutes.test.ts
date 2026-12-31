@@ -70,6 +70,8 @@ describe("external page routes", () => {
 		expect(pageRouteFromPath("/remote/")).toBe("remote");
 		expect(pageRouteFromPath("/help")).toBe("help");
 		expect(pageRouteFromPath("/help/")).toBe("help");
+		expect(pageRouteFromPath("/business")).toBe("business");
+		expect(pageRouteFromPath("/business/")).toBe("business");
 	});
 
 	test("the mounted and alias prefixes resolve to the same pages", () => {
@@ -125,6 +127,8 @@ describe("page navigation paths", () => {
 		expect(pagePathFor("help", "/")).toBe("/help");
 		expect(pagePathFor("help", "/pages/team")).toBe("/pages/help");
 		expect(pagePathFor("help", "/zeta-pages/team")).toBe("/zeta-pages/help");
+		expect(pagePathFor("business", "/")).toBe("/business");
+		expect(pagePathFor("business", "/pages/team")).toBe("/pages/business");
 	});
 
 	test("navigation keeps the /pages or /zeta-pages mount", () => {
@@ -162,6 +166,7 @@ describe("page ownership and navigation model", () => {
 			"settings",
 			"remote",
 			"help",
+			"business",
 		]);
 		expect(new Set(PAGE_DEFINITIONS.map(definition => definition.route)).size).toBe(PAGE_DEFINITIONS.length);
 		for (const definition of PAGE_DEFINITIONS) {
@@ -210,6 +215,7 @@ describe("page ownership and navigation model", () => {
 			settings: "settings",
 			remote: "remote",
 			help: "help",
+			business: "help",
 		});
 		for (const definition of PAGE_DEFINITIONS) {
 			expect(definition.label.zh.trim().length).toBeGreaterThan(0);

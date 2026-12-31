@@ -18,7 +18,8 @@ export type PageRoute =
 	| "plugins"
 	| "settings"
 	| "remote"
-	| "help";
+	| "help"
+	| "business";
 
 /**
  * Owning Zeta domain for a page; drives navigation grouping and guidance.
@@ -162,6 +163,15 @@ export const PAGE_DEFINITIONS: readonly PageDefinition[] = [
 		owner: "help",
 		path: "/help",
 		label: { key: "help.nav", zh: "帮助", en: "Help" },
+		host: "serve",
+		requiresHost: true,
+		group: "workspace",
+	},
+	{
+		route: "business",
+		owner: "help",
+		path: "/business",
+		label: { zh: "商业解决方案", en: "Business" },
 		host: "serve",
 		requiresHost: true,
 		group: "workspace",

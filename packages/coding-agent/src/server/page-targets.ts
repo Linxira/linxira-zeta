@@ -28,6 +28,7 @@ export type PageTargetId =
 	| "settings"
 	| "remote"
 	| "help"
+	| "business"
 	| "stats";
 
 /** Targets served by the static `/pages/*` bundle (everything but Stats). */
@@ -66,6 +67,7 @@ export const PAGE_TARGETS = [
 	{ id: "settings", kind: "pages", path: "/settings" },
 	{ id: "remote", kind: "pages", path: "/remote" },
 	{ id: "help", kind: "pages", path: "/help" },
+	{ id: "business", kind: "pages", path: "/business" },
 	{ id: "stats", kind: "stats", path: "/stats" },
 ] as const satisfies readonly PageTargetDefinition[];
 

@@ -31,6 +31,7 @@ const (
 	hostPageSettings = "settings"
 	hostPageRemote   = "remote"
 	hostPageHelp     = "help"
+	hostPageBusiness = "business"
 	hostPageStats    = "stats"
 )
 
@@ -53,6 +54,7 @@ var hostPageTargets = []hostPageTarget{
 	{id: hostPageSettings, native: true},
 	{id: hostPageRemote},
 	{id: hostPageHelp, native: true},
+	{id: hostPageBusiness},
 	{id: hostPageStats},
 }
 

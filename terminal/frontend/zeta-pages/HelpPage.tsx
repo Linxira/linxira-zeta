@@ -92,6 +92,10 @@ const FEATURE_DESCRIPTIONS: Readonly<Record<Exclude<PageRoute, "help">, Localize
 		"只读远程 SSH 主机清单；连接与主机管理仍在 Zeta 终端中完成。",
 		"Read-only Remote SSH host inventory; connecting and host management stay in Zeta Terminal.",
 	],
+	business: [
+		"企业合作方案：虚拟 provider、按人 key、团队配额、Work 报告与领导聚合；1.6.0 预览。",
+		"Enterprise cooperation: virtual provider, per-person keys, team quotas, Work reports, and leader aggregates; 1.6.0 preview.",
+	],
 };
 
 const STATS_DESCRIPTION: Localized = [
