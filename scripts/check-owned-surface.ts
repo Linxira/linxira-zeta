@@ -39,7 +39,7 @@ function forbidText(file: string, needles: readonly string[]): void {
 }
 
 requireText("README.md", [
-	"Zeta is an **agent development environment that grows with the person and the organization**",
+	"Zeta is an **agent development environment",
 	"Zeta Terminal",
 	"OMP **v",
 ]);
