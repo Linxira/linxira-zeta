@@ -4,6 +4,7 @@ import type { Settings } from "../config/settings";
 import { isWorkspaceAddress } from "../mesh/envelope";
 import { IrcBus } from "./bus";
 import { MAIN_AGENT_ID, type AgentRegistryApi } from "../registry/agent-registry";
+import { addressabilityDenial, isFirstLevelCoordinator } from "../registry/addressability";
 import { ensurePersistedRoster } from "../registry/persisted-agents";
 import { canSpawnAtDepth } from "../task/types";
 
@@ -36,9 +37,16 @@ export async function executeSend(
 		return coordinationErrorResult("A non-empty message is required.", { op: "send", from: senderId });
 	if (to === senderId)
 		return coordinationErrorResult("Cannot send a message to yourself.", { op: "send", from: senderId, to });
+	const sender = registry.get(senderId);
+	const recipient = to === "all" ? undefined : registry.get(to);
+	// Deny before any parked-roster refresh: a nested descendant must never be
+	// revived just to report that the coordinator may not address it.
+	if (sender && isFirstLevelCoordinator(sender) && recipient) {
+		const denial = addressabilityDenial(sender, recipient);
+		if (denial) return coordinationErrorResult(denial, { op: "send", from: senderId, to });
+	}
 	const isBroadcast = to === "all";
 	if (isBroadcast) {
-		const sender = registry.get(senderId);
 		if (sender?.kind === "sub" && sender.parentId !== undefined) {
 			return coordinationErrorResult(
 				"Only the main agent can broadcast; subagents may still send direct messages to visible peers allowed by the runtime scope.",
@@ -53,6 +61,8 @@ export async function executeSend(
 		if (!recipient || recipient.status === "parked") await ensurePersistedRoster(registry, sessionFileHint);
 	}
 
+	// A coordinator broadcasts only to its addressable set (peer mains and direct
+	// workers); nested descendants never receive a coordinator broadcast.
 	const targets = isBroadcast ? registry.listVisibleTo(senderId).map(ref => ref.id) : [to];
 	// A broadcast that also reaches the main agent delivers the body to it
 	// directly (its own incoming card); relaying the sibling legs to the main UI

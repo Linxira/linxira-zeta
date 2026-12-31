@@ -27,7 +27,9 @@ import { LRUCache } from "@linxiraos/pi-utils/lru";
 import { readerIncludesThinking, textWithoutThinking } from "@linxiraos/zeta-compact";
 import type { AgentRef } from "../registry/agent-registry";
 import { AgentRegistry } from "../registry/agent-registry";
+import { addressabilityDenial, isDirectlyAddressable } from "../registry/addressability";
 import { ensurePersistedRoster } from "../registry/persisted-agents";
+import { callingAgentRef } from "./context";
 import {
 	renderTranscriptMessages,
 	TRANSCRIPT_GROUPS,
@@ -201,8 +203,12 @@ function parseTurns(text: string): number | [number, number] {
 /** Registry lookup for a `history://<id>` URL, bound to the caller's root. */
 interface RefLookup {
 	ref?: AgentRef;
-	/** Registered, non-advisor refs. */
+	/** Registered, non-advisor refs the caller may address directly. */
 	visible: AgentRef[];
+	/** Registered refs outside a coordinator caller's first-level boundary. */
+	hidden: AgentRef[];
+	/** The coordinating caller, when the caller is a top-level main. */
+	caller?: AgentRef;
 	/** Caller root's artifact dir, scanned first by on-disk fallbacks. */
 	preferredArtifactDir?: string;
 }
@@ -243,6 +249,8 @@ function historySourceForRef(ref: AgentRef): SessionEntrySource | undefined {
 async function historySourcesFromRoster(roster: RefLookup): Promise<SessionEntrySource[]> {
 	const sources: SessionEntrySource[] = [];
 	const seenFiles = new Set<string>();
+	const hiddenIds = new Set(roster.hidden.map(ref => ref.id.toLowerCase()));
+	const hiddenFiles = new Set(roster.hidden.flatMap(ref => (ref.sessionFile ? [path.resolve(ref.sessionFile)] : [])));
 	for (const ref of roster.visible) {
 		const source = historySourceForRef(ref);
 		if (!source) continue;
@@ -257,11 +265,27 @@ async function historySourcesFromRoster(roster: RefLookup): Promise<SessionEntry
 	}
 	for (const [id, file] of disk) {
 		const resolved = path.resolve(file);
-		if (seenFiles.has(resolved)) continue;
+		if (seenFiles.has(resolved) || hiddenIds.has(id.toLowerCase()) || hiddenFiles.has(resolved)) continue;
 		seenFiles.add(resolved);
 		sources.push({ id, session: id, kind: "history", filePath: file });
 	}
 	return sources;
+}
+
+/** Drop sources that name or point at a ref outside a coordinator caller's boundary. */
+function withoutHiddenSources(
+	sources: Iterable<SessionEntrySource>,
+	hidden: readonly AgentRef[],
+): SessionEntrySource[] {
+	if (hidden.length === 0) return [...sources];
+	const ids = new Set(hidden.map(ref => ref.id.toLowerCase()));
+	const files = new Set(hidden.flatMap(ref => (ref.sessionFile ? [path.resolve(ref.sessionFile)] : [])));
+	return [...sources].filter(
+		source =>
+			!ids.has(source.id.toLowerCase()) &&
+			!ids.has(source.session.toLowerCase()) &&
+			!(source.filePath !== undefined && files.has(path.resolve(source.filePath))),
+	);
 }
 
 function historyLookupFailureReason(
@@ -571,7 +595,12 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		if (current === "full") return null;
 		const agentId = url.rawHost || url.hostname;
 		if (!agentId) return null;
-		const { ref, preferredArtifactDir } = await this.#lookup(agentId, context);
+		const { ref, hidden, preferredArtifactDir } = await this.#lookup(agentId, context);
+		const lower = agentId.toLowerCase();
+		// A nested descendant has no direct history endpoint for its coordinator;
+		// returning null lets resolve() report the boundary instead of leaking a
+		// transcript path through the read tool's fast path.
+		if (hidden.some(candidate => candidate.id.toLowerCase() === lower)) return null;
 		if (!ref && current === "bare") return null;
 		if (ref?.sessionFile) return ref.sessionFile;
 		if (ref?.session) return null;
@@ -598,8 +627,17 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		const preferredArtifactDir = rootSessionFile?.slice(0, -".jsonl".length);
 		// Advisor transcripts are observability-only — surfaced in the Agent Hub, never
 		// in the agent-facing roster. Hide them from the index, lookup, and completions.
-		const visible = registry.list().filter(ref => ref.kind !== "advisor");
-		return { visible, preferredArtifactDir };
+		// A coordinating caller sees peer mains and its own direct first-level
+		// workers; deeper descendants stay in the Team aggregate surfaces only.
+		const caller = callingAgentRef(registry, context);
+		const hidden: AgentRef[] = [];
+		const visible: AgentRef[] = [];
+		for (const ref of registry.list()) {
+			if (ref.kind === "advisor") continue;
+			if (caller && !isDirectlyAddressable(caller, ref)) hidden.push(ref);
+			else visible.push(ref);
+		}
+		return { visible, hidden, caller, preferredArtifactDir };
 	}
 
 	/**
@@ -607,15 +645,25 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 	 * skipping advisor transcripts.
 	 */
 	async #lookup(agentId: string, context: ResolveContext | undefined): Promise<RefLookup> {
-		const { visible, preferredArtifactDir } = await this.#roster(context);
+		const { visible, hidden, caller, preferredArtifactDir } = await this.#roster(context);
 		let ref = AgentRegistry.global().get(agentId);
 		if (ref?.kind === "advisor") ref = undefined;
+		if (ref && hidden.some(candidate => candidate.id === agentId)) ref = undefined;
 		if (!ref) {
 			// Case-insensitive fallback: agent ids are human-typed (e.g. AuthLoader).
 			const lower = agentId.toLowerCase();
 			ref = visible.find(candidate => candidate.id.toLowerCase() === lower);
 		}
-		return { ref, visible, preferredArtifactDir };
+		return { ref, visible, hidden, caller, preferredArtifactDir };
+	}
+
+	/** Reject a direct read of a registered ref outside a coordinator's boundary. */
+	async #assertAddressable(agentId: string, context: ResolveContext | undefined): Promise<void> {
+		const { hidden, caller } = await this.#roster(context);
+		if (!caller) return;
+		const lower = agentId.toLowerCase();
+		const blocked = hidden.find(ref => ref.id === agentId || ref.id.toLowerCase() === lower);
+		if (blocked) throw new Error(addressabilityDenial(caller, blocked));
 	}
 
 	async #resolveCurrentFull(url: InternalUrl, context: ResolveContext | undefined): Promise<InternalResource> {
@@ -747,7 +795,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 
 			const roster = await this.#roster(context);
 			const historySources = await historySourcesFromRoster(roster);
-			const sessionSources = await listAllSessionEntrySources();
+			const sessionSources = withoutHiddenSources(await listAllSessionEntrySources(), roster.hidden);
 			const globalResult = await findUserMessagesByEntryId([...sessionSources, ...historySources], entryId);
 			if (globalResult.matches.length > 0) {
 				const note = targetError
@@ -800,7 +848,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 			}
 			const roster = await this.#roster(context);
 			const historySources = await historySourcesFromRoster(roster);
-			const sessionSources = await listAllSessionEntrySources();
+			const sessionSources = withoutHiddenSources(await listAllSessionEntrySources(), roster.hidden);
 			const globalResult = await findUserMessagesByFingerprint([...sessionSources, ...historySources], fingerprint);
 			if (globalResult.matches.length > 0) {
 				const note = targetError
@@ -839,6 +887,9 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		const current = currentRoute(url);
 		if (current === "full") return this.#resolveCurrentFull(url, context);
 		const agentId = url.rawHost || url.hostname;
+		// `current` is the caller's own route, not an addressable id; everything
+		// else must stay inside a coordinator's first-level boundary.
+		if (agentId && agentId.toLowerCase() !== "current") await this.#assertAddressable(agentId, context);
 		const entryId = parseEntryQuery(url, "history");
 		const fingerprint = parseFingerprintQuery(url, "history");
 		if (entryId !== undefined || fingerprint !== undefined) {
@@ -846,8 +897,8 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 			return this.#resolveEntryLookup(url, context, agentId, current, entryId, fingerprint, viewOptions);
 		}
 		if (!agentId) {
-			const { visible, preferredArtifactDir } = await this.#roster(context);
-			const content = await this.#renderIndex(visible, preferredArtifactDir);
+			const { visible, hidden, preferredArtifactDir } = await this.#roster(context);
+			const content = await this.#renderIndex(visible, preferredArtifactDir, hidden);
 			return {
 				url: url.href,
 				content,
@@ -991,7 +1042,11 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		return match;
 	}
 
-	async #renderIndex(refs: AgentRef[], preferredArtifactDir: string | undefined): Promise<string> {
+	async #renderIndex(
+		refs: AgentRef[],
+		preferredArtifactDir: string | undefined,
+		hidden: readonly AgentRef[],
+	): Promise<string> {
 		const entries: IndexEntry[] = refs.map(ref => ({
 			id: ref.id,
 			status: ref.status,
@@ -999,11 +1054,13 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 			parent: ref.parentId ?? "—",
 			lastActivity: formatAgo(ref.lastActivity),
 		}));
-		// Merge on-disk transcripts for agents absent from the registry.
+		// Merge on-disk transcripts for agents absent from the registry, never for
+		// a registered nested descendant outside the caller's boundary.
 		const registered = new Set(refs.map(ref => ref.id));
+		const hiddenIds = new Set(hidden.map(ref => ref.id.toLowerCase()));
 		const disk = await sessionFilesFromDisk(preferredArtifactDir);
 		for (const id of disk.keys()) {
-			if (registered.has(id)) continue;
+			if (registered.has(id) || hiddenIds.has(id.toLowerCase())) continue;
 			entries.push({ id, status: "on disk", kind: "—", parent: "—", lastActivity: "—" });
 		}
 
@@ -1020,11 +1077,21 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		return `${lines.join("\n")}\n`;
 	}
 
-	async complete(): Promise<UrlCompletion[]> {
+	async complete(_query?: string, context?: ResolveContext): Promise<UrlCompletion[]> {
+		const registry = AgentRegistry.global();
+		const caller = callingAgentRef(registry, context);
+		const hidden = new Set(
+			caller
+				? registry
+						.list()
+						.filter(ref => ref.kind !== "advisor" && !isDirectlyAddressable(caller, ref))
+						.map(ref => ref.id.toLowerCase())
+				: [],
+		);
 		const completions: UrlCompletion[] = [];
 		const seen = new Set<string>();
-		for (const ref of AgentRegistry.global().list()) {
-			if (ref.kind === "advisor") continue;
+		for (const ref of registry.list()) {
+			if (ref.kind === "advisor" || hidden.has(ref.id.toLowerCase())) continue;
 			seen.add(ref.id);
 			completions.push({
 				value: ref.id,
@@ -1032,7 +1099,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 			});
 		}
 		for (const id of await diskIdsForCompletion()) {
-			if (seen.has(id)) continue;
+			if (seen.has(id) || hidden.has(id.toLowerCase())) continue;
 			seen.add(id);
 			completions.push({ value: id, description: "on disk" });
 		}

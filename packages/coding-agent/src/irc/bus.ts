@@ -13,6 +13,7 @@ import { type IrcDeliveryReceipt, type IrcMessage } from "./irc-types";
 import { logger, Snowflake } from "@linxiraos/pi-utils";
 import { type AgentLifecycleApi, AgentLifecycleManager } from "../registry/agent-lifecycle";
 import { AgentRegistry, type AgentRegistryApi, MAIN_AGENT_ID } from "../registry/agent-registry";
+import { addressabilityDenial, isFirstLevelCoordinator } from "../registry/addressability";
 import type { CustomMessage } from "../session/messages";
 import { agentMesh } from "./mesh";
 import { parsePeerAddress } from "./mesh-protocol";
@@ -126,7 +127,11 @@ export interface IrcBusApi {
 	take(agentId: string, from?: string): IrcMessage | undefined;
 	/** Drain (or with `peek`, read) `agentId`'s buffered inbox. */
 	inbox(agentId: string, opts?: { peek?: boolean }): IrcMessage[];
-	/** Hold a direct message for a spawned agent that has not started yet; its run takes it on start. */
+	/**
+	 * Hold a direct message for a spawned agent that has not started yet; its
+	 * run takes it on start. Throws when a coordinating sender may not address
+	 * the parked recipient.
+	 */
 	park(msg: Omit<IrcMessage, "id" | "ts">): IrcMessage;
 	/** Unread count for the local Agent Hub overlay. */
 	unreadCount(agentId: string): number;
@@ -238,6 +243,12 @@ export class IrcBus implements IrcBusApi {
 	}
 
 	park(msg: Omit<IrcMessage, "id" | "ts">): IrcMessage {
+		const senderRef = this.#registry.get(msg.from);
+		const targetRef = this.#registry.get(msg.to);
+		if (senderRef && isFirstLevelCoordinator(senderRef) && targetRef) {
+			const denial = addressabilityDenial(senderRef, targetRef);
+			if (denial) throw new Error(denial);
+		}
 		const message: IrcMessage = { ...msg, id: Snowflake.next(), ts: Date.now() };
 		const mark: SendMark = { ts: message.ts, seq: ++this.#sendSeq, excerpt: excerptOf(message.body) };
 		this.#enqueue(message);
@@ -337,6 +348,15 @@ export class IrcBus implements IrcBusApi {
 				outcome: "failed",
 				error: `Agent "${message.to}" is a read-only advisor transcript and cannot be messaged.`,
 			};
+		}
+		// A top-level main addresses peer mains and its own direct first-level
+		// workers only. This bus-level gate holds for every send path (direct
+		// messages, replies, wake relays, and parked revival), not just tools.
+		// Unknown senders are remote/internal and keep their existing routing.
+		const senderRef = this.#registry.get(message.from);
+		if (senderRef && isFirstLevelCoordinator(senderRef)) {
+			const denial = addressabilityDenial(senderRef, ref);
+			if (denial) return { to: message.to, outcome: "failed", error: denial };
 		}
 
 		// A `parked` or killed (`aborted`) recipient always needs the lifecycle to

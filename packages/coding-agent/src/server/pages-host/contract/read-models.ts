@@ -445,6 +445,10 @@ export interface TeamAgentNode extends TeamGraphNodeBase {
 		readonly model?: string;
 		readonly thinking?: string;
 		readonly personaId?: string;
+		/** External ACP catalog id when this first-level worker is a third-party agent. */
+		readonly externalAgent?: string;
+		/** Opaque vendor session handle; its child sessions are never enumerated. */
+		readonly externalSessionId?: string;
 		readonly queued?: number;
 	};
 }

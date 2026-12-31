@@ -3,6 +3,7 @@
  * their {@link ResolveContext}/{@link WriteContext} here instead of assembling
  * per-tool literals, so every handler sees the same caller identity.
  */
+import type { AgentRef, AgentRegistryApi } from "../registry/agent-registry";
 import type { ToolSession } from "../tools";
 import { owningSessionId } from "../tools/session-id";
 import { getExperimentalContextSession } from "../tools/context-notes";
@@ -41,6 +42,26 @@ export function sessionLocalProtocolOptions(
 export function contextLocalProtocolOptions(session: ToolSession): LocalProtocolOptions | undefined {
 	if (!session.localProtocolOptions && !session.getArtifactsDir) return undefined;
 	return sessionLocalProtocolOptions(session);
+}
+
+/**
+ * The registry ref that owns the calling tool session, when it is registered.
+ * `getAgentId` is the authoritative identity; contexts without one (embedded
+ * readers, synthetic callers) fall back to an exact session-file match so the
+ * first-level boundary still applies to a caller that could be identified.
+ */
+export function callingAgentRef(
+	registry: AgentRegistryApi,
+	context: Pick<ResolveContext, "session" | "sessionFile"> | undefined,
+): AgentRef | undefined {
+	const callerId = context?.session?.getAgentId?.();
+	if (callerId) {
+		const ref = registry.get(callerId);
+		if (ref) return ref;
+	}
+	const sessionFile = context?.sessionFile;
+	if (!sessionFile) return undefined;
+	return registry.list().find(ref => ref.kind !== "advisor" && ref.sessionFile === sessionFile);
 }
 
 /** The single ResolveContext builder for a tool session; replaces per-tool literal assembly. */

@@ -135,6 +135,46 @@ describe("Team graph room event projection", () => {
 		expect(room.events?.[1]).not.toHaveProperty("targets");
 	});
 
+	test("projects opaque external identity on a first-level worker, never vendor children", () => {
+		const snapshot = {
+			teamKey: "team-1",
+			label: "Owner",
+			ownerId: "main",
+			agents: [
+				{ id: "main", label: "Main", kind: "main", status: "running", canObserve: true },
+				{
+					id: "ext",
+					label: "Ext",
+					kind: "worker",
+					parentId: "main",
+					status: "running",
+					generation: 1,
+					lifecycle: "persistent",
+					externalAgent: "codex",
+					externalSessionId: "acp-session-1",
+					canObserve: true,
+				},
+			],
+			rooms: [],
+		} as unknown as ActiveTeamHubSnapshot;
+		const graph = projectTeamGraph(
+			{
+				mains: [mainFact("main", "running", true, "session-1")],
+				teams: [{ snapshot, sourceSessionId: "session-1" }],
+				workspaceNames: new Map(),
+				generatedAt: new Date("2026-12-20T00:00:00Z"),
+				version: "v1",
+			},
+			{},
+		);
+		const node = graph.nodes.find(candidate => candidate.kind === "subagent" && candidate.agentId === "ext");
+		expect(node?.kind).toBe("subagent");
+		if (node?.kind !== "subagent") throw new Error("missing external worker node");
+		expect(node.worker).toMatchObject({ externalAgent: "codex", externalSessionId: "acp-session-1" });
+		expect(node.worker).not.toHaveProperty("children");
+		expect(node.worker).not.toHaveProperty("childSessions");
+	});
+
 	test("projects live status into team nodes and marks non-live mains offline", () => {
 		const graph = projectTeamGraph(factsWithLiveness(), {});
 		const byId = new Map(graph.nodes.map(node => [node.nodeId, node]));

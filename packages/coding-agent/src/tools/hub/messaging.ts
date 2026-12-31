@@ -23,7 +23,8 @@ import { isWorkspaceAddress } from "../../mesh/envelope";
 import { raceMutualWait, type MutualWaitStatus } from "../../mesh/mutual-wait";
 import { type IrcMessage } from "./protocol";
 
-import { type AgentRegistryApi, MAIN_AGENT_ID } from "../../registry/agent-registry";
+import { type AgentRef, type AgentRegistryApi, MAIN_AGENT_ID } from "../../registry/agent-registry";
+import { addressabilityDenial, isDirectlyAddressable, isFirstLevelCoordinator } from "../../registry/addressability";
 import { ensurePersistedRoster, isCurrentSessionRosterRef } from "../../registry/persisted-agents";
 import { canSpawnAtDepth } from "../../task/types";
 
@@ -43,8 +44,13 @@ export interface HubListParams {
 	limit?: number;
 }
 
-function isAddressablePeer(ref: { id: string; kind: string; status: string }, senderId: string): boolean {
-	return ref.id !== senderId && ref.kind !== "advisor" && ref.status !== "aborted";
+function isAddressablePeer(ref: AgentRef, senderId: string, sender: AgentRef | undefined): boolean {
+	return (
+		ref.id !== senderId &&
+		ref.kind !== "advisor" &&
+		ref.status !== "aborted" &&
+		(sender === undefined || isDirectlyAddressable(sender, ref))
+	);
 }
 
 function resolveHubListLimit(limit: number | undefined): number {
@@ -57,13 +63,14 @@ function selectListRefs(
 	senderId: string,
 	status: HubListStatus | undefined,
 	rootSessionFile: string | undefined,
+	sender: AgentRef | undefined,
 ) {
 	if (status === "parked") {
 		return registry
 			.list()
 			.filter(
 				ref =>
-					isAddressablePeer(ref, senderId) &&
+					isAddressablePeer(ref, senderId, sender) &&
 					ref.status === "parked" &&
 					isCurrentSessionRosterRef(ref, rootSessionFile),
 			);
@@ -152,11 +159,12 @@ export async function executeList(
 		registry,
 		sessionFileHint ?? registry.get(senderId)?.sessionFile,
 	);
+	const sender = registry.get(senderId);
 	const refs = registry
 		.list()
-		.filter(ref => isAddressablePeer(ref, senderId) && isCurrentSessionRosterRef(ref, rootSessionFile));
+		.filter(ref => isAddressablePeer(ref, senderId, sender) && isCurrentSessionRosterRef(ref, rootSessionFile));
 
-	const selected = selectListRefs(registry, senderId, params.status, rootSessionFile);
+	const selected = selectListRefs(registry, senderId, params.status, rootSessionFile, sender);
 	selected.sort(
 		(a, b) =>
 			(LIST_STATUS_ORDER[a.status] ?? 9) - (LIST_STATUS_ORDER[b.status] ?? 9) || b.lastActivity - a.lastActivity,
@@ -165,7 +173,7 @@ export async function executeList(
 	const truncated = Math.max(0, selected.length - limit);
 	const shownRefs = truncated > 0 ? selected.slice(0, limit) : selected;
 	const counts: HubRosterCounts = {
-		...countAddressable(refs.filter(ref => isAddressablePeer(ref, senderId))),
+		...countAddressable(refs),
 		shown: shownRefs.length,
 		truncated,
 	};
@@ -231,6 +239,14 @@ export async function executeSend(
 	}
 	if (to === senderId) {
 		return hubErrorResult("Cannot send a message to yourself.", { op: "send", from: senderId, to });
+	}
+	const sender = registry.get(senderId);
+	const boundaryTarget = to === "all" ? undefined : registry.get(to);
+	// Deny before discovery can restore a parked descendant; nested agents are
+	// aggregate-only surfaces, never direct recipients.
+	if (sender && isFirstLevelCoordinator(sender) && boundaryTarget) {
+		const denial = addressabilityDenial(sender, boundaryTarget);
+		if (denial) return hubErrorResult(denial, { op: "send", from: senderId, to });
 	}
 	const isBroadcast = to === "all";
 	if (isBroadcast && params.await) {

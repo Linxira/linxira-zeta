@@ -206,6 +206,8 @@ export function projectTeamGraph(facts: TeamGraphFacts, query: TeamGraphQuery): 
 								model: agent.model,
 								thinking: agent.thinking,
 								personaId: agent.personaId,
+								externalAgent: agent.externalAgent,
+								externalSessionId: agent.externalSessionId,
 								queued: agent.queued,
 							},
 						}

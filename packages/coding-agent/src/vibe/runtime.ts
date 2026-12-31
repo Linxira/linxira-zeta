@@ -360,6 +360,11 @@ export interface VibeWorkerView {
 	cli: VibeCli;
 	/** External ACP catalog id when this worker is a third-party agent. */
 	externalAgent?: string;
+	/**
+	 * Last known ACP session handle for an external worker. Opaque: the vendor's
+	 * own child sessions are never enumerated or exposed.
+	 */
+	externalSessionId?: string;
 	state: VibeSessionState;
 	createdAt: number;
 	lastActivityAt: number;
@@ -1765,6 +1770,7 @@ export class VibeSessionRegistry {
 				turns: record.turnCount,
 				queued: record.queue.length,
 				...(record.external ? { externalAgent: record.external.agentId } : {}),
+				...(record.external?.sessionId ? { externalSessionId: record.external.sessionId } : {}),
 				...(record.teamScope
 					? {
 							projectId: record.teamScope.projectId,

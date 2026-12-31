@@ -27,7 +27,9 @@ import { MAX_THINKING_SUFFIX_OPTIONS, splitThinkingSuffix } from "../config/mode
 import { fuzzyFilter } from "../utils/fuzzy";
 import { formatDuration, isEnoent, prompt } from "@linxiraos/pi-utils";
 import { AgentRegistry, type AgentRegistryApi, MAIN_AGENT_ID } from "../registry/agent-registry";
+import { addressabilityDenial, isDirectlyAddressable, isFirstLevelCoordinator } from "../registry/addressability";
 import { ensurePersistedRoster, sessionFileBelongsToRoot } from "../registry/persisted-agents";
+import { callingAgentRef } from "./context";
 import { IrcBus } from "../irc/bus";
 import { executeSend, isIrcEnabled } from "../irc/messaging";
 import { agentMesh } from "../irc/mesh";
@@ -412,6 +414,26 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		this.#mesh = mesh;
 	}
 
+	/**
+	 * Deny a coordinating caller a registered ref outside its first-level
+	 * boundary. Context-free and subagent callers keep their existing behavior;
+	 * this only classifies refs the registry already holds.
+	 */
+	#boundaryDenial(
+		registry: AgentRegistryApi,
+		context: ResolveContext | undefined,
+		agentId: string,
+	): Error | undefined {
+		const caller = callingAgentRef(registry, context);
+		if (!caller || !isFirstLevelCoordinator(caller)) return undefined;
+		const target =
+			registry.get(agentId) ??
+			registry.list().find(ref => ref.kind !== "advisor" && ref.id.toLowerCase() === agentId.toLowerCase());
+		if (!target || isDirectlyAddressable(caller, target)) return undefined;
+		const denial = addressabilityDenial(caller, target);
+		return denial ? new Error(denial) : undefined;
+	}
+
 	promptDoc(host: SchemeHost): string {
 		return prompt
 			.render(agentPromptDoc, {
@@ -433,7 +455,12 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		if (!outputId) throw new Error("agent:// URL requires an output ID: agent://<id>");
 		if (outputId === "all" || hasPathExtraction(url)) return null;
 		if (crossInstanceEnabled(context) && (outputId === "peers" || /^\d+$/.test(outputId))) return null;
-		if (isSuperseded(context?.agentRegistry ?? AgentRegistry.global(), outputId)) return null;
+		const registry = context?.agentRegistry ?? AgentRegistry.global();
+		// A nested descendant has no direct agent:// endpoint for its coordinator;
+		// return null so resolve() reports the boundary instead of exposing the
+		// published output path through the read tool's fast path.
+		if (this.#boundaryDenial(registry, context, outputId)) return null;
+		if (isSuperseded(registry, outputId)) return null;
 		const dirs = await this.#outputDirs(context);
 		if (dirs.length === 0) return null;
 		const foundPath = (await this.#findOutput(dirs, outputId)).foundPath;
@@ -466,6 +493,12 @@ export class AgentProtocolHandler implements ProtocolHandler {
 				throw new Error("Agent model controls are unavailable in plan mode.");
 			}
 			const to = resolveRecipient(registry, senderId, named);
+			const controlRecipient = registry.get(to);
+			const controlSender = registry.get(senderId);
+			if (controlRecipient && controlSender && isFirstLevelCoordinator(controlSender)) {
+				const denial = addressabilityDenial(controlSender, controlRecipient);
+				if (denial) throw new Error(denial);
+			}
 			const target = controlTarget(session, registry, senderId, to);
 			const value = content.trim();
 			if (!value) throw new Error(`agent:// writes to /${field} require a non-empty value.`);
@@ -491,6 +524,14 @@ export class AgentProtocolHandler implements ProtocolHandler {
 			throw new Error("agent:// message target cannot have a JSON-path suffix.");
 		}
 		const to = remote ? named : resolveRecipient(registry, senderId, named);
+		// Deny before the starting-job park: a nested descendant must never be
+		// queued a message the coordinator is not allowed to address.
+		const sender = registry.get(senderId);
+		const recipientRef = remote || to === "all" ? undefined : registry.get(to);
+		if (sender && isFirstLevelCoordinator(sender) && recipientRef) {
+			const denial = addressabilityDenial(sender, recipientRef);
+			if (denial) throw new Error(denial);
+		}
 		const progress = url.searchParams.has("progress");
 		if (progress && to === "all") throw new Error("agent://all broadcasts cannot be ?progress updates.");
 		if (!content.trim()) throw new Error("agent:// messages require non-empty content.");
@@ -544,8 +585,11 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		const registry = context?.agentRegistry ?? AgentRegistry.global();
 		const pid = crossInstance ? pidTarget(url) : undefined;
 		if (pid && !pid.local) return this.#resolvePeer(url, pid);
+		const targetId = pid ? (pid.address.id ?? MAIN_AGENT_ID) : outputId;
+		const denial = this.#boundaryDenial(registry, context, targetId);
+		if (denial) throw denial;
 		return this.#resolveOutput(url, {
-			outputId: pid ? (pid.address.id ?? MAIN_AGENT_ID) : outputId,
+			outputId: targetId,
 			segments: pid ? pid.segments : url.pathname.split("/").filter(Boolean).map(decodeSegment),
 			dirs: await this.#outputDirs(context),
 			registry,
@@ -904,7 +948,17 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		return { foundPath, jsonPath, anyDirExists, availableIds };
 	}
 
-	async complete(): Promise<UrlCompletion[]> {
+	async complete(_query?: string, context?: ResolveContext): Promise<UrlCompletion[]> {
+		const registry = context?.agentRegistry ?? AgentRegistry.global();
+		const caller = callingAgentRef(registry, context);
+		const hidden = new Set(
+			caller
+				? registry
+						.list()
+						.filter(ref => ref.kind !== "advisor" && !isDirectlyAddressable(caller, ref))
+						.map(ref => ref.id.toLowerCase())
+				: [],
+		);
 		const ids = new Set<string>();
 		for (const dir of artifactsDirsFromRegistry()) {
 			let files: string[];
@@ -915,7 +969,7 @@ export class AgentProtocolHandler implements ProtocolHandler {
 				throw err;
 			}
 			for (const f of files) {
-				if (f.endsWith(".md")) ids.add(f.slice(0, -3));
+				if (f.endsWith(".md") && !hidden.has(f.slice(0, -3).toLowerCase())) ids.add(f.slice(0, -3));
 			}
 		}
 		return [...ids].sort().map(value => ({ value }));

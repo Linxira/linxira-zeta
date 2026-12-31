@@ -105,12 +105,12 @@ describe("agent:// for agents without a published output", () => {
 		expect(text).toContain("compiling the folder sources");
 	});
 
-	it("reads a live dotted child id with no output artifact", async () => {
+	it("reads a live dotted child id with no output artifact from its parent", async () => {
 		registerSub("Builder", "Main", liveSession([]));
 		registerSub("Builder.Child", "Builder", liveSession([assistantText("child is scanning")]));
 
 		const resource = await InternalUrlRouter.instance().resolve("agent://Builder.Child", {
-			sessionFile: rootSessionFile,
+			sessionFile: path.join(artifactsDir, "Builder.jsonl"),
 		});
 
 		expect(resource.content).toContain("Builder.Child (running)");

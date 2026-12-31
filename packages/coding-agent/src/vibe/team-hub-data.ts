@@ -132,6 +132,8 @@ export function projectActiveTeamHub(
 			...(worker?.model ? { model: worker.model } : {}),
 			...(worker?.thinking ? { thinking: worker.thinking } : {}),
 			...(worker?.personaId ? { personaId: worker.personaId } : {}),
+			...(worker?.externalAgent ? { externalAgent: worker.externalAgent } : {}),
+			...(worker?.externalSessionId ? { externalSessionId: worker.externalSessionId } : {}),
 			...(worker?.turnMessage ? { assignment: worker.turnMessage } : {}),
 			...(worker?.queued ? { queued: worker.queued } : {}),
 			...(ref?.activity || worker?.currentTool || worker?.lastActivity
