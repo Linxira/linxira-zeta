@@ -43,9 +43,12 @@
   - `termide-app` 聚焦 Zeta 测试：`cli_providers_get_an_acp_backend`（含 zeta provider）、`a_cli_agents_window_limit_reaches_it_in_its_environment`、`agent_panel::hub::tests::hub_replaces_styled_rows_without_leaving_stale_cells`、`cli_args::tests` 12/12 全通过；`termide-ui-render` `theme_dropdown` 3/3 通过；根 `tests/editor_entry.rs` 4/4 通过。
 - 未做的检查：完整 `cargo test --workspace`（按 focused 约定只跑受影响 crate）；Linux 侧未跑（本轮在 Windows GNU 完成 check/clippy/focused tests）；未做 `cargo deny check`/machete/nextest。
 
-### 0.52.2 叶二进制（pending）
+### 0.52.2 叶二进制（1.5.21，2026-12-31 重编）
 
-- **未重编/未拷贝/未提交**：`termide/npm/ide-{windows,linux}-x64/bin/` 与 `editor/npm/editor-*/bin/` 仍是旧快照（stamp 1.5.12/0.49.0 级），按「两个平台叶子二进制的重编配方」在发布步骤单独构建；stamp 要求 `0.52.2`，免执行核对 `grep -a -o -E '0\.52\.2 \([0-9a-f]{8}(-dirty)?\)' <leaf binary>`。
+- **已重编/已拷贝/已提交**：四个 leaf 从 main 的 0.52.2 树重建，产品版本 `1.5.21`，内嵌 `termide 0.52.2`。Windows 使用 GNU 1.97.1；Linux 在 WSL 重建。组件门禁 `bun scripts/check-component-versions.ts --line zetaide` 通过。
+- 产物（字节 / SHA-256）：`termide.exe` 66,065,920 / `c33f9486b88ce10060fe725e1cfa79ee8f0af0a1c64134870b678c51dee7587f`；`termide-editor.exe` 65,596,416 / `340b16563d9fdb8b38532fce9b240955c078141e1442f8a6d248f039e662b3b9`；`termide-linux-x64` 69,252,624 / `f347d72a6bf69aaa066bc32f80f6d8afc71bb21759aaaa336301aa37fd8f2c56`；`termide-editor-linux-x64` 68,618,512 / `c6a39f32fb49f4e794f63bb746408e1d3e44826c33a2a465546f8f251d3d3128`。
+- `termide/npm/ide-{windows,linux}-x64/bin/*.stamp.json` 已更新为 `1.5.21` + 对应 SHA-256。editor leaf 没有 stamp sidecar；其版本由 clap 的 `ZETA_DISPLAY_VERSION` 提供，`termide/VENDOR.md` 不再声称 editor 也必须匹配 `0.52.2 (sha)`。
+- Linux leaf 的 glibc floor 是 **2.39**（Arch/WSL glibc 2.44 构建）；Ubuntu 22.04（glibc 2.35）不支持该 leaf，发布说明必须写明。Windows 二进制已通过 PE 图标检查。
 - `Cargo.lock` 版本由上游 0.52.2 锁文件带来（`sqlx 0.9.1`、`libsqlite3-sys 0.40.0`、`p521 0.14.1`、`ecdsa 0.17.1`、`rsa 0.10.0` 唯一），本地 cargo 仅按 workspace 版本把 69 个 `termide-*` 包从 `0.51.0` 改写为 `0.52.2`；`[patch.crates-io] unicode-width` 仍指向 `crates/unicode-width-fix`（lock 中 `unicode-width 0.2.2` 无 `source` 行）。
 
 ## 0.51.0 同步（2026-11-30 上游发布，2026-12-07 同步）
