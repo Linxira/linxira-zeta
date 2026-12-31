@@ -3,20 +3,25 @@ decides which licence applies:
 
     retired/zetawork/              GNU Affero General Public License v3.0, only
                                    (full text: retired/zetawork/LICENSE)
+    enterprise/hub/                GNU Affero General Public License v3.0, only
+                                   (separate 1.6.0 go service; full text:
+                                   enterprise/hub/LICENSE)
     packages/  crates/  sdk/       MIT
     termide/  editor/              MIT  (vendored TermIDE: termide/LICENSE)
     retired/web-ui/  desktop/     MIT
     docs/  document/  scripts/     MIT
 
-Everything outside retired/zetawork/ is under the MIT licence reproduced below.
-The historical workbench (retired/zetawork/, the zetawork TUI and GUI and its
-npm packages) is under AGPL-3.0-only; that licence text lives in
-retired/zetawork/LICENSE and is not repeated here.
+Everything outside retired/zetawork/ and enterprise/hub/ is under the MIT
+licence reproduced below. The historical workbench (retired/zetawork/, the
+zetawork TUI and GUI and its npm packages) and the separately deployed 1.6.0
+enterprise Hub (enterprise/hub/) are under AGPL-3.0-only; their licence texts
+live in retired/zetawork/LICENSE and enterprise/hub/LICENSE and are not
+repeated here.
 
 Integrated third-party components keep their own licences; NOTICE lists them.
 
-Commercial licensing of the workbench is available by arrangement with the
-maintainers.
+Commercial licensing of the workbench and the enterprise Hub is available by
+arrangement with the maintainers.
 
 --------------------------------------------------------------------------------
 

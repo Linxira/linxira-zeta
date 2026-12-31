@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 /**
- * The repository carries two licences, and the split is by path: retired/zetawork
- * (the historical zetawork workbench, our own code) is AGPL-3.0-only, everything
- * else is MIT because it derives from or vendors MIT projects. That split is easy
+ * The repository carries more than one licence, and the split is by path:
+ * retired/zetawork and the separate enterprise/hub Go service are AGPL-3.0-only;
+ * everything else is MIT because it derives from or vendors MIT projects. That split is easy
  * to lose silently — a merge rewrites a manifest, a new crate copies the wrong line,
  * a vendored directory arrives without a LICENSE. Each of those makes the
  * published licence claim false while every test still passes.
@@ -101,13 +101,22 @@ for (const vendored of vendoredRoots) {
 	if (!hasLicence) failures.push({ where: vendored, what: "vendored tree has no LICENSE file" });
 }
 
-// 4. The root documents the split and points at the workbench text.
+// 4. The root documents the split and points at both AGPL texts.
 const rootLicence = fs.readFileSync(path.join(ROOT, "LICENSE"), "utf8");
-for (const required of ["retired/zetawork/", AGPL, "MIT License", "retired/zetawork/LICENSE"]) {
+for (const required of [
+	"retired/zetawork/",
+	"enterprise/hub/",
+	AGPL,
+	"MIT License",
+	"retired/zetawork/LICENSE",
+	"enterprise/hub/LICENSE",
+]) {
 	if (!rootLicence.includes(required)) failures.push({ where: "LICENSE", what: `no longer mentions ${required}` });
 }
-if (!fs.readFileSync(path.join(ROOT, "retired/zetawork/LICENSE"), "utf8").includes("GNU AFFERO GENERAL PUBLIC LICENSE"))
-	failures.push({ where: "retired/zetawork/LICENSE", what: "does not contain the AGPL text" });
+for (const agplText of ["retired/zetawork/LICENSE", "enterprise/hub/LICENSE"]) {
+	if (!fs.readFileSync(path.join(ROOT, agplText), "utf8").includes("GNU AFFERO GENERAL PUBLIC LICENSE"))
+		failures.push({ where: agplText, what: "does not contain the AGPL text" });
+}
 
 // 5. The attribution that makes the fork claim truthful stays present.
 try {
