@@ -3,6 +3,9 @@
 ### Added
 
 - Split IDE layout: `host-ide` is advertised only for local terminal guests with a resolvable `zetaide`; `ide.open` opens or focuses zetaide in the right pane of the agent's tab, closes the native left rail/Git dock/agent dock for the split, and keeps the existing draggable divider with layout persistence.
+- Profile-bound launch: the + menu starts `zeta work`/`zeta personal` and `zetacode work`/`zetacode personal` in a tab that keeps a Work/Personal badge, title suffix, agent-panel profile, and the canonical `--profile` command in its tooltip; a profile change starts a fresh session instead of resuming across profiles.
+- Autostart reliability: an enabled login entry is refreshed on each launch so app updates, package upgrades, and moved AppImages do not leave a stale executable path; disabled entries stay disabled.
+- Faster serve attach: loopback `serve` registrations are probed concurrently and discovery warms when the native window attaches.
 
 ## [1.5.45] - 2026-12-28
 

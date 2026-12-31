@@ -114,6 +114,7 @@ type agentPanelConfigData struct {
 type agentPanelState struct {
 	id      string
 	agentID string
+	profile string
 	cwd     *ui.Signal[string]
 	prompt  *ui.Signal[string]
 
@@ -205,10 +206,12 @@ func (a *App) addAgentPanel() *agentPanelState {
 	panel := &agentPanelState{
 		id:               fmt.Sprintf("%s%d", a.agentPanelIDPrefix(), a.agentPanelSeq),
 		agentID:          a.defaultAgentPanelAgentID(),
+		profile:          profileFromSnapshot(a.currentSnapshot()),
 		cwd:              ui.NewSignal(""),
 		prompt:           ui.NewSignal(""),
 		transcriptScroll: ui.NewScrollState(),
 	}
+	panel.cwd.Set(profileDefaultCwd(panel.profile))
 	a.agentPanels = append(a.agentPanels, panel)
 	a.agentActivePanelID = panel.id
 	a.bumpAgentPanel()
@@ -353,6 +356,102 @@ func (a *App) agentServiceCall(method string, dst any, args ...any) error {
 	return a.Client.Service(ctx, "agent", method, nil, dst, args...)
 }
 
+// startAgentPanelProcess starts the panel's ACP child under its profile. It is
+// the only native call site for the profile-aware start RPC; the legacy
+// three-argument PanelStartFor stays available for the React renderer.
+func (a *App) startAgentPanelProcess(panelID, agentID, cwd, profile string) error {
+	// Profiles isolate Zeta Code's agent directory. Other ACP agents manage
+	// their own state, so the profile is not forwarded to them; the native
+	// panel keeps the tab binding for a later Zeta Code launch.
+	if strings.TrimSpace(agentID) != "zetacode" {
+		profile = ""
+	}
+	return a.agentServiceCall("PanelStartProfileFor", nil, panelID, agentID, cwd, profile)
+}
+
+// agentPanelLaunchCommand is the canonical command behind the panel's launch
+// button, or empty when the selected agent is not Zeta Code.
+func agentPanelLaunchCommand(agentID, profile string) string {
+	if strings.TrimSpace(agentID) != "zetacode" || launchProfileName(profile) == "" {
+		return ""
+	}
+	return "zetacode " + launchProfileName(profile)
+}
+
+func (a *App) agentPanelStartLabel(panel *agentPanelState) string {
+	if panel == nil {
+		return a.t(i18n.AgentPanelStart)
+	}
+	if command := agentPanelLaunchCommand(panel.agentID, panel.profile); command != "" {
+		return "Zeta Code " + a.profileLabel(panel.profile)
+	}
+	return a.t(i18n.AgentPanelStart)
+}
+
+func (a *App) agentPanelStartTooltip(panel *agentPanelState) string {
+	if panel == nil {
+		return ""
+	}
+	command := agentPanelLaunchCommand(panel.agentID, panel.profile)
+	if command == "" {
+		return ""
+	}
+	return command + "\n" + launchCommandLong(panel.profile, true)
+}
+
+// setAgentPanelProfile binds one panel to a profile. A running child always
+// belongs to the old profile, so it is closed and its transcript/session are
+// cleared; the next start launches a fresh child in the selected profile.
+func (a *App) setAgentPanelProfile(panelID, profile string) {
+	panel := a.agentPanelByID(panelID)
+	if panel == nil {
+		return
+	}
+	normalized := launchProfileName(profile)
+	if panel.profile == normalized {
+		return
+	}
+	previousRoot := profileDefaultCwd(panel.profile)
+	panel.profile = normalized
+	nextRoot := profileDefaultCwd(normalized)
+	currentCwd := strings.TrimSpace(panel.cwd.Peek())
+	if currentCwd == "" || currentCwd == previousRoot {
+		panel.cwd.Set(nextRoot)
+	}
+	panel.errorText = ""
+	panel.commands = nil
+	panel.permissions = nil
+	panel.messages = nil
+	panel.sessionID = ""
+	panel.configLive = false
+	panel.statusVersion = 0
+	panel.statusError = ""
+	panel.stopReason = ""
+	if panel.starting || panel.started || panel.stopping {
+		panel.stopping = true
+		a.bumpAgentPanel()
+		go func() {
+			_ = a.agentServiceCall("PanelCloseFor", nil, panelID)
+			a.post(func() {
+				p := a.agentPanelByID(panelID)
+				if p == nil {
+					return
+				}
+				p.stopping = false
+				p.starting = false
+				p.started = false
+				p.stopped = true
+				p.status = "stopped"
+				a.bumpAgentPanel()
+			})
+		}()
+		return
+	}
+	panel.stopped = true
+	panel.status = "stopped"
+	a.bumpAgentPanel()
+}
+
 // selectAgentForPanel updates one panel's selected agent. When that panel
 // already has an active session, the new agent starts its own session on the
 // same panel ID; other panels are untouched.
@@ -387,6 +486,10 @@ func (a *App) startAgentPanel(panelID string) {
 		panel.agentID = agentID
 	}
 	cwd := strings.TrimSpace(panel.cwd.Peek())
+	profile := launchProfileName(panel.profile)
+	if cwd == "" {
+		cwd = profileDefaultCwd(profile)
+	}
 	if !panel.started {
 		panel.statusVersion = 0
 	}
@@ -403,7 +506,7 @@ func (a *App) startAgentPanel(panelID string) {
 	panel.permissions = nil
 	a.bumpAgentPanel()
 	go func() {
-		err := a.agentServiceCall("PanelStartFor", nil, panelID, agentID, cwd)
+		err := a.startAgentPanelProcess(panelID, agentID, cwd, profile)
 		if err != nil {
 			a.post(func() {
 				p := a.agentPanelByID(panelID)
@@ -425,7 +528,16 @@ func (a *App) startAgentPanel(panelID string) {
 				go func() { _ = a.agentServiceCall("PanelCloseFor", nil, panelID) }()
 				return
 			}
+			if p.stopping {
+				return
+			}
 			p.starting = false
+			if p.profile != profile {
+				// The profile changed while this start was in flight. The child
+				// was started in the old profile; never adopt its session.
+				a.startAgentPanel(panelID)
+				return
+			}
 			p.started = true
 			applyAgentPanelStartSnapshot(p, snap)
 			if p.status == "" || p.status == "starting" {
@@ -578,6 +690,10 @@ func (a *App) sendAgentPrompt(panelID string) {
 		panel.agentID = agentID
 	}
 	cwd := strings.TrimSpace(panel.cwd.Peek())
+	profile := launchProfileName(panel.profile)
+	if cwd == "" {
+		cwd = profileDefaultCwd(profile)
+	}
 	needStart := !panel.started && !panel.starting
 	if needStart {
 		panel.statusVersion = 0
@@ -600,7 +716,7 @@ func (a *App) sendAgentPrompt(panelID string) {
 		return
 	}
 	go func() {
-		if err := a.agentServiceCall("PanelStartFor", nil, panelID, agentID, cwd); err != nil {
+		if err := a.startAgentPanelProcess(panelID, agentID, cwd, profile); err != nil {
 			a.post(func() {
 				p := a.agentPanelByID(panelID)
 				if p == nil {

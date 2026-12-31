@@ -142,6 +142,40 @@ func TestEnsureLinxiraAutostartDefaultAlreadyEnabledAndFailure(t *testing.T) {
 	}
 }
 
+func TestRefreshEnabledAutostartRewritesOnlyEnabledEntry(t *testing.T) {
+	enabled := true
+	calls := 0
+	changed, err := refreshEnabledAutostart(autostartDefaultDeps{
+		OpenAtLogin: func() bool { return enabled },
+		SetOpenAtLogin: func(value bool) error {
+			calls++
+			enabled = value
+			return nil
+		},
+	})
+	if err != nil || !changed || calls != 1 || !enabled {
+		t.Fatalf("refresh enabled entry: changed=%v calls=%d enabled=%v err=%v", changed, calls, enabled, err)
+	}
+
+	enabled = false
+	calls = 0
+	changed, err = refreshEnabledAutostart(autostartDefaultDeps{
+		OpenAtLogin:    func() bool { return false },
+		SetOpenAtLogin: func(bool) error { calls++; return nil },
+	})
+	if err != nil || changed || calls != 0 {
+		t.Fatalf("refresh disabled entry: changed=%v calls=%d err=%v", changed, calls, err)
+	}
+
+	_, err = refreshEnabledAutostart(autostartDefaultDeps{
+		OpenAtLogin:    func() bool { return true },
+		SetOpenAtLogin: func(bool) error { return errors.New("denied") },
+	})
+	if err == nil {
+		t.Fatal("refresh failure was not reported")
+	}
+}
+
 func TestHostSetAutostartPersistsExplicitChoiceAndPreservesOptOut(t *testing.T) {
 	dir := t.TempDir()
 	host := newNativeHost(nil, dir, t.TempDir(), "")
@@ -194,8 +228,10 @@ func TestHostSetAutostartPersistsExplicitChoiceAndPreservesOptOut(t *testing.T) 
 		t.Fatalf("fresh profile autostart: calls=%d enabled=%v", freshCalls, freshEnabled)
 	}
 	fresh.applyLinxiraAutostartDefault()
-	if freshCalls != 1 {
-		t.Fatalf("fresh profile re-enabled autostart: calls=%d", freshCalls)
+	// The second launch refreshes the enabled entry (so an app update or move
+	// rewrites its Exec path) without consuming another one-time default.
+	if freshCalls != 2 {
+		t.Fatalf("fresh profile refresh calls=%d, want 2", freshCalls)
 	}
 	if !fresh.autostartEnabled() {
 		t.Fatal("fresh profile did not report enabled autostart")

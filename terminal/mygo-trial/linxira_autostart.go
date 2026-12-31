@@ -35,6 +35,29 @@ func autostartDefaultPolicyEnabled(getenv func(string) string) bool {
 	}
 }
 
+// refreshEnabledAutostart rewrites a login entry that is already enabled but
+// may point at a previous install path. App updates, AppImage moves, and
+// package upgrades change the executable while the XDG entry/Win32 Run value
+// keeps the old path; the desktop then silently fails to start Terminal. The
+// rewrite is idempotent and only runs when the entry is currently enabled, so
+// an explicit user opt-out (Hidden=true, X-GNOME-Autostart-enabled=false, or a
+// removed entry) is never resurrected. It does not run on smoke tests.
+func refreshEnabledAutostart(deps autostartDefaultDeps) (bool, error) {
+	if deps.OpenAtLogin == nil || deps.SetOpenAtLogin == nil {
+		return false, errors.New("autostart hooks are unavailable")
+	}
+	if !deps.OpenAtLogin() {
+		return false, nil
+	}
+	if err := deps.SetOpenAtLogin(true); err != nil {
+		if deps.Logf != nil {
+			deps.Logf("Zeta Terminal: refreshing start at login: %v", err)
+		}
+		return false, fmt.Errorf("refreshing start at login: %w", err)
+	}
+	return true, nil
+}
+
 // ensureLinxiraAutostartDefault enables login autostart once on a fresh
 // Linxira OS profile through the injected SetOpenAtLogin hook (production uses
 // mygo.App.SetOpenAtLogin, which writes only the user-level XDG autostart

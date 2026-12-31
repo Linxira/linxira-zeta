@@ -205,6 +205,7 @@ func (a *App) renderAgentDockHeader() {
 func (a *App) renderAgentPanelBody(panel *agentPanelState) {
 	ui.Column().Style(agentPanelBodyStyle).Children(func() {
 		a.renderAgentPanelAgentRow(panel)
+		a.renderAgentPanelProfileRow(panel)
 		a.renderAgentPanelControls(panel)
 		a.renderAgentPanelCatalogNotice()
 		a.renderAgentPanelCommands(panel)
@@ -271,12 +272,66 @@ func (a *App) renderAgentPanelAgentRow(panel *agentPanelState) {
 				)
 			})
 			ui.Box().Style(s.Grow(1))
+			if launchProfileName(panel.profile) != "" {
+				widgets.StatusBadge(a.profileLabel(panel.profile), profileTone(panel.profile))
+			}
 			widgets.StatusBadge(a.agentPanelStatusLabel(panel.status), agentPanelStatusTone(panel.status))
 		})
 		if panel.sessionID != "" {
 			ui.Text(panel.sessionID).Selectable().Style(
 				s.FontSize(theme.FontXS), muted, s.SingleLine(true), s.Ellipsis("…"),
 			)
+		}
+	})
+}
+
+// renderAgentPanelProfileRow is the profile picker plus the exact launch
+// command. The command is visible (not only in a tooltip) so a Work tab is
+// unmistakable at the header/composer boundary.
+func (a *App) renderAgentPanelProfileRow(panel *agentPanelState) {
+	ui.Row().Style(s.Of(
+		s.Width(s.Fill), s.Padding(0, theme.SpaceMD, theme.SpaceXS, theme.SpaceMD),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceSM), s.MinWidth(s.Px(0)),
+	)).Children(func() {
+		ui.Text(a.t(i18n.AgentPanelProfile)).Style(
+			s.FontSize(theme.FontXS), s.FontWeight(s.Medium), muted, s.NoShrink(true),
+		)
+		profilePicker := ui.ButtonBase().Role(ui.RoleButton).Style(agentPanelPickerStyle).
+			Label(a.t(i18n.AgentPanelProfile)).
+			Tooltip(a.t(i18n.AgentPanelProfile)).
+			PopoverMenuButton(func(m *ui.Menu) {
+				widgets.StyleMenu(m)
+				for _, candidate := range []string{"", launchProfilePersonal, launchProfileWork} {
+					candidate := candidate
+					label := a.profileLabel(candidate)
+					item := m.Item(label)
+					if launchProfileName(panel.profile) == candidate {
+						item.Checked(true)
+					}
+					item.OnClick(func() { a.setAgentPanelProfile(panel.id, candidate) })
+				}
+			})
+		profilePicker.Children(func() {
+			ui.Icon(widgets.Icons.Workspace).Style(
+				s.Width(theme.IconSM), s.Height(theme.IconSM),
+				s.TextColor(theme.ToneText(profileTone(panel.profile))), s.NoShrink(true),
+			)
+			ui.Text(a.profileLabel(panel.profile)).Style(
+				s.FontSize(theme.FontSM), s.FontWeight(s.Medium), s.SingleLine(true),
+			)
+			if launchProfileName(panel.profile) != "" {
+				widgets.StatusBadge(a.tabProfileBadge(TabEntry{Profile: panel.profile}), profileTone(panel.profile))
+			}
+			ui.Icon(widgets.Icons.ChevronDown).Style(
+				s.Width(theme.IconXS), s.Height(theme.IconXS), muted, s.NoShrink(true),
+			)
+		})
+		ui.Box().Style(s.Grow(1))
+		if command := agentPanelLaunchCommand(panel.agentID, panel.profile); command != "" {
+			ui.Text(command).Selectable().Style(
+				s.FontSize(theme.FontXS), s.FontWeight(s.Medium), s.SingleLine(true),
+				s.TextColor(theme.ToneText(profileTone(panel.profile))),
+			).Tooltip(launchCommandLong(panel.profile, true))
 		}
 	})
 }
@@ -296,9 +351,12 @@ func (a *App) renderAgentPanelControls(panel *agentPanelState) {
 			}).Style(agentPanelActionStyle)
 			return
 		}
-		ui.Button(a.t(i18n.AgentPanelStart)).OnClick(func() {
+		start := ui.Button(a.agentPanelStartLabel(panel)).OnClick(func() {
 			a.startAgentPanel(panel.id)
 		}).Style(agentPanelActionStyle)
+		if tooltip := a.agentPanelStartTooltip(panel); tooltip != "" {
+			start = start.Tooltip(tooltip)
+		}
 	})
 }
 
@@ -490,6 +548,17 @@ func (a *App) renderAgentPanelPermissions(panel *agentPanelState) {
 
 func (a *App) renderAgentPanelPrompt(panel *agentPanelState) {
 	ui.Column().Style(agentPanelPromptStyle).Children(func() {
+		if command := agentPanelLaunchCommand(panel.agentID, panel.profile); command != "" {
+			ui.Row().Style(s.Of(
+				s.Width(s.Fill), s.Direction(s.Horizontal), s.Align(s.Center),
+				s.Gap(theme.SpaceXS), s.MinWidth(s.Px(0)),
+			)).Children(func() {
+				widgets.StatusBadge(a.profileLabel(panel.profile), profileTone(panel.profile))
+				ui.Text(command).Selectable().Style(
+					s.FontSize(theme.FontXS), muted, s.SingleLine(true),
+				).Tooltip(launchCommandLong(panel.profile, true))
+			})
+		}
 		area := ui.TextArea(panel.prompt).
 			Placeholder(a.t(i18n.AgentPanelPromptPlaceholder)).
 			Lines(1, 4).

@@ -321,6 +321,11 @@ type TabSpec struct {
 	// InGlassGroup means the tab row is already a pane of a glass.NewGroup;
 	// the active pill drops its opaque fill instead of painting glass twice.
 	InGlassGroup bool
+	// Badge is a compact profile/status pill after the label. It is empty for
+	// ordinary tabs.
+	Badge string
+	// BadgeTone tints the badge; zero value uses the accent tone.
+	BadgeTone theme.Tone
 }
 
 // Tab is one tab in a tab strip. onClose may be nil; icon may be nil.
@@ -460,6 +465,13 @@ func TabFrom(spec TabSpec) ui.Element {
 				labelStyle = s.Of(labelStyle, s.FontWeight(s.Medium))
 			}
 			ui.Text(spec.Label).Style(labelStyle)
+			if spec.Badge != "" {
+				tone := spec.BadgeTone
+				if tone == "" {
+					tone = theme.ToneAccent
+				}
+				StatusBadge(spec.Badge, tone)
+			}
 		})
 		if spec.OnClose != nil {
 			closeWord := spec.CloseLabel

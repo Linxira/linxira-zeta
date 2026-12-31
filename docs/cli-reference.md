@@ -18,7 +18,13 @@ forwarded to `launch` and `acp`, but recognized launch-only flags before other
 subcommands are stripped, not applied (for example, `omp --cwd dir update`).
 
 `--profile` is applied before subcommand routing, so it also scopes commands
-such as `config`, `models`, and `update`.
+such as `config`, `models`, and `update`. The two everyday profiles also have a
+first-token launch alias: `zeta work` / `zetacode work` select `--profile work`,
+and `zeta personal` / `zetacode personal` select `--profile personal`. They
+reach the same profile roots; `--profile <name>` remains the canonical,
+script-safe spelling. An explicit `--profile` that disagrees with the short
+alias is a usage error. `--` ends option processing, so `zetacode -- work`
+sends the literal prompt `work`.
 
 Runtime help is also available:
 

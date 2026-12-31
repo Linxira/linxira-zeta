@@ -261,31 +261,85 @@ func refreshServeDiscovery(ctx context.Context, a *App) bool {
 	return doRefreshServeDiscovery(ctx, a)
 }
 
+// serveProbeConcurrency bounds the loopback identity fan-out. Discovery used to
+// probe registrations one at a time with a 1.5s budget each, so a stale or
+// unreachable registration could delay the first serve-backed view by seconds.
+const serveProbeConcurrency = 4
+
+type serveProbeHit struct {
+	base     string
+	identity serveIdentity
+}
+
+// probeServeCandidates probes every candidate concurrently and returns the
+// first healthy identity. The remaining probes are cancelled once one answers,
+// so a healthy serve attaches in milliseconds instead of waiting out every
+// stale registration.
+func probeServeCandidates(ctx context.Context, candidates []serveRegistration) (serveProbeHit, bool) {
+	seen := make(map[string]bool, len(candidates))
+	bases := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		base, ok := loopbackBaseURL(candidate.WebURL)
+		if !ok || seen[base] {
+			continue
+		}
+		seen[base] = true
+		bases = append(bases, base)
+	}
+	if len(bases) == 0 {
+		return serveProbeHit{}, false
+	}
+	probeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	hits := make(chan serveProbeHit, 1)
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, serveProbeConcurrency)
+	for _, base := range bases {
+		base := base
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-probeCtx.Done():
+				return
+			}
+			reqCtx, reqCancel := context.WithTimeout(probeCtx, serveProbeTimeout)
+			identity, err := probeServeIdentity(reqCtx, base)
+			reqCancel()
+			if err != nil {
+				return
+			}
+			if identity.WebURL != "" {
+				if identityBase, ok := loopbackBaseURL(identity.WebURL); ok {
+					base = identityBase
+				}
+			}
+			select {
+			case hits <- serveProbeHit{base: base, identity: identity}:
+				cancel()
+			case <-probeCtx.Done():
+			}
+		}()
+	}
+	go func() {
+		wg.Wait()
+		close(hits)
+	}()
+	hit, ok := <-hits
+	return hit, ok
+}
+
 func doRefreshServeDiscovery(ctx context.Context, a *App) bool {
 	state := a.serveState()
 	home, _ := os.UserHomeDir()
 	candidates := serveRegistryCandidates(os.Getenv, home)
-	var foundBase string
+	foundBase := ""
 	var found serveIdentity
-	for _, candidate := range candidates {
-		base, ok := loopbackBaseURL(candidate.WebURL)
-		if !ok {
-			continue
-		}
-		probeCtx, cancel := context.WithTimeout(ctx, serveProbeTimeout)
-		identity, err := probeServeIdentity(probeCtx, base)
-		cancel()
-		if err != nil {
-			continue
-		}
-		if identity.WebURL != "" {
-			if identityBase, ok := loopbackBaseURL(identity.WebURL); ok {
-				base = identityBase
-			}
-		}
-		foundBase = base
-		found = identity
-		break
+	if hit, ok := probeServeCandidates(ctx, candidates); ok {
+		foundBase = hit.base
+		found = hit.identity
 	}
 
 	state.mu.Lock()

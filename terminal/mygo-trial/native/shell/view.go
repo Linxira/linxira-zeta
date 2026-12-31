@@ -571,6 +571,8 @@ func (a *App) renderTabs() {
 					Glass:        mode,
 					InGlassGroup: group != nil,
 					Animation:    anim,
+					Badge:        a.tabProfileBadge(tab),
+					BadgeTone:    profileTone(tab.Profile),
 					CloseLabel:   a.t(i18n.CommonClose),
 					OnClose:      func() { a.closeTab(tab.ID) },
 					OnClick:      func() { a.setActiveTab(tab.ID) },

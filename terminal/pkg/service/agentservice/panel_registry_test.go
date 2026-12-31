@@ -6,8 +6,10 @@ package agentservice
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wavetermdev/waveterm/pkg/acp"
 	"github.com/wavetermdev/waveterm/pkg/wps"
@@ -95,5 +97,44 @@ func TestPanelRegistryPerPanelScopesAndAvailableCommands(t *testing.T) {
 	}
 	if panelForID(panelB) != b {
 		t.Fatal("closing panel A disturbed panel B")
+	}
+}
+
+func TestPanelStartProfileForPropagatesAndSwitchesProfile(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatalf("resolve test executable: %v", err)
+	}
+	t.Setenv("ZETACODE_PATH", executable)
+	t.Setenv(fakePanelAgentEnv, "1")
+
+	const panelID = "native-profile-test"
+	cwd := t.TempDir()
+	t.Cleanup(func() {
+		_ = AgentServiceInstance.PanelCloseFor(context.Background(), panelID)
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	if err := AgentServiceInstance.PanelStartProfileFor(ctx, panelID, "zetacode", cwd, "work"); err != nil {
+		t.Fatalf("start work profile: %v", err)
+	}
+	panel := panelForID(panelID)
+	running, same := panel.startMatches("zetacode", "work")
+	if !running || !same {
+		t.Fatalf("work child not recorded: running=%v same=%v profile=%q", running, same, panel.profile)
+	}
+	if _, same := panel.startMatches("zetacode", "personal"); same {
+		t.Fatal("personal start reused a work child")
+	}
+
+	if err := AgentServiceInstance.PanelStartProfileFor(ctx, panelID, "zetacode", cwd, "personal"); err != nil {
+		t.Fatalf("switch to personal: %v", err)
+	}
+	if panel.profile != "personal" {
+		t.Fatalf("profile after switch = %q, want personal", panel.profile)
+	}
+	if err := AgentServiceInstance.PanelStartProfileFor(ctx, panelID, "zetacode", cwd, "../escape"); err == nil {
+		t.Fatal("invalid profile was accepted")
 	}
 }

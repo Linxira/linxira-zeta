@@ -98,6 +98,9 @@ type InitializeResult struct {
 	AgentCapabilities map[string]any  `json:"agentCapabilities,omitempty"`
 	AuthMethods       []AuthMethod    `json:"authMethods,omitempty"`
 	AgentInfo         *Implementation `json:"agentInfo,omitempty"`
+	// Meta is the initialize response's `_meta` bag. Zeta Code publishes its
+	// active profile identity at `_meta.zetaProfile`.
+	Meta map[string]any `json:"_meta,omitempty"`
 }
 
 // SessionSetup is the subset of session/new and session/load responses the

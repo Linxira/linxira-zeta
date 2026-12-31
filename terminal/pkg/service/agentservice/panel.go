@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -70,7 +71,59 @@ type panelSession struct {
 	pendingTurn int
 	permissions map[string]*acp.PermissionRequestData
 	agentID     string
-	eventScope  string
+	// profile is the named Zeta profile this panel's ACP child runs under.
+	// Empty is the default profile. It is fixed for a running child and
+	// cleared/restarted when the native panel switches profile.
+	profile    string
+	eventScope string
+}
+
+// panelProfileNameRE mirrors the CLI profile-name contract. A profile selects
+// a directory under the config root, so separators, uppercase names (which
+// collide on case-insensitive filesystems), and Windows device names are not
+// accepted here.
+var panelProfileNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+// normalizePanelProfile validates a profile the native panel sends with a
+// start. `default`, empty, and whitespace mean the default profile.
+func describePanelProfile(profile string) string {
+	if strings.TrimSpace(profile) == "" {
+		return "default"
+	}
+	return profile
+}
+
+// zetaProfileNameFromInitializeMeta reads `_meta.zetaProfile.name`. The second
+// result distinguishes "not reported" (older CLI) from "default".
+func zetaProfileNameFromInitializeMeta(meta map[string]any) (string, bool) {
+	raw, ok := meta["zetaProfile"]
+	if !ok {
+		return "", false
+	}
+	record, ok := raw.(map[string]any)
+	if !ok {
+		return "", false
+	}
+	name, ok := record["name"].(string)
+	if !ok {
+		return "", false
+	}
+	name = strings.TrimSpace(name)
+	if name == "" || name == "default" {
+		return "", true
+	}
+	return name, true
+}
+
+func normalizePanelProfile(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" || name == "default" {
+		return "", nil
+	}
+	if !panelProfileNameRE.MatchString(name) || name == "." || name == ".." || strings.HasSuffix(name, ".") {
+		return "", fmt.Errorf("invalid Zeta profile %q", raw)
+	}
+	return name, nil
 }
 
 var agentPanel = &panelSession{}
@@ -107,6 +160,19 @@ func (p *panelSession) isRunning() bool {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 	return p.client != nil && p.sessionId != ""
+}
+
+// startMatches reports whether a running child already serves agentID under
+// profile. A caller must restart when either differs so profile/agent state
+// never leaks between panels.
+func (p *panelSession) startMatches(agentID, profile string) (running bool, same bool) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	running = p.client != nil && p.sessionId != ""
+	if agentID == "" {
+		agentID = p.agentID
+	}
+	return running, p.agentID == agentID && p.profile == profile
 }
 
 func (p *panelSession) setStatus(status string, stopReason string, errText string) {
@@ -315,13 +381,24 @@ func (*AgentService) PanelRespondPermission(ctx context.Context, requestId strin
 }
 
 func (p *panelSession) start(ctx context.Context, cwd string) error {
-	return p.startAgent(ctx, cwd, p.selectedAgentID())
+	p.lock.Lock()
+	profile := p.profile
+	p.lock.Unlock()
+	return p.startAgent(ctx, cwd, p.selectedAgentID(), profile)
 }
 
-func (p *panelSession) startAgent(ctx context.Context, cwd string, agentID string) error {
+// startAgent starts one panel's ACP child. profile is the named Zeta profile
+// the child must run under; only Zeta Code honors it. The profile is part of
+// the ACP launch (`zetacode acp --profile <name>`) and the child environment,
+// so session listing/resume stays inside that profile's agent directory.
+func (p *panelSession) startAgent(ctx context.Context, cwd string, agentID string, profile string) error {
 	p.startLock.Lock()
 	defer p.startLock.Unlock()
 
+	profile, err := normalizePanelProfile(profile)
+	if err != nil {
+		return err
+	}
 	if p.isRunning() {
 		return nil
 	}
@@ -340,6 +417,7 @@ func (p *panelSession) startAgent(ctx context.Context, cwd string, agentID strin
 	p.pendingTurn = 0
 	p.permissions = make(map[string]*acp.PermissionRequestData)
 	p.agentID = agentID
+	p.profile = profile
 	// A new ACP session must not inherit modes, config options, available
 	// commands or agent info from a previous agent/session on this panel.
 	p.config = panelConfigState{}
@@ -362,7 +440,20 @@ func (p *panelSession) startAgent(ctx context.Context, cwd string, agentID strin
 		p.failStart(gen, err)
 		return err
 	}
-	agentEnv, err := acp.BuildPrivateAgentEnv(entry.EnvRefs, secretstore.GetSecret, nil)
+	var extraEnv map[string]string
+	if profile != "" {
+		if entry.ID != "zetacode" {
+			err := fmt.Errorf("the %s Zeta profile is only supported by the Zeta Code agent", profile)
+			p.failStart(gen, err)
+			return err
+		}
+		// The ACP command is `zetacode acp`; the profile bootstrap accepts the
+		// global flag after that command. The env mirrors it for any wrapper
+		// that re-execs the CLI without preserving argv.
+		args = append(args, "--profile", profile)
+		extraEnv = map[string]string{"ZETA_PROFILE": profile}
+	}
+	agentEnv, err := acp.BuildPrivateAgentEnv(entry.EnvRefs, secretstore.GetSecret, extraEnv)
 	if err != nil {
 		p.failStart(gen, err)
 		return err
@@ -412,6 +503,18 @@ func (p *panelSession) startAgent(ctx context.Context, cwd string, agentID strin
 	initRes, err := client.Initialize(handshakeCtx)
 	if err != nil {
 		p.abortClient(gen, client, fmt.Errorf("initialize failed: %w", err))
+		return err
+	}
+	// The tab binding comes from the profile we launched with; the ACP
+	// initialize response is the authority on what actually started. A mismatch
+	// means the flag/env did not reach the CLI, so refuse the session instead of
+	// showing a Work tab with a default-profile transcript.
+	if actual, reported := zetaProfileNameFromInitializeMeta(initRes.Meta); reported && actual != profile {
+		err := fmt.Errorf(
+			"Zeta Code started the %s profile, but this tab is bound to the %s profile",
+			describePanelProfile(actual), describePanelProfile(profile),
+		)
+		p.abortClient(gen, client, err)
 		return err
 	}
 	sessionCtx, sessionCancel := context.WithTimeout(ctx, panelSessionTimeout)
@@ -638,6 +741,9 @@ func (p *panelSession) loadSession(ctx context.Context, sessionId string) (*acp.
 		p.lock.Unlock()
 	}()
 
+	// Cross-profile resume is rejected by the CLI's session manager (the
+	// profile-stamped SessionHeader check); the panel does not add a second
+	// guard. It only launches the child under the requested profile.
 	replay := p.beginReplay(sessionId)
 	loadCtx, loadCancel := context.WithTimeout(ctx, panelSessionTimeout)
 	setup, err := client.LoadSession(loadCtx, sessionId, cwd)

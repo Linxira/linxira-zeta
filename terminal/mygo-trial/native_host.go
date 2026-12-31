@@ -273,6 +273,18 @@ func (host *nativeHost) applyLinxiraAutostartDefault() {
 	if host.smoke {
 		return
 	}
+	// Heal an enabled-but-stale login entry first. This is independent of the
+	// one-time Linxira default and applies to any platform whose launcher can
+	// report an enabled entry.
+	if refreshed, err := refreshEnabledAutostart(autostartDefaultDeps{
+		OpenAtLogin:    host.autostartEnabled,
+		SetOpenAtLogin: host.setOpenAtLogin,
+		Logf:           log.Printf,
+	}); err != nil {
+		log.Printf("Zeta Terminal: start at login refresh: %v", err)
+	} else if refreshed {
+		log.Print("Zeta Terminal: refreshed start at login for this install")
+	}
 	isLinxira := host.isLinxiraOS
 	if isLinxira == nil {
 		isLinxira = isLinxiraOS

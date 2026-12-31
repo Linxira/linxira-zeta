@@ -38,7 +38,7 @@ import {
 } from "@linxiraos/pi-utils/worker-host";
 import { isNativeShell, runNativeShell } from "./cli/native-shell";
 import { flagConsumesValue } from "./cli/flag-tables";
-import { extractProfileFlags } from "./cli/profile-bootstrap";
+import { extractProfileFlags, shortProfileAlias } from "./cli/profile-bootstrap";
 import { CliUsageError } from "./cli/usage-error";
 import { scanPrepaintArgv } from "./cli/prepaint";
 import { standaloneEntryGlobal } from "./cli/standalone-entry";
@@ -556,6 +556,42 @@ export function resolveInvokedArgv(invokedName: string, argv: readonly string[])
 	if (isNativeShell(first) || first === SHELL_PROCESS_SELECTOR || isWorkerHostSelector(first)) return out;
 	if (ZETA_META_ARGV[first] === true || out[0]!.startsWith("--smoke-test")) return out;
 	rejectZetaBackendAttachFlags(out);
+	// `zeta work` / `zeta personal`: the short profile spelling the Terminal
+	// launch buttons show. Keep `zeta` standalone, and let an explicit
+	// `--profile` anywhere in the rest win over the alias (it stays in argv and
+	// the profile bootstrap applies it). `zeta -- work` never reaches here as an
+	// alias because `--` is not an alias token.
+	const alias = shortProfileAlias(first);
+	if (alias !== undefined) {
+		const rest = out.slice(1);
+		const hasStandalone = rest.includes("--standalone") || rest.includes("--local");
+		const prefix = hasStandalone ? [] : ["--standalone"];
+		// Find an explicit profile before `--`; it is the canonical spelling and
+		// must not silently disagree with the short alias.
+		let explicitProfile: string | undefined;
+		for (let index = 0; index < rest.length; index++) {
+			const arg = rest[index]!;
+			if (arg === "--") break;
+			if (arg === "--profile") {
+				const value = rest[index + 1];
+				explicitProfile = value !== undefined && !value.startsWith("-") ? value : undefined;
+				break;
+			}
+			if (arg.startsWith("--profile=")) {
+				explicitProfile = arg.slice("--profile=".length) || undefined;
+				break;
+			}
+		}
+		if (explicitProfile !== undefined) {
+			if (explicitProfile !== alias) {
+				throw new CliUsageError(
+					`zeta ${first} selects the ${alias} profile; it cannot be combined with --profile ${explicitProfile}.`,
+				);
+			}
+			return [...prefix, ...rest];
+		}
+		return [...prefix, "--profile", alias, ...rest];
+	}
 	if (!out.includes("--standalone") && !out.includes("--local")) out.unshift("--standalone");
 	return out;
 }

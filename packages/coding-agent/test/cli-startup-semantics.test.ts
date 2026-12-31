@@ -120,6 +120,31 @@ describe("zeta standalone launcher", () => {
 		}
 	});
 
+	test("short `work`/`personal` first token selects a profile and stays standalone", () => {
+		for (const [alias, profile] of [
+			["work", "work"],
+			["personal", "personal"],
+		] as const) {
+			const resolved = resolveInvokedArgv("zeta", [alias, "--print", "hi"]);
+			expect(resolved).toEqual(["--standalone", "--profile", profile, "--print", "hi"]);
+			const args = parseArgs(resolved);
+			expect(args.profile).toBe(profile);
+			expect(args.standalone).toBe(true);
+		}
+		// The canonical flag may repeat the same profile, but a conflict is a
+		// usage error instead of silently launching the wrong workspace.
+		expect(resolveInvokedArgv("zeta", ["work", "--profile", "work"])).toEqual([
+			"--standalone",
+			"--profile",
+			"work",
+		]);
+		expect(() => resolveInvokedArgv("zeta", ["work", "--profile", "personal"])).toThrow("cannot be combined");
+	});
+
+	test("`--` keeps a literal `work` prompt instead of selecting a profile", () => {
+		expect(resolveInvokedArgv("zeta", ["--", "work"])).toEqual(["--standalone", "--", "work"]);
+	});
+
 	test("backend/attach flags are rejected with a usage error naming zetacode", () => {
 		for (const argv of [
 			["--backend"],

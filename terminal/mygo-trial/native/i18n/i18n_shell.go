@@ -58,6 +58,14 @@ const (
 	AgentPanelApprovalApproved        Key = "agentPanel.approvalApproved"
 	AgentPanelApprovalDenied          Key = "agentPanel.approvalDenied"
 
+	// Profile launch and tabs. `personal` and `work` are the two everyday
+	// named profiles; an unbound tab uses the default profile.
+	ProfileDefault       Key = "profile.default"
+	ProfilePersonal      Key = "profile.personal"
+	ProfileWork          Key = "profile.work"
+	AgentPanelProfile    Key = "agentPanel.profile"
+	AgentPanelProfileCmd Key = "agentPanel.profileCommand"
+
 	// Host-action pages.
 	HostPluginsTitle Key = "host.pluginsTitle"
 
@@ -437,6 +445,13 @@ func init() {
 		AgentPanelApprovalNeeds:           {"needs approval", "需要批准"},
 		AgentPanelApprovalApproved:        {"approved", "已允许"},
 		AgentPanelApprovalDenied:          {"denied", "已拒绝"},
+
+		// Profile launch and tabs.
+		ProfileDefault:       {"Default", "默认"},
+		ProfilePersonal:      {"Personal", "个人"},
+		ProfileWork:          {"Work", "工作"},
+		AgentPanelProfile:    {"Profile", "配置"},
+		AgentPanelProfileCmd: {"Command", "命令"},
 
 		// Host-action pages.
 		HostPluginsTitle: {"Plugin management", "插件管理"},

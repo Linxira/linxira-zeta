@@ -11,6 +11,7 @@ Start Zeta Terminal. A fresh profile opens a bilingual welcome guide with a lang
 
 ## Workspaces, tabs, panes and windows
 - Click the workspace name in the top bar to open, save, switch or create workspaces. Right-click the workspace name for Open, Save, New, Rename and Delete actions. Multiple workspaces stay saved in the Terminal profile.
+- The **+** menu launches profile-bound sessions: **Zeta Work** / **Zeta Personal** run `zeta work` / `zeta personal`, and **Zeta Code Work** / **Zeta Code Personal** run `zetacode work` / `zetacode personal`. The row shows the exact short command; the tooltip carries the canonical `--profile` spelling. A launched tab keeps its Work/Personal badge and the window title names the profile; the agent panel starts in that profile and shows the same command above its composer. The binding is explicit metadata, not inferred from the current directory, and switching an agent panel to another profile starts a fresh session instead of resuming the old one.
 - **Layouts** follow `window:layout`: **Tiled** (default) keeps terminal tabs in the top strip and its left rail, when opened, lists workspaces and conversations only. **Sidebar** hides the top strip and moves terminal tabs into the left rail; **Studio** adds a labelled terminal stage beside a wider rail. Closing the rail in Sidebar or Studio returns to Tiled. **Floating** and **Dock** are reserved and open as Tiled.
 - Top tabs are pages. Use the tab bar to create, close, rename, reorder and drag tabs; drag a tab past the window edge (or choose **Move tab to new window**) to tear it out into an independent window. In Sidebar and Studio the rail rows are the same tabs and own their close and `+` controls.
 - Each tile/pane inside a page owns its own small tab strip and can hold terminal, files, browser, System Info, Resource Manager or other blocks. Split a pane, drag the divider to resize, or magnify the focused pane. Pane tabs can also be torn out into their own window.
@@ -23,7 +24,7 @@ Start Zeta Terminal. A fresh profile opens a bilingual welcome guide with a lang
 
 - Zeta Terminal keeps a system-tray icon with its own logo. Click it to show or create a window; right-click for Open, New Window, Settings, Refresh backend, Restart backend, Stop backend, Start at login, Close to tray and Quit. Refresh re-reads the backend view; Restart relaunches the host and embedded `wavesrv`; Stop closes the embedded backend before quitting the host.
 - **Close to tray** is on by default: closing the window hides it while terminals and blocks keep running. When a terminal session is still running, closing asks whether to **Hide to tray** or **Keep open** instead of silently hiding it. Disable Close to tray in Settings or the tray menu to make closing the last window quit.
-- **Start at login** is off by default. When enabled, a login launch starts hidden in the tray when the tray is available.
+- **Start at login** is off by default. When enabled, a login launch starts hidden in the tray when the tray is available. Each launch refreshes the enabled autostart entry so an app update, package upgrade, or moved AppImage does not leave a stale executable path; a disabled or removed entry is never re-enabled.
 - Only one Zeta Terminal host runs per profile. Launching it again focuses or restores an existing window.
 
 ## Files, cwd and shells
