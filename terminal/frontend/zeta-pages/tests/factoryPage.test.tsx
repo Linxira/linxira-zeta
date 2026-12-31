@@ -3,7 +3,14 @@
  * the body-free work projection, and the honest "needs you" queue. No action
  * controls and no invented needs-you items are allowed on this surface.
  */
-import type { OpsAttentionItem, OpsBoardWork, TeamAgentNode, TeamGraphReadModel } from "@linxiraos/pages-contract";
+import type {
+    OpsAttentionItem,
+    OpsBoardWork,
+    StatsDashboardReadModel,
+    TeamAgentNode,
+    TeamGraphReadModel,
+    TokenUsageReadModel,
+} from "@linxiraos/pages-contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
 import { setLocale } from "../../i18n";
@@ -52,7 +59,7 @@ function graph(): TeamGraphReadModel {
                 status: "running",
                 sessionId: "session-worker" as never,
                 activity: "building the Factory page",
-                worker: { role: "ui", lifecycle: "resident", model: "model-a" },
+                worker: { role: "ui", lifecycle: "resident", model: "model-a", usageReporting: "aggregate-only" },
             }),
             agent({
                 nodeId: "nested",
@@ -68,12 +75,18 @@ function graph(): TeamGraphReadModel {
     };
 }
 
+/** Timeline shared by the board completion and the rendered clock. */
+const NOW = Date.parse("2026-12-31T10:00:05.000Z");
+const COMPLETED_NOW = new Date(NOW).toISOString();
+
 function card(overrides: Partial<OpsBoardWork["cards"][number]> & Pick<OpsBoardWork["cards"][number], "id" | "title">) {
     return {
         column: "todo",
         tags: [],
         assignee: "user" as const,
         due: null,
+        completedAt: null,
+        completedBy: null,
         file: `${overrides.id}.md`,
         ...overrides,
     };
@@ -84,10 +97,42 @@ function work(): OpsBoardWork {
         cards: [
             card({ id: "a", title: "Plan rollout", column: "todo", tags: ["ops"] }),
             card({ id: "b", title: "Ship prototype", column: "doing", assignee: "agent", due: "2026-12-31" }),
-            card({ id: "c", title: "Write notes", column: "done" }),
+            card({
+                id: "c",
+                title: "Write notes",
+                column: "done",
+                assignee: "agent",
+                completedAt: COMPLETED_NOW,
+                completedBy: "Builder",
+            }),
         ],
         warnings: [],
     };
+}
+
+function localDay(offset: number): string {
+    const date = new Date(NOW);
+    const shifted = new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset);
+    const month = String(shifted.getMonth() + 1).padStart(2, "0");
+    const day = String(shifted.getDate()).padStart(2, "0");
+    return `${shifted.getFullYear()}-${month}-${day}`;
+}
+
+function usage(): TokenUsageReadModel {
+    return {
+        generatedAt: COMPLETED_NOW,
+        days: [
+            { date: localDay(0), totalTokens: 120 },
+            { date: localDay(-1), totalTokens: 80 },
+        ],
+        models: [],
+        byModel: [],
+        hours: [],
+    };
+}
+
+function dashboard(): StatsDashboardReadModel {
+    return { available: true, url: "http://127.0.0.1:3456/#/overview?range=all" };
 }
 
 function needs(overrides: Partial<OpsAttentionItem> = {}): OpsAttentionItem {
@@ -110,10 +155,15 @@ function render(overrides: Partial<Parameters<typeof FactoryPageView>[0]> = {}):
             work={work()}
             workLoading={false}
             workError=""
+            usage={usage()}
+            usageLoading={false}
+            usageError=""
+            dashboard={dashboard()}
+            dashboardError=""
             identity={{ profile: "work", hostname: "build-box", version: "1.2.3" }}
             needsYou={[]}
             needsError=""
-            now={Date.parse("2026-12-31T10:00:05.000Z")}
+            now={NOW}
             homeHref="/home"
             teamHref="/team"
             boardHref="/board"
@@ -260,5 +310,59 @@ describe("Factory page rendering", () => {
         expect(fresh).not.toContain(">Stale<");
         const stale = render({ staleAfterMs: 1_000, now: Date.parse("2026-12-31T10:00:30.000Z") });
         expect(stale).toContain(">Stale<");
+    });
+
+    test("renders leadership cards with the worker source, token trend, and report links", () => {
+        setLocale("en");
+        const source = graph();
+        const nodes = source.nodes.map((node) =>
+            node.nodeId === "worker"
+                ? {
+                      ...node,
+                      worker: {
+                          ...node.worker,
+                          externalAgent: "codex",
+                          externalAgentName: "Codex",
+                          usageReporting: "not-reported" as const,
+                      },
+                  }
+                : node
+        );
+        const markup = render({ graph: { ...source, nodes } });
+        expect(markup).toContain('data-factory-overview="leadership"');
+        expect(markup).toContain('data-factory-kpi="completed"');
+        expect(markup).toContain('data-factory-completed="today">1</strong>');
+        expect(markup).toContain('data-factory-completed="week">1</strong>');
+        expect(markup).toContain('data-factory-output-kind="named"');
+        expect(markup).toContain('data-factory-output-source="external:codex"');
+        expect(markup).toContain('data-factory-source="external:codex"');
+        expect(markup).toContain("Usage not reported / not applicable");
+        expect(markup).toContain('data-factory-trend="tokens-and-done"');
+        expect(markup).toContain("No model call · no token cost");
+        expect(markup).toContain('data-factory-report="daily"');
+        expect(markup).toContain('href="http://127.0.0.1:3456/api/stats/report?period=daily"');
+        expect(markup).toContain('data-factory-report="weekly"');
+        expect(markup).toContain('data-factory-report="monthly"');
+        expect(markup).not.toContain(">Spawn<");
+        expect(markup).not.toContain(">Stop<");
+    });
+
+    test("shows source gaps instead of zero counts or guessed report links", () => {
+        setLocale("en");
+        const markup = render({
+            work: undefined,
+            workError: "board unavailable",
+            graph: undefined,
+            graphError: "graph unavailable",
+            usage: undefined,
+            usageError: "usage unavailable",
+            dashboard: { available: false, reason: "no stats dashboard" },
+        });
+        expect(markup).toContain('data-factory-completed="today">—</strong>');
+        expect(markup).toContain("completed counts are unavailable");
+        expect(markup).toContain("worker progress is unavailable");
+        expect(markup).toContain("usage unavailable");
+        expect(markup).toContain("no stats dashboard");
+        expect(markup).not.toContain("data-factory-report=");
     });
 });

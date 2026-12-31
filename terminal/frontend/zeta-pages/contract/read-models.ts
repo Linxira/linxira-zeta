@@ -64,6 +64,14 @@ export interface TeamAgentNode extends TeamGraphNodeBase {
 		readonly model?: string;
 		readonly thinking?: string;
 		readonly personaId?: string;
+		/** External ACP catalog id when this first-level worker is a third-party agent. */
+		readonly externalAgent?: string;
+		/** Catalog display name resolved by the Host; absent when it cannot resolve the id. */
+		readonly externalAgentName?: string;
+		/** Source fact for token attribution; absent on a legacy host. */
+		readonly usageReporting?: "aggregate-only" | "not-reported";
+		/** Opaque vendor session handle; its child sessions are never enumerated. */
+		readonly externalSessionId?: string;
 		readonly queued?: number;
 	};
 }
@@ -149,6 +157,10 @@ export interface OpsBoardCard {
 	readonly tags: ReadonlyArray<string>;
 	readonly assignee: "user" | "agent";
 	readonly due: string | null;
+	/** When the board store recorded the card entering done; null when absent. */
+	readonly completedAt: string | null;
+	/** Member/first-level worker recorded by the board store; null when unattributed. */
+	readonly completedBy: string | null;
 	readonly file: string;
 }
 

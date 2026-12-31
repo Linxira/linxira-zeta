@@ -37,6 +37,8 @@ const CARD = {
 	tags: ["rust", "parser"],
 	assignee: "agent",
 	due: "2026-12-10",
+	completedAt: null,
+	completedBy: null,
 	body: "Handle the new token.",
 	file: ".zeta/board/fix-parser.md",
 };
