@@ -125,6 +125,15 @@
   scoped client key；`/v1/models` 按该 key 的团队/角色权限返回可用模型，视频/图像等
   媒体模型也按权限开放。key 不是服务商密钥；服务商凭据只留在 auth broker/Hub，
   客户端永远拿不到。每次请求按 key 记录用量/配额，供个人、团队和领导层分析。
+- **企业 Hub 的管理 UI 是常规外部 Web UI**：SPA/服务端渲染/静态资产，由 Hub 自己
+  托管在可配置的 base path 下，使用浏览器会话与 CSRF；不是 MyGo 页面、不是
+  Terminal native shell、不嵌入 `zeta-pages`，也不新增 agent 面。MyGo 仍是
+  Zeta Terminal 的 shell。
+- **AxonHub 只作外部参考**：`looplj/axonhub` 是完整 provider gateway，不是
+  zeta-hub 的薄边缘；不引入其源码，`llm/`（LGPL-3.0）在复用边界之外。可借鉴
+  embedded SPA `base_path`、quota windows、price-version shape、config validation
+  和 container hardening；不复制明文 key、provider 凭据所有权、存 body 的请求表、
+  扁平 tenant 模型或 `llm/` transformers。完整边界见 ADR-0246。
 - **组织层级与 key**：每个 principal 有自己的 key；team/orgUnit 决定模型、媒体能力、
   配额和聚合读权限；key 可轮换/撤销。企业 Hub 的 key 分发和用量记录使用 PostgreSQL，
   但只记录认证/用量元数据，不因此获得 personal 内容或个人报告。

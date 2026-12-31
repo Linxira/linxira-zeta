@@ -42,6 +42,16 @@ one owner while usage is reported against another.
   this ledger or leader views.
 - Key lifecycle and inventory are an IT/operations admin plane. Leaders receive the
   aggregated report stream, not key inventory or secret-management actions.
+- **Admin UI.** Key/tenant/quota administration is a conventional external web app
+  served by the Hub — an SPA or server-rendered/static assets under a configurable
+  base path — with browser session and CSRF authentication. It is not MyGo, a
+  Terminal native shell, or the local `zeta-pages` bundle, and it never displays
+  provider credentials or recoverable key material.
+- **AxonHub reference.** AxonHub is reference-only under
+  [ADR-0246](0246-enterprise-hub-go-postgres.md): its quota-window and
+  price-version ideas may inform the schema, but no source is copied. Plaintext
+  key storage, provider credential ownership in the hub, request tables that store
+  bodies, a flat tenant model, and the `llm/` transformers are rejected.
 - **Licence.** The key/usage service is part of the enterprise Hub component and is
   licensed AGPL-3.0-only; an optional separate commercial license is available for
   organizations that cannot accept AGPL terms. The core Zeta runtime and local
@@ -78,6 +88,8 @@ one owner while usage is reported against another.
   serve, the agent runtime, and Terminal keep their existing licences.
 - The Factory read model consumes usage aggregates without key inventory, and reports
   unreported/not-applicable usage as gaps rather than fabricated zeros.
+- The admin UI is an independently served browser app with a configurable base path;
+  it does not pull the Hub into MyGo, Terminal native code, or the local pages bundle.
 
 ## Open points
 

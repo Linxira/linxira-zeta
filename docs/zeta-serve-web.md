@@ -65,6 +65,11 @@ page, and `/api/models/control` backs the model page and never returns
 credentials. The pages use the normal `/api/*` cookies, CSRF and event socket;
 they are not the retired Work Studio renderer.
 
+The 1.6.0 enterprise Hub admin UI is not part of this local page target set: it
+is served by the separate Hub component as a conventional browser app under a
+configurable base path. It is not MyGo, a Terminal native shell, or a `zeta-pages`
+route.
+
 ### Embeddable conversation rail (`?embed=rail`)
 
 `/pages/resume?embed=rail` (and `/resume?embed=rail`) renders the Resume session

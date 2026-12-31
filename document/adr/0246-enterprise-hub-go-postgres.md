@@ -96,6 +96,39 @@ contracts rather than create a second credential system.
    rewrite. A plugin ABI is not part of the Hub or this ADR: it requires its own
    document/ADR and is not implemented here. These are recorded as P2/P3
    architecture boundaries, not implementation promises in this ADR.
+11. **The Hub admin UI is a conventional external web application.** The
+   operations/key/tenant/usage admin UI is an SPA or a server-rendered/static-asset
+   web app served by the Hub, mounted under a configurable base path for reverse
+   proxies. It uses normal browser sessions, CSRF protection, and the Hub's own
+   auth; it is not a MyGo page, not a Terminal native shell, not the local
+   `zeta-pages` bundle, and not a second agent surface. MyGo remains the Zeta
+   Terminal shell. The UI reads and writes only through the Hub admin API and never
+   receives provider secrets or recoverable key material.
+
+## Reference review: AxonHub (no code reuse)
+
+[`looplj/axonhub`](https://github.com/looplj/axonhub) was reviewed as an external
+reference, not as a base, fork, dependency, or code source.
+
+- **License boundary.** AxonHub is Apache-2.0 except its `llm/` directory
+  (LGPL-3.0), with a vendored MIT frontend. The Zeta Hub remains AGPL-3.0-only
+  with an optional commercial license. No AxonHub source is copied or linked:
+  `llm/` is outside the reuse boundary, and Apache-2.0/MIT reuse would require a
+  file-level notice and review if it ever happened.
+- **Scope mismatch.** AxonHub is a full provider gateway; zeta-hub is a thin
+  enterprise edge over the existing TypeScript auth-broker/gateway, not a second
+  provider runtime.
+- **Ideas worth reimplementing independently:** an embedded admin SPA mounted
+  under a configurable `base_path` behind a reverse proxy; explicit quota windows
+  with reset and consumption semantics; price-version records (effective dates)
+  instead of mutating historical prices; startup config validation with actionable
+  errors; container hardening (non-root, read-only filesystem, dropped
+  capabilities, no secrets baked into images).
+- **Do not copy:** plaintext key storage, provider credential ownership in the
+  hub, request tables that store request/response bodies, the flat tenant model,
+  or the `llm/` transformers. Zeta uses hashed one-owner keys, broker-owned
+  provider credentials, metadata-only usage events, and the team/orgUnit
+  hierarchy above.
 
 ## Deployment profiles
 
@@ -127,6 +160,10 @@ deployment target and an enterprise-internal relay variant.
   is shown as `not reported`/`not applicable`, not filled with estimates.
 - MyGo and the TypeScript control plane stay in place; Go grows only at measured
   hotspots, and a plugin ABI remains a separate decision.
+- The Hub admin UI is independently served as a conventional browser app; MyGo and
+  Terminal native code stay out of the Hub deployment.
+- AxonHub remains a read-only reference; none of its code, `llm/` transformers, or
+  credential model enters the tree.
 
 ## Open points
 

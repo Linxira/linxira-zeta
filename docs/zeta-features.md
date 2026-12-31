@@ -446,6 +446,13 @@ store. Snapshots are deterministic and zero-token. Each usage field is
 never inferred. Cross-host federation and organization-scoped leader views
 remain proposed design work, not part of this local page.
 
+The 1.6.0 enterprise Hub preview (a separate component, not bundled with local
+`zetacode` or Terminal) adds a conventional browser admin UI served by the Hub
+under a configurable base path for IT/operations keys, quotas, and usage. It is
+not MyGo, a Terminal native shell, or the local `zeta-pages` bundle, and it
+never displays provider credentials. AxonHub is an external reference only; no
+source, `llm/` transformer, or credential model is imported.
+
 ## Plugin registry
 
 Plugins come from the marketplace plus npm, git and local-link sources; the

@@ -303,7 +303,10 @@ naming the item to reopen.
   reopens the gate. Keep 2.0 content out.
 - **1.6.0 enterprise line:** enterprise cooperation hub (Go data plane + PostgreSQL),
   per-principal key distribution/entitlements/quotas and hierarchical Work-report
-  aggregation ship in 1.6.0. The 1.5 line only adds incremental local/Stats/pages,
+  aggregation ship in 1.6.0. The Hub admin UI is a conventional external web app
+  (SPA/server-rendered/static assets, configurable base path), not MyGo or a
+  Terminal native shell. AxonHub is reference-only under ADR-0246's license and
+  reuse boundary. The 1.5 line only adds incremental local/Stats/pages,
   prompt-quality and report-snapshot features; no enterprise hub, Go hub or PostgreSQL
   is bundled into 1.5.
 - **Release process:** follow [`document/release.md`](./release.md) and
