@@ -78,7 +78,7 @@
 .business-phase {
 	padding: var(--sp-16);
 	border: 1px solid var(--border);
-	border-radius: var(--radius-lg);
+	border-radius: var(--radius-md);
 	background: var(--surface);
 }
 
@@ -105,7 +105,7 @@
 .business-security {
 	padding: var(--sp-20);
 	border: 1px solid var(--border);
-	border-radius: var(--radius-lg);
+	border-radius: var(--radius-md);
 	background: var(--surface);
 }
 
