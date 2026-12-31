@@ -128,6 +128,8 @@
   - `auth.usageMetering = true`（只计量 key/usage，不授予内容可见性）
 - **安全边界**：中枢登录、client token、组织可见性、保留期和审计必须显式配置；
   网关混乱的客户先按其网络做部署评估，必要时才接中枢。不得把“能连上”当作“可共享”。
+- **实现边界**：阶段 2 的 Go 数据面 + PostgreSQL 切割见
+  [ADR-0246](document/adr/0246-enterprise-hub-go-postgres.md)；本地阶段 1 仍是 TS + SQLite。
 
 ## 0.3 中途补充铁纪律（agent 失败模式）
 
