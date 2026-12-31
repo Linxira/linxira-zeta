@@ -101,6 +101,7 @@ import {
 	type UsageStatistics,
 } from "./session-entries";
 import { sameSessionOrigin, type SessionOrigin } from "./session-origin";
+import { assertSessionProfileAccess, sessionProfileTag } from "./session-profile";
 import { currentRuntimeIdentity, type RuntimeIdentity } from "./runtime-identity";
 import {
 	findMostRecentNonEmptySession,
@@ -1909,6 +1910,7 @@ export class SessionManager {
 			parentSession: previousSessionId,
 			continuationOf: previousSessionId,
 			...carried,
+			profile: this.#header.profile ?? sessionProfileTag(),
 			compactionCountBase,
 			usageBase,
 			providerPromptCacheKey: SessionManager.getInheritedProviderPromptCacheKey(this.#header),
@@ -2739,6 +2741,7 @@ export class SessionManager {
 			timestamp,
 			cwd: this.#cwd,
 			origin: this.#origin,
+			profile: sessionProfileTag(),
 			client: options?.client ?? this.#client ?? this.#header?.client,
 			memoryNamespace: options?.memoryNamespace ?? this.#header?.memoryNamespace,
 			memoryScopes: options?.memoryScopes ?? this.#header?.memoryScopes,
@@ -3260,6 +3263,7 @@ export class SessionManager {
 			timestamp,
 			cwd: this.#cwd,
 			origin: this.#origin,
+			profile: sessionProfileTag(),
 			additionalDirectories: this.#additionalDirectories.length > 0 ? [...this.#additionalDirectories] : undefined,
 			parentSession: parentSessionId,
 			providerPromptCacheKey: SessionManager.getInheritedProviderPromptCacheKey(this.#header),
@@ -5297,6 +5301,7 @@ export class SessionManager {
 			timestamp,
 			cwd: this.#cwd,
 			origin: this.#origin,
+			profile: sessionProfileTag(),
 			title: this.#sessionName,
 			titleSource: this.#titleSource,
 			parentSession: this.#persist ? sourceSessionFile : undefined,
@@ -5418,6 +5423,7 @@ export class SessionManager {
 			identityHash: sessionIdentityHash({ conversationId: id, createdAt: timestamp }),
 			timestamp,
 			cwd: path.resolve(cwd),
+			profile: sessionProfileTag(),
 		};
 		const file = path.join(sessionDir, `${fileSafeTimestamp(timestamp)}_${id}.jsonl`);
 		storage.writeTextSync(file, `${serializeTitleSlot({ updatedAt: timestamp })}${JSON.stringify(header)}\n`);
@@ -5592,6 +5598,10 @@ export class SessionManager {
 		const probeStat = options?.throwIfMissing ? statReviveProbe(filePath, storage) : undefined;
 		const probed = await loadSessionFile(filePath, storage, { throwIfMissing: options?.throwIfMissing });
 		const header = probed.entries.find(entry => entry.type === "session") as SessionHeader | undefined;
+		// Profile isolation is path-scoped by default; refuse a stamped session
+		// reached from outside its root (copied file, explicit path, shared
+		// --session-dir) instead of silently resuming another profile's history.
+		assertSessionProfileAccess(header?.profile, filePath);
 		// Resume into the session's recorded cwd only when it is verifiably
 		// accessible. A deleted or permission-blocked (macOS TCC denial) project
 		// dir would make the constructor's #cwd — and the `setProjectDir` chdir

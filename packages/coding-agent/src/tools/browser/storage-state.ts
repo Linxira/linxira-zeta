@@ -1,8 +1,8 @@
-import * as os from "node:os";
 import * as path from "node:path";
 
 import { type } from "@linxiraos/zeta-schema";
 import { isRecord, untilAborted } from "@linxiraos/pi-utils";
+import { getConfigRootDir } from "@linxiraos/pi-utils/dirs";
 import { ToolError } from "../tool-errors";
 import type { Cookie, CookieParam, Page } from "puppeteer-core";
 import { resolveToCwd } from "../path-utils";
@@ -474,13 +474,13 @@ export async function clearPageStorage(page: Page, kind: string, signal?: AbortS
 	await untilAborted(signal, () => page.evaluate(clearStorageInPage, kind));
 }
 
-/** Where `tab.saveState()` writes: the requested path, else `~/.zeta/browser-state/<tab>.json`. */
+/** Where `tab.saveState()` writes: the requested path, else `<profile root>/browser-state/<tab>.json`. */
 export function storageStatePath(tabName: string, requestedPath: string | undefined, cwd: string): string {
 	const safeName = tabName.replace(/[^A-Za-z0-9._-]/g, "_");
 	const fileName = safeName === "." || safeName === ".." ? "_" : safeName || "main";
 	return requestedPath
 		? resolveToCwd(requestedPath, cwd)
-		: path.join(os.homedir(), ".zeta", "browser-state", `${fileName}.json`);
+		: path.join(getConfigRootDir(), "browser-state", `${fileName}.json`);
 }
 
 /** Save cookies and current-origin Web Storage to a Playwright-compatible state file. */

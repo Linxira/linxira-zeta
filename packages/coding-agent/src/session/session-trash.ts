@@ -12,10 +12,10 @@
  */
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import type { Stats } from "node:fs";
 import { isEnoent, logger } from "@linxiraos/pi-utils";
+import { getConfigRootDir } from "@linxiraos/pi-utils/dirs";
 // Static cycle check: config/settings imports only AgentStorage and
 // compaction-methods from this directory, neither of which reaches back into
 // session-trash — and the Settings singleton is only dereferenced at sweep
@@ -72,9 +72,9 @@ export interface RestoreTrashResult {
 	artifactsDir: string | null;
 }
 
-/** Trash root for session entries. */
+/** Trash root for session entries (inside the active profile root). */
 export function defaultTrashSessionsDir(): string {
-	return process.env.ZETA_TRASH_DIR ?? path.join(os.homedir(), ".zeta", "trash", "sessions");
+	return process.env.ZETA_TRASH_DIR ?? path.join(getConfigRootDir(), "trash", "sessions");
 }
 
 /** `[:.]` → `-` matches the session file-naming convention (`session-manager.ts`). */

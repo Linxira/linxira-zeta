@@ -17,9 +17,9 @@
  */
 
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { logger } from "@linxiraos/pi-utils";
+import { getConfigRootDir } from "@linxiraos/pi-utils/dirs";
 import linxiraPersona from "./linxira-persona.md" with { type: "text" };
 
 /** Workspace directory name under the config root. */
@@ -45,9 +45,10 @@ export const DEFAULT_WORKSPACE_INIT_COMMIT_SUBJECT = "Initialize default workspa
  */
 export function defaultCoordinatorWorkspace(): string {
 	// Explicit override for non-standard installs, tests, and smoke runs against
-	// a temp config root. Unset → the stable `~/.zeta/workspace` location.
+	// a temp config root. Unset → the active profile root's `workspace`, so a
+	// work session never lands in the personal `~/.zeta/workspace`.
 	const override = process.env.ZETA_DEFAULT_WORKSPACE?.trim();
-	return override ? path.resolve(override) : path.join(os.homedir(), ".zeta", DEFAULT_WORKSPACE_DIRNAME);
+	return override ? path.resolve(override) : path.join(getConfigRootDir(), DEFAULT_WORKSPACE_DIRNAME);
 }
 
 /** True when `cwd` is the default workspace (exact directory, not a descendant). */

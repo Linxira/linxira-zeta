@@ -14,9 +14,8 @@
  *   `startWebGateway()` on 127.0.0.1 (`ZETA_WEB_GATEWAY_PORT`, default 43143).
  */
 
-import * as os from "node:os";
 import * as path from "node:path";
-import { refreshDirsFromEnv, ZETA_GATEWAY_PORT } from "@linxiraos/pi-utils";
+import { getAgentDir, refreshDirsFromEnv, ZETA_GATEWAY_PORT } from "@linxiraos/pi-utils";
 import { getMainSessionId } from "../channels";
 import { scheduleTrashSweep } from "../session/session-trash";
 import { resolveCliInvocation } from "../commands/daemon";
@@ -459,7 +458,7 @@ function decodePathSegments(raw: string): string[] | null {
  * → `~/.zeta/agent` (the runtime default). Idempotent; safe to call repeatedly.
  */
 export function ensureAgentDirEnv(): void {
-	const resolved = process.env.ZETA_CODING_AGENT_DIR ?? path.join(os.homedir(), ".zeta", "agent");
+	const resolved = process.env.ZETA_CODING_AGENT_DIR ?? getAgentDir();
 	process.env.ZETA_CODING_AGENT_DIR ??= resolved;
 	refreshDirsFromEnv();
 }

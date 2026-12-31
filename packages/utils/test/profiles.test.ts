@@ -71,6 +71,10 @@ describe("profile directories", () => {
 		delete process.env.XDG_DATA_HOME;
 		delete process.env.XDG_STATE_HOME;
 		delete process.env.XDG_CACHE_HOME;
+		// Rebuild the resolver against the test config dir; module-load state is
+		// intentionally stable for production, so tests that change env must
+		// activate the (default) profile explicitly.
+		setProfile(undefined);
 	});
 
 	afterEach(async () => {
@@ -116,10 +120,15 @@ describe("profile directories", () => {
 		await fs.rm(path.join(os.homedir(), configDir), { recursive: true, force: true });
 	});
 
-	it("moves agent and root data under the named profile root", () => {
+	it("puts work in the sibling root and keeps personal on the base root", () => {
+		const personalRoot = path.join(os.homedir(), configDir);
+		expect(getActiveProfile()).toBeUndefined();
+		expect(getConfigRootDir()).toBe(personalRoot);
+		expect(getAgentDir()).toBe(path.join(personalRoot, "agent"));
+
 		setProfile("work");
 
-		const root = path.join(os.homedir(), configDir, "profiles", "work");
+		const root = path.join(os.homedir(), `${configDir}-work`);
 		const agent = path.join(root, "agent");
 		expect(getActiveProfile()).toBe("work");
 		expect(getConfigRootDir()).toBe(root);
@@ -127,6 +136,17 @@ describe("profile directories", () => {
 		expect(getAgentDbPath()).toBe(path.join(agent, "agent.db"));
 		expect(getSessionsDir()).toBe(path.join(agent, "sessions"));
 		expect(getStatsDbPath()).toBe(path.join(root, "stats.db"));
+		// The personal root is never a fallback for work, and vice versa.
+		expect(getSessionsDir().startsWith(personalRoot + path.sep)).toBe(false);
+		expect(getStatsDbPath().startsWith(personalRoot + path.sep)).toBe(false);
+	});
+
+	it("keeps other named profiles in the shared profiles subtree", () => {
+		setProfile("team");
+
+		const root = path.join(os.homedir(), configDir, "profiles", "team");
+		expect(getConfigRootDir()).toBe(root);
+		expect(getAgentDir()).toBe(path.join(root, "agent"));
 	});
 
 	it("treats the default profile as regular mode", () => {
@@ -144,19 +164,35 @@ describe("profile directories", () => {
 		process.env.XDG_DATA_HOME = path.join(tempRoot, "data");
 		process.env.XDG_STATE_HOME = path.join(tempRoot, "state");
 		process.env.XDG_CACHE_HOME = path.join(tempRoot, "cache");
-		// Named profiles only adopt XDG when their *own* XDG path already exists,
-		// so the profile location stays stable across activations.
+		// Nested named profiles only adopt XDG when their *own* XDG path already
+		// exists, so the profile location stays stable across activations.
+		await fs.mkdir(path.join(process.env.XDG_DATA_HOME, "zeta", "profiles", "team"), { recursive: true });
+		await fs.mkdir(path.join(process.env.XDG_STATE_HOME, "zeta", "profiles", "team"), { recursive: true });
+		await fs.mkdir(path.join(process.env.XDG_CACHE_HOME, "zeta", "profiles", "team"), { recursive: true });
+
+		setProfile("team");
+
+		expect(getAgentDbPath()).toBe(path.join(process.env.XDG_DATA_HOME, "zeta", "profiles", "team", "agent.db"));
+		expect(getSessionsDir()).toBe(path.join(process.env.XDG_DATA_HOME, "zeta", "profiles", "team", "sessions"));
+		expect(getPythonGatewayDir()).toBe(
+			path.join(process.env.XDG_STATE_HOME, "zeta", "profiles", "team", "python-gateway"),
+		);
+	});
+
+	it("pins the work root even when XDG profile paths exist", async () => {
+		if (process.platform === "win32") return;
+
+		process.env.XDG_DATA_HOME = path.join(tempRoot, "data");
+		process.env.XDG_STATE_HOME = path.join(tempRoot, "state");
+		process.env.XDG_CACHE_HOME = path.join(tempRoot, "cache");
+		// A stale nested XDG profile root must not capture the work identity:
+		// the explicit sibling root is the contract.
 		await fs.mkdir(path.join(process.env.XDG_DATA_HOME, "zeta", "profiles", "work"), { recursive: true });
-		await fs.mkdir(path.join(process.env.XDG_STATE_HOME, "zeta", "profiles", "work"), { recursive: true });
-		await fs.mkdir(path.join(process.env.XDG_CACHE_HOME, "zeta", "profiles", "work"), { recursive: true });
 
 		setProfile("work");
 
-		expect(getAgentDbPath()).toBe(path.join(process.env.XDG_DATA_HOME, "zeta", "profiles", "work", "agent.db"));
-		expect(getSessionsDir()).toBe(path.join(process.env.XDG_DATA_HOME, "zeta", "profiles", "work", "sessions"));
-		expect(getPythonGatewayDir()).toBe(
-			path.join(process.env.XDG_STATE_HOME, "zeta", "profiles", "work", "python-gateway"),
-		);
+		expect(getAgentDir()).toBe(path.join(os.homedir(), `${configDir}-work`, "agent"));
+		expect(getSessionsDir()).toBe(path.join(os.homedir(), `${configDir}-work`, "agent", "sessions"));
 	});
 
 	it("does not silently switch a named profile to XDG once the base app dir appears", async () => {
@@ -167,11 +203,11 @@ describe("profile directories", () => {
 		process.env.XDG_CACHE_HOME = path.join(tempRoot, "cache");
 
 		// Fresh install: XDG vars are set (typical Linux) but no $XDG/zeta exists yet.
-		// First activation must land in ~/<config-dir>/profiles/work because
+		// First activation must land in ~/<config-dir>/profiles/team because
 		// the profile-specific XDG path does not exist.
-		setProfile("work");
+		setProfile("team");
 		const firstAgentDir = getAgentDir();
-		expect(firstAgentDir).toBe(path.join(os.homedir(), configDir, "profiles", "work", "agent"));
+		expect(firstAgentDir).toBe(path.join(os.homedir(), configDir, "profiles", "team", "agent"));
 
 		// Later, the base XDG app dir materializes (e.g. via `zetacode config init-xdg`
 		// migrating only the default-profile data). The named profile must stay
@@ -181,7 +217,7 @@ describe("profile directories", () => {
 		await fs.mkdir(path.join(process.env.XDG_CACHE_HOME, "zeta"), { recursive: true });
 
 		setProfile(undefined);
-		setProfile("work");
+		setProfile("team");
 		expect(getAgentDir()).toBe(firstAgentDir);
 	});
 
@@ -235,7 +271,7 @@ describe("profile directories", () => {
 		// the default baseline, or setProfile(undefined) would resolve default
 		// mode into the work profile's agent dir.
 		setProfile("work");
-		const workAgentDir = path.join(os.homedir(), configDir, "profiles", "work", "agent");
+		const workAgentDir = path.join(os.homedir(), `${configDir}-work`, "agent");
 		expect(getAgentDir()).toBe(workAgentDir);
 		expect(process.env.ZETA_CODING_AGENT_DIR).toBe(workAgentDir);
 
@@ -367,7 +403,7 @@ describe("dirs module import behavior", () => {
 		const probeConfigDir = `.zeta-default-profile-${Snowflake.next()}`;
 		try {
 			const dirsUrl = url.pathToFileURL(path.join(import.meta.dir, "..", "src", "dirs.ts")).href;
-			const workAgentDir = path.join(os.homedir(), probeConfigDir, "profiles", "work", "agent");
+			const workAgentDir = path.join(os.homedir(), `${probeConfigDir}-work`, "agent");
 			const defaultAgentDir = path.join(os.homedir(), probeConfigDir, "agent");
 
 			for (const ompProfile of ["", "default"]) {
@@ -422,14 +458,14 @@ describe("dirs module import behavior", () => {
 		try {
 			const envUrl = url.pathToFileURL(path.join(import.meta.dir, "..", "src", "env.ts")).href;
 			const dirsUrl = url.pathToFileURL(path.join(import.meta.dir, "..", "src", "dirs.ts")).href;
-			const agentDir = path.join(homeDir, profileConfigDir, "profiles", "work", "agent");
+			const agentDir = path.join(homeDir, profileConfigDir, "profiles", "team", "agent");
 			await fs.mkdir(agentDir, { recursive: true });
 			// The profile's agent .env sets a directory-affecting key. env.ts parses
 			// and applies it to the environment *after* dirs.ts froze the resolver at
 			// import time — the exact ordering refreshDirsFromEnv() guards.
 			await Bun.write(path.join(agentDir, ".env"), `XDG_STATE_HOME=${xdgStateRoot}\n`);
 			// Named profiles only adopt XDG when their own XDG path already exists.
-			const xdgProfileRoot = path.join(xdgStateRoot, "zeta", "profiles", "work");
+			const xdgProfileRoot = path.join(xdgStateRoot, "zeta", "profiles", "team");
 			await fs.mkdir(xdgProfileRoot, { recursive: true });
 
 			const probePath = path.join(root, "probe.ts");
@@ -450,8 +486,8 @@ describe("dirs module import behavior", () => {
 				...process.env,
 				HOME: homeDir,
 				ZETA_CONFIG_DIR: profileConfigDir,
-				ZETA_PROFILE: "work",
-				PI_PROFILE: "work",
+				ZETA_PROFILE: "team",
+				PI_PROFILE: "team",
 			};
 			delete childEnv.ZETA_CODING_AGENT_DIR;
 			delete childEnv.XDG_DATA_HOME;
@@ -474,8 +510,8 @@ describe("dirs module import behavior", () => {
 			// python-gateway resolved under the home-based agent dir. After the fix
 			// it lands under the profile-specific XDG state root.
 			expect(JSON.parse(stdout)).toEqual({
-				activeProfile: "work",
-				agentDir: path.join(homeDir, profileConfigDir, "profiles", "work", "agent"),
+				activeProfile: "team",
+				agentDir: path.join(homeDir, profileConfigDir, "profiles", "team", "agent"),
 				pythonGateway: path.join(xdgProfileRoot, "python-gateway"),
 			});
 		} finally {

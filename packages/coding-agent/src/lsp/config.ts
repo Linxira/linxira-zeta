@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { $which, isRecord, logger, pathIsWithin, type WhichOptions } from "@linxiraos/pi-utils";
+import { getConfigRootDir } from "@linxiraos/pi-utils/dirs";
 import { YAML } from "bun";
 import type { ClaudePluginRoot } from "../discovery/helpers";
 import {
@@ -538,9 +538,11 @@ export const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 export function loadConfig(cwd: string): LspConfig {
 	let mergedServers = coerceServerConfigs(LSP_SERVERS);
 
-	// `~/.zeta/lsp.json` is the shared user override: the same file termide
-	// reads, merged over the builtins. Project-level lsp.* files still win.
-	const sharedOverride = readConfigFile(path.join(os.homedir(), ".zeta", "lsp.json"), adaptConfig);
+	// `<profile root>/lsp.json` is the shared user override, merged over the
+	// builtins. It follows the active profile so work does not inherit the
+	// personal machine's language-server definitions; project-level lsp.* files
+	// still win.
+	const sharedOverride = readConfigFile(path.join(getConfigRootDir(), "lsp.json"), adaptConfig);
 	if (sharedOverride) {
 		mergedServers = mergeServers(mergedServers, sharedOverride.servers);
 	}
