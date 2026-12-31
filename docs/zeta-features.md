@@ -227,6 +227,14 @@ mode are unavailable, and conflicting plugin flags are rejected. Unlike
 [CLI reference](./cli-reference.md#safe-mode) and
 [ADR-0156](../document/adr/0156-safe-mode-core-tools.md).
 
+For recovery beyond one launch, `zetacode safe-mode on|off|status` manages the
+global `~/.zeta/safe-mode.json` marker (with `--read-only`, `--reason`, and
+`--expires`); `ZETA_SAFE_MODE=1` forces the same state. Every new session,
+including ACP/serve host sessions, honors the marker, while `plugin list` and
+`plugin doctor` keep the installed inventory visible for repair. Read-only Safe
+Mode exposes only `read`, `glob`, `grep`, and `find`. See
+[Recovery Safe Mode](../document/adr/0243-recovery-safe-mode.md).
+
 ## Daemon and backend lifecycle
 
 `zetacode daemon status|start|stop|restart|logs|install-autostart|uninstall-autostart`

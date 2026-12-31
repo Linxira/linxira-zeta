@@ -13,6 +13,7 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isSafeModeActive } from "../../../safe-mode";
 import type { Extension } from "../../extensions/types";
 import { loadExtensions } from "../../extensions/loader";
 import type { ExtensionRunner } from "../../extensions/runner";
@@ -346,6 +347,13 @@ export class DevPluginRuntime {
 		allowedExistingPaths: ReadonlySet<string>,
 		allowedExistingToolNames: ReadonlySet<string>,
 	): Promise<Extension[]> {
+		// Safe Mode never imports plugin code. The owning AgentSession refuses to
+		// create this runtime in Safe Mode, but the import boundary is the actual
+		// guarantee: a runtime constructed before the marker was enabled must not
+		// load a module after the fact.
+		if (isSafeModeActive()) {
+			throw new Error("Development plugins are disabled in Safe Mode.");
+		}
 		const entry = validation.entry!;
 		const rawRuntime = runner.getRuntime();
 		const extensionRuntime =

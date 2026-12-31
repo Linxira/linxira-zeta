@@ -14,11 +14,13 @@ import {
 	PLUGINS_LOCKFILE_CANONICAL,
 } from "@linxiraos/pi-utils";
 import { JSONC } from "bun";
+import { resolveSafeModeState } from "../../safe-mode";
 import { resolveActiveProjectRegistryPath } from "../../discovery/helpers";
 import { loadExtensions } from "../extensions/loader";
 import { runBunCli } from "./bun-cli";
 import { refreshBunGitCache } from "./bun-git-cache";
 import { linkPluginDirectory } from "./directory-link";
+import { runDoctorChecks } from "./doctor";
 import { type GitSource, parseGitUrl } from "./git-url";
 import { buildPluginStorage, resolvePluginManifestEntries } from "./loader";
 import { getInstalledPluginsRegistryPath, readInstalledPluginsRegistry } from "./marketplace/registry";
@@ -152,6 +154,34 @@ interface RuntimePackageJson extends PluginPackageJson {
 	name?: unknown;
 	version: string;
 }
+
+/**
+ * Report the canonical runtime lockfile's readability. A missing file is a
+ * normal fresh-profile state and adds no check; a present file is reported
+ * either readable or as an error with the exact path and reason. `--fix` never
+ * rewrites or deletes it: a malformed lockfile is user state, not a derived
+ * artifact, and silently replacing it would lose plugin enablement/settings.
+ */
+async function lockfileDoctorCheck(name: string, lockfilePath: string): Promise<DoctorCheck | undefined> {
+	const read = await readPluginRuntimeConfig(lockfilePath);
+	if (read.status === "read") {
+		const plugins = Object.keys(read.config.plugins).length;
+		const settings = Object.keys(read.config.settings).length;
+		return {
+			name,
+			status: "ok",
+			message: `Readable (${plugins} ${plugins === 1 ? "plugin" : "plugins"}, ${settings} ${settings === 1 ? "setting" : "settings"})`,
+		};
+	}
+	if (read.error === undefined) return undefined;
+	const reason = read.error.error instanceof Error ? read.error.error.message : String(read.error.error);
+	return {
+		name,
+		status: "error",
+		message: `Could not read ${read.error.path}: ${reason} (plugin state is unavailable; fix or restore the file)`,
+	};
+}
+
 // =============================================================================
 // Plugin Manager
 // =============================================================================
@@ -1152,6 +1182,49 @@ export class PluginManager {
 	 */
 	async doctor(options: DoctorOptions = {}): Promise<DoctorCheck[]> {
 		const checks: DoctorCheck[] = [];
+
+		// Check 0: global Safe Mode. Doctor is a repair surface; a user who sees
+		// every plugin hidden must be able to tell Safe Mode from a broken install.
+		const safeMode = resolveSafeModeState();
+		if (safeMode.error !== undefined) {
+			checks.push({ name: "safe_mode", status: "error", message: safeMode.error });
+		} else if (safeMode.enabled) {
+			const scope = safeMode.readOnly ? "read-only" : "read-write";
+			const reason = safeMode.reason ? `: ${safeMode.reason}` : "";
+			checks.push({
+				name: "safe_mode",
+				status: "warning",
+				message: `On (${safeMode.source}, ${scope})${reason} — plugins stay installed but are hidden from sessions; run \`zetacode safe-mode off\` to exit.`,
+			});
+			// Recovery is the one time the legacy environment checks are useful:
+			// surface missing repair prerequisites next to the Safe Mode banner
+			// instead of leaving `runDoctorChecks` without a caller. Outside Safe
+			// Mode they would only add unrelated noise to plugin health.
+			checks.push(...(await runDoctorChecks()));
+		} else {
+			checks.push({
+				name: "safe_mode",
+				status: "ok",
+				message: safeMode.expired ? "Off (marker expired)" : "Off",
+			});
+		}
+
+		// Check 0b: runtime lockfiles. The loader reads a malformed file as empty
+		// so startup still works; doctor must say so instead of showing a healthy
+		// empty plugin set. Both roots the loader enumerates are checked.
+		const lockfileChecks = [await lockfileDoctorCheck("plugin_lockfile", getPluginsLockfile())];
+		const projectRegistryPath = await resolveActiveProjectRegistryPath(this.#cwd);
+		if (projectRegistryPath) {
+			const projectRoot = path.dirname(projectRegistryPath);
+			if (normalizePathForComparison(projectRoot) !== normalizePathForComparison(getPluginsDir())) {
+				lockfileChecks.push(
+					await lockfileDoctorCheck("plugin_lockfile:project", path.join(projectRoot, PLUGINS_LOCKFILE_CANONICAL)),
+				);
+			}
+		}
+		for (const check of lockfileChecks) {
+			if (check) checks.push(check);
+		}
 
 		// Check 1: Plugins directory exists
 		const pluginsDir = getPluginsDir();

@@ -110,6 +110,16 @@ zetacode plugin discover [marketplace]
 
 Flags: `--json`, `--dry-run` (install/uninstall/link), `--force` (install), `--scope user|project` (marketplace installs default to project; pass `--scope user` for a global install), `-l`/`--local`. `zetacode plugin` with no subcommand lists plugins.
 
+`plugin doctor` also reports the effective Safe Mode state and the readability
+of the user and project `zeta-plugins.lock.json` files. A malformed lockfile is
+treated as empty by the reader, but doctor shows an error with the exact path
+and reason; `--fix` never rewrites or deletes it, because the lockfile holds
+plugin enablement and settings. When Safe Mode is on, doctor reports a warning
+and also runs the system prerequisite checks (`git`, `sd`, `sg`, and provider
+API keys) needed for repair; plugins stay installed and visible in `plugin list`
+but are hidden from sessions until Safe Mode is turned off with
+`zetacode safe-mode off`.
+
 ### The built-in `builtin` catalog
 
 Every install ships a built-in marketplace named `builtin`, derived from the `plugin.json` manifests of the plugins bundled with the product (a plugin joins it by declaring `"distribution": "bundled"`). It is not a first-party "official" plugin program and is separate from the default `zeta-official` marketplace below: the only bundled plugin is the `example-panel` self-evolution example, and no plugin is seeded enabled.
