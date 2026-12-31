@@ -21,6 +21,7 @@ import {
     type FactoryHostIdentity,
     type FactoryStageDefinition,
 } from "./factoryModel";
+import { FactoryGraph } from "./FactoryGraphView";
 import { defaultGatewayFetch, gatewayJson, type GatewayFetch } from "./gatewayRequest";
 import { hostErrorMessage } from "./hostError";
 import { useHostInvalidation } from "./hostEvents";
@@ -163,6 +164,15 @@ export function FactoryPageView({
                 </div>
             </header>
 
+            <FactoryGraph
+                graph={graph}
+                profile={profile}
+                freshness={freshness}
+                loading={graphLoading}
+                error={graphError}
+                onRefresh={onRefresh}
+            />
+
             <section className="factory-panel factory-agents" aria-labelledby="factory-agents-title">
                 <header className="factory-panel-head">
                     <div>
@@ -177,20 +187,6 @@ export function FactoryPageView({
                     </div>
                 </header>
                 <p className="factory-boundary-note">{t("factory.boundary.note")}</p>
-                {graphLoading && graph === undefined ? <p className="factory-note">{t("factory.loading")}</p> : null}
-                {graphError !== "" ? (
-                    <div className="factory-banner error" role="alert">
-                        <span>{graphError}</span>
-                        <button type="button" className="btn small outline" onClick={onRefresh}>
-                            {t("factory.retry")}
-                        </button>
-                    </div>
-                ) : null}
-                {freshness.stale ? (
-                    <div className="factory-banner warning" role="status">
-                        <span>{t("factory.staleDetail", { time: updated })}</span>
-                    </div>
-                ) : null}
                 {graph !== undefined && groups.length === 0 ? (
                     <p className="factory-note">{t("factory.agents.empty")}</p>
                 ) : null}
