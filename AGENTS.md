@@ -102,6 +102,31 @@
   - `work.openInWork = "new-session"`
   - `work.defaultWorkspace = <path>`（未设置时用当前工作区，不猜别的目录）
 
+### 0.2.2 部署阶段与密钥/上报平面
+
+- **阶段 1：小团队直连。** 老板/负责人机器上的本地 serve 直接聚合 Work 报告；
+  不要求中枢服务器、不做 relay。客户公司内部的浏览器、路由器、NAT、专线差异属于
+  部署适配，不在阶段 1 偷加第二调度器或隐藏转发。
+- **阶段 2：中枢服务器。** 面向多级汇报、部门/路由器隔离、专线或复杂网关的客户；
+  由独立中枢承载密钥分发、网关和跨节点报告聚合。中枢是集成/聚合服务，不是第二个
+  agent runtime；客户不启用中枢时仍走阶段 1 直连。
+- **密钥平面与上报平面分开：**
+  - 密钥/鉴权：Work 和 personal 都可以通过本地或中枢 auth broker/gateway 获取密钥；
+    Work 与 personal 的 key 用量可按计费/运维策略计量，但**不代表 personal 内容或
+    个人报告会上报**。
+  - 合作报告：只有 Work 模式进入合作模式上报；personal 报告永不进入领导视图。
+  - 领导只看到 Work 合作快照/聚合，不因同用一个网关而看到 personal prompt/transcript。
+- **复用现有能力**：auth-broker/auth-gateway 的密钥保管、OAuth 刷新、client token、
+  `/v1/usage`、`/v1/usage/history`、`/v1/usage/clients` 就是密钥分发与团队用量的
+  基础；报告模板/Stats 读现有记录；不新建第二套 SDK、密钥库或统计管道。
+- **默认配置（设计值）：**
+  - `cooperation.deployment = "direct"`（阶段 1；阶段 2 显式设为 `"hub"`）
+  - `cooperation.hub.url = ""`（未配置时绝不回退到公网/未知中枢）
+  - `auth.keyDistribution = "local"`（阶段 2 显式设为 `"central"`）
+  - `auth.usageMetering = true`（只计量 key/usage，不授予内容可见性）
+- **安全边界**：中枢登录、client token、组织可见性、保留期和审计必须显式配置；
+  网关混乱的客户先按其网络做部署评估，必要时才接中枢。不得把“能连上”当作“可共享”。
+
 ## 0.3 中途补充铁纪律（agent 失败模式）
 
 - **用户中途补充是正式需求，不是噪声。** Agent 在专注当前任务时容易漏掉插话，这是 agent 自身的失败模式；禁止假设“以后会记得”，禁止只靠对话记忆或静默丢弃。
