@@ -55,6 +55,9 @@ table are in [plan-approval.md](./plan-approval.md).
 The bundled read-only `teacher` task agent is available in ordinary mode
 (`task` with `agent: "teacher"`); its default model reuses `@advisor` and then
 `@smol`, and Team's `teacher` role/persona template reuses the same contract.
+`teacher` is also a member of the ordinary default agent set, so the Vibe and
+Team **默认** groups carry it as a mode-specific copy; the unrestricted default
+spawn agent stays `task`, and user-created groups keep their explicit memberships.
 Team main tool access remains coordinator-first; owners may explicitly grant
 extra built-in tools through `/team main tools add|remove|set|reset`, persisted
 as `policy.mainTools` in `.zeta/team.json` and applied to the active Team main.

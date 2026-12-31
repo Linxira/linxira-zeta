@@ -2,6 +2,7 @@
 
 ### Added
 
+- The bundled read-only `teacher` (导师) task agent is part of the ordinary, Vibe, and Team default agent groups, so `/agents` lists it in every mode's 默认 group. The unrestricted default spawn agent remains `task`, enhanced-team groups stay opt-in, and user-created groups are unchanged.
 - `/ide`, `/markdown` and pinned answer artifacts use the Terminal's `host-ide` capability when it is advertised, opening zetaide in the native right split while the agent TUI stays live in the left pane; hosts without the capability keep the foreground suspend handoff.
 ### Fixed
 

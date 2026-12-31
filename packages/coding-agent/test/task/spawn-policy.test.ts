@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import { Settings } from "../../src/config/settings";
 import * as taskDiscovery from "../../src/task/discovery";
 import { TaskTool } from "../../src/task/index";
-import { isScoutSpawnable } from "../../src/task/spawn-policy";
+import { DEFAULT_SPAWN_AGENT, isScoutSpawnable, resolveSpawnPolicy } from "../../src/task/spawn-policy";
 import type { AgentDefinition } from "../../src/task/types";
 import { getTaskSchema } from "../../src/task/types";
 import type { ToolSession } from "../../src/tools";
@@ -59,6 +59,15 @@ describe("task spawn policy surfaces", () => {
 
 		expect(description).toContain("- `fact-finder`: Find facts.");
 		expect(description).not.toContain("- `oracle`:");
+	});
+});
+
+describe("default spawn agent", () => {
+	it("stays the generic task worker after teacher joins the default agent set", () => {
+		expect(DEFAULT_SPAWN_AGENT).toBe("task");
+		expect(resolveSpawnPolicy("*").defaultAgent).toBe("task");
+		expect(resolveSpawnPolicy(undefined).defaultAgent).toBe("task");
+		expect(resolveSpawnPolicy("*").allowedAgents).toBeNull();
 	});
 });
 

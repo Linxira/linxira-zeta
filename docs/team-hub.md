@@ -172,7 +172,9 @@ Users and the main agent share one first-level worker spawn service:
 - **Teacher:** a bundled `teacher` task agent is available in ordinary mode
   (`task` with `agent: "teacher"`), with read-only tools
   (`read`, `find`, `grep`, `glob`, `ast_grep`, `web_search`) and no spawning.
-  Its model defaults to `@advisor` first and `@smol` second, so the configured
+  It belongs to the ordinary default agent set, so Vibe and Team **默认**
+  worker sets include it as a mode-specific copy. Its model defaults to
+  `@advisor` first and `@smol` second, so the configured
   advisor model is reused unless a per-agent override changes it. Team's
   `teacher` role/persona template reuses this same bundled contract and keeps
   the resident, read-only (`write: false`) first-level peer behavior. Main
