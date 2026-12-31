@@ -111,12 +111,20 @@ The Frustration page reports two independent views:
 
 ### User-side annoyance and prompt quality
 
-- **User messages** counted here have non-empty free-form prose. Messages marked
-  `synthetic`, messages attributed to `agent`, and slash-command or
-  prompt-template expansions marked with `promptOrigin` are excluded. Locally
-  executed slash commands and shell/Python cells are stored as `command` rows
-  in prompt history and are not counted as user prose; see
+- **User messages** counted here have non-empty free-form prose. Ingestion reads
+  the canonical user-prompt contract shared with the `history://`/`session://`
+  transcript readers (`@linxiraos/pi-ai`: `isUserAuthoredPrompt`,
+  `userPromptText`), so a multi-block prompt joins its text blocks with a
+  newline exactly as the transcript shows it. Messages marked `synthetic`,
+  messages attributed to `agent`, and slash-command or prompt-template
+  expansions marked with `promptOrigin` are excluded; the history reader still
+  shows them, because a transcript records what happened. Locally executed
+  slash commands and shell/Python cells are stored as `command` rows in prompt
+  history and are not counted as user prose; see
   [session.md](./session.md#related-but-distinct-prompt-history-storage).
+  Prompts copied into a compaction-continuation segment or a fork are owned by
+  the transcript that stored them first, so one user message counts once.
+
 - **Annoyance** is classified from the user's tone. Without judge verdicts the
   page uses bounded regex lexicons and labels the rates as fallback. In
   `zetacode stats`, **Classify with judge** uses the configured `judge` role
@@ -124,6 +132,7 @@ The Frustration page reports two independent views:
   cost estimate before starting, and can be cancelled mid-run. The judge also
   handles Chinese and unpunctuated voice-transcribed text; prose in scripts no
   lexicon covers is reported as **unscored**, never counted as calm.
+
 - **Prompt quality** is scored by the same judge request across five
   dimensions, each 0–3:
   - **Clear goal** — the requested outcome and scope are explicit.
@@ -135,9 +144,30 @@ The Frustration page reports two independent views:
   The **Text quality** summary is the mean of the five dimensions (0–3; higher
   is clearer and more actionable); the **Prompt quality radar** shows the same
   five means per selected range and the model-version table has a **Quality**
-  column. Verdicts are cached per prose text. A cached verdict from before the
-  quality dimensions existed stays pending until the next manual judge run
-  re-classifies it with all five dimensions.
+  column. Next to the mean the page reports how much it covers (judged messages
+  out of all messages with prose) and a 95% confidence band over the judged
+  sample; the API carries the same numbers as `promptQuality`. Verdicts are
+  cached per prose text, so unchanged prompts never pay twice.
+
+  Prompt quality is also split by the prompt's role in its conversation:
+  **first intent** (the first free-form prompt of a conversation),
+  **corrections** (a follow-up with corrective signals — negation, repetition,
+  or blame), and **other follow-ups**. The judge sees only the message text, so
+  a short correction is scored on what it adds and read apart from first
+  intents instead of dragging their mean down. A continuation segment holds
+  only the post-compaction tail, so its first prompt is a follow-up.
+
+  Two versions are pinned into the numbers. The **judge rubric version**
+  (`JUDGE_RUBRIC_VERSION`, guarded by a fingerprint of the bundled question
+  file) is stored on every verdict: changing the questions or their level
+  meanings bumps it, a verdict from another rubric stays cached but stops
+  counting, and the next judge run rescores exactly that prose. The **user
+  prompt schema version** (`USER_PROMPT_SCHEMA_VERSION`) is stamped on every
+  ingested row; a change to the extraction/filter re-derives rows in the next
+  full sync, and only prompts whose prose actually changed lose their cached
+  verdict. A cached verdict from before the quality dimensions existed stays
+  pending until the next manual judge run re-classifies it with all five
+  dimensions.
 
 - **Emotional stability (self-check)** is `100 − annoyed rate`, a rough share of
   messages that do not sound annoyed. It is explicitly a self-check indicator,

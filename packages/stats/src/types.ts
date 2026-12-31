@@ -103,6 +103,12 @@ export interface SessionHeader {
 	parentSession?: string;
 	/** Last entry a reset fork copied from its parent; model calls at or before it are the parent's. */
 	inheritedThroughEntryId?: string;
+	/**
+	 * Previous segment this file continues, written when a session rotates to a
+	 * new file (ADR-0095). The new segment publishes only the post-compaction
+	 * tail, so its first prompt is a follow-up of the conversation, not an intent.
+	 */
+	continuationOf?: string;
 }
 
 export interface SessionMessageEntry {
@@ -176,6 +182,13 @@ export type SessionEntry =
 	| { type: string };
 
 /**
+ * A persisted user prompt's role in its conversation: the first free-form
+ * intent, a correction of a previous ask, or another follow-up. See
+ * `classifyPromptTurnKind` in `prompt-quality.ts` for the rule.
+ */
+export type PromptTurnKind = "intent" | "correction" | "followup";
+
+/**
  * Behavioral stats extracted from a single user message.
  */
 export interface UserMessageStats {
@@ -217,6 +230,19 @@ export interface UserMessageStats {
 	prose: string;
 	/** Hex `Bun.hash` of `prose`, keying the shared verdict cache; empty when `prose` is. */
 	proseHash: string;
+	/**
+	 * Role of this prompt in its conversation (see `classifyPromptTurnKind` in
+	 * `prompt-quality.ts`). Follow-ups are scored on their own text, so the
+	 * dashboard reports first intents apart from corrections and other
+	 * follow-ups instead of averaging them into one number.
+	 */
+	turnKind: PromptTurnKind;
+	/**
+	 * `USER_PROMPT_SCHEMA_VERSION` of the canonical user-prompt contract that
+	 * extracted this row's text and filter. A row below the current version is
+	 * re-derived by the next full sync.
+	 */
+	promptSchemaVersion: number;
 }
 
 /**

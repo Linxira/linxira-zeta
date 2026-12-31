@@ -373,6 +373,21 @@ export interface FrustrationCounts {
 	qualityJudged: number;
 	/** Mean overall prompt-quality level (0–3) across `qualityJudged`; null until judged. */
 	qualityMean: number | null;
+	/**
+	 * Share of `messages` carrying a current-rubric prompt-quality verdict
+	 * (0–1). A mean over 4 of 400 messages is not the range's quality, so the
+	 * dashboard reports how much of the range the number covers.
+	 */
+	qualityCoverage: number;
+	/**
+	 * 95% confidence half-width of `qualityMean` over `qualityJudged`; null
+	 * below two judged messages, where the data carries no spread to estimate.
+	 */
+	qualityMargin: number | null;
+	/** `qualityMean − qualityMargin`, clamped to the 0–3 scale; null until estimable. */
+	qualityLow: number | null;
+	/** `qualityMean + qualityMargin`, clamped to the 0–3 scale; null until estimable. */
+	qualityHigh: number | null;
 	/** Mean goal-clarity level (0–3); null until judged. */
 	qualityGoalMean: number | null;
 	/** Mean context level (0–3); null until judged. */
@@ -407,6 +422,55 @@ export interface FrustrationModelStats extends FrustrationCounts {
 	firstSeen: number;
 }
 
+/**
+ * Judge prompt-quality tallies for one slice of the range (all messages, or
+ * one conversation role). `mean` alone hides how much was judged and how
+ * tightly: a 2.4 over three prompts and a 2.4 over three hundred are not the
+ * same claim.
+ */
+export interface PromptQualityBand {
+	/** User messages with prose in this slice. */
+	messages: number;
+	/** Messages whose prose has a current-rubric verdict with all five dimensions. */
+	judged: number;
+	/** `judged / messages`; 0 when the slice holds no messages. */
+	coverage: number;
+	/** Mean overall prompt-quality level (0–3); null until judged. */
+	mean: number | null;
+	/** 95% confidence half-width over `judged`; null below two judged messages. */
+	margin: number | null;
+	/** `mean − margin`, clamped to 0; null until estimable. */
+	low: number | null;
+	/** `mean + margin`, clamped to 3; null until estimable. */
+	high: number | null;
+}
+
+/** The two versions every prompt-quality number is pinned to. */
+export interface PromptQualityVersion {
+	/** `JUDGE_RUBRIC_VERSION` that produced the cached verdicts. */
+	rubric: number;
+	/** `USER_PROMPT_SCHEMA_VERSION` of the canonical user-prompt contract behind the counts. */
+	transcript: number;
+}
+
+/**
+ * Prompt quality split by a prompt's role in its conversation. A correction
+ * like "no, the other file" is judged on its own text, so folding it into the
+ * first-intent mean would measure the conversation, not how the ask was
+ * written.
+ */
+export interface PromptQualityStats {
+	version: PromptQualityVersion;
+	/** Every free-form user prompt in range. */
+	overall: PromptQualityBand;
+	/** First free-form prompt of a conversation. */
+	firstIntent: PromptQualityBand;
+	/** Follow-up correcting a previous ask (corrective negation, repetition, blame). */
+	corrections: PromptQualityBand;
+	/** Any other follow-up in the same conversation. */
+	followUps: PromptQualityBand;
+}
+
 /** Lifecycle of the dashboard-host judge run that classifies unjudged messages. */
 export type FrustrationJobState = "idle" | "running" | "done" | "cancelled" | "failed";
 
@@ -436,6 +500,8 @@ export interface FrustrationDashboardStats {
 	overall: FrustrationCounts;
 	/** Every model with messages in range, ordered by class, then revision, then family. */
 	byModel: FrustrationModelStats[];
+	/** Prompt quality with its versions, coverage, confidence band and conversation-role split. */
+	promptQuality: PromptQualityStats;
 	/** Model-side (AI breakdown) analysis alongside the user-side tallies. */
 	modelSide: ModelSideDashboardStats;
 	/** Whether this dashboard host can run the judge (standalone `pi-stats` cannot). */

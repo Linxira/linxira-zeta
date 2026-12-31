@@ -5,6 +5,8 @@ import {
 	type AssistantMessage,
 	coerceServiceTierByFamily,
 	getPremiumServiceTierRequests,
+	type InputContent,
+	isUserAuthoredPrompt,
 	type MessageAttribution,
 	parseServiceTier,
 	resolveModelServiceTier,
@@ -12,6 +14,7 @@ import {
 	type ToolCall,
 	type ToolResultMessage,
 	type Usage,
+	userPromptText,
 } from "@linxiraos/pi-ai";
 import { classifyModel } from "@linxiraos/pi-catalog/compat/taxonomy";
 import { getSessionsDir, isEnoent, readLines } from "@linxiraos/pi-utils";
@@ -39,6 +42,7 @@ import {
 	type SpotlightParserState,
 } from "./spotlight-ingest";
 import { computeAssistantMessageMetrics } from "./model-metrics";
+import { classifyPromptTurnKind, isCorrectivePrompt, USER_PROMPT_SCHEMA_VERSION } from "./prompt-quality";
 import { analysisProse, computeUserMessageMetrics } from "./user-metrics";
 
 /** Basename of an advisor agent's transcript inside a session artifacts dir. */
@@ -225,22 +229,26 @@ function extractTextBlocks(content: unknown): string {
 }
 
 /**
- * Extract plain text from a user message content payload.
+ * Extract plain text from a user message content payload through the canonical
+ * {@link userPromptText} contract (`@linxiraos/pi-ai`): a string verbatim, text
+ * blocks joined by newlines, media ignored. Foreign producers can write a
+ * non-string, non-array content; that has no user-authored text.
  */
 function extractUserText(content: unknown): string {
 	if (typeof content === "string") return content;
-	return extractTextBlocks(content);
+	if (!Array.isArray(content)) return "";
+	return userPromptText(content as InputContent[]);
 }
 
 /**
- * Build user-message stats from an entry. Returns null for empty, synthetic, or agent-attributed content.
+ * The canonical free-form user prompt of an entry: its exact text and the
+ * judge-facing prose derived from it. Both the ingest row and the prefix scan
+ * that rebuilds a resumed cursor's prompt ordinal read this one definition:
+ * {@link isUserAuthoredPrompt} excludes synthetic continuations,
+ * agent-attributed steers, and command/template expansions, and
+ * {@link userPromptText} is the history reader's extraction.
  */
-function extractUserStats(
-	sessionFile: string,
-	folder: string,
-	entry: SessionMessageEntry,
-	prevText: string,
-): UserMessageStats | null {
+function canonicalUserPrompt(entry: SessionMessageEntry): { text: string; prose: string } | undefined {
 	const msg = entry.message as {
 		role: "user";
 		content?: unknown;
@@ -248,11 +256,30 @@ function extractUserStats(
 		attribution?: MessageAttribution;
 		promptOrigin?: "command" | "template";
 	};
-	if (msg.role !== "user" || msg.synthetic || msg.attribution === "agent" || msg.promptOrigin) return null;
+	if (!isUserAuthoredPrompt(msg)) return undefined;
 	const text = extractUserText(msg.content);
-	if (!text.trim()) return null;
+	if (!text.trim()) return undefined;
+	return { text, prose: analysisProse(text) };
+}
+
+/**
+ * Build user-message stats from an entry. Returns null for non-free-form
+ * messages and for prompts without text. The history reader still shows the
+ * excluded messages; prompt quality must not score them.
+ */
+function extractUserStats(
+	sessionFile: string,
+	folder: string,
+	entry: SessionMessageEntry,
+	prevText: string,
+	proseOrdinal: number,
+	continuation: boolean,
+): UserMessageStats | null {
+	const prompt = canonicalUserPrompt(entry);
+	if (!prompt) return null;
+	const text = prompt.text;
+	const prose = prompt.prose;
 	const metrics = computeUserMessageMetrics(text, { prevText });
-	const prose = analysisProse(text);
 	const ts = Date.parse(entry.timestamp);
 	return {
 		sessionFile,
@@ -273,6 +300,12 @@ function extractUserStats(
 		unsupportedScript: metrics.unsupportedScript,
 		prose,
 		proseHash: prose ? Bun.hash(prose).toString(16) : "",
+		turnKind: classifyPromptTurnKind({
+			proseOrdinal,
+			continuation,
+			corrective: isCorrectivePrompt(metrics),
+		}),
+		promptSchemaVersion: USER_PROMPT_SCHEMA_VERSION,
 	};
 }
 
@@ -728,15 +761,24 @@ function scanPrefixState(
 	spotlight: SpotlightCollector,
 	replies: ReplyTracker,
 	inherited: InheritedPrefix,
-): ServiceTierByFamily | undefined {
+): { serviceTier: ServiceTierByFamily | undefined; userPrompts: UserPromptState } {
 	let currentServiceTier: ServiceTierByFamily | undefined;
+	// Rebuilt exactly as the main loop would have counted it, so a resumed
+	// cursor taken before prompt roles existed still knows whether the next
+	// free-form prompt is the file's first intent.
+	const userPrompts: UserPromptState = { prose: 0, continuation: false };
 	visitSessionEntriesLenient(bytes, entry => {
 		replies.visit(entry);
 		const inheritedEntry = inherited.visit(entry);
+		if (entry.type === "session") {
+			const continuation = "continuationOf" in entry ? entry.continuationOf : undefined;
+			userPrompts.continuation = typeof continuation === "string" && continuation.length > 0;
+		}
 		if (isServiceTierChange(entry)) currentServiceTier = coerceServiceTierByFamily(entry.serviceTier);
 		else spotlight.visit(entry, inheritedEntry);
+		if (!inheritedEntry && isUserMessage(entry) && canonicalUserPrompt(entry)?.prose) userPrompts.prose++;
 	});
-	return currentServiceTier;
+	return { serviceTier: currentServiceTier, userPrompts };
 }
 
 /** `TAN_FORK_BOUNDARY_CUSTOM_TYPE` of coding-agent's session entries: a `/tan` clone's end-of-copy marker. */
@@ -840,6 +882,15 @@ class InheritedPrefix {
 		return true;
 	}
 }
+
+/** Prompt-quality context a cursor carries across an incremental tail read. */
+export interface UserPromptState {
+	/** Judgeable free-form prompts already ingested from this file. */
+	prose: number;
+	/** The file records `continuationOf`: it holds only the post-compaction tail. */
+	continuation: boolean;
+}
+
 export interface SessionParserState {
 	version: 1;
 	offset: number;
@@ -853,6 +904,12 @@ export interface SessionParserState {
 	spotlight?: SpotlightParserState;
 	/** Absent in cursors persisted before replies were tracked; such a cursor is rebuilt from the transcript prefix. */
 	pendingReplies?: Record<string, string>;
+	/**
+	 * Absent in cursors persisted before prompt quality tracked conversation
+	 * role; such a cursor is rebuilt from the transcript prefix so the first
+	 * prompt of a resumed session is not mistaken for its intent.
+	 */
+	userPrompts?: UserPromptState;
 	/** A full replay is owed after a failed/partial parse. */
 	replayPending?: boolean;
 }
@@ -930,6 +987,11 @@ export async function parseSessionFile(
 	// incremental parse starts mid-session, so the first message of a resumed
 	// pass simply carries no predecessor.
 	let prevUserText = "";
+	// Prompt-quality context: how many judgeable free-form prompts this file
+	// already produced (for first-intent vs follow-up) and whether the file is
+	// a continuation segment holding only the post-compaction tail. A resumed
+	// tail read restores both from the persisted cursor.
+	let userPrompts: UserPromptState = { prose: 0, continuation: false };
 	// Model-side analysis: the previous prose-bearing assistant turn (for
 	// repeated restatement) and the failed tool results since the last
 	// assistant turn (for tool-failure spirals). Both start empty on a resumed
@@ -944,6 +1006,13 @@ export async function parseSessionFile(
 		// The parent's copied calls bill to the parent, whichever transcript syncs first.
 		const inheritedCall = inherited.visit(entry);
 		spotlight.visit(entry, inheritedCall);
+		if (entry.type === "session") {
+			// A continuation segment writes only the post-compaction tail, so its
+			// first prompt is a follow-up of the conversation, never its intent.
+			const continuation = "continuationOf" in entry ? entry.continuationOf : undefined;
+			userPrompts.continuation = typeof continuation === "string" && continuation.length > 0;
+			return;
+		}
 		if (isServiceTierChange(entry)) {
 			currentServiceTier = coerceServiceTierByFamily(entry.serviceTier);
 			return;
@@ -974,10 +1043,20 @@ export async function parseSessionFile(
 		if (isUserMessage(entry)) {
 			// A copied prompt is the parent's: owning its row would leave the parent's reply link nothing to fill.
 			if (inheritedCall) return;
-			const userMsg = extractUserStats(sessionPath, folder, entry, prevUserText);
+			const userMsg = extractUserStats(
+				sessionPath,
+				folder,
+				entry,
+				prevUserText,
+				userPrompts.prose,
+				userPrompts.continuation,
+			);
 			if (userMsg) {
 				userStats.push(userMsg);
 				prevUserText = userMsg.prose || prevUserText;
+				// Only judgeable prose takes the intent slot: an empty or
+				// markup-only prompt must not shadow the first real ask.
+				if (userMsg.prose) userPrompts.prose++;
 			}
 			return;
 		}
@@ -1055,22 +1134,26 @@ export async function parseSessionFile(
 					const previous = await readCheckpoint(handle, fromOffset);
 					reset = Bun.hash(previous).toString(16) !== state.checkpoint;
 				}
-				// A cursor written before replies were tracked rebuilds its state from the prefix instead.
-				resume = !reset && state.pendingReplies !== undefined;
+				// A cursor written before replies or the prompt-quality context were
+				// tracked rebuilds its state from the transcript prefix instead.
+				resume = !reset && state.pendingReplies !== undefined && state.userPrompts !== undefined;
 			}
 			if (fromOffset > info.size) reset = true;
 			if (replay) resume = false;
 			start = reset || replay ? 0 : Math.max(0, fromOffset);
 			const readStart = resume ? start : 0;
 			bytes = await file.slice(readStart, info.size).bytes();
-			if (resume) {
-				currentServiceTier = state?.serviceTier ?? undefined;
-				spotlight = new SpotlightCollector(sessionPath, folder, state?.spotlight ?? emptySpotlightState());
-				replies = new ReplyTracker(state?.pendingReplies);
+			if (resume && state) {
+				currentServiceTier = state.serviceTier ?? undefined;
+				spotlight = new SpotlightCollector(sessionPath, folder, state.spotlight ?? emptySpotlightState());
+				replies = new ReplyTracker(state.pendingReplies);
+				userPrompts = { ...state.userPrompts! };
 			} else {
 				const prefix = new SpotlightCollector(sessionPath, folder, emptySpotlightState(), false);
 				inherited = new InheritedPrefix(inheritedPrefixEnd(bytes));
-				currentServiceTier = scanPrefixState(bytes.subarray(0, start), prefix, replies, inherited);
+				const scanned = scanPrefixState(bytes.subarray(0, start), prefix, replies, inherited);
+				currentServiceTier = scanned.serviceTier;
+				userPrompts = scanned.userPrompts;
 				spotlight = new SpotlightCollector(sessionPath, folder, prefix.state);
 			}
 			read = visitSessionEntriesLenient(bytes.subarray(start - readStart), visit);
@@ -1126,6 +1209,7 @@ export async function parseSessionFile(
 			serviceTier: currentServiceTier ?? null,
 			spotlight: spotlight.state,
 			pendingReplies: replies.state,
+			userPrompts,
 		},
 	};
 }

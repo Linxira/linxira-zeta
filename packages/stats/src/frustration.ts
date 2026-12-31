@@ -16,7 +16,16 @@
  * dimensions (goal, context, constraints, verifiability, actionability; 0–3
  * each), stored as probability-weighted means plus their average. A message is
  * pending until its cache row has both a frustration verdict and all five
- * quality dimensions.
+ * quality dimensions from the current {@link JUDGE_RUBRIC_VERSION}; a verdict
+ * from another rubric stays cached but contributes nothing, so a bump rescores
+ * exactly the prose whose verdict became stale.
+ *
+ * Prompt quality also reports what it covers and how tightly: the judged share
+ * of messages and a 95% confidence band around the mean, split by the prompt's
+ * role in its conversation (`PromptQualityStats`). Ingestion counts only
+ * free-form prompts from the canonical user-prompt contract
+ * (`@linxiraos/pi-ai`), so the transcript reader and the dashboard never
+ * disagree about which messages the user wrote.
  *
  * Verdicts come from a single process-wide judge run over the unjudged prose,
  * using the judge the zetacode host registered through `startServer`. Standalone
@@ -33,18 +42,25 @@ import {
 	getFrustrationOverall,
 	getPendingFrustrationProse,
 	getPendingFrustrationTotals,
+	getPromptQualityByKind,
 	initDb,
 	type PendingProse,
+	type PromptQualityKindRow,
 	upsertFrustrationVerdicts,
 } from "./db";
 import { compareModelIdentity, modelIdentityOf } from "./model-identity";
 import { getModelSideDashboardStats } from "./model-side";
 import questionFile from "./prompts/judge/frustration.json" with { type: "json" };
+import { JUDGE_RUBRIC_VERSION, promptQualityBand, USER_PROMPT_SCHEMA_VERSION } from "./prompt-quality";
+import type { PromptTurnKind } from "./types";
 import type {
+	FrustrationCounts,
 	FrustrationDashboardStats,
 	FrustrationEstimate,
 	FrustrationJobStatus,
 	FrustrationModelStats,
+	PromptQualityBand,
+	PromptQualityStats,
 } from "./shared-types";
 
 /** Judge supplied by the zetacode host process; `primaryModel` prices the pre-run estimate. */
@@ -59,7 +75,9 @@ export type StatsJudgeProvider = () => Promise<StatsJudge>;
  * The seven questions asked about every prose text, in ONE judge request:
  * `annoyed` (four levels), five prompt-quality dimensions (four levels each),
  * and `target` (`assistant`, `other`, or `none`). Changing the strings
- * invalidates the cached verdicts' meaning and the pre-run estimate.
+ * invalidates the cached verdicts' meaning and the pre-run estimate; bump
+ * `JUDGE_RUBRIC_VERSION` and its fingerprint in the same change (see
+ * `prompt-quality.ts`).
  */
 export const FRUSTRATION_QUESTIONS = judgeQuestions(questionFile);
 
@@ -137,8 +155,18 @@ export function getFrustrationJobStatus(): FrustrationJobStatus {
  */
 export function mergeFrustrationRows(rows: readonly FrustrationModelRow[]): FrustrationModelStats[] {
 	const merged = new Map<string, FrustrationModelStats>();
+	// Judged-quality sums per identity, so the merged band is exact instead of
+	// re-derived from two already-rounded row means.
+	const totals = new Map<string, { sum: number; squareSum: number }>();
 	for (const row of rows) {
 		const identity = modelIdentityOf(row.provider, row.model);
+		const judged = row.qualityJudged;
+		if (judged > 0) {
+			const bucket = totals.get(identity.key) ?? { sum: 0, squareSum: 0 };
+			bucket.sum += (row.qualityMean ?? 0) * judged;
+			bucket.squareSum += (row.qualitySqMean ?? 0) * judged;
+			totals.set(identity.key, bucket);
+		}
 		const existing = merged.get(identity.key);
 		if (existing) {
 			existing.messages += row.messages;
@@ -175,12 +203,31 @@ export function mergeFrustrationRows(rows: readonly FrustrationModelRow[]): Frus
 			angry: row.angry,
 			qualityJudged: row.qualityJudged,
 			qualityMean: row.qualityMean,
+			qualityCoverage: row.qualityCoverage,
+			qualityMargin: row.qualityMargin,
+			qualityLow: row.qualityLow,
+			qualityHigh: row.qualityHigh,
 			qualityGoalMean: row.qualityGoalMean,
 			qualityContextMean: row.qualityContextMean,
 			qualityConstraintsMean: row.qualityConstraintsMean,
 			qualityVerifiabilityMean: row.qualityVerifiabilityMean,
 			qualityActionMean: row.qualityActionMean,
 		});
+	}
+	for (const [key, row] of merged) {
+		const bucket = totals.get(key);
+		const judged = row.qualityJudged;
+		const band = promptQualityBand({
+			messages: row.messages,
+			judged,
+			mean: judged > 0 ? (bucket?.sum ?? 0) / judged : null,
+			squareMean: judged > 0 ? (bucket?.squareSum ?? 0) / judged : null,
+		});
+		row.qualityMean = band.mean;
+		row.qualityCoverage = band.coverage;
+		row.qualityMargin = band.margin;
+		row.qualityLow = band.low;
+		row.qualityHigh = band.high;
 	}
 	return [...merged.values()].sort(compareModelIdentity);
 }
@@ -189,12 +236,64 @@ export function mergeFrustrationRows(rows: readonly FrustrationModelRow[]): Frus
 export async function getFrustrationDashboardStats(range?: string | null): Promise<FrustrationDashboardStats> {
 	await initDb();
 	const { cutoff } = getTimeRangeConfig(range);
+	const overall = getFrustrationOverall(cutoff);
 	return {
-		overall: getFrustrationOverall(cutoff),
+		overall,
 		byModel: mergeFrustrationRows(getFrustrationByModel(cutoff)),
+		promptQuality: promptQualityStats(overall, getPromptQualityByKind(cutoff)),
 		modelSide: await getModelSideDashboardStats(range),
 		judgeAvailable: judgeProvider !== undefined,
 		job: getFrustrationJobStatus(),
+	};
+}
+
+/** A role with no messages in range: present in the payload, empty by construction. */
+const EMPTY_QUALITY_BAND: PromptQualityBand = {
+	messages: 0,
+	judged: 0,
+	coverage: 0,
+	mean: null,
+	margin: null,
+	low: null,
+	high: null,
+};
+
+/**
+ * Prompt quality with its two version pins, the overall judged mean with its
+ * coverage and confidence band, and the same numbers split by the prompt's
+ * role in its conversation. The roles partition `overall`; a role absent from
+ * the range reports an empty band so the client never has to branch on
+ * missing fields.
+ */
+function promptQualityStats(overall: FrustrationCounts, byKind: readonly PromptQualityKindRow[]): PromptQualityStats {
+	const bands = new Map(byKind.map(row => [row.turnKind, row]));
+	const band = (kind: PromptTurnKind): PromptQualityBand => {
+		const row = bands.get(kind);
+		if (!row) return { ...EMPTY_QUALITY_BAND };
+		return {
+			messages: row.messages,
+			judged: row.judged,
+			coverage: row.coverage,
+			mean: row.mean,
+			margin: row.margin,
+			low: row.low,
+			high: row.high,
+		};
+	};
+	return {
+		version: { rubric: JUDGE_RUBRIC_VERSION, transcript: USER_PROMPT_SCHEMA_VERSION },
+		overall: {
+			messages: overall.messages,
+			judged: overall.qualityJudged,
+			coverage: overall.qualityCoverage,
+			mean: overall.qualityMean,
+			margin: overall.qualityMargin,
+			low: overall.qualityLow,
+			high: overall.qualityHigh,
+		},
+		firstIntent: band("intent"),
+		corrections: band("correction"),
+		followUps: band("followup"),
 	};
 }
 
@@ -401,6 +500,7 @@ async function runJob(
 					qualityConstraints,
 					qualityVerifiability,
 					qualityAction,
+					rubricVersion: JUDGE_RUBRIC_VERSION,
 					judge: label,
 					judgedAt: Date.now(),
 				});

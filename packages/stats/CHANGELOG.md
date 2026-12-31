@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+### Added
+
+- Prompt-quality tallies now report coverage (judged prompts out of all prompts with prose) and a 95% confidence band next to the mean, and split by the prompt's role in its conversation: first intent, corrections, and other follow-ups. The Frustration page shows the split under the prompt-quality radar and the API exposes it as `promptQuality`.
+- Cached judge verdicts now carry an explicit rubric version and every ingested prompt carries the canonical user-prompt schema version, so a rubric or extraction change rescores only the prose it actually affects and unchanged prompts keep their verdict.
+
+### Changed
+
+- Prompt-quality ingestion now reads the canonical user-prompt contract shared with the `history://`/`session://` transcript readers: free-form prompts only (synthetic, agent-attributed, and `promptOrigin` command/template messages excluded), multi-block prompts joined with a newline, and prompts copied into compaction-continuation segments or forks counted once. The one-time `user_messages_v12` backfill re-parses sessions to re-derive roles and text.
+
 ## [1.5.47] - 2026-12-30
 
 ### Fixed
