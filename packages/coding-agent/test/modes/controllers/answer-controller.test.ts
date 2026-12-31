@@ -17,7 +17,7 @@ import {
 	runZetaIdeHandoff,
 	zetaIdeAnswerArgs,
 	type ZetaIdeHostBridge,
-} from "@linxiraos/zeta/modes/utils/zeta-ide";
+} from "@linxiraos/zeta/modes/utils/zetaide";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import { type AnswerArtifactView, AnswerPin, AnswerPinModel } from "../../../src/ui/dock/answer-pin";
 import { printRows } from "@linxiraos/zeta/ui/print-rows";
