@@ -20,7 +20,48 @@
 - Personal Harness 的 chat/role-play/IM 都是该工作区的表面，不新增模式、不新增存储。
 - 细节：`docs/agent-modes.md`、`docs/plan-approval.md`、`docs/vibe-mode.md`。
 
-## 0.2 中途补充铁纪律（agent 失败模式）
+## 0.2 合作模式、团队模式与报告可见性
+
+这一节固定产品内部名词，避免把“团队”“合作”“Work”“个人”混成一套。
+
+- **团队模式（Team Mode）**：指现有 `ModeId` `/team`，即项目 main + Vibe workers、
+  Team catalog/board/rooms 的内部团队执行模式。它是我们自己的命令和运行时能力，
+  不是所有用户默认使用；Team main 仍是 peer/协调者，不因层级获得权限（ADR-0112）。
+- **合作模式（Cooperation Mode）**：指跨人、跨团队、跨层级的报告、看板与领导可见性
+  通道，也是后续商业/变现承载面。它**不是新的 `ModeId`、第二调度器或 Team 军衔**；
+  Coding、Vibe、Team、Work 会话都可以在明确加入/配置后向合作模式汇报。
+- **领导看板不是 Team-only**：领导看的是合作模式聚合报告；Team 只是其中一个来源。
+  不用 Team 的普通 Coding/Vibe 用户，仍可在加入合作模式后上报；未加入/未配置的用户
+  不出现，不能拿个人报告补洞。
+- **个人报告默认私有**：个人本地报告不默认进入领导视图，也不因用户使用 Work、Vibe
+  或 Team 自动共享。对外共享必须经过显式配置/授权，并留下审计。
+- **可见性配置**：personal 与 Work 的 profile 数据根默认互相隔离，不能直接跨 profile
+  读取；同一 principal 的读取范围、可共享报告级别、领导可看的聚合/摘要级别由
+  `report.readScopes` 一类显式配置定义。跨人/跨团队只能走合作模式报告存储，不能
+  直接读别人的 Stats、prompt、transcript。
+- **领导可见内容**：默认是聚合、趋势、有界摘要和团队/合作产物；原始 prompt、
+  transcript、个人凭据和未被授权的个人报告不可见。更细粒度需要单独授权、step-up
+  和审计。
+- **报告周期**：个人模式与 Work 模式都提供 Stats/报告，覆盖日报、周报、月报、季报、
+  年报和年终总结；年终总结可包含 token 总量、主要模型、prompt 风格变化、常用工具、
+  完成/放弃的任务与代表项目，但默认只做脱敏/聚合，不默认保存原始 prompt 正文。
+- **存储边界**：个人报告继续使用现有 `stats.db`；合作模式报告用 serve/runtime 一侧的
+  统一报告存储与读模型。**Terminal 不建 native 业务数据库**；Terminal 只做只读展示和
+  host-action 启动器，通过 pages-host 读合作模式报告。
+- **Work 与 default workspace**：`work` 是 profile/Work 模式，不是退役 `zetawork`；
+  **default workspace 指默认工作路径**，不是产品名。普通模式与 Work 模式都可以有
+  default workspace。普通会话不默认原地热切换 Work；入口是显式 “Open in Work”
+  （用 default workspace 新建 Work profile 会话，原会话保持不动）。领导面板让 agent
+  分析时，唤起的是 Work 模式、default workspace 下的 Zeta agent，不在 Terminal 进程内
+  跑 agent。
+- **术语**：**Zeta** = standalone 单进程本地 agent；**Zeta Code** = 连接模式；
+  **Zeta Work / Zeta Code Work** = Work 模式。不要把 “Zeta Work” 指退役
+  `retired/zetawork` 产品。
+- **外部源**：IM、文档、日历、工作项、board 等外部源只有在显式绑定、同意和可见性
+  配置后才进入报告；报告带来源/provenance，不做隐藏采集，不读取用户目录、凭据或
+  会话文件，不把原始外部正文默认送进领导视图。
+
+## 0.3 中途补充铁纪律（agent 失败模式）
 
 - **用户中途补充是正式需求，不是噪声。** Agent 在专注当前任务时容易漏掉插话，这是 agent 自身的失败模式；禁止假设“以后会记得”，禁止只靠对话记忆或静默丢弃。
 - **开启 tracking 时先入 tracking 队列。** `tracking.enabled` 打开且 `tracking_update` 可用时，必须在继续当前动作前用 `tracking_update` `update_status` 把新要求合并进 `now`/`next`（保留未完成的旧项；用户明确取消/替换的除外）。Tracking 同时追踪任务进度和用户需求，临时提到的事项可以先放在 `now`/`next` 等待处理；需要长期保留的仓库需求仍追加到 `document/requirements-ledger.md` 的 `INBOX`（必要时进 `todo`）。
