@@ -4,6 +4,9 @@ Run `/hotkeys` inside a `zetacode` session for the built-in shortcut reference. 
 
 Base editor, input, and selector actions use `tui.editor.*`, `tui.input.*`, and `tui.select.*`; application actions use `app.*`. Definitions live in `packages/coding-agent/src/config/keybindings/tui-keybindings.ts` and `packages/coding-agent/src/config/keybindings/app-keybindings.ts`; the keymap that loads `keybindings.yml` and matches keys is `packages/coding-agent/src/config/keybindings/keybindings.ts`.
 
+The `/learn` teaching deck uses `tui.select.*`, `app.tools.expand`, and
+`app.interrupt`; it adds no keybinding.
+
 The `tui.select.*` actions (`up`, `down`, `pageUp`, `pageDown`, `confirm`, `cancel`) drive every list: pickers, menus, settings pages, dialogs and the setup wizard. The `tui.editor.*` actions and `tui.input.newLine` drive every text field, the prompt included; `tui.input.submit` submits single-purpose inputs (renames, labels, form fields). Home/End, Space, Tab and ←/→ in lists, and Alt+Enter as a new line in fields, stay fixed. Key hints and button tooltips show the keys you bound.
 
 ## Customize keybindings

@@ -20,7 +20,9 @@
  * Catalogue values do not include trailing newlines — call sites add framing
  * whitespace, so the same field works wherever it appears.
  */
-export interface Messages {
+import type { TeachingMessages } from "./teaching";
+
+export interface Messages extends TeachingMessages {
 	// welcome box
 	welcomeBack: string; // heading above the logo
 	welcomeTipsTitle: string; // right-column "Tips" heading

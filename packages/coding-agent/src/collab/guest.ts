@@ -57,6 +57,7 @@ export const COLLAB_GUEST_ALLOWED_COMMANDS: Record<string, true> = {
 	// Opens a link in the guest's own browser; nothing reaches the host.
 	open: true,
 	help: true,
+	learn: true,
 	hotkeys: true,
 	theme: true,
 	settings: true,

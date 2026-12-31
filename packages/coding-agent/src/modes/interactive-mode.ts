@@ -344,6 +344,7 @@ import {
 	cfgSpellingAutocomplete,
 	cfgSpellingAutocorrect,
 	cfgSpellingTypoDetection,
+	cfgSetupVersion,
 	cfgStartupChangelogMode,
 	cfgStartupQuiet,
 	cfgStartupTeamMode,
@@ -394,6 +395,8 @@ import {
 } from "./settings";
 import { pickTableChart } from "../auto-graph/planner";
 import { hasNativeJudge } from "../judgment";
+import { isSafeModeActive } from "../safe-mode";
+import type { TeachingCardId } from "../teaching/card-ids";
 import { setTableCharts } from "../session/transcript/table-chart";
 import {
 	cfgArchiveEnabled,
@@ -499,7 +502,7 @@ import { type DisplayFlags, TranscriptPresenter } from "./interactive/transcript
 import type { ToolActivityMode } from "./settings";
 import { TranscriptReplica } from "./interactive/transcript-replica";
 import { WorkingRows } from "./interactive/working";
-import { resolveComposerHint } from "./view-model/prompt/composer-hints";
+import { type ComposerHintResolution, resolveComposerHint } from "./view-model/prompt/composer-hints";
 import { WordCompletionProvider } from "./view-model/prompt/word-completion";
 import { currentTheme } from "@linxiraos/pi-tui/theme/runtime";
 
@@ -1604,6 +1607,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 	approvalOwnsComposer = false;
 	composerOwner?: ComposerOwner;
+	/** Safe mode is a process-wide recovery state; the teaching deck reports it. */
+	readonly safeMode = isSafeModeActive();
 	get focusedAgentId(): string | undefined {
 		return this.#focusController.focusedAgentId;
 	}
@@ -4628,15 +4633,30 @@ export class InteractiveMode implements InteractiveModeContext {
 			const keys = this.#extensionUiController.askKeyHints();
 			return keys === undefined ? ASK_COMPOSER_HINT : [{ t: keys, s: "dim" }];
 		}
-		const hint = resolveComposerHint({
+		const hint = this.#resolveComposerHint();
+		if (hint) return this.#drawComposerHint(hint);
+		return this.viewSession.messages.length === 0 ? [{ t: "Ask anything…", s: "dim" }] : undefined;
+	}
+
+	#resolveComposerHint(): ComposerHintResolution | undefined {
+		return resolveComposerHint({
 			runningAgents: this.#runningSubagentCount,
 			focusedOnAgent: this.focusedAgentId !== undefined,
 			conversationStarted: this.viewSession.messages.length > 0,
+			setupComplete: cfgSetupVersion.get(this.settings) > 0,
+			quiet: cfgStartupQuiet.get(this.settings),
+			resuming: this.sessionManager.isSessionOnDisk(),
+			attached: this.backendAttach !== undefined,
+			safeMode: this.safeMode,
 			keybindings: this.keybindings,
 			uses: id => hintUsage.get(id),
 		});
-		if (hint) return hint;
-		return this.viewSession.messages.length === 0 ? [{ t: "Ask anything…", s: "dim" }] : undefined;
+	}
+
+	/** The one-shot teaching offer retires the first time its spans are drawn. */
+	#drawComposerHint(hint: ComposerHintResolution): TspText {
+		if (hint.id === "learn" && hintUsage.get("learn") === 0) hintUsage.record("learn");
+		return hint.spans;
 	}
 
 	/**
@@ -4647,6 +4667,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#composerHintRevision();
 		if (this.isBtwFocused) return "Ask about this…";
 		if (this.#extensionUiController.composerAsk()) return NATIVE_ASK_PLACEHOLDER;
+		const hint = this.#resolveComposerHint();
+		if (hint?.id === "learn") return this.#drawComposerHint(hint);
 		const agent = this.focusedAgentId;
 		if (agent !== undefined) return `Message ${agent}`;
 		const title = this.sessionManager.getSessionName();
@@ -9811,6 +9833,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	showCommandReport(options: { title: string; head?: TspText; body: () => JSXNode }): void {
 		this.#commandController.showCommandReport(options);
+	}
+
+	showTeachingDeck(cardId?: TeachingCardId): Promise<void> {
+		return this.#commandController.showTeachingDeck(cardId);
 	}
 
 	presentAnswerArtifact(artifact: AnswerArtifactView, meta?: AnswerPinMeta): void {

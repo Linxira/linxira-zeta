@@ -1,7 +1,9 @@
 import type { Messages } from "./messages";
+import { teachingEn } from "./teaching";
 
 /** English catalogue — the default. */
 export const en = {
+	...teachingEn,
 	welcomeBack: "Welcome back!",
 	welcomeTipsTitle: "Tips",
 	welcomePromptActionsHint: " for prompt actions",

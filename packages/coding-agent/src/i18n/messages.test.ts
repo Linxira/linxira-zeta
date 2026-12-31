@@ -54,6 +54,26 @@ const intentionallyIdentical: Partial<Record<keyof typeof en, true>> = {
 	grErrHttpStatusFmt: true,
 	// CLI flag syntax is language-neutral; the envelope is copied verbatim.
 	activeTeamHubConfigurePlaceholder: true,
+	// /learn demos are terminal snapshots of code, tool output, board column
+	// names and model ids; translating them would misrepresent what the user
+	// actually sees. Prose around them (card bodies, labels) is translated.
+	learnCardComposerDemoBefore: true,
+	learnCardComposerDemoAfter: true,
+	learnCardModelDemoBefore: true,
+	learnCardModelDemoAfter: true,
+	learnCardToolsDemoBefore: true,
+	learnCardToolsDemoAfter: true,
+	learnCardEditsDemoBefore: true,
+	learnCardEditsDemoAfter: true,
+	learnCardShellDemo: true,
+	learnCardPlanDemo: true,
+	learnCardTodoDemo: true,
+	learnCardBoardDemo: true,
+	learnCardSessionsDemo: true,
+	learnCardAgentsDemoBefore: true,
+	learnCardAgentsDemoAfter: true,
+	learnCardUsageDemoBefore: true,
+	learnCardUsageDemoAfter: true,
 };
 
 describe("catalogue completeness", () => {

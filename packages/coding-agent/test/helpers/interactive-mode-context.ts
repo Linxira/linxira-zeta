@@ -431,6 +431,7 @@ export function createInteractiveModeContext(overrides: ContextOverrides = {}): 
 		showHookSelector: vi.fn(async () => undefined),
 		addMessageToChat: vi.fn(() => []),
 		showCommandReport: vi.fn(),
+		showTeachingDeck: vi.fn(async () => {}),
 		presentAnswerArtifact: vi.fn(),
 		requestShutdown: vi.fn(),
 		restoreCompactionQueueToEditor: vi.fn(),

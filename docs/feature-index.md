@@ -18,6 +18,7 @@ See `docs/cli-reference.md`, `docs/user-guide.md`, `docs/zeta-features.md`.
 ## Daily agent use
 
 - Interactive TUI with slash commands, sidebar, turn footer, and keyboard shortcuts (`docs/user-guide.md`, `docs/keybindings.md`).
+- Teaching cards — `/learn` opens 12 short cards covering the composer, tools, edits, shell/Python, plan, todo, board, sessions, subagents, and usage; demos are synthetic (`docs/teaching-cards.md`).
 - Start screen with working-directory picker (`/cd`, path menu), update checks, and what's-new card.
 - Models/providers in `~/.zeta/agent/models.yml`; OAuth/API-key login (`/login`, `/logout`), `/model`, `/modelpreset`, `/effort`, `zetacode models`, `zetacode usage`.
 - Approval modes (`tools.approvalMode`, YOLO default), allowed tools, and `--safe-mode` for isolating startup conflicts.
