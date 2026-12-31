@@ -72,6 +72,7 @@ import type { UsageStatistics } from "../../session/session-entries";
 import type { SessionInfo as StoredSessionInfo } from "../../session/session-listing";
 import { SessionManager } from "../../session/session-manager";
 import { sameCwdDirectory } from "../../session/session-paths";
+import { activeSessionProfileIdentity } from "../../session/session-profile";
 import { executeAcpBuiltinSlashCommand } from "../../slash-commands/acp-builtins";
 import { buildAvailableSlashCommands, toAcpAvailableCommands } from "../../slash-commands/available-commands";
 import { DEFAULT_STT_MODEL_KEY, STT_MODELS } from "../../stt/models";
@@ -1174,6 +1175,9 @@ export class AcpAgent implements Agent {
 			_meta: {
 				steering: { supported: true },
 				zetaAgentHub: 1,
+				// Terminal binds a tab/block to one profile at launch: the roots
+				// let it label personal vs work and refuse a resume from the other.
+				zetaProfile: activeSessionProfileIdentity(),
 			},
 		};
 	}
@@ -3021,6 +3025,7 @@ export class AcpAgent implements Agent {
 			_meta: {
 				messageCount: session.messageCount,
 				size: session.size,
+				...(session.profile ? { profile: session.profile } : {}),
 			},
 		};
 	}

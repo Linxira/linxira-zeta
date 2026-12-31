@@ -105,6 +105,8 @@ export interface StatusFacts {
 	readonly focusedAgentId?: string;
 	/** Active named profile (`work` → `π-work`). */
 	readonly profile?: string;
+	/** Root directory of the active profile; personal is `~/.zeta`, work `~/.zeta-work`. */
+	readonly profileRoot?: string;
 	readonly usage: StatusUsage;
 	readonly usingSubscription: boolean;
 	/** Spend of the whole subagent tree (Agent Hub). */

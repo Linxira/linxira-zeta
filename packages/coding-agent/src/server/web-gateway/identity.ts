@@ -12,6 +12,7 @@
 
 import * as os from "node:os";
 import { VERSION } from "@linxiraos/pi-utils";
+import { getActiveProfile, getConfigRootDir } from "@linxiraos/pi-utils/dirs";
 import { resolvePagesDir, pagesSurfacePath, type PagesSurfaceId } from "../pages-web-app";
 
 /** Value of `app` — a non-Zeta server on the port must not be mistaken for ours. */
@@ -43,6 +44,14 @@ export interface ServeIdentity {
 	hostname?: string;
 	/** ISO timestamp the serving process started (registered start when known). */
 	startedAt: string;
+	/**
+	 * Profile the serving process was launched under (`default` = personal).
+	 * A client must not attach to a host whose profile differs from its own.
+	 * Absent on servers older than this field; read those as personal.
+	 */
+	profile?: string;
+	/** Config root backing {@link profile}; absent on older servers. */
+	profileRoot?: string;
 	webUrl?: string;
 	statsUrl?: string;
 	gatewayUrl?: string | null;
@@ -93,6 +102,8 @@ export function serveIdentity(): ServeIdentity {
 		pid: process.pid,
 		hostname: os.hostname(),
 		startedAt,
+		profile: getActiveProfile() ?? "default",
+		profileRoot: getConfigRootDir(),
 		...(instanceUrls
 			? { webUrl: instanceUrls.webUrl, statsUrl: instanceUrls.statsUrl, gatewayUrl: instanceUrls.gatewayUrl }
 			: {}),

@@ -147,6 +147,14 @@ export interface SessionHeader {
 	 */
 	client?: SessionClient;
 	/**
+	 * Profile that owns this session (`default` for personal, or a named
+	 * profile such as `work`). Absent on legacy sessions written before the
+	 * stamp existed; those remain readable wherever their file already lives
+	 * and are never attributed to another profile. Resume is refused when the
+	 * stamp differs from the active profile (see `session-profile.ts`).
+	 */
+	profile?: string;
+	/**
 	 * Set when another client started the session ({@link SessionOrigin}); only that client lists it, so the
 	 * terminal's resume picker, `--continue`, recent sessions and ACP listings skip it. An explicit
 	 * `--resume <id|path>` still opens it. Also present when the conversation belongs to an IM/bot/relay

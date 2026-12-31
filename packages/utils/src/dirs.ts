@@ -124,22 +124,77 @@ function readProfileFromEnvSafe(): string | undefined {
 	}
 }
 
+/**
+ * Named profiles whose data lives in a sibling config root instead of the
+ * shared `profiles/` subtree. `work` is the personal/work identity boundary:
+ * personal keeps `~/.zeta`, work lives in `~/.zeta-work`, and neither root is
+ * ever consulted as a fallback for the other. The sibling name derives from
+ * the active config-directory name, so `ZETA_CONFIG_DIR=.zeta-dev` keeps a
+ * work profile inside the dev tree (`~/.zeta-dev-work`) instead of touching
+ * the production home.
+ */
+const SIBLING_ROOT_PROFILES: Readonly<Record<string, true>> = { work: true };
+
+/** Whether `profile` uses a sibling root (`~/.zeta-work`) rather than `~/.zeta/profiles/<name>`. */
+export function isSiblingRootProfile(profile: string | undefined): boolean {
+	const normalized = normalizeProfileName(profile);
+	return normalized !== undefined && SIBLING_ROOT_PROFILES[normalized] === true;
+}
+
+/**
+ * Config-root path for a profile, relative to home. The default profile is
+ * `.zeta`; sibling-root profiles are `<config-dir>-<name>` (`~/.zeta-work`);
+ * every other named profile keeps `<config-dir>/profiles/<name>`.
+ */
+export function getProfileConfigRootName(profile: string | undefined): string {
+	const normalized = normalizeProfileName(profile);
+	if (!normalized) return getConfigDirName();
+	if (SIBLING_ROOT_PROFILES[normalized] === true) return `${getConfigDirName()}-${normalized}`;
+	return path.join(getConfigDirName(), "profiles", normalized);
+}
+
 /** Profile-independent config root (~/.zeta), shared by every zeta profile. */
 export function getBaseConfigRoot(): string {
 	return path.join(os.homedir(), getConfigDirName());
 }
 
 function getProfileConfigRoot(profile: string | undefined): string {
-	const root = getBaseConfigRoot();
-	return profile ? path.join(root, "profiles", profile) : root;
+	return path.join(os.homedir(), getProfileConfigRootName(profile));
 }
 
 function getProfileAgentDir(profile: string): string {
 	return path.join(getProfileConfigRoot(profile), "agent");
 }
 
+/**
+ * Whether an agent-dir environment value is derived from a profile rather
+ * than an explicit user relocation. Such a value must never become the
+ * default profile's baseline, or a child process would silently read the
+ * other profile's root. Recognizes both on-disk layouts: the legacy nested
+ * `profiles/<name>/agent` subtree and sibling `<config-dir>-<name>/agent`
+ * roots.
+ */
 function isProfileDerivedAgentDir(profile: string | undefined, agentDirEnv: string | undefined): boolean {
-	return profile !== undefined && agentDirEnv === getProfileAgentDir(profile);
+	if (agentDirEnv === undefined) return false;
+	if (profile !== undefined && agentDirEnv === getProfileAgentDir(profile)) return true;
+	const normalized = agentDirEnv.replace(/\\/g, "/");
+	if (/\/profiles\/[^/]+\/agent\/?$/.test(normalized)) return true;
+	// Sibling root: <home>/<config-dir>-<name>/agent. Only the default,
+	// separator-free config-dir name participates; unusual overrides stay
+	// explicit relocations, which is safer than guessing.
+	const configName = getConfigDirName();
+	if (path.isAbsolute(configName) || configName.includes("/") || configName.includes("\\")) return false;
+	const agent = path.resolve(agentDirEnv);
+	if (path.basename(agent) !== "agent") return false;
+	const prefix = `${configName}-`;
+	const rootName = path.basename(path.dirname(agent));
+	if (!rootName.startsWith(prefix)) return false;
+	const profileName = rootName.slice(prefix.length);
+	try {
+		return normalizeProfileName(profileName) === profileName;
+	} catch {
+		return false;
+	}
 }
 // =============================================================================
 // Project directory
@@ -371,7 +426,7 @@ export function getConfigDirName(): string {
 /** Get the config agent directory name relative to home (e.g. ".zeta/agent" or ZETA_CONFIG_DIR + "/agent"). */
 export function getConfigAgentDirName(): string {
 	const profile = getActiveProfile();
-	return profile ? path.join(getConfigDirName(), "profiles", profile, "agent") : `${getConfigDirName()}/agent`;
+	return profile ? path.join(getProfileConfigRootName(profile), "agent") : `${getConfigDirName()}/agent`;
 }
 
 // =============================================================================
@@ -424,7 +479,12 @@ class DirResolver {
 		let xdgState: string | undefined;
 		let xdgCache: string | undefined;
 		const xdgPlatform = process.platform === "linux" || process.platform === "darwin";
-		if (xdgPlatform && isDefault) {
+		// A sibling-root profile (work) is pinned to `<home>/<config-dir>-work`
+		// for its whole lifetime: XDG redirection would split its credentials
+		// and sessions across a second root, the exact fallback this boundary
+		// forbids.
+		const pinnedSiblingRoot = profile !== undefined && SIBLING_ROOT_PROFILES[profile] === true;
+		if (xdgPlatform && isDefault && !pinnedSiblingRoot) {
 			const resolveIf = (envVar: string) => {
 				const value = process.env[envVar];
 				if (!value) return undefined;
@@ -537,15 +597,14 @@ let activeProfile = readProfileFromEnvSafe();
  */
 function resolveActiveAgentDirOverride(): string | undefined {
 	if (activeProfile) return undefined;
-	// A ZETA_CODING_AGENT_DIR pointing under a profile subtree
-	// (`profiles/<name>/agent`) is derived state inherited from a parent that
-	// activated a profile — with a single profile key there is no second env var
-	// to consult, so the directory shape is the only witness. Treat it as absent
-	// for default-mode resolution (and the pre-profile snapshot), or default mode
-	// would silently resolve into a profile's agent dir.
-	const env = process.env.ZETA_CODING_AGENT_DIR;
-	if (env && /[/\\]profiles[/\\][^/\\]+[/\\]agent$/.test(env.replace(/\\/g, "/"))) return undefined;
-	return resolvePreProfileAgentDir(undefined, env);
+	// An agent dir shaped like a profile root (`profiles/<name>/agent` or a
+	// sibling `<config-dir>-<name>/agent`) is derived state inherited from a
+	// parent that activated a profile — with a single profile key there is no
+	// second env var to consult, so the directory shape is the only witness.
+	// Treat it as absent for default-mode resolution (and the pre-profile
+	// snapshot), or default mode would silently resolve into the other
+	// profile's root.
+	return resolvePreProfileAgentDir(undefined, process.env.ZETA_CODING_AGENT_DIR);
 }
 
 let dirs = new DirResolver({

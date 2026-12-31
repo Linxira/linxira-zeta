@@ -26,7 +26,7 @@ import { getNextTimeBasedPricingTransition, getTimeBasedPricingPeriod } from "@l
 import type { ModelCost } from "@linxiraos/pi-catalog/types";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { type Accessor, computed, type Signal, signal } from "@linxiraos/pi-tui";
-import { getActiveProfile, getProjectDir } from "@linxiraos/pi-utils";
+import { getActiveProfile, getConfigRootDir, getProjectDir } from "@linxiraos/pi-utils";
 import type { AgentViewSession } from "../../session/agent-session-handle";
 import { type AiuTotals, sessionAiu } from "../../session/aiu-billing";
 import { latestJobWidget } from "../../tools/details/job-widget";
@@ -720,6 +720,7 @@ export class SessionStatusLine implements StatusLineModel {
 			...(modes.pinned ? { pinned: true } : {}),
 			...(this.#focusedAgentId ? { focusedAgentId: this.#focusedAgentId } : {}),
 			...(getActiveProfile() ? { profile: getActiveProfile() } : {}),
+			profileRoot: getConfigRootDir(),
 			usage: {
 				input: stats.input,
 				output: stats.output,

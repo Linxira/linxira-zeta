@@ -17,6 +17,7 @@ import { isAttachReplicaPath } from "./attach-replica-path";
 import { parseSessionOrigin } from "./session-entries";
 import type { SessionClient } from "./session-client";
 import type { SessionOrigin } from "./session-origin";
+import { isSessionVisibleInActiveProfile } from "./session-profile";
 import type { SessionTaskSummary } from "./session-task-summary";
 import { SESSION_HEADER_READ_LIMIT, sessionConversationIdFromPrefix } from "./session-header-id";
 import { visitEntriesFromFile } from "./session-loader";
@@ -75,6 +76,12 @@ export interface SessionInfo {
 	title?: string;
 	/** Client other than the terminal that started the session (header `origin`); see {@link isForeignSession}. */
 	origin?: SessionOrigin;
+	/**
+	 * Profile that owns the session (header `profile`). Absent on legacy files
+	 * and on indexed rows that did not read the header; see
+	 * {@link isOtherProfileSession}.
+	 */
+	profile?: string;
 	/** Path to the parent session (if this session was forked). */
 	parentSessionPath?: string;
 	/** Id of the session whose conversation this one continues in a new file (header `continuationOf`). */
@@ -583,6 +590,7 @@ interface SessionListHeader {
 	cwd?: string;
 	title?: string;
 	origin?: SessionOrigin;
+	profile?: string;
 	parentSession?: string;
 	continuationOf?: string;
 	timestamp?: string;
@@ -607,6 +615,7 @@ function sessionListHeaderFromRecord(
 		createdAt: typeof record.createdAt === "string" ? record.createdAt : undefined,
 		cwd: typeof record.cwd === "string" ? record.cwd : undefined,
 		origin: parseSessionOrigin(record.origin) as unknown as SessionOrigin | undefined,
+		profile: typeof record.profile === "string" ? record.profile : undefined,
 		title:
 			titleOverride === null
 				? undefined
@@ -629,6 +638,7 @@ function parseSessionListHeaderLine(line: string, titleOverride?: string | null)
 		createdAt: extractStringProperty(line, "createdAt"),
 		cwd: extractStringProperty(line, "cwd"),
 		origin: parseSessionOrigin(extractStringProperty(line, "origin")) as unknown as SessionOrigin | undefined,
+		profile: extractStringProperty(line, "profile"),
 		title: titleOverride === null ? undefined : (titleOverride ?? extractStringProperty(line, "title")),
 		parentSession: extractStringProperty(line, "parentSession"),
 		continuationOf: extractStringProperty(line, "continuationOf"),
@@ -788,6 +798,7 @@ async function scanSessionFile(
 			segmentId,
 			cwd: header.cwd ?? "",
 			origin: header.origin,
+			profile: header.profile,
 			title: header.title ?? shortSummary,
 			parentSessionPath: header.parentSession,
 			continuationOf: header.continuationOf,
@@ -1018,7 +1029,9 @@ async function scanSessionDirReadOnly(
  * reading each file's lifecycle {@link SessionStatus}; {@link isForeignSession}s are skipped.
  */
 export async function listSessions(sessionDir: string, storage: SessionStorage): Promise<SessionInfo[]> {
-	return (await scanSessionDir(sessionDir, storage, true)).filter(session => !isForeignSession(session));
+	return (await scanSessionDir(sessionDir, storage, true)).filter(
+		session => !isForeignSession(session) && !isOtherProfileSession(session),
+	);
 }
 
 /**
@@ -1033,7 +1046,9 @@ export async function listAllSessions(
 	storage: SessionStorage = new FileSessionStorage(),
 	sessionsRoot: string = getSessionsDir(),
 ): Promise<SessionInfo[]> {
-	return (await listAllSessionsReadOnly(storage, sessionsRoot)).filter(session => !isForeignSession(session));
+	return (await listAllSessionsReadOnly(storage, sessionsRoot)).filter(
+		session => !isForeignSession(session) && !isOtherProfileSession(session),
+	);
 }
 
 /**
@@ -1060,6 +1075,14 @@ export async function listAllSessionsReadOnly(
  */
 export function isForeignSession(session: SessionInfo): boolean {
 	return session.origin !== undefined;
+}
+
+/**
+ * True when a session is stamped for a profile other than the active one.
+ * Legacy, unstamped files remain visible in the root where they live.
+ */
+export function isOtherProfileSession(session: SessionInfo): boolean {
+	return !isSessionVisibleInActiveProfile(session.profile);
 }
 
 /**
@@ -1188,6 +1211,7 @@ function filterSessionsForPicker(sessions: SessionInfo[], pinnedIds: ReadonlySet
 		sessions.filter(
 			session =>
 				!isForeignSession(session) &&
+				!isOtherProfileSession(session) &&
 				// A replica is a recovery mirror, not a resumable conversation.
 				!isAttachReplicaPath(session.path) &&
 				(pinnedIds.has(session.id) ||
@@ -1379,7 +1403,7 @@ function indexScannedTitles(sessions: readonly SessionInfo[], indexed: ReadonlyM
 	const changed = new Map<string, string>();
 	for (const session of sessions) {
 		// Indexed titles become picker rows without a header read.
-		if (isForeignSession(session)) continue;
+		if (isForeignSession(session) || isOtherProfileSession(session)) continue;
 		const title = sanitizeSessionName(session.title);
 		if (!title) continue;
 		if (indexed.get(session.id) !== title) changed.set(session.id, title);
@@ -1401,7 +1425,11 @@ export async function findMostRecentNonEmptySession(
 	// prefix, so a transcript whose first assistant record starts past the
 	// prefix is never skipped.
 	const sessions = await scanSessionDir(sessionDir, storage, true);
-	return sessions.find(session => !isForeignSession(session) && !isEmptySession(session))?.path ?? null;
+	return (
+		sessions.find(
+			session => !isForeignSession(session) && !isOtherProfileSession(session) && !isEmptySession(session),
+		)?.path ?? null
+	);
 }
 
 /** Exported for testing */
@@ -1410,7 +1438,7 @@ export async function findMostRecentSession(
 	storage: SessionStorage = new FileSessionStorage(),
 ): Promise<string | null> {
 	const sessions = await scanSessionDir(sessionDir, storage, false);
-	return sessions.find(session => !isForeignSession(session))?.path ?? null;
+	return sessions.find(session => !isForeignSession(session) && !isOtherProfileSession(session))?.path ?? null;
 }
 
 /** Where the conversation of a resumed session file went on (see {@link findSessionContinuation}). */
@@ -2238,7 +2266,7 @@ export async function getRecentSessions(
 			continue;
 		}
 		const info = await scanSessionFile(file, storage, true, stat);
-		if (!info || isForeignSession(info) || isEmptySession(info)) continue;
+		if (!info || isForeignSession(info) || isOtherProfileSession(info) || isEmptySession(info)) continue;
 		const title = sanitizeSessionName(info.title);
 		if (useIndex && title && info.id) {
 			recordSessionTitle(info.id, title);
