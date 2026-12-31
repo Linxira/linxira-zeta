@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
+import { userPromptText } from "@linxiraos/pi-ai";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -750,19 +751,17 @@ export async function loadTranscriptEntries(filePath: string): Promise<SessionEn
 
 /**
  * Exact user-authored text of a persisted user-message entry, or `undefined`
- * when the entry is not a user message. A string content is returned verbatim;
- * block content joins its text blocks with newlines (images and other
- * non-text blocks are not user-authored text).
+ * when the entry is not a user message. The text is the shared
+ * {@link userPromptText} contract (`@linxiraos/pi-ai`), so the transcript, the
+ * fingerprint lookup, and Stats prompt-quality ingestion read one definition:
+ * a string content is returned verbatim, block content joins its text blocks
+ * with newlines, and images and other non-text blocks are not user-authored
+ * text. Expansions are included here: this returns the exact persisted prompt,
+ * not the free-form subset a scorer should use (`isUserAuthoredPrompt`).
  */
 export function userMessageText(entry: SessionEntry): string | undefined {
 	if (entry.type !== "message" || entry.message.role !== "user") return undefined;
-	const content = entry.message.content;
-	if (typeof content === "string") return content;
-	const texts: string[] = [];
-	for (const block of content) {
-		if (block.type === "text" && typeof block.text === "string") texts.push(block.text);
-	}
-	return texts.join("\n");
+	return userPromptText(entry.message.content);
 }
 
 /**

@@ -47,6 +47,7 @@ export * from "./stream";
 export * from "./tokenizer";
 export * from "./types";
 export * from "./usage";
+export * from "./user-prompt";
 export * from "./usage/claude";
 export * from "./usage/claude-reset";
 export * from "./usage/cursor";

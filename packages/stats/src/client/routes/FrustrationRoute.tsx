@@ -22,6 +22,7 @@ import type {
 	ModelSideModelStats,
 	ModelSideSessionStats,
 	ModelSideTimeSeriesPoint,
+	PromptQualityStats,
 	TimeRange,
 } from "../types";
 import {
@@ -99,7 +100,7 @@ export function FrustrationRoute({ active, range }: FrustrationRouteProps) {
 					</Card>
 				}
 			>
-				{data => <QualityRadarCard overall={data.overall} stale={stats.stale} />}
+				{data => <QualityRadarCard overall={data.overall} quality={data.promptQuality} stale={stats.stale} />}
 			</QueryView>
 
 			<QueryView query={stats} skeleton={<ChartSkeleton height={120} />}>
@@ -194,6 +195,12 @@ function FrustrationSummary({ overall }: { overall: FrustrationCounts }) {
 	const stability = overall.messages > 0 ? Math.max(0, Math.min(1, 1 - overall.annoyed / overall.messages)) : null;
 	const needsRest =
 		overall.messages > 0 && (overall.annoyed / overall.messages >= 0.25 || overall.angry / overall.messages >= 0.08);
+	// A mean over a handful of judged prompts is not the range's quality: the
+	// hint always carries how much of the range it covers.
+	const qualityHint = t("frustration.quality-hint", {
+		count: formatInteger(overall.qualityJudged),
+		coverage: formatPercent(overall.qualityCoverage),
+	});
 	return (
 		<>
 			<StatGrid min={150}>
@@ -206,7 +213,7 @@ function FrustrationSummary({ overall }: { overall: FrustrationCounts }) {
 					label={t("frustration.text-quality")}
 					title={t("frustration.text-quality-title")}
 					value={overall.qualityMean === null ? "–" : `${overall.qualityMean.toFixed(2)} / 3`}
-					hint={t("frustration.quality-hint", { count: formatInteger(overall.qualityJudged) })}
+					hint={qualityHint}
 				/>
 				<Stat
 					label={t("frustration.stability")}
@@ -262,6 +269,13 @@ const RADAR_AXES = [
 	{ key: "qualityActionMean", labelKey: "frustration.radar-action" },
 ] as const satisfies readonly { key: keyof FrustrationCounts; labelKey: Parameters<typeof t>[0] }[];
 
+/** The conversation-role split shown under the radar: first intents apart from follow-ups. */
+const QUALITY_BANDS = [
+	{ key: "firstIntent", labelKey: "frustration.quality-first-intent" },
+	{ key: "corrections", labelKey: "frustration.quality-corrections" },
+	{ key: "followUps", labelKey: "frustration.quality-follow-ups" },
+] as const satisfies readonly { key: "firstIntent" | "corrections" | "followUps"; labelKey: Parameters<typeof t>[0] }[];
+
 const RADAR_CX = 180;
 const RADAR_CY = 132;
 const RADAR_R = 82;
@@ -281,7 +295,15 @@ function radarPolygon(values: readonly number[]): string {
 		.join(" ");
 }
 
-function QualityRadarCard({ overall, stale }: { overall: FrustrationCounts; stale: boolean }) {
+function QualityRadarCard({
+	overall,
+	quality,
+	stale,
+}: {
+	overall: FrustrationCounts;
+	quality: PromptQualityStats;
+	stale: boolean;
+}) {
 	if (overall.qualityJudged === 0) {
 		return (
 			<Card index={1} title={t("frustration.quality-radar")} stale={stale}>
@@ -356,6 +378,33 @@ function QualityRadarCard({ overall, stale }: { overall: FrustrationCounts; stal
 					})}
 				</div>
 			</div>
+			<div className="frustration-quality-bands">
+				{QUALITY_BANDS.map(band => {
+					const value = quality[band.key];
+					return (
+						<div className="frustration-quality-band" key={band.key}>
+							<span>{t(band.labelKey)}</span>
+							<span className="num">
+								{value.mean === null ? "–" : `${value.mean.toFixed(2)} / 3`}
+								{value.margin !== null ? ` ±${value.margin.toFixed(2)}` : ""}
+							</span>
+							<span className="num dim">
+								{t("frustration.quality-band-coverage", {
+									coverage: formatPercent(value.coverage),
+									messages: formatInteger(value.messages),
+								})}
+							</span>
+						</div>
+					);
+				})}
+			</div>
+			<p className="micro dim frustration-quality-note">{t("frustration.quality-band-note")}</p>
+			<p className="micro dim frustration-quality-version">
+				{t("frustration.quality-versions", {
+					rubric: formatInteger(quality.version.rubric),
+					transcript: formatInteger(quality.version.transcript),
+				})}
+			</p>
 		</Card>
 	);
 }
@@ -1067,7 +1116,13 @@ function FrustrationTable({
 				align: "right",
 				sort: row => row.qualityMean ?? -1,
 				render: row => (
-					<span className="num" title={t("frustration.quality-hint", { count: formatInteger(row.qualityJudged) })}>
+					<span
+						className="num"
+						title={t("frustration.quality-hint", {
+							count: formatInteger(row.qualityJudged),
+							coverage: formatPercent(row.qualityCoverage),
+						})}
+					>
 						{row.qualityMean === null ? "–" : row.qualityMean.toFixed(2)}
 					</span>
 				),

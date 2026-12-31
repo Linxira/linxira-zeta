@@ -43,7 +43,7 @@ export const frustration = {
 		"frustration.text-quality": "Text quality",
 		"frustration.text-quality-title":
 			"Mean of the five judge prompt-quality dimensions (0–3; higher is clearer and more actionable)",
-		"frustration.quality-hint": "{count} scored",
+		"frustration.quality-hint": "{count} scored · {coverage} coverage",
 		"frustration.column-quality": "Quality",
 		"frustration.stability": "Emotional stability (self-check)",
 		"frustration.stability-title":
@@ -57,6 +57,13 @@ export const frustration = {
 		"frustration.quality-radar": "Prompt quality radar",
 		"frustration.quality-radar-description":
 			"Five prompt-quality dimensions judged from your messages (0–3; higher is clearer and more actionable).",
+		"frustration.quality-first-intent": "First intent",
+		"frustration.quality-corrections": "Corrections",
+		"frustration.quality-follow-ups": "Follow-ups",
+		"frustration.quality-band-coverage": "{coverage} of {messages} scored",
+		"frustration.quality-band-note":
+			"Follow-ups are judged on their own text, so read them apart from first intents.",
+		"frustration.quality-versions": "Rubric v{rubric} · prompt schema v{transcript}",
 		"frustration.radar-goal": "Clear goal",
 		"frustration.radar-context": "Context",
 		"frustration.radar-constraints": "Constraints",
@@ -200,7 +207,7 @@ export const frustration = {
 		"frustration.user-messages-title": "该时间范围内的用户消息（含正文）",
 		"frustration.text-quality": "文本质量",
 		"frustration.text-quality-title": "评判模型五个提示词质量维度的均分（0–3，越高越清晰可执行）",
-		"frustration.quality-hint": "已评分 {count} 条",
+		"frustration.quality-hint": "已评分 {count} 条 · 覆盖率 {coverage}",
 		"frustration.column-quality": "质量分",
 		"frustration.stability": "情绪稳定度（自查）",
 		"frustration.stability-title":
@@ -211,6 +218,12 @@ export const frustration = {
 		"frustration.stability-rest-calm": "情绪不需要时刻稳定，累了就休息一下。",
 		"frustration.quality-radar": "提示词质量雷达",
 		"frustration.quality-radar-description": "评判模型对用户消息的五个质量维度打分（0–3，越高越清晰可执行）。",
+		"frustration.quality-first-intent": "首个意图",
+		"frustration.quality-corrections": "纠正",
+		"frustration.quality-follow-ups": "后续追问",
+		"frustration.quality-band-coverage": "{messages} 条中 {coverage} 已评分",
+		"frustration.quality-band-note": "后续追问只按自身文本评分，请与首个意图分开阅读。",
+		"frustration.quality-versions": "评分规则 v{rubric} · 提示词规范 v{transcript}",
 		"frustration.radar-goal": "目标明确",
 		"frustration.radar-context": "上下文",
 		"frustration.radar-constraints": "约束明确",

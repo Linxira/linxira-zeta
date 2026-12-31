@@ -14,6 +14,7 @@ import type { ModelCost } from "@linxiraos/pi-catalog/types";
 import { $envpos, getConfigRootDir, getStatsDbPath, VERSION } from "@linxiraos/pi-utils";
 import { ChunkedInsert } from "./chunked-insert";
 import { classifyAgentType, type ParseSessionResult, readResetFork, type SessionParserState } from "./parser";
+import { JUDGE_RUBRIC_VERSION, promptQualityBand } from "./prompt-quality";
 import {
 	ensureRollupSchema,
 	getDailyActivityFromRollup,
@@ -40,6 +41,8 @@ import type {
 	ModelHourlyActivityPoint,
 	ModelSideCounts,
 	ModelSideTimeSeriesPoint,
+	PromptQualityBand,
+	PromptTurnKind,
 	SnapcompactCompactionStats,
 	ToolApprovalStats,
 	ToolCallStats,
@@ -112,7 +115,7 @@ export function currentDb(): Database | null {
 
 const BACKFILL_COMPLETE = "complete";
 const BACKFILL_PENDING = "pending";
-const USER_MESSAGES_BACKFILL_KEY = "user_messages_v11";
+const USER_MESSAGES_BACKFILL_KEY = "user_messages_v12";
 // Model-side analysis (`assistant_text`) was introduced after every existing
 // database had already burned its session backfills, so it needs its own
 // sentinel: a completed user-message backfill must never leave old sessions
@@ -315,6 +318,11 @@ export async function initDb(): Promise<Database> {
 			unsupported_script INTEGER NOT NULL DEFAULT 0,
 			prose TEXT NOT NULL DEFAULT '',
 			prose_hash TEXT NOT NULL DEFAULT '',
+			-- Prompt-quality context: the prompt's role in its conversation and
+			-- the canonical user-prompt contract that extracted it. Both are
+			-- written by the parser; stale rows are re-derived by the v12 backfill.
+			turn_kind TEXT NOT NULL DEFAULT 'followup',
+			prompt_schema_version INTEGER NOT NULL DEFAULT 0,
 			UNIQUE(session_file, entry_id)
 		);
 
@@ -368,6 +376,10 @@ export async function initDb(): Promise<Database> {
 			quality_constraints REAL,
 			quality_verifiability REAL,
 			quality_action REAL,
+			-- Rubric that produced this verdict. A row only counts while it matches
+			-- the current JUDGE_RUBRIC_VERSION; the row itself is kept so a bump
+			-- rescores exactly the prose whose verdict is stale, never the table.
+			rubric_version INTEGER NOT NULL DEFAULT 1,
 			judge TEXT NOT NULL,
 			judged_at INTEGER NOT NULL
 		);
@@ -651,6 +663,12 @@ export async function initDb(): Promise<Database> {
 			db.run(`ALTER TABLE frustration_verdicts ADD COLUMN ${column} REAL`);
 		}
 	}
+	// Existing verdicts were produced by the same bundled rubric that is current
+	// here, so the default preserves them: a rubric bump is an explicit change of
+	// `JUDGE_RUBRIC_VERSION`, not an artifact of the column arriving.
+	if (verdictColumns.length > 0 && !verdictColumns.some(c => c.name === "rubric_version")) {
+		db.run("ALTER TABLE frustration_verdicts ADD COLUMN rubric_version INTEGER NOT NULL DEFAULT 1");
+	}
 	const userMessageColumns = db.query("PRAGMA table_info(user_messages)").all() as {
 		name: string;
 	}[];
@@ -661,6 +679,9 @@ export async function initDb(): Promise<Database> {
 			userMessageColumns.some(column => column.name === "yelling_sentences"));
 	const hasV4Columns = userMessageColumns.some(column => column.name === "negation");
 	const hasV10Columns = userMessageColumns.some(column => column.name === "emphasis");
+	const hasPromptColumns =
+		userMessageColumns.some(column => column.name === "turn_kind") &&
+		userMessageColumns.some(column => column.name === "prompt_schema_version");
 	const hasOldUserMessages = userMessageColumns.length > 0;
 	if (hasStaleColumn || (hasOldUserMessages && (!hasV4Columns || !hasV10Columns))) {
 		db.run("DROP TABLE user_messages");
@@ -685,16 +706,26 @@ export async function initDb(): Promise<Database> {
 				unsupported_script INTEGER NOT NULL DEFAULT 0,
 				prose TEXT NOT NULL DEFAULT '',
 				prose_hash TEXT NOT NULL DEFAULT '',
+				turn_kind TEXT NOT NULL DEFAULT 'followup',
+				prompt_schema_version INTEGER NOT NULL DEFAULT 0,
 				UNIQUE(session_file, entry_id)
 			);
 			CREATE INDEX IF NOT EXISTS idx_user_messages_timestamp_entry ON user_messages(timestamp, entry_id);
 			CREATE INDEX IF NOT EXISTS idx_user_messages_timestamp_model ON user_messages(timestamp, model, provider);
 		`);
-	} else if (!userMessageColumns.some(column => column.name === "prose")) {
-		// v9 judge prose: the backfill below clears the rows, so defaults are
-		// only placeholders until the re-parse repopulates them.
-		db.run("ALTER TABLE user_messages ADD COLUMN prose TEXT NOT NULL DEFAULT ''");
-		db.run("ALTER TABLE user_messages ADD COLUMN prose_hash TEXT NOT NULL DEFAULT ''");
+	} else {
+		if (!userMessageColumns.some(column => column.name === "prose")) {
+			// v9 judge prose: the backfill below clears the rows, so defaults are
+			// only placeholders until the re-parse repopulates them.
+			db.run("ALTER TABLE user_messages ADD COLUMN prose TEXT NOT NULL DEFAULT ''");
+			db.run("ALTER TABLE user_messages ADD COLUMN prose_hash TEXT NOT NULL DEFAULT ''");
+		}
+		if (hasOldUserMessages && !hasPromptColumns) {
+			// v12 prompt quality: the backfill below clears the rows, so the
+			// defaults only cover the window before the re-parse lands.
+			db.run("ALTER TABLE user_messages ADD COLUMN turn_kind TEXT NOT NULL DEFAULT 'followup'");
+			db.run("ALTER TABLE user_messages ADD COLUMN prompt_schema_version INTEGER NOT NULL DEFAULT 0");
+		}
 	}
 	db.run("CREATE INDEX IF NOT EXISTS idx_user_messages_prose_hash ON user_messages(prose_hash)");
 	backfillUserMessages(db);
@@ -1762,6 +1793,15 @@ export async function getUsageHistory(now = Date.now(), days = USAGE_HISTORY_DAY
  * - v11: excluded slash-command and prompt-template expansions (`promptOrigin`)
  *   from user messages so system/template text does not inflate text-quality
  *   or frustration scores.
+ * - v12: prompt quality reads the canonical user-prompt contract
+ *   (`@linxiraos/pi-ai`): multi-block prompts join their text blocks with a
+ *   newline instead of concatenating them, each row records its conversation
+ *   role (`turn_kind`: intent / correction / followup) and the contract version
+ *   that extracted it (`prompt_schema_version`). A prompt copied into a
+ *   continuation segment or fork is still owned once by the transcript that
+ *   stored it first. Prose hashes change only for prompts whose text changed,
+ *   so the verdict cache still answers every unchanged prompt after the
+ *   re-parse.
  *
  * Existing `messages` rows are unaffected - `INSERT OR IGNORE` keeps them.
  */
@@ -2081,9 +2121,11 @@ export function pruneOrphanSessions(existingFiles: readonly string[]): PruneOrph
 
 /**
  * Insert user-message stats. Idempotent via UNIQUE(session_file, entry_id).
- * The fork guard matches {@link insertMessageStats}: forks copy user entries
- * verbatim into the child JSONL, so the same `(entry_id, timestamp)` must not
- * land twice across different session files.
+ * The fork guard matches {@link insertMessageStats}: a fork or continuation
+ * segment deep-copies a prompt verbatim, keeping both its entry id and its
+ * timestamp, so the same `(entry_id, timestamp)` must not land twice across
+ * session files. Keeping the timestamp in the identity also keeps a rewritten
+ * transcript that reuses an id at a new timestamp as its own row.
  */
 export function insertUserMessageStats(stats: Iterable<UserMessageStats>): number {
 	if (!db) return 0;
@@ -2109,6 +2151,8 @@ export function insertUserMessageStats(stats: Iterable<UserMessageStats>): numbe
 			"unsupported_script",
 			"prose",
 			"prose_hash",
+			"turn_kind",
+			"prompt_schema_version",
 		],
 		identity: ["entry_id", "timestamp"],
 	});
@@ -2136,6 +2180,8 @@ export function insertUserMessageStats(stats: Iterable<UserMessageStats>): numbe
 					s.unsupportedScript,
 					s.prose,
 					s.proseHash,
+					s.turnKind,
+					s.promptSchemaVersion,
 				],
 			);
 		}
@@ -2231,6 +2277,8 @@ export function updateUserMessageLinks(links: Iterable<UserMessageLink>): number
 export interface FrustrationModelRow extends FrustrationCounts {
 	model: string;
 	provider: string | null;
+	/** Mean of the squared judged quality, so merged identities can rebuild the band. */
+	qualitySqMean: number | null;
 	/** Earliest message timestamp (ms) in range. */
 	firstSeen: number;
 }
@@ -2262,6 +2310,12 @@ export interface FrustrationVerdict {
 	qualityVerifiability: number;
 	/** Probability-weighted actionability level (0–3). */
 	qualityAction: number;
+	/**
+	 * `JUDGE_RUBRIC_VERSION` that produced this verdict. A cached row counts
+	 * only for its own version, so the next run rescores exactly the prose whose
+	 * verdict a rubric bump made stale.
+	 */
+	rubricVersion: number;
 	/** `provider/model` that produced the verdict. */
 	judge: string;
 	judgedAt: number;
@@ -2276,6 +2330,7 @@ interface FrustrationCountsRow {
 	angry: number;
 	quality_judged: number;
 	quality_mean: number | null;
+	quality_sq_mean: number | null;
 	quality_goal_mean: number | null;
 	quality_context_mean: number | null;
 	quality_constraints_mean: number | null;
@@ -2291,14 +2346,15 @@ interface FrustrationModelSqlRow extends FrustrationCountsRow {
 
 // Each message is classified once: by its cached verdict when `v` joined,
 // else by the regex signals stored at ingest. Keep in sync with the rules
-// documented on `FrustrationCounts` / `frustration.ts`.
-const JUDGED_SQL = "v.prose_hash IS NOT NULL";
+// documented on `FrustrationCounts` / `frustration.ts`. A verdict produced by
+// another rubric version is stale: it stays cached for the next run to
+// replace, but it contributes no score to this dashboard.
+const JUDGED_SQL = `v.prose_hash IS NOT NULL AND v.rubric_version = ${JUDGE_RUBRIC_VERSION}`;
 const JUDGED_ANNOYED_SQL = "v.p_annoyed >= 0.5";
 const JUDGED_AT_ASSISTANT_SQL = `${JUDGED_ANNOYED_SQL} AND v.target = 'assistant'`;
 const REGEX_AT_ASSISTANT_SQL = "u.negation + u.repetition + u.blame > 0";
-/** A verdict counts for prompt quality only when all five dimensions are present. */
-const QUALITY_JUDGED_SQL =
-	"v.quality_goal IS NOT NULL AND v.quality_context IS NOT NULL AND v.quality_constraints IS NOT NULL AND v.quality_verifiability IS NOT NULL AND v.quality_action IS NOT NULL";
+/** A verdict counts for prompt quality only when all five dimensions are present and current. */
+const QUALITY_JUDGED_SQL = `${JUDGED_SQL} AND v.quality_goal IS NOT NULL AND v.quality_context IS NOT NULL AND v.quality_constraints IS NOT NULL AND v.quality_verifiability IS NOT NULL AND v.quality_action IS NOT NULL`;
 const FRUSTRATION_COUNTS_SQL = `
 	COUNT(*) AS messages,
 	COALESCE(SUM(${JUDGED_SQL}), 0) AS judged,
@@ -2311,11 +2367,12 @@ const FRUSTRATION_COUNTS_SQL = `
 		ELSE ${REGEX_AT_ASSISTANT_SQL} AND (u.profanity > 0 OR u.yelling > 0 OR u.emphasis > 0) END), 0) AS angry,
 	COALESCE(SUM(CASE WHEN ${QUALITY_JUDGED_SQL} THEN 1 ELSE 0 END), 0) AS quality_judged,
 	AVG(CASE WHEN ${QUALITY_JUDGED_SQL} THEN v.quality END) AS quality_mean,
-	AVG(CASE WHEN v.quality_goal IS NOT NULL THEN v.quality_goal END) AS quality_goal_mean,
-	AVG(CASE WHEN v.quality_context IS NOT NULL THEN v.quality_context END) AS quality_context_mean,
-	AVG(CASE WHEN v.quality_constraints IS NOT NULL THEN v.quality_constraints END) AS quality_constraints_mean,
-	AVG(CASE WHEN v.quality_verifiability IS NOT NULL THEN v.quality_verifiability END) AS quality_verifiability_mean,
-	AVG(CASE WHEN v.quality_action IS NOT NULL THEN v.quality_action END) AS quality_action_mean
+	AVG(CASE WHEN ${QUALITY_JUDGED_SQL} THEN v.quality * v.quality END) AS quality_sq_mean,
+	AVG(CASE WHEN ${QUALITY_JUDGED_SQL} THEN v.quality_goal END) AS quality_goal_mean,
+	AVG(CASE WHEN ${QUALITY_JUDGED_SQL} THEN v.quality_context END) AS quality_context_mean,
+	AVG(CASE WHEN ${QUALITY_JUDGED_SQL} THEN v.quality_constraints END) AS quality_constraints_mean,
+	AVG(CASE WHEN ${QUALITY_JUDGED_SQL} THEN v.quality_verifiability END) AS quality_verifiability_mean,
+	AVG(CASE WHEN ${QUALITY_JUDGED_SQL} THEN v.quality_action END) AS quality_action_mean
 `;
 
 function hasRangeCutoff(cutoff: number | null | undefined): cutoff is number {
@@ -2323,15 +2380,26 @@ function hasRangeCutoff(cutoff: number | null | undefined): cutoff is number {
 }
 
 function toFrustrationCounts(row: FrustrationCountsRow | undefined): FrustrationCounts {
+	const messages = row?.messages ?? 0;
+	const quality = promptQualityBand({
+		messages,
+		judged: row?.quality_judged ?? 0,
+		mean: row?.quality_mean ?? null,
+		squareMean: row?.quality_sq_mean ?? null,
+	});
 	return {
-		messages: row?.messages ?? 0,
+		messages,
 		judged: row?.judged ?? 0,
 		unscored: row?.unscored ?? 0,
 		annoyed: row?.annoyed ?? 0,
 		atAssistant: row?.at_assistant ?? 0,
 		angry: row?.angry ?? 0,
-		qualityJudged: row?.quality_judged ?? 0,
-		qualityMean: row?.quality_mean ?? null,
+		qualityJudged: quality.judged,
+		qualityMean: quality.mean,
+		qualityCoverage: quality.coverage,
+		qualityMargin: quality.margin,
+		qualityLow: quality.low,
+		qualityHigh: quality.high,
 		qualityGoalMean: row?.quality_goal_mean ?? null,
 		qualityContextMean: row?.quality_context_mean ?? null,
 		qualityConstraintsMean: row?.quality_constraints_mean ?? null,
@@ -2373,8 +2441,57 @@ export function getFrustrationByModel(cutoff?: number | null): FrustrationModelR
 		model: row.model,
 		provider: row.provider,
 		firstSeen: row.first_seen,
+		qualitySqMean: row.quality_sq_mean ?? null,
 		...toFrustrationCounts(row),
 	}));
+}
+
+/** Prompt-quality band of one conversation role, as stored in `user_messages.turn_kind`. */
+export interface PromptQualityKindRow extends PromptQualityBand {
+	turnKind: PromptTurnKind;
+}
+
+/**
+ * Prompt-quality tallies split by a prompt's role in its conversation. Each
+ * role is one share of the same messages, so the bands partition `overall`;
+ * roles absent from the range are omitted and the caller fills them in.
+ */
+export function getPromptQualityByKind(cutoff?: number | null): PromptQualityKindRow[] {
+	if (!db) return [];
+	const hasCutoff = hasRangeCutoff(cutoff);
+	const stmt = db.query(`
+		SELECT u.turn_kind AS turn_kind, COUNT(*) AS messages,
+			COALESCE(SUM(CASE WHEN ${QUALITY_JUDGED_SQL} THEN 1 ELSE 0 END), 0) AS judged,
+			AVG(CASE WHEN ${QUALITY_JUDGED_SQL} THEN v.quality END) AS quality_mean,
+			AVG(CASE WHEN ${QUALITY_JUDGED_SQL} THEN v.quality * v.quality END) AS quality_sq_mean
+		FROM user_messages u
+		LEFT JOIN frustration_verdicts v ON v.prose_hash = u.prose_hash
+		WHERE u.prose != ''${hasCutoff ? " AND u.timestamp >= ?" : ""}
+		GROUP BY u.turn_kind
+	`);
+	const rows = (hasCutoff ? stmt.all(cutoff) : stmt.all()) as {
+		turn_kind: string;
+		messages: number;
+		judged: number;
+		quality_mean: number | null;
+		quality_sq_mean: number | null;
+	}[];
+	return rows.flatMap(row => {
+		// An unknown role would mean a writer outside the contract; keep it out of
+		// the split rather than inventing a fourth bucket.
+		if (row.turn_kind !== "intent" && row.turn_kind !== "correction" && row.turn_kind !== "followup") return [];
+		return [
+			{
+				turnKind: row.turn_kind,
+				...promptQualityBand({
+					messages: row.messages,
+					judged: row.judged,
+					mean: row.quality_mean,
+					squareMean: row.quality_sq_mean,
+				}),
+			},
+		];
+	});
 }
 
 // ---------------------------------------------------------------------------
@@ -2587,8 +2704,8 @@ export function upsertFrustrationVerdicts(verdicts: readonly FrustrationVerdict[
 		`INSERT OR REPLACE INTO frustration_verdicts (
 			prose_hash, p_annoyed, p_angry, target, quality,
 			quality_goal, quality_context, quality_constraints, quality_verifiability, quality_action,
-			judge, judged_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			rubric_version, judge, judged_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	);
 	database.transaction(() => {
 		for (const v of verdicts) {
@@ -2603,6 +2720,7 @@ export function upsertFrustrationVerdicts(verdicts: readonly FrustrationVerdict[
 				v.qualityConstraints,
 				v.qualityVerifiability,
 				v.qualityAction,
+				v.rubricVersion,
 				v.judge,
 				v.judgedAt,
 			);

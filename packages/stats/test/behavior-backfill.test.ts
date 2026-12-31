@@ -90,7 +90,7 @@ describe("behavior backfill", () => {
 		const database = new Database(getStatsDbPath());
 		database
 			.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)")
-			.run("user_messages_v11", "1778589361860");
+			.run("user_messages_v12", "1778589361860");
 		database
 			.prepare("INSERT OR REPLACE INTO file_offsets (session_file, offset, last_modified) VALUES (?, ?, ?)")
 			.run(sessionFile, stats.size, stats.mtimeMs);
@@ -120,7 +120,7 @@ describe("behavior backfill", () => {
 			FROM user_messages WHERE entry_id = 'user-1';
 			INSERT INTO frustration_verdicts (prose_hash, p_annoyed, p_angry, target, judge, judged_at)
 			SELECT prose_hash, 1, 1, 'assistant', 'test/judge', 1 FROM user_messages WHERE entry_id = 'user-1';
-			DELETE FROM meta WHERE key = 'user_messages_v11';
+			DELETE FROM meta WHERE key = 'user_messages_v12';
 		`);
 		database.close();
 
@@ -157,7 +157,7 @@ describe("behavior backfill", () => {
 		closeDb();
 
 		const database = new Database(getStatsDbPath());
-		database.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run("user_messages_v11", "pending");
+		database.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run("user_messages_v12", "pending");
 		database.close();
 
 		await initDb();
@@ -173,7 +173,7 @@ describe("behavior backfill", () => {
 		const database = new Database(getStatsDbPath(), { readonly: true });
 		const rows = database
 			.query(
-				"SELECT key, value FROM meta WHERE key IN ('user_messages_v11', 'tool_calls_v3', 'premium_requests_priority_v2') ORDER BY key",
+				"SELECT key, value FROM meta WHERE key IN ('user_messages_v12', 'tool_calls_v3', 'premium_requests_priority_v2') ORDER BY key",
 			)
 			.all() as { key: string; value: string }[];
 		database.close();
@@ -181,7 +181,7 @@ describe("behavior backfill", () => {
 		expect(rows).toEqual([
 			{ key: "premium_requests_priority_v2", value: "complete" },
 			{ key: "tool_calls_v3", value: "complete" },
-			{ key: "user_messages_v11", value: "complete" },
+			{ key: "user_messages_v12", value: "complete" },
 		]);
 	});
 });

@@ -19,6 +19,7 @@ import {
 	startFrustrationRun,
 } from "@linxiraos/pi-stats/frustration";
 import type { UserMessageStats } from "@linxiraos/pi-stats/types";
+import { JUDGE_RUBRIC_VERSION, USER_PROMPT_SCHEMA_VERSION } from "@linxiraos/pi-stats/prompt-quality";
 import { installStatsTestIsolation } from "./helpers/temp-agent";
 
 installStatsTestIsolation("@pi-stats-frustration-");
@@ -64,6 +65,8 @@ function userMessage(
 		...signals,
 		prose,
 		proseHash: hashOf(prose),
+		turnKind: "followup",
+		promptSchemaVersion: USER_PROMPT_SCHEMA_VERSION,
 	};
 }
 
@@ -101,6 +104,7 @@ function verdict(
 			target,
 			quality: mean,
 			...q,
+			rubricVersion: JUDGE_RUBRIC_VERSION,
 			judge: "test/judge",
 			judgedAt: Date.now(),
 		},
@@ -224,6 +228,10 @@ describe("frustration dashboard", () => {
 			angry: 1,
 			qualityJudged: 3,
 			qualityMean: 2,
+			qualityCoverage: 3 / 7,
+			qualityMargin: 0,
+			qualityLow: 2,
+			qualityHigh: 2,
 			qualityGoalMean: 2,
 			qualityContextMean: 2,
 			qualityConstraintsMean: 2,
@@ -402,6 +410,10 @@ describe("frustration dashboard", () => {
 			angry: 3,
 			qualityJudged: 4,
 			qualityMean: 2,
+			qualityCoverage: 1,
+			qualityMargin: 0,
+			qualityLow: 2,
+			qualityHigh: 2,
 			qualityGoalMean: 2,
 			qualityContextMean: 2,
 			qualityConstraintsMean: 2,
