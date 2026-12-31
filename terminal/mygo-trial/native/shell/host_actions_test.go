@@ -41,7 +41,7 @@ func stubHostServeRegistry(t *testing.T, webURL string) {
 }
 
 func TestNativeTSPFeaturesAdvertiseHostActionsAndPages(t *testing.T) {
-	features := nativeTSPFeatures(false)
+	features := nativeTSPFeatures(false, true)
 	for _, want := range []string{hostFeatureActions, hostFeaturePages} {
 		if !hasFeature(features, want) {
 			t.Errorf("features %v missing %q", features, want)

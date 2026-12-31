@@ -142,6 +142,37 @@ func TestHostIdeOpenSplitsRightOfSourceBlock(t *testing.T) {
 	assertIDESidebarsClosed(t, app)
 }
 
+func TestHostIdeOpenClosesNativeSidebars(t *testing.T) {
+	installFakeZetaIDE(t)
+	app, fake := ideTestApp(t, nil)
+	workdir := t.TempDir()
+	app.Snapshot.Set(testSnapshot("term", map[string]any{
+		"title": "Agent", "view": "term", "controller": "shell", "cmd:cwd": workdir,
+	}))
+	app.Tabs.Set([]TabEntry{{ID: "tab-1", Name: "Work"}})
+	app.Workspaces.Set([]WorkspaceEntry{{ID: "ws-1", Name: "Main", Active: true}})
+	// A structural layout needs its rail; opening the split must close it and
+	// fall back to Tiled instead of leaving a rail between the agent and IDE.
+	app.layout.Set(layoutStudio)
+	app.leftRailOpen.Set(true)
+	app.gitPaneOpen.Set(true)
+	app.agentPanelOpen.Set(true)
+
+	if !app.hostQueryFor("block-1", "ide.open", map[string]any{"mode": "ide"}) {
+		t.Fatal("ide.open host query was not handled")
+	}
+	waitForShellTest(t, "ide.open createblock", func() bool {
+		return len(fake.callsOf("createblock")) == 1
+	})
+	assertIDESidebarsClosed(t, app)
+	if got := app.windowLayout(); got != layoutStudio {
+		t.Fatalf("window layout = %q, want the user's studio setting preserved", got)
+	}
+	if got := app.effectiveLayout(); got != layoutTiled {
+		t.Fatalf("effective layout = %q, want tiled with the rail closed", got)
+	}
+}
+
 func TestHostIdeOpenSplitsPaneLeaf(t *testing.T) {
 	installFakeZetaIDE(t)
 	app, fake := ideTestApp(t, nil)
@@ -277,6 +308,9 @@ func TestHostIdeOpenReusesExistingZetaIDEBlock(t *testing.T) {
 			},
 		}
 		app.Snapshot.Set(snap)
+		app.leftRailOpen.Set(true)
+		app.gitPaneOpen.Set(true)
+		app.agentPanelOpen.Set(true)
 
 		if !app.hostQueryFor("block-1", "ide.open", map[string]any{"mode": "ide", "arg": "README.md"}) {
 			t.Fatal("ide.open host query was not handled")
@@ -330,6 +364,41 @@ func TestHostIdeOpenReusesExistingZetaIDEBlock(t *testing.T) {
 		}
 		assertIDESidebarsClosed(t, app)
 	})
+}
+
+func TestHostIdeSplitDividerResizesAgentAndIDE(t *testing.T) {
+	installFakeZetaIDE(t)
+	app, _ := ideTestApp(t, nil)
+	snap := testSnapshot("term", map[string]any{
+		"title": "Agent", "view": "term", "controller": "shell",
+	})
+	snap.Blocks["block-2"] = &wavesrv.Block{OID: "block-2", Meta: map[string]any{
+		"view": "term", "controller": "cmd", "cmd": "zetaide",
+		"cmd:shell": false, "cmd:args": []string{"--ide", "--no-restore"},
+	}}
+	snap.Tab.BlockIDs = []string{"block-1", "block-2"}
+	snap.Layout.RootNode = &wavesrv.LayoutNode{
+		ID: "root", FlexDirection: "row", Size: 10,
+		Children: []*wavesrv.LayoutNode{
+			{ID: "leaf-agent", FlexDirection: "column", Size: 10, Data: &wavesrv.LayoutData{BlockID: "block-1"}},
+			{ID: "leaf-ide", FlexDirection: "column", Size: 10, Data: &wavesrv.LayoutData{BlockID: "block-2"}},
+		},
+	}
+	app.Snapshot.Set(snap)
+
+	// The same divider drag path the native split view wires: the agent stays
+	// left, the IDE stays right, and the weights persist through the layout.
+	app.applySplitPercent(snap, "root", 0, 60)
+	children := snap.Layout.RootNode.Children
+	if children[0].Size <= children[1].Size {
+		t.Fatalf("divider did not widen the agent: agent=%v ide=%v", children[0].Size, children[1].Size)
+	}
+	if got := children[0].Data.BlockID; got != "block-1" {
+		t.Fatalf("left pane = %q, want the agent block", got)
+	}
+	if got := children[1].Data.BlockID; got != "block-2" || !isZetaIDEBlock(snap.Blocks[got]) {
+		t.Fatalf("right pane = %q, want the zetaide block", got)
+	}
 }
 
 func TestHostIdeOpenMissingBinaryShowsError(t *testing.T) {
@@ -403,6 +472,50 @@ func TestHostQueryForKeepsRailToggle(t *testing.T) {
 	if app.leftRailOpen.Peek() {
 		t.Fatal("rail.toggle open=false did not close the left rail")
 	}
+}
+
+func TestHostIdeFeatureRequiresLocalZetaIDE(t *testing.T) {
+	installFakeZetaIDE(t)
+	app, _ := ideTestApp(t, nil)
+	workdir := t.TempDir()
+
+	local := testSnapshot("term", map[string]any{
+		"title": "Agent", "view": "term", "controller": "shell", "cmd:cwd": workdir,
+	})
+	app.Snapshot.Set(local)
+	host, _, conn, err := app.newTerminalTransport(local.Blocks["block-1"], true)
+	if err != nil {
+		t.Fatalf("local newTerminalTransport: %v", err)
+	}
+	if !hasFeature(host.Snapshot().Features, hostFeatureIde) {
+		t.Fatalf("local hello features %v missing %q", host.Snapshot().Features, hostFeatureIde)
+	}
+	conn.Close()
+
+	remote := testSnapshot("term", map[string]any{
+		"title": "Agent", "view": "term", "controller": "shell", "connection": "ssh://build-box",
+		"cmd:cwd": workdir,
+	})
+	app.Snapshot.Set(remote)
+	host, _, conn, err = app.newTerminalTransport(remote.Blocks["block-1"], true)
+	if err != nil {
+		t.Fatalf("remote newTerminalTransport: %v", err)
+	}
+	if hasFeature(host.Snapshot().Features, hostFeatureIde) {
+		t.Fatalf("remote hello features %v advertise %q", host.Snapshot().Features, hostFeatureIde)
+	}
+	conn.Close()
+
+	isolateMissingZetaIDE(t)
+	app.Snapshot.Set(local)
+	host, _, conn, err = app.newTerminalTransport(local.Blocks["block-1"], true)
+	if err != nil {
+		t.Fatalf("missing-binary newTerminalTransport: %v", err)
+	}
+	if hasFeature(host.Snapshot().Features, hostFeatureIde) {
+		t.Fatalf("hello features %v advertise %q without zetaide", host.Snapshot().Features, hostFeatureIde)
+	}
+	conn.Close()
 }
 
 func TestTerminalTransportDispatchesHostIdeQuery(t *testing.T) {

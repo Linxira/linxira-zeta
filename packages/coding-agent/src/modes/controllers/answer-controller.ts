@@ -23,7 +23,7 @@ import {
 } from "../../ui/overlays/panels/answer-history-panel";
 import type { OverlayHandle } from "../../ui/shell";
 import type { InteractiveModeContext } from "../types";
-import { runZetaIdeHandoff, zetaIdeAnswerArgs, type ZetaIdeHandoffResult } from "../utils/zeta-ide";
+import { openInHostZetaIde, runZetaIdeHandoff, zetaIdeAnswerArgs, type ZetaIdeHandoffResult } from "../utils/zeta-ide";
 import { ANSWER_ARTIFACT_EVENT_CHANNEL, answerArtifactFromEvent } from "../../answer/answer-artifact";
 
 /** Largest Markdown body preview read for the card (bytes). */
@@ -58,7 +58,22 @@ export class AnswerController {
 	) {
 		this.model = ctx.hud.answerPin;
 		this.#openInIde =
-			options.openInIde ?? ((artifact, { cwd }) => runZetaIdeHandoff(ctx, zetaIdeAnswerArgs(artifact), { cwd }));
+			options.openInIde ??
+			((artifact, { cwd }) => {
+				// A host-ide Terminal opens the artifact in its native right split;
+				// the agent keeps the left pane. The suspend handoff remains the
+				// fallback for hosts without the capability.
+				if (
+					openInHostZetaIde(ctx.shell.host, {
+						mode: "answer",
+						arg: artifact.path,
+						format: artifact.format,
+					})
+				) {
+					return Promise.resolve<ZetaIdeHandoffResult>({ ok: true, exitCode: 0 });
+				}
+				return runZetaIdeHandoff(ctx, zetaIdeAnswerArgs(artifact), { cwd });
+			});
 		this.model.onOpen = entry => void this.#openArtifact(entry.artifact, true);
 		this.model.onDismiss = () => this.#onDismiss();
 		this.model.onHistory = () => this.showHistory();

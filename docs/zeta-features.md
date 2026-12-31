@@ -127,24 +127,34 @@ or `/ide src/file.ts:12:4` to focus a file at a 1-based line and column. Run
 Markdown viewer. For both commands the remainder of the line is one path,
 including spaces, relative to the Agent workspace unless it is absolute.
 
-Quit Zeta IDE to return to the same Agent session. The IDE owns file saves;
-the Markdown launch does not overwrite the workspace layout. The commands
-need a local workspace and a matching `zetaide` on `PATH` or in `ZETA_BIN_DIR`.
+Quit Zeta IDE to return to the same Agent session; in a Terminal host that
+advertises `host-ide` the agent TUI never leaves the left pane, so quitting
+Zeta IDE only closes its split. The IDE owns file saves; the Markdown launch
+does not overwrite the workspace layout. The commands need a local workspace
+and a matching `zetaide` on `PATH` or in `ZETA_BIN_DIR` (the host resolves its
+own copy for the split).
 The direct IDE equivalents are `zetaide --ide --no-restore` and
 `zetaide --view-markdown <file>`. The existing `/editor` command is unchanged.
 
 In Zeta Terminal, the ACP panel shortcut opens `zetaide` in its own terminal
 command block (`cmd: "zetaide"`, `cmd:shell: false`), and file previews open
 `zetaide <file>` in a new terminal block rooted at that file's directory. The
-native host also advertises `host-ide` and accepts a fire-and-forget `ide.open`
-host query (`mode: "ide" | "markdown" | "answer"`, optional `format:
-"html" | "markdown"`, and `arg`): it opens `zetaide` in a right split of the
-source terminal's tab, or focuses the `zetaide` block already in that tab,
-without creating or switching terminal tabs or changing sidebars. Guests on
-hosts that do not advertise `host-ide` keep the suspend handoff: the native
-backend closes the TSP surface (`keep: false`), runs `zetaide` in the block PTY
-so xterm displays it, then reopens TSP when `zetaide` exits. Packaged Terminal
-acceptance of that suspend path is still pending.
+native host advertises `host-ide` for a local terminal whose `zetaide`
+resolves, and accepts a fire-and-forget `ide.open` host query (`mode: "ide" |
+"markdown" | "answer"`, optional `format: "html" | "markdown"`, and `arg`): it
+opens `zetaide` in a right split of the source terminal's tab, or focuses the
+`zetaide` block already in that tab. The agent terminal keeps the left pane
+and `zetaide` the right; the divider is the normal native split and its ratio
+persists with the tab layout. The host hides its left rail, Git dock and agent
+dock for the split (their own controls reopen them) and never creates or
+switches terminal tabs. Zeta Code sends `/ide`, `/markdown` and pinned answer
+artifacts through that query when the host advertises `host-ide`, so the agent
+TUI stays live in the left pane instead of suspending. Guests on hosts that do
+not advertise `host-ide`, including remote terminals where the workspace is
+not local, keep the suspend handoff: the native backend closes the TSP surface
+(`keep: false`), runs `zetaide` in the block PTY so xterm displays it, then
+reopens TSP when `zetaide` exits. Packaged Terminal acceptance of that suspend
+path is still pending.
 
 ## Rich Markdown and media replies
 

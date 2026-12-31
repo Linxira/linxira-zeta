@@ -1,11 +1,13 @@
 /**
- * The foreground handoff to Zeta IDE (`zetaide`), shared by the `/ide` and
- * `/markdown` commands and the auto-open path of pinned answer artifacts.
+ * The handoff to Zeta IDE (`zetaide`), shared by the `/ide` and `/markdown`
+ * commands and the auto-open path of pinned answer artifacts.
  *
- * The child inherits the terminal while the Agent TUI is suspended; the
- * caller reports a failed or missing launch. `zetaide` has no `--view-html`
- * CLI flag yet (its HTML preview is reached from the IDE or `--ide`), so HTML
- * answer artifacts open the IDE focused on the file instead of a browser.
+ * A Terminal host that advertises `host-ide` opens or focuses zetaide in its
+ * native right split, so the TUI stays live in the left agent pane. Other
+ * hosts suspend the TUI and let the child inherit the terminal; the caller
+ * reports a failed or missing launch. `zetaide` has no `--view-html` CLI flag
+ * yet (its HTML preview is reached from the IDE or `--ide`), so HTML answer
+ * artifacts open the IDE focused on the file instead of a browser.
  */
 import * as fsSync from "node:fs";
 import { isFullyQualifiedPath } from "@linxiraos/pi-utils";
@@ -16,6 +18,48 @@ import { discoverBin } from "../../utils/bin-discovery";
 /** What the handoff needs from the interactive mode: the terminal suspend. */
 export interface ZetaIdeHandoffHost {
 	readonly suspend: <R>(run: () => Promise<R>) => Promise<R>;
+}
+
+/**
+ * The host-command channel a TSP host exposes. A Tern host that advertises
+ * `host-ide` can open or focus zetaide in a native split beside the agent,
+ * leaving this TUI in the left pane; a plain terminal renderer exposes no
+ * channel and keeps the suspend handoff.
+ */
+export interface ZetaIdeHostChannel {
+	readonly feature: (name: string) => boolean;
+	readonly hostCommand?: (cmd: string, fields?: Readonly<Record<string, unknown>>) => boolean;
+}
+
+export type ZetaIdeHostMode = "ide" | "markdown" | "answer";
+
+/** One `ide.open` host query, matching the Terminal host parser. */
+export interface ZetaIdeHostRequest {
+	readonly mode: ZetaIdeHostMode;
+	/** Workspace-relative or absolute path, optionally `file:line:col` for the IDE mode. */
+	readonly arg?: string;
+	/** Answer-artifact format; ignored by the IDE and Markdown modes. */
+	readonly format?: "html" | "markdown";
+}
+
+/** The `ide.open` fields for one request. Empty arguments are omitted. */
+export function zetaIdeHostFields(request: ZetaIdeHostRequest): Record<string, unknown> {
+	const fields: Record<string, unknown> = { mode: request.mode };
+	const arg = request.arg?.trim();
+	if (arg) fields.arg = arg;
+	if (request.mode === "answer" && request.format) fields.format = request.format;
+	return fields;
+}
+
+/**
+ * Ask a host that advertises `host-ide` to open the workspace beside the
+ * agent. Returns false when the host cannot take the handoff (no TSP host, an
+ * older Terminal, or the plain terminal renderer), so callers keep the
+ * foreground suspend path.
+ */
+export function openInHostZetaIde(host: ZetaIdeHostChannel | undefined, request: ZetaIdeHostRequest): boolean {
+	if (!host?.feature("host-ide")) return false;
+	return host.hostCommand?.("ide.open", zetaIdeHostFields(request)) === true;
 }
 
 export interface ZetaIdeUnsupportedResult {
