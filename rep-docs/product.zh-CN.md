@@ -26,9 +26,9 @@
 
 | 状态 | 产品面 |
 | --- | --- |
-| **OFFICIAL/IMPLEMENTED** | `zeta`（单进程本地 Agent）、`zetacode`（CLI/TUI、one-shot、ACP、可选 `serve` Host）、`zetaide`、Zeta Terminal（Linux/Windows；1.5.25 起 MyGo host）、Vibe 模式（`/vibe`） |
+| **OFFICIAL/IMPLEMENTED** | `zeta`（单进程本地 Agent）、`zetacode`（CLI/TUI、one-shot、ACP、可选 `serve` Host）、`zetaide`、Zeta Terminal（Linux/Windows；自 1.5.25 起 MyGo host，1.5.48 继续）、Vibe 模式（`/vibe`）、Agent Factory 领导总览（`/factory`）与 Business 预览（`/business`） |
 | **OFFICIAL/PARTIAL** | Team 模式（`/team`）、Personal Harness、原生 TSP surface（可选；TUI 仍是默认） |
-| **PLANNED** | 1.6.0 TSP 打磨；TIM adapter。WeCom 与 QQ 处于 owner-paused，未发布 |
+| **PLANNED** | 1.6.0 TSP 打磨；独立 Go 企业 Hub（AGPL-3.0-only + 可选商业授权、传统外部 Web 管理 UI）；TIM adapter。WeCom 与 QQ 处于 owner-paused，未发布 |
 | **RETIRED** | Work Studio、Electron 桌面壳、Rust 桌面/工作台（`@linxiraos/main` 不是安装目标） |
 
 **OFFICIAL/PARTIAL 仍是官方产品面，不是原型。** **PLANNED** 表示尚未发布；
@@ -45,7 +45,7 @@ TSP 质量过关后重新开启。
 | `zeta` standalone | **OFFICIAL/IMPLEMENTED** | 单进程：Agent 循环、会话、工具、Team；不启动 Host，不监听 IM，也不开放 2FA 端口 |
 | `zetacode` CLI/TUI、one-shot、ACP 与可选 `serve` Host | **OFFICIAL/IMPLEMENTED** | 编码 Agent；本地或 attach；`serve` 负责共享会话、IM、2FA 和远程客户端 |
 | `zetaide` | **OFFICIAL/IMPLEMENTED** | 终端 IDE（TermIDE，vendored Rust） |
-| Zeta Terminal（`terminal/`） | **OFFICIAL/IMPLEMENTED** | Linux/Windows；1.5.25 起 MyGo host；托管浏览器窗口；原生 TSP surface 可选 |
+| Zeta Terminal（`terminal/`） | **OFFICIAL/IMPLEMENTED** | Linux/Windows；自 1.5.25 起 MyGo host，1.5.48 继续；托管浏览器窗口；原生 TSP surface 可选 |
 | Vibe 模式（`/vibe`） | **OFFICIAL/IMPLEMENTED** | 持久 worker 会话之上的硬导演 |
 | Team 模式（`/team`） | **OFFICIAL/PARTIAL** | main + 直接 Vibe worker、Team/mains 房间、TUI Team Hub + headless 文本投影、显式 IM 转发；入口 tracking 骨架与 canonical summary/revision/hash 未完成 |
 | Personal Harness | **OFFICIAL/PARTIAL** | 默认 workspace、persona/memory、relay/bot 会话；多个个人 main agent 与持久 chat → agent 绑定未完成 |
@@ -304,7 +304,7 @@ renderer、TUI 与 Team surface）是另一条线，不需要上游功能同步�
 | --- | --- |
 | **TSP 是呈现层** | Agent 描述一棵带类型的 surface 树；Zeta Terminal 托管并原生绘制。离开 TSP 终端时，同一个程序回退纯文本。默认路径里没有 Web 渲染器。 |
 | **Standalone 优先，Host 可选** | `zeta` 是完整的单进程 Agent。`zetacode serve` 是可选的机器级 Host，用于共享/常驻会话和机器服务；Team 仍在 Agent 进程内运行，standalone 进程绝不打开 IM adapter（[ADR-0139](../document/adr/0139-standalone-first-serve-optional.md)、[ADR-0125](../document/adr/0125-zetacode-host-owns-sessions.md)、[ADR-0126](../document/adr/0126-acp-is-a-host-client.md)）。 |
-| **终端就是工作区** | Zeta Terminal 组合 PTY、pane、TSP 页面和 MyGo host 上的托管浏览器窗口。1.5.25 起不再捆绑 Chromium；浏览器自动化走外部 Chromium 的 CDP（[ADR-0124](../document/adr/0124-terminal-1-5-25-mygo-host.md)）。 |
+| **终端就是工作区** | Zeta Terminal 组合 PTY、pane、TSP 页面和 MyGo host 上的托管浏览器窗口。自 1.5.25 起不再捆绑 Chromium，1.5.48 仍以外部 Chromium/CDP 承担需要 DOM 自动化的任务；嵌入 WebView 仅做人工预览或 Windows best-effort（[ADR-0124](../document/adr/0124-terminal-1-5-25-mygo-host.md)）。 |
 | **Agent 和 IDE 各有直达入口** | `zetacode` 直达主 Agent 界面，`zetaide` 直达 IDE。计划让 Agent 打开 IDE 和文档查看器，在 IDE 中用 ACP 侧栏使用 Zeta Code，并打开 Git 页和实时 Agent Hub。[ADR-0117](../document/adr/0117-agent-and-ide-entry-points.md) |
 | **TSP 成熟前 TUI 优先** | 原生 surface 在像 TUI 一样稳定之前保持可选。这是质量决策，不是承认 TSP 方向错误。 |
 
@@ -413,7 +413,7 @@ Home 仓库的指令与 tracking 永远高于 Room 文本。外部消息是证�
 
 - **范围受控兜底页面** —— `zetacode serve` 托管的 Team、Rooms、IM HTML 面
   （ADR-0101），不是通用浏览器工作台。
-- **Zeta Terminal host** —— 1.5.25 起产品 host 是 MyGo：一个 Go 二进制，跑在
+- **Zeta Terminal host** —— 自 1.5.25 起产品 host 是 MyGo，1.5.48 继续作为默认：一个 Go 二进制，跑在
   系统 WebView 上（Windows 用 WebView2，Linux 用 GTK4 + WebKitGTK 6.0），
   不捆绑 Chromium。Web block 打开托管 Terminal 窗口；文本与 Markdown 预览交给
   `zetaide`；PDF、Office 文件与图片交给系统浏览器。MyGo 仍是 beta，Electron
