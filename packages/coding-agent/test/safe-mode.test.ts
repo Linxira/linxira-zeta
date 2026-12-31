@@ -15,6 +15,8 @@ import { Settings } from "@linxiraos/zeta/config/settings";
 import { clearClaudePluginRootsCache, listClaudePluginRoots } from "@linxiraos/zeta/discovery/helpers";
 import { listZetaExtensionRoots } from "@linxiraos/zeta/discovery/zeta-extension-roots";
 import { loadSlashCommands } from "@linxiraos/zeta/extensibility/slash-commands";
+import { DevPluginRuntime } from "@linxiraos/zeta/extensibility/plugins/dev";
+import type { ExtensionRunner } from "@linxiraos/zeta/extensibility/extensions";
 import {
 	getAllPluginToolPaths,
 	getEnabledPlugins,
@@ -818,5 +820,28 @@ describe("Safe Mode prompt, tool, and dev-runtime hardening", () => {
 		sessions.push(readOnly.session);
 		expect(readOnly.session.getEnabledToolNames()).not.toContain("bash");
 		expect(readOnly.session.getEnabledToolNames()).not.toContain("write");
+	});
+
+	it("refuses to import a dev plugin at the runtime boundary once Safe Mode is active", async () => {
+		const runner = {
+			getRuntime: () => undefined,
+			addExtensions: async () => {},
+			removeExtensions: () => [],
+			getRegisteredTool: () => undefined,
+		} as unknown as ExtensionRunner;
+		const runtime = new DevPluginRuntime({
+			agentDir: path.join(root, "dev-agent"),
+			sessionId: "safe-dev",
+			cwd,
+			host: {
+				getRunner: () => runner,
+				uninstallTools: async () => {},
+				hasTool: () => false,
+			},
+		});
+		runtime.scaffold("blocked");
+
+		process.env.ZETA_SAFE_MODE = "1";
+		await expect(runtime.loadDev("blocked")).rejects.toThrow(/Safe Mode/);
 	});
 });

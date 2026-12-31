@@ -245,6 +245,37 @@ zetacode --safe-mode --resume <id>    # keep the session history
   four core tools. See [settings](./settings-catalog.md#tools-and-approvals) for
   `tools.profile` and `tools.disabled`.
 
+#### Global Safe Mode marker and `zetacode safe-mode`
+
+`--safe-mode` is a per-launch flag. A persistent, profile-wide recovery state
+lives in `~/.zeta/safe-mode.json` (0600, atomic write; never read from a
+project's `.zeta` directory). `ZETA_SAFE_MODE=1` (also `true`/`on`/`yes`, or
+`read-only`/`readonly`/`ro`) forces it on for every process that inherits the
+environment.
+
+```sh
+zetacode safe-mode on --reason "plugin crash"   # enable globally
+zetacode safe-mode on --read-only --expires 2h  # read-only subset, auto-expiry
+zetacode safe-mode status --json                # machine-readable state
+zetacode safe-mode off                          # always available; removes the marker
+```
+
+- Precedence: explicit `--safe-mode` (or the process override) > `ZETA_SAFE_MODE`
+  > an active marker. An expired marker is ignored.
+- `on` accepts `--read-only`, `--reason <text>`, and `--expires <duration|ISO>`
+  (`30m`, `2h`, `7d`, or a future timestamp). `status --json` returns the
+  effective state, the marker path and payload, the source (`cli`, `env`, or
+  `marker`), and any marker read error.
+- `off` removes the global marker even when it is corrupt; when the environment
+  still forces Safe Mode it prints a warning instead of pretending it exited.
+- Safe Mode applies to every new session, including ACP/serve host sessions.
+  `--resume`/`--continue` keep history but not plugin/extension state.
+- Read-only Safe Mode exposes `read`, `glob`, `grep`, and `find` only; it never
+  admits `write`, `edit`, or `bash`, even through `--tools`.
+- The marker is user/CLI-only: agent tools such as `plugin_manager` cannot write
+  it. `zetacode plugin doctor` reports the effective Safe Mode state plus a
+  malformed marker or plugin lockfile.
+
 ### Headless / print mode
 
 `--print` / `-p` runs `omp` non-interactively: it processes the prompts, writes
@@ -367,7 +398,8 @@ Run `zetacode <command> --help` for each command's own flags and examples.
 | `play`                      | Replay a `/record` recording in the terminal; Space pauses and `q` quits.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |                                                                                                                                                      |
 | `predict`                   | Compare word-completion engines' live ghost text for a prompt.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |                                                                                                                                                      |
 | `ps`                        | List and control daemon-supervised background processes (logs, stop, kill, restart).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |                                                                                                                                                      |
-| `say`                       | Synthesize text with the local TTS engine and play it through the speakers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | [tts tool](./tools/tts.md)                                                                                                                           |
+| `say`                       | Synthesize text with the local TTS engine and play it through the speakers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | [tts tool](./tools/tts.md)                                                                                                                           |
+| `safe-mode`                 | Turn global Safe Mode on, off, or report its status (`on`, `off`, `status`; `--json`, `--read-only`, `--reason`, `--expires`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | [Safe mode](#safe-mode)                                                                                                                              |
 | `share`                     | Share a saved session via an encrypted link (same as the `/share` slash command).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | [session operations](./session-operations-export-share-fork-resume.md)                                                                               |
 | `setup`                     | Run onboarding setup or install dependencies for optional features.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |                                                                                                                                                      |
 | `shell`                     | Interactive shell console.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |                                                                                                                                                      |

@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { isEnoent } from "@linxiraos/pi-utils";
+import { isEnoent, isRecord } from "@linxiraos/pi-utils";
 import { replaceFileAtomically } from "../../utils/atomic-file";
 import type { PluginRuntimeConfig } from "./types";
 
@@ -48,15 +48,51 @@ export type PluginRuntimeConfigRead =
  *
  * The read is lenient by design: an absent, unreadable or malformed lockfile
  * yields `empty` so plugin loading carries on; losing the user's plugin state
- * is worse than reporting no state.
+ * is worse than reporting no state. A wrong-shaped but valid-JSON file is
+ * malformed too: accepting it would let `plugins`/`settings` reach callers as
+ * non-objects. The error is retained so `plugin doctor` can report the exact
+ * path and reason instead of showing a healthy empty plugin set.
  */
 export async function readPluginRuntimeConfig(lockfilePath: string): Promise<PluginRuntimeConfigRead> {
+	let parsed: unknown;
 	try {
-		const config = normalizePluginRuntimeConfig(
-			(await Bun.file(lockfilePath).json()) as Partial<PluginRuntimeConfig>,
-		);
-		return { status: "read", path: lockfilePath, config };
+		parsed = await Bun.file(lockfilePath).json();
 	} catch (err) {
 		return { status: "empty", ...(isEnoent(err) ? {} : { error: { path: lockfilePath, error: err } }) };
 	}
+	const shapeError = pluginRuntimeConfigShapeError(parsed);
+	if (shapeError !== null) {
+		return {
+			status: "empty",
+			error: { path: lockfilePath, error: new Error(`Invalid plugin lockfile: ${shapeError}`) },
+		};
+	}
+	return {
+		status: "read",
+		path: lockfilePath,
+		config: normalizePluginRuntimeConfig(parsed as Partial<PluginRuntimeConfig>),
+	};
+}
+
+/**
+ * Structural validation for a parsed lockfile. Field values stay tolerant
+ * (older files may omit or add keys), but the two top-level maps and every
+ * plugin state must be objects — the loader indexes into them without a
+ * second guard.
+ */
+function pluginRuntimeConfigShapeError(value: unknown): string | null {
+	if (!isRecord(value)) return "expected a JSON object";
+	if (value.plugins !== undefined) {
+		if (!isRecord(value.plugins)) return '"plugins" must be an object';
+		for (const [name, state] of Object.entries(value.plugins)) {
+			if (!isRecord(state)) return `"plugins.${name}" must be an object`;
+		}
+	}
+	if (value.settings !== undefined) {
+		if (!isRecord(value.settings)) return '"settings" must be an object';
+		for (const [name, settings] of Object.entries(value.settings)) {
+			if (!isRecord(settings)) return `"settings.${name}" must be an object`;
+		}
+	}
+	return null;
 }
