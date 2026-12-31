@@ -59,30 +59,11 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `temp/answer-integration` | feat | Answer core `answer://` + TUI pin/async activity + html-report skill; worktree `temp/answer-integration`；内容已并入 main（299bc4dbb08） | AnswerCoreTuiEngineer | 2026-12-30 | worktree 待回收 |
 | `feat/external-agent-session` | feat | Host-owned persistent external ACP session manager + Vibe/Team resident worker integration; worktree `temp/external-agent-session`；内容已并入 main（672aa24f71e） | ExternalHostEngineer | 2026-12-30 | worktree 待回收 |
 | `feat/progressive-tool-exposure` | feat | Progressive default core tool set + discoverable/on-demand tools + tool_manage; worktree `temp/tool-exposure` | ProgressiveToolExposureEngineer | 2026-12-30 | 合入 main 后删 |
-| `feat/simple-ux-layer` | feat | Simple/Advanced two-layer slash commands and settings UX (`ui.mode`); worktree `temp/simple-ux`；已并入 main（merge 4309a2be23d） | SimpleUxLayerEngineer | 2026-12-30 | worktree 待回收 |
-| `feat/team-default-chat` | feat | Default Team entry onboarding/bootstrap + multi-team chat context; worktree `temp/team-entry-chat`；已并入 main（merge af2df012ad3） | TeamDefaultChatEngineer | 2026-12-30 | worktree 待回收 |
-| `feat/team-recursion-multirepo` | feat | Team recursion policy/visibility + multi-repo workers + peer interaction; worktree `temp/team-recursion-multirepo`；已并入 main（merge f3bf9428eb7；ADR 重编号为 0244） | TeamRecursionMultirepoEngineer | 2026-12-30 | worktree 待回收 |
 | `feat/tsp-answer-icons` | fix | TSP renderer IconView/SpinnerView action/role/tone fix; worktree `temp/tsp-answer-icons`；内容已并入 main（25ec8fc9230） | TspAnswerIconsEngineer | 2026-12-30 | worktree 待回收 |
 | `feat/terminal-host-actions` | feat | Terminal TSP host-action bridge (`page.open` allowlist); worktree `temp/terminal-host-actions`；内容已并入 main（25ec8fc9230） | TerminalHostActionsEngineer | 2026-12-30 | worktree 待回收 |
-| `feat/terminal-split-ide` | feat | Terminal host-ide split IDE query; worktree `temp/terminal-split-ide`；已并入 main（merge 24ebf46564e） | TerminalSplitIdeEngineer | 2026-12-30 | worktree 待回收 |
-| `feat/zeta-ide-split` | feat | Zeta/Zeta Code split IDE layout completion (host-ide gate, sidebars closed, guest slash routing); worktree `temp/zeta-ide-split`；已并入 main（merge 418ad8250bf） | ZetaIdeSplitEngineer | 2026-12-31 | worktree 待回收 |
-| `feat/answer-terminal` | feat | Answer link routing, workspace answer API, BTW/RPC/Pages snapshots and MyGo answer preview; worktree `temp/answer-terminal`；已并入 main（merge 23493c43dc9） | AnswerTerminalEngineer | 2026-12-31 | worktree 待回收 |
 | `fix/release-1.5.48-blockers` | fix | Brand/Windows console/Linux install-test blockers; worktree `temp/release-1.5.48-blockers`；已并入 main（merge 0e30db263e7） | ReleaseBlockerEngineer | 2026-12-31 | worktree 待回收 |
-| `fix/todo-continuation-audit` | fix | Todo reminder survives courtesy handoff; worktree `temp/todo-continuation-audit`；已并入 main（merge b6d0621fcf4） | TodoContinueAudit | 2026-12-31 | worktree 待回收 |
 | `feat/profile-isolation` | feat | Personal `~/.zeta` / work `~/.zeta-work` roots and session profile stamps; worktree `temp/profile-isolation`；已并入 main（merge c234756a10b） | ProfileIsolationEngineer | 2026-12-31 | worktree 待回收 |
-| `feat/teacher-defaults` | feat | Lock bundled teacher in ordinary/Vibe/Team default sets; worktree `temp/teacher-role`；已并入 main（merge 120733bad27） | TeacherRoleEngineer | 2026-12-31 | worktree 待回收 |
-| `feat/agent-guardrails` | feat | Anti-sycophancy / report / hierarchy prompt guardrails; worktree `temp/agent-guardrails`；已并入 main（merge 9b29bd48b00） | AgentGuardrailsEngineer | 2026-12-31 | worktree 待回收 |
 | `docs/factory-adr` | docs | Proposed ADR-0245 Agent Factory; worktree `temp/factory-adr`；未合入，Proposed | FactoryADRWriter | 2026-12-31 | 待 owner 决策后更新/合并 |
-| `feat/factory-personal` | feat | Personal `/factory` read-only page; worktree `temp/factory-personal`；已并入 main（merge deed43a24aa） | FactoryPersonalPrototype | 2026-12-31 | worktree 待回收 |
-| `feat/safe-mode-hardening` | feat | Bounded ADR-0243 safe-mode hardening; worktree `temp/safe-mode-hardening`；已并入 main（merge 53692accf26） | SafeModeHardeningEngineer | 2026-12-31 | worktree 待回收 |
-| `feat/terminal-autostart` | feat | Terminal/serve autostart, profile-bound launch/UI, fast attach; worktree `temp/terminal-autostart`；已并入 main（merge 9a6a000db6e） | TerminalAutostartEngineer | 2026-12-31 | worktree 待回收 |
-| `fix/command-surface-p0` | fix | Profile-scoped serve, alias standalone, attach/daemon/backend guard, subcommand `--profile`; worktree `temp/command-surface-fix`；已并入 main（merge 5ac3ab36033） | CommandSurfaceFixEngineer | 2026-12-31 | worktree 待回收 |
-| `fix/worker-boundary` | fix | Direct-first-level IRC/history and external-worker projection; worktree `temp/worker-boundary` | WorkerBoundaryEngineer | 2026-12-31 | 合入 main 后删 |
-| `fix/tool-selection` | fix | Find prompt drift and tool-selection descriptions; worktree `temp/tool-selection`；已并入 main（merge d94816bd15c） | ToolSelectionEngineer | 2026-12-31 | worktree 待回收 |
-| `feat/safe-mode-recovery` | feat | Safe-mode backup/quarantine/restore and diagnostics; worktree `temp/safe-mode-recovery` | SafeModeRecoveryEngineer | 2026-12-31 | 合入 main 后删 |
-| `feat/factory-graph` | feat | Personal Factory communication/evolution graph; worktree `temp/factory-graph` | FactoryGraphEngineer | 2026-12-31 | 合入 main 后删 |
-| `feat/terminal-plugin-wire` | feat | Wire TUI plugin settings to Terminal host-pages page.open; worktree `temp/terminal-plugin-wire` | TerminalPluginHostWireEngineer | 2026-12-31 | 合入 main 后删 |
-| `chore/root-cleanup` | chore | Safe root cleanup: conf.txt, temp test prefix, Docker image tag; worktree `temp/root-cleanup` | RootCleanupEngineer | 2026-12-31 | 合入 main 后删 |
 | `release/1.5.48-prep` | docs | Paused 1.5.48 release metadata prep; worktree `temp/release-1.5.48` | main | 2026-12-31 | 恢复发布时处理 |
 | `feat/install-scope-ui` | feat | Install-scope UI 收尾；指向已合入 main 的 `720156525bb`，worktree `temp/install-scope-ui` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
 | `feat/robzeta-core` | feat | Robzeta core 收尾；指向已合入 main 的 `720156525bb`，worktree `temp/robzeta-core` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
@@ -298,6 +279,25 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/terminal-ssh-connections` | `da27709ad47a8b9df1298e47490cab353b8c5b7d` | 2026-12-28 | integrated into main; worktree removed；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-28/branch-cleanup/branches-2.bundle` |
 | `feat/im-file-send` | `159ce7381394bc43c86c2e20e772f8999df752a8` | 2026-12-28 | integrated into main; worktree removed；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-28/branch-cleanup/branches-2.bundle` |
 | `feat/im-profile-admission` | `89e1464d1ed6d6b3e3e222747fb9507c5cb16d59` | 2026-12-28 | integrated into main; worktree removed；branch bundle `C:/Users/ETPau/.zeta/parked-evidence/2026-12-28/branch-cleanup/branches-2.bundle` |
+| `chore/root-cleanup` | `53cae237dc5265c63aab63c2d23f4ff8851484dc` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/agent-guardrails` | `55a485f88f9f030486908a410f6bc7beb095a705` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/answer-terminal` | `275aa1fd7130944c1238e2ccf1dcc284be1b9777` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/factory-graph` | `b3030aa5f7d051d7f30a836282729a1f9a2905c8` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/factory-personal` | `7d5513b5bf1f42e54daeb1bacd226d472dff1f35` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/safe-mode-hardening` | `399b99e0bf2f64159906c7afa91a9f274475f377` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/safe-mode-recovery` | `9f5055c39522f848571baaac8bdcedc47ab8cbef` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/simple-ux-layer` | `2205fddfa6dfbb0c69486e1f68d44497d130340d` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/teacher-defaults` | `a66c0a1db1b6bc36973cfbf4ad1363d3ddd6dd1a` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/team-default-chat` | `c7c54e08b0771ac0a8eb113fb1584a10be61a1c6` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/team-recursion-multirepo` | `e8972284b58fd8eb2ec9d06b4b0f23286152790a` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/terminal-autostart` | `fdd387628882effeaa9b51b505df130e176ab278` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/terminal-plugin-wire` | `738178e0049e152e4f7de3cd44a77ad38a0a370b` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/terminal-split-ide` | `85f35d868cadca3752b0c6ba6d1d7b1611d7d5ce` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/zeta-ide-split` | `4c0970c04d3a05fbaa81a553085350e065bf3b6a` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `fix/command-surface-p0` | `7f3017f9347b48e56650db6b4fe35e2a8b630a9f` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `fix/todo-continuation-audit` | `cf36e5255ac3146971026841a315cfdff2a4309f` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `fix/tool-selection` | `08ff926dad93b13214fa3694726042cdd4b839e8` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
+| `fix/worker-boundary` | `ed7ee685aea8bbdfb2e80e48eea633c40a25650c` | 2026-12-31 | merged worker-boundary slice; worktree removed during disk recovery 2026-12-31 |
 
 ## 2026-11-21 审计快照
 
