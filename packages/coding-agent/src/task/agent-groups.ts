@@ -39,7 +39,13 @@ export interface AgentGroup {
 	readonly scope?: "project" | "user";
 }
 
-/** Stable capability preset slugs covered by the built-in groups. */
+/**
+ * Stable capability preset slugs covered by the built-in groups.
+ *
+ * `teacher` belongs here: it is a bundled read-only ordinary default, so the
+ * Vibe/Team 默认 groups receive their copies automatically. It never becomes an
+ * enhanced-team member, and user-created groups stay explicit.
+ */
 export const ORDINARY_DEFAULT_PRESETS = ["scout", "reviewer", "security-reviewer", "sonic", "task", "teacher"] as const;
 
 export const ENHANCED_PRESETS = [

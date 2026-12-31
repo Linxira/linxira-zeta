@@ -41,6 +41,7 @@ const CHINESE_LABELS: Record<string, string> = {
 	"security-reviewer": "安全审查员",
 	sonic: "快速执行员",
 	task: "通用执行员",
+	teacher: "导师",
 };
 
 describe("agent metadata parsing", () => {
@@ -162,6 +163,52 @@ describe("built-in groups and labels", () => {
 		for (const enhanced of ENHANCED_PRESETS) expect(defaultMembers.has(enhanced)).toBe(false);
 	});
 
+	test("bundled teacher joins the ordinary, Vibe, and Team default worker sets", () => {
+		expect(ORDINARY_DEFAULT_PRESETS).toContain("teacher");
+		const teacher = getBundledAgent("teacher");
+		expect(teacher).toBeDefined();
+		for (const groupId of [
+			AGENT_GROUP_IDS.ordinaryDefault,
+			AGENT_GROUP_IDS.vibeDefault,
+			AGENT_GROUP_IDS.teamDefault,
+		]) {
+			const members = BUILTIN_GROUP_MEMBERS.filter(member => member.groupId === groupId);
+			expect(
+				members.map(member => member.preset),
+				groupId,
+			).toContain("teacher");
+			expect(agentBelongsToGroup(teacher!, groupId), groupId).toBe(true);
+		}
+		for (const groupId of [AGENT_GROUP_IDS.vibeEnhanced, AGENT_GROUP_IDS.teamEnhanced]) {
+			expect(BUILTIN_GROUP_MEMBERS.some(member => member.groupId === groupId && member.preset === "teacher")).toBe(
+				false,
+			);
+			expect(agentBelongsToGroup(teacher!, groupId), groupId).toBe(false);
+		}
+		expect(presetDisplayName("teacher")).toBe("导师");
+	});
+
+	test("teacher default membership leaves user-custom groups explicit", () => {
+		const userGroup = {
+			id: "user:my-team",
+			label: "我的小组",
+			mode: "vibe" as const,
+			parentId: "vibe",
+			builtin: false,
+		};
+		const catalog = allAgentGroups([userGroup]);
+		const teacher = { name: "teacher", groups: [AGENT_GROUP_IDS.ordinaryDefault] };
+		expect(agentBelongsToGroup(teacher, "user:my-team", catalog)).toBe(false);
+		expect(agentBelongsToGroup(teacher, AGENT_GROUP_IDS.user, catalog)).toBe(false);
+		expect(
+			agentBelongsToGroup(
+				{ ...teacher, groups: [AGENT_GROUP_IDS.ordinaryDefault, "user:my-team"] },
+				"user:my-team",
+				catalog,
+			),
+		).toBe(true);
+	});
+
 	test("membership is many-to-many and parent groups aggregate descendants", () => {
 		const scout = { name: "scout", groups: [AGENT_GROUP_IDS.ordinaryDefault] };
 		expect(agentBelongsToGroup(scout, AGENT_GROUP_IDS.ordinaryDefault)).toBe(true);
@@ -225,6 +272,8 @@ describe("bundled capability presets", () => {
 		for (const slug of ORDINARY_DEFAULT_PRESETS) {
 			expect(getBundledAgent(slug)?.groups).toContain(AGENT_GROUP_IDS.ordinaryDefault);
 		}
+		// Mode defaults are built-in copies; the bundled definition itself stays ordinary-only.
+		expect(getBundledAgent("teacher")?.groups).toEqual([AGENT_GROUP_IDS.ordinaryDefault]);
 		for (const slug of ENHANCED_PRESETS) {
 			const agent = getBundledAgent(slug);
 			expect(agent?.groups).toEqual([AGENT_GROUP_IDS.vibeEnhanced, AGENT_GROUP_IDS.teamEnhanced]);
