@@ -43,6 +43,18 @@ export interface BoardCard {
 	assignee: BoardAssignee;
 	due: string | null;
 	body: string;
+	/**
+	 * When the card entered `done`, as an ISO timestamp. The store stamps it on
+	 * the transition and clears it when the card leaves `done`; a legacy or
+	 * hand-edited card may carry `null` or an unparseable string.
+	 */
+	completedAt: string | null;
+	/**
+	 * Display name of the member or first-level worker that completed the card,
+	 * when the caller supplied one on the move to `done`. Never inferred from
+	 * `assignee`; `null` means unattributed.
+	 */
+	completedBy: string | null;
 	/** `.zeta/board/<id>.md`, relative to `cwd`. */
 	file: string;
 }
@@ -89,6 +101,8 @@ const MAX_BODY = 64 * 1024;
 const MAX_TITLE = 200;
 const MAX_TAGS = 20;
 const MAX_TAG = 40;
+/** A completion attribution is a display name, not a note. */
+const MAX_COMPLETED_BY = 80;
 const DUE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** `<root>/.zeta/board`. */
@@ -149,6 +163,8 @@ export function parseCard(id: string, text: string): StoredCard {
 	let tags: string[] = [];
 	let assignee: BoardAssignee = "user";
 	let due: string | null = null;
+	let completedAt: string | null = null;
+	let completedBy: string | null = null;
 	const extra: Array<[string, string]> = [];
 	let closed = false;
 	let index = 1;
@@ -185,6 +201,12 @@ export function parseCard(id: string, text: string): StoredCard {
 			case "due":
 				due = value === "" ? null : value;
 				break;
+			case "completed":
+				completedAt = value === "" ? null : value;
+				break;
+			case "completedby":
+				completedBy = value === "" ? null : value;
+				break;
 			default:
 				extra.push([key, value]);
 		}
@@ -204,6 +226,8 @@ export function parseCard(id: string, text: string): StoredCard {
 		tags,
 		assignee,
 		due,
+		completedAt,
+		completedBy,
 		body,
 		file: `.zeta/board/${id}.md`,
 		extra,
@@ -218,6 +242,8 @@ export function renderCard(card: StoredCard): string {
 	if (card.tags.length > 0) out += `tags: [${card.tags.join(", ")}]\n`;
 	out += `assignee: ${card.assignee}\n`;
 	if (card.due) out += `due: ${oneLine(card.due)}\n`;
+	if (card.completedAt) out += `completed: ${oneLine(card.completedAt)}\n`;
+	if (card.completedBy) out += `completedBy: ${oneLine(card.completedBy)}\n`;
 	for (const [key, value] of card.extra) out += `${key}: ${value}\n`;
 	out += "---\n";
 	const body = card.body.replace(/^\n+/, "").trimEnd();
@@ -338,6 +364,7 @@ export interface CardInput {
 	assignee?: unknown;
 	due?: unknown;
 	body?: unknown;
+	completedBy?: unknown;
 }
 
 export interface ValidatedCard {
@@ -347,6 +374,7 @@ export interface ValidatedCard {
 	assignee?: BoardAssignee;
 	due?: string | null;
 	body?: string;
+	completedBy?: string | null;
 }
 
 /** Reject a request field that would not survive the format. */
@@ -392,6 +420,19 @@ export function validateInput(input: CardInput): ValidatedCard {
 			out.due = input.due;
 		}
 	}
+	if (input.completedBy !== undefined) {
+		if (input.completedBy === null || input.completedBy === "") {
+			out.completedBy = null;
+		} else if (typeof input.completedBy !== "string") {
+			throw new BoardInputError("completedBy must be a string");
+		} else {
+			const name = oneLine(input.completedBy);
+			if (name === "") out.completedBy = null;
+			else if (name.length > MAX_COMPLETED_BY) {
+				throw new BoardInputError(`completedBy is longer than ${MAX_COMPLETED_BY}`);
+			} else out.completedBy = name;
+		}
+	}
 	if (input.body !== undefined) {
 		if (typeof input.body !== "string") throw new BoardInputError("body must be a string");
 		if (input.body.length > MAX_BODY) throw new BoardInputError(`body is longer than ${MAX_BODY}`);
@@ -400,8 +441,42 @@ export function validateInput(input: CardInput): ValidatedCard {
 	return out;
 }
 
+/** Clock seam for the store's own completion timestamp, never caller-supplied. */
+export interface BoardWriteOptions {
+	readonly now?: number;
+}
+
+/**
+ * Completion facts for a transition into or out of `done`.
+ *
+ * The timestamp is store-owned: a card entering `done` is stamped with the
+ * write's clock. Leaving `done` clears both fields because the card is no
+ * longer completed. A caller may name the completer only while the card is
+ * done; the store never guesses it from `assignee` or from the agent identity.
+ */
+function completionFacts(
+	current: Pick<BoardCard, "column" | "completedAt" | "completedBy">,
+	nextColumn: BoardColumn,
+	completedBy: string | null | undefined,
+	now: number,
+): Pick<BoardCard, "completedAt" | "completedBy"> {
+	if (current.column !== "done" && nextColumn === "done") {
+		return { completedAt: new Date(now).toISOString(), completedBy: completedBy ?? null };
+	}
+	if (current.column === "done" && nextColumn !== "done") {
+		return { completedAt: null, completedBy: null };
+	}
+	if (completedBy !== undefined) {
+		if (nextColumn !== "done") {
+			throw new BoardInputError("completedBy is only recorded on done cards");
+		}
+		return { completedAt: current.completedAt, completedBy };
+	}
+	return { completedAt: current.completedAt, completedBy: current.completedBy };
+}
+
 /** Create a card file and return it. The id is a slug of the title. */
-export async function createCard(root: string, input: CardInput): Promise<BoardCard> {
+export async function createCard(root: string, input: CardInput, options: BoardWriteOptions = {}): Promise<BoardCard> {
 	const validated = validateInput(input);
 	if (validated.title === undefined) throw new BoardInputError("a card needs a title");
 	const directory = boardDir(root);
@@ -414,14 +489,22 @@ export async function createCard(root: string, input: CardInput): Promise<BoardC
 		candidate = `${base}-${suffix}`;
 		suffix += 1;
 	}
+	const column = validated.column ?? "todo";
+	const completion = completionFacts(
+		{ column: "todo", completedAt: null, completedBy: null },
+		column,
+		validated.completedBy,
+		options.now ?? Date.now(),
+	);
 	const card: StoredCard = {
 		id: candidate,
 		title: validated.title,
-		column: validated.column ?? "todo",
+		column,
 		tags: validated.tags ?? [],
 		assignee: validated.assignee ?? "user",
 		due: validated.due ?? null,
 		body: validated.body ?? "",
+		...completion,
 		file: `.zeta/board/${candidate}.md`,
 		extra: [],
 	};
@@ -430,9 +513,16 @@ export async function createCard(root: string, input: CardInput): Promise<BoardC
 }
 
 /** Update a card in place. The id (file name) never changes. */
-export async function updateCard(root: string, id: string, input: CardInput): Promise<BoardCard> {
+export async function updateCard(
+	root: string,
+	id: string,
+	input: CardInput,
+	options: BoardWriteOptions = {},
+): Promise<BoardCard> {
 	const current = await readCard(root, id);
 	const validated = validateInput(input);
+	const column = validated.column ?? current.column;
+	const completion = completionFacts(current, column, validated.completedBy, options.now ?? Date.now());
 	const next: StoredCard = {
 		...current,
 		...(validated.title !== undefined ? { title: validated.title } : {}),
@@ -441,17 +531,24 @@ export async function updateCard(root: string, id: string, input: CardInput): Pr
 		...(validated.assignee !== undefined ? { assignee: validated.assignee } : {}),
 		...(validated.due !== undefined ? { due: validated.due } : {}),
 		...(validated.body !== undefined ? { body: validated.body } : {}),
+		...completion,
 	};
 	await writeCardFile(root, next);
 	return publicCard(next);
 }
 
 /** Move a card between columns. */
-export async function moveCard(root: string, id: string, column: unknown): Promise<BoardCard> {
+export async function moveCard(
+	root: string,
+	id: string,
+	column: unknown,
+	completedBy?: unknown,
+	options: BoardWriteOptions = {},
+): Promise<BoardCard> {
 	if (typeof column !== "string" || !BOARD_COLUMNS.includes(column as BoardColumn)) {
 		throw new BoardInputError("column must be one of todo, doing, done");
 	}
-	return updateCard(root, id, { column });
+	return updateCard(root, id, { column, ...(completedBy === undefined ? {} : { completedBy }) }, options);
 }
 
 /** Delete a card file. */

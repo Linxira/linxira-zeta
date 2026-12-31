@@ -1,5 +1,6 @@
 /** Active Team graph: source-scoped mesh membership joined with Vibe and registry facts. */
 import type { ActiveTeamHubSnapshot, ActiveTeamEventRow } from "../../../modes/view-model/overlays/active-team-hub";
+import { EXTERNAL_AGENT_CATALOG, externalAgentIdFromSelector } from "../../../external-agents/catalog.js";
 import type { AgentId, SessionId } from "../protocol/index.js";
 import type {
 	TeamGraphNode,
@@ -181,6 +182,9 @@ export function projectTeamGraph(facts: TeamGraphFacts, query: TeamGraphQuery): 
 			const root = main?.sessionId === team.sourceSessionId ? main : undefined;
 			const nested = agent.kind === "worker" && agent.parentId !== undefined && agent.parentId !== snapshot.ownerId;
 			const parentNodeId = nested ? idFor(agent.parentId!) : idFor(snapshot.ownerId);
+			const externalId = externalAgentIdFromSelector(agent.externalAgent);
+			const externalName =
+				externalId === undefined ? undefined : EXTERNAL_AGENT_CATALOG.find(entry => entry.id === externalId)?.name;
 			nodes.push({
 				...base,
 				nodeId: idFor(agent.id),
@@ -207,6 +211,11 @@ export function projectTeamGraph(facts: TeamGraphFacts, query: TeamGraphQuery): 
 								thinking: agent.thinking,
 								personaId: agent.personaId,
 								externalAgent: agent.externalAgent,
+								...(externalName === undefined ? {} : { externalAgentName: externalName }),
+								usageReporting:
+									agent.externalAgent === undefined || agent.externalAgent.trim() === ""
+										? "aggregate-only"
+										: "not-reported",
 								externalSessionId: agent.externalSessionId,
 								queued: agent.queued,
 							},

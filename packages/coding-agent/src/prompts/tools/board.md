@@ -15,6 +15,11 @@ every change as user-visible project state, not scratch notes.
   `done`), `body` is the description/brief, `assignee` is the owner (`user` |
   `agent`). `description`, `status` and `owner` are accepted aliases. There is
   no priority field. `due` is `YYYY-MM-DD`; an empty string clears it.
+- Moving a card to `done` records the store's completion timestamp
+  (`completedAt`) and clears both completion facts when it leaves `done`. Pass
+  `completedBy` with the member or first-level worker's display name when you
+  completed it, so the Factory overview can attribute the output; never guess a
+  name. `completedBy` is accepted only while the card is done.
 - `delete` removes the card file. Only delete when the user asked for it.
 </instruction>
 

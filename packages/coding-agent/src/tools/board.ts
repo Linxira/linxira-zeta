@@ -34,6 +34,9 @@ const boardSchema = type({
 	"owner?": BoardAssigneeEnum.describe("alias of assignee (create/assign)"),
 	"tags?": type("string").array().describe("card tags (create/update)"),
 	"due?": type("string").describe("due date YYYY-MM-DD; empty string clears it (create/update)"),
+	"completedBy?": type("string").describe(
+		"display name of the member or first-level worker completing the card; recorded only when it enters done (create/move/update)",
+	),
 	"tag?": type("string").describe("list filter: only cards carrying this tag"),
 });
 
@@ -156,6 +159,7 @@ export class BoardTool implements AgentTool<typeof boardSchema, BoardToolDetails
 						assignee,
 						due: params.due,
 						body,
+						completedBy: params.completedBy,
 					});
 					const message = `Created card ${card.id} in ${card.column}.`;
 					return {
@@ -174,10 +178,11 @@ export class BoardTool implements AgentTool<typeof boardSchema, BoardToolDetails
 						body === undefined &&
 						params.tags === undefined &&
 						assignee === undefined &&
-						params.due === undefined
+						params.due === undefined &&
+						params.completedBy === undefined
 					) {
 						throw new ToolError(
-							"board update requires at least one of title, description, tags, assignee or due.",
+							"board update requires at least one of title, description, tags, assignee, due or completedBy.",
 						);
 					}
 					const card = await updateCard(root, id, {
@@ -186,6 +191,7 @@ export class BoardTool implements AgentTool<typeof boardSchema, BoardToolDetails
 						assignee,
 						due: params.due,
 						body,
+						completedBy: params.completedBy,
 					});
 					const message = `Updated card ${card.id}.`;
 					return {
@@ -198,7 +204,7 @@ export class BoardTool implements AgentTool<typeof boardSchema, BoardToolDetails
 					const id = requireId(params.id);
 					if (column === undefined)
 						throw new ToolError('board move requires a column ("todo", "doing" or "done").');
-					const card = await moveCard(root, id, column);
+					const card = await moveCard(root, id, column, params.completedBy);
 					const message = `Moved card ${card.id} to ${card.column}.`;
 					return {
 						content: [{ type: "text", text: message }],

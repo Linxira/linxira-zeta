@@ -170,7 +170,12 @@ describe("Team graph room event projection", () => {
 		const node = graph.nodes.find(candidate => candidate.kind === "subagent" && candidate.agentId === "ext");
 		expect(node?.kind).toBe("subagent");
 		if (node?.kind !== "subagent") throw new Error("missing external worker node");
-		expect(node.worker).toMatchObject({ externalAgent: "codex", externalSessionId: "acp-session-1" });
+		expect(node.worker).toMatchObject({
+			externalAgent: "codex",
+			externalAgentName: "Codex",
+			usageReporting: "not-reported",
+			externalSessionId: "acp-session-1",
+		});
 		expect(node.worker).not.toHaveProperty("children");
 		expect(node.worker).not.toHaveProperty("childSessions");
 	});
@@ -179,7 +184,10 @@ describe("Team graph room event projection", () => {
 		const graph = projectTeamGraph(factsWithLiveness(), {});
 		const byId = new Map(graph.nodes.map(node => [node.nodeId, node]));
 		expect(byId.get("team:team-1:agent:main")).toMatchObject({ status: "running" });
-		expect(byId.get("team:team-1:agent:worker-a")).toMatchObject({ status: "parked" });
+		expect(byId.get("team:team-1:agent:worker-a")).toMatchObject({
+			status: "parked",
+			worker: { usageReporting: "aggregate-only" },
+		});
 		expect(byId.get("team:team-1:agent:peer")).toMatchObject({ status: "idle" });
 		// A registry row that exists but holds no live wrapper is dead, regardless of its last status.
 		expect(byId.get("main:dead-main:")).toMatchObject({ status: "offline" });

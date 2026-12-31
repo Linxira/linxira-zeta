@@ -108,7 +108,7 @@ export async function handleBoardMove(req: Request, id: string): Promise<Respons
 	const body = await bodyOf(req);
 	const root = await resolveRoot(req, body.cwd);
 	try {
-		const card = await moveCard(root, id, body.column);
+		const card = await moveCard(root, id, body.column, body.completedBy);
 		publishStateInvalidation({ domain: "board", cwd: root, detail: card.id });
 		return json({ cwd: root, card });
 	} catch (error) {
