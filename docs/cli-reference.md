@@ -282,6 +282,52 @@ zetacode safe-mode off                          # always available; removes the 
   it. `zetacode plugin doctor` reports the effective Safe Mode state plus a
   malformed marker or plugin lockfile.
 
+#### Recovery points, quarantine, and diagnostics
+
+```sh
+zetacode safe-mode backup --reason "before repair"  # timestamped recovery point
+zetacode safe-mode restore --list                   # ids, kinds, files/quarantined plugins
+zetacode safe-mode restore <id|latest>              # transactional restore
+zetacode safe-mode quarantine <plugin>              # move a broken plugin aside
+zetacode safe-mode bundle --notes                   # redacted diagnostics + repair notes
+```
+
+- Recovery points live under `~/.zeta/recovery/<timestamp>/`. Each has an
+  explicit `manifest.json`; it is written last, so an interrupted point is
+  reported as incomplete instead of restorable. A point copies only the Safe
+  Mode marker, the user plugin lockfile and `package.json`, and the global
+  agent settings (`config.yml`/`config.yaml`). The copies are owner-only and
+  bounded (2 MiB per file, 16 MiB per point); auth stores, `.env` files, and
+  raw keys are never copied. When there is nothing to copy, `backup` is a
+  no-op and writes nothing.
+- `restore` validates the manifest, target containment, and every backup
+  SHA-256 before the first write. It writes a `pre-restore` point first and
+  publishes each file atomically; if a later write fails, every applied file
+  and moved plugin is rolled back, and the error names the pre-restore point.
+  A corrupt, incomplete, or foreign-target manifest is refused with nothing
+  changed. `restore --list` marks incomplete points with their error. If the
+  process is interrupted mid-restore, restore the listed `pre-restore` point to
+  return to the previous state.
+- `quarantine` moves every installed copy of the plugin (user plugin root,
+  project `.zeta/plugins`, and promoted dev plugins) into a new recovery point
+  instead of deleting it. It never rewrites the lockfile or plugin data, so
+  `restore <point-id>` moves the exact same files back. Quarantine refuses a
+  restore destination that already exists rather than overwriting it.
+- `bundle` writes a directory under `~/.zeta/recovery/bundles/` (or `--out`)
+  with `diagnostics.json`, `repair-notes.md`, `bundle-manifest.json`, and a
+  `tar.gz` of the same files. Diagnostics are static: settings/lockfile
+  validity (a malformed lockfile is reported, not treated as empty), plugin
+  inventory, doctor checks, Safe Mode state, recovery points, and a bounded
+  error-line tail from the newest log. Plugin code is never imported, plugin
+  settings values are summarized by key name only, provider tokens/JWTs/private
+  keys/URL credentials are redacted, and the home directory becomes `~`.
+- The bundle is for a user-launched external repair agent. Zeta does not launch,
+  connect to, or manage one through its ACP/external-agent catalog, and never
+  forwards `process.env`, credentials, or workspace contents. `--notes` prints
+  the repair instructions; review `diagnostics.json` before sharing the bundle.
+  Terminal recovery UI and Linux systemd units are tracked separately in
+  [ADR-0243](../document/adr/0243-recovery-safe-mode.md).
+
 ### Headless / print mode
 
 `--print` / `-p` runs `omp` non-interactively: it processes the prompts, writes
@@ -405,7 +451,7 @@ Run `zetacode <command> --help` for each command's own flags and examples.
 | `predict`                   | Compare word-completion engines' live ghost text for a prompt.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |                                                                                                                                                      |
 | `ps`                        | List and control daemon-supervised background processes (logs, stop, kill, restart).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |                                                                                                                                                      |
 | `say`                       | Synthesize text with the local TTS engine and play it through the speakers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | [tts tool](./tools/tts.md)                                                                                                                           |
-| `safe-mode`                 | Turn global Safe Mode on, off, or report its status (`on`, `off`, `status`; `--json`, `--read-only`, `--reason`, `--expires`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | [Safe mode](#safe-mode)                                                                                                                              |
+| `safe-mode`                 | Manage global Safe Mode and recovery (`on`, `off`, `status`, `backup`, `quarantine`, `restore`, `bundle`; `--json`, `--read-only`, `--reason`, `--expires`, `--list`, `--notes`, `--out`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | [Safe mode](#safe-mode)                                                                                                                              |
 | `share`                     | Share a saved session via an encrypted link (same as the `/share` slash command).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | [session operations](./session-operations-export-share-fork-resume.md)                                                                               |
 | `setup`                     | Run onboarding setup or install dependencies for optional features.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |                                                                                                                                                      |
 | `shell`                     | Interactive shell console.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |                                                                                                                                                      |

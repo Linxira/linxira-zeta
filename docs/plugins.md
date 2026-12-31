@@ -120,6 +120,38 @@ API keys) needed for repair; plugins stay installed and visible in `plugin list`
 but are hidden from sessions until Safe Mode is turned off with
 `zetacode safe-mode off`.
 
+#### Recovery: backup, quarantine, restore
+
+A plugin that crashes on import can be moved aside without being deleted:
+
+```bash
+zetacode safe-mode backup --reason "before repair"
+zetacode safe-mode quarantine broken-plugin
+zetacode safe-mode restore --list
+zetacode safe-mode restore <point-id>        # or: latest
+```
+
+`backup` copies only the Safe Mode marker, the user plugin lockfile and
+`package.json`, and the global agent settings into a timestamped point under
+`~/.zeta/recovery/`. `quarantine` renames every installed copy of the plugin
+into a new point (user plugin root, project `.zeta/plugins`, and promoted dev
+plugins); it does not delete files, rewrite the lockfile, or touch plugin data,
+so restoring that point moves the exact same files back. Restore validates the
+point's explicit `manifest.json` and every copy's SHA-256 before writing, keeps
+a `pre-restore` point, and rolls back any partially applied change. A corrupt
+or incomplete point is refused without touching live state.
+
+`zetacode safe-mode bundle` exports `diagnostics.json`, `repair-notes.md`, a
+bundle manifest, and a `tar.gz` of the same files. The diagnostics include the
+plugin inventory and doctor output, lockfile/settings parse results, Safe Mode
+state, and recent error lines, with tokens, keys, and the home path redacted.
+Plugin code is never imported and plugin setting values are never included —
+only key names. The bundle is meant for an external repair assistant that the
+user starts themselves; Zeta has no ACP/catalog repair launcher and never
+forwards environment variables, credentials, or workspace contents. See the
+[CLI reference](./cli-reference.md#recovery-points-quarantine-and-diagnostics)
+for the full contract.
+
 ### The built-in `builtin` catalog
 
 Every install ships a built-in marketplace named `builtin`, derived from the `plugin.json` manifests of the plugins bundled with the product (a plugin joins it by declaring `"distribution": "bundled"`). It is not a first-party "official" plugin program and is separate from the default `zeta-official` marketplace below: the only bundled plugin is the `example-panel` self-evolution example, and no plugin is seeded enabled.

@@ -161,7 +161,7 @@ The native Help dialog (and its topic list) offers an Overview plus short biling
 - **Parallel work**: `/vibe` + `vibe_spawn role good|fast` → `vibe_wait` / `vibe_send`; inspect via `vibe_list` or Agent Hub.
 - **Long-running goal**: `/goal set <objective>` (optionally `--budget`), check with `/goal show`, pause/resume/drop as needed.
 - **Add a capability**: `zetacode plugin install <source>`, `/marketplace discover`, or `/mcp add` for an MCP server; verify with `/extensions`.
-- **Debug a broken startup**: `zetacode --safe-mode` (core tools only) then re-enable extensions/settings selectively.
+- **Debug a broken startup**: `zetacode --safe-mode` (core tools only) then re-enable extensions/settings selectively. Run `zetacode safe-mode backup` before changes, `zetacode safe-mode quarantine <plugin>` for a crashing plugin, and `zetacode safe-mode bundle` for redacted diagnostics to hand to an external assistant you start yourself.
 - **Share or hand off work**: `/export` (HTML), `/share` (encrypted link), `/handoff` (summary), `/relay [focus]` (relay document).
 - **Use from chat**: enable a channel in `zetacode serve`, send `!hello`/`!help`, bind a workspace with `!workspace use` + `!workspace confirm`, then `!work <task>`.
 - **Remote execution**: `zetacode remote add <host>` then `zetacode remote attach <host>`; or use Zeta Terminal's Remote SSH dialog.

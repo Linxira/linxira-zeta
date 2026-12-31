@@ -136,6 +136,33 @@ export async function writeFileAtomically(filePath: string, content: string, mod
 }
 
 /**
+ * Byte-exact sibling of {@link writeFileAtomically} for callers restoring a
+ * backup or exporting a bundle: no UTF-8 decode/encode round trip, so the
+ * published bytes hash to exactly the source bytes.
+ */
+export async function writeBytesAtomically(filePath: string, content: Uint8Array, mode: number = 0o600): Promise<void> {
+	const tempPath = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+	let removeTemp = false;
+	try {
+		const handle = await fs.promises.open(tempPath, "wx", mode);
+		removeTemp = true;
+		try {
+			await handle.writeFile(content);
+			await handle.sync();
+		} finally {
+			await handle.close();
+		}
+		await fs.promises.chmod(tempPath, mode);
+		await replaceFileAtomically(tempPath, filePath);
+		removeTemp = false;
+	} finally {
+		if (removeTemp) {
+			await fs.promises.rm(tempPath, { force: true }).catch(() => {});
+		}
+	}
+}
+
+/**
  * Synchronous sibling of {@link writeFileAtomically} for callers that cannot
  * await, such as the boot-time config migration.
  */

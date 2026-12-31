@@ -232,7 +232,16 @@ global `~/.zeta/safe-mode.json` marker (with `--read-only`, `--reason`, and
 `--expires`); `ZETA_SAFE_MODE=1` forces the same state. Every new session,
 including ACP/serve host sessions, honors the marker, while `plugin list` and
 `plugin doctor` keep the installed inventory visible for repair. Read-only Safe
-Mode exposes only `read`, `glob`, `grep`, and `find`. See
+Mode exposes only `read`, `glob`, `grep`, and `find`.
+
+`zetacode safe-mode backup|quarantine|restore|bundle` adds the local repair
+path under `~/.zeta/recovery/`: timestamped points copy the marker, user plugin
+state, and global agent settings with a manifest and SHA-256 checks;
+`quarantine` moves a broken plugin aside instead of deleting it; `restore`
+writes a `pre-restore` point and rolls back on failure; and `bundle` exports
+redacted diagnostics plus repair notes for an external assistant the user
+starts themselves. Zeta does not launch or connect to that assistant and never
+forwards credentials or workspace contents. See
 [Recovery Safe Mode](../document/adr/0243-recovery-safe-mode.md).
 
 ## Daemon and backend lifecycle

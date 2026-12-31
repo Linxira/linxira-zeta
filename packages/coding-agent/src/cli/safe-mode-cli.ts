@@ -1,13 +1,17 @@
 /**
- * CLI handlers for `zetacode safe-mode on|off|status`.
+ * CLI handlers for `zetacode safe-mode on|off|status|backup|quarantine|restore|bundle`.
  *
  * The command is intentionally dependency-light: it must work even when
  * settings, plugins, or the rest of the runtime are broken, because Safe Mode
  * is the recovery path. `off` always removes the global marker so a broken
- * configuration cannot lock the user into Safe Mode.
+ * configuration cannot lock the user into Safe Mode. Recovery actions operate
+ * on files only: they never import plugin code and never start another agent.
  */
+import * as path from "node:path";
 import { CLI_BIN_NAME } from "@linxiraos/pi-utils";
 import chalk from "@linxiraos/pi-utils/chalk";
+import { listRecoveryPoints } from "../recovery/manifest";
+import { resolveRecoveryPaths } from "../recovery/paths";
 import {
 	clearSafeModeMarker,
 	deactivateSafeModeForProcess,
@@ -19,23 +23,37 @@ import {
 } from "../safe-mode";
 import { CliUsageError } from "./usage-error";
 
-export type SafeModeAction = "on" | "off" | "status";
+export type SafeModeAction = "on" | "off" | "status" | "backup" | "quarantine" | "restore" | "bundle";
 
 export interface SafeModeCommandArgs {
 	action?: SafeModeAction | string;
+	/** Plugin name for `quarantine`, or a recovery point id for `restore`. */
+	target?: string;
 	json?: boolean;
 	readOnly?: boolean;
 	reason?: string;
 	/** Optional expiry: duration (`30m`, `2h`, `7d`) or ISO timestamp. */
 	expires?: string;
+	/** With `restore`: list points instead of restoring one. */
+	list?: boolean;
+	/** With `bundle`: also print the repair notes to stdout. */
+	notes?: boolean;
+	/** With `bundle`: directory to place the bundle in. */
+	out?: string;
 	markerPath?: string;
 	env?: Record<string, string | undefined>;
 	now?: number;
 	stdout?: (text: string) => void;
 	stderr?: (text: string) => void;
+	/** Recovery path overrides (tests and embedding). */
+	configRoot?: string;
+	agentDir?: string;
+	pluginsDir?: string;
+	cwd?: string;
+	recoveryRoot?: string;
 }
 
-const ACTIONS: readonly SafeModeAction[] = ["on", "off", "status"];
+const ACTIONS: readonly SafeModeAction[] = ["on", "off", "status", "backup", "quarantine", "restore", "bundle"];
 const DURATION_RE = /^(\d+(?:\.\d+)?)([smhd])$/i;
 
 function parseExpiresAt(value: string | undefined, now: number): string | null {
@@ -63,7 +81,16 @@ function parseExpiresAt(value: string | undefined, now: number): string | null {
 	return new Date(parsed).toISOString();
 }
 
-function formatStatus(state: SafeModeState, env: Record<string, string | undefined>): string {
+interface StatusRecoverySummary {
+	root: string;
+	points: Array<{ id: string; kind: string }>;
+}
+
+function formatStatus(
+	state: SafeModeState,
+	env: Record<string, string | undefined>,
+	recovery?: StatusRecoverySummary,
+): string {
 	const lines: string[] = [];
 	const heading = state.enabled
 		? chalk.green(`Safe Mode: enabled (source: ${state.source})`)
@@ -79,6 +106,10 @@ function formatStatus(state: SafeModeState, env: Record<string, string | undefin
 	if (state.marker?.enabled === false) lines.push("  Marker enabled: false");
 	lines.push(`  Env ${SAFE_MODE_ENV}: ${state.envActive ? `set (${env[SAFE_MODE_ENV] ?? "1"})` : "not set"}`);
 	if (state.error) lines.push(chalk.yellow(`  Marker error: ${state.error}`));
+	if (recovery && recovery.points.length > 0) {
+		const latest = recovery.points[0];
+		lines.push(`  Recovery:   ${recovery.points.length} point(s), latest ${latest.id} (${latest.kind})`);
+	}
 	if (state.enabled) {
 		lines.push(
 			chalk.dim(
@@ -94,7 +125,9 @@ function formatStatus(state: SafeModeState, env: Record<string, string | undefin
 export async function runSafeModeCommand(cmd: SafeModeCommandArgs): Promise<void> {
 	const action = cmd.action ?? "status";
 	if (!ACTIONS.includes(action as SafeModeAction)) {
-		throw new CliUsageError(`Unknown Safe Mode action "${action}". Use on, off, or status.`);
+		throw new CliUsageError(
+			`Unknown Safe Mode action "${action}". Use on, off, status, backup, quarantine, restore, or bundle.`,
+		);
 	}
 	const stdout = cmd.stdout ?? ((text: string) => process.stdout.write(text));
 	const stderr = cmd.stderr ?? ((text: string) => process.stderr.write(text));
@@ -156,10 +189,29 @@ export async function runSafeModeCommand(cmd: SafeModeCommandArgs): Promise<void
 		return;
 	}
 
-	const state = resolveSafeModeState({ markerPath, env, now });
-	if (cmd.json) {
-		stdout(`${JSON.stringify(state, null, 2)}\n`);
+	if (action === "backup" || action === "quarantine" || action === "restore" || action === "bundle") {
+		// Marker actions stay independent of the plugin manager and diagnostics
+		// graph; recovery actions load that surface only when requested.
+		const { runSafeModeRecoveryCommand } = await import("./safe-mode-recovery-cli");
+		await runSafeModeRecoveryCommand(cmd, { markerPath, env, now, stdout });
 		return;
 	}
-	stdout(formatStatus(state, env));
+
+	const state = resolveSafeModeState({ markerPath, env, now });
+	const statusPaths = resolveRecoveryPaths({
+		configRoot: cmd.configRoot ?? path.dirname(markerPath),
+		agentDir: cmd.agentDir,
+		pluginsDir: cmd.pluginsDir,
+		cwd: cmd.cwd,
+		recoveryRoot: cmd.recoveryRoot,
+	});
+	const recovery = {
+		root: statusPaths.recoveryRoot,
+		points: await listRecoveryPoints(statusPaths.recoveryRoot),
+	};
+	if (cmd.json) {
+		stdout(`${JSON.stringify({ ...state, recovery }, null, 2)}\n`);
+		return;
+	}
+	stdout(formatStatus(state, env, recovery));
 }
