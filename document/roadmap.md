@@ -300,6 +300,11 @@ naming the item to reopen.
   `@linxiraos/zeta@1.5.43` was not published and is deferred by the owner.
   **Next:** 1.5.44, releasing Zeta and Zeta Terminal in one batch; keep 2.0
   content out.
+- **1.6.0 enterprise line:** enterprise cooperation hub (Go data plane + PostgreSQL),
+  per-principal key distribution/entitlements/quotas and hierarchical Work-report
+  aggregation ship in 1.6.0. The 1.5 line only adds incremental local/Stats/pages,
+  prompt-quality and report-snapshot features; no enterprise hub, Go hub or PostgreSQL
+  is bundled into 1.5.
 - **Release process:** follow [`document/release.md`](./release.md) and
   [`document/agents/workflow/release-publish.md`](./agents/workflow/release-publish.md).
   A code/test/config/generated change needs a push-CI-green source commit;

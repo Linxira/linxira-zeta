@@ -3,6 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-31
 - **Deciders:** Owner direction (key ownership and hierarchical usage are core)
+- **Release target:** 1.6.0 enterprise line; not 1.5.x
 - **Links:** [ADR-0246](0246-enterprise-hub-go-postgres.md), [auth broker/gateway](../../docs/auth-broker-gateway.md), [AGENTS.md §0.2.2](../../AGENTS.md)
 
 ## Context
@@ -39,6 +40,8 @@ one owner while usage is reported against another.
 - Leaders see aggregates only for their scope; top-level sees the whole org. Team
   admins see their team; principals see their own. Personal content/reports never enter
   this ledger or leader views.
+- Key lifecycle and inventory are an IT/operations admin plane. Leaders receive the
+  aggregated report stream, not key inventory or secret-management actions.
 
 ## Consequences
 

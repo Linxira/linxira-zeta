@@ -3,6 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-31
 - **Deciders:** Owner direction (Go/PostgreSQL enterprise hub); engineering boundary proposed
+- **Release target:** 1.6.0 enterprise line; not 1.5.x
 - **Links:** [ADR-0139](0139-standalone-first-serve-optional.md), [ADR-0225](0225-lan-trusted-hosts-shared-model-gateway-and-terminal-remote-records.md), [auth broker/gateway](../../docs/auth-broker-gateway.md), [AGENTS.md §0.2.2](../../AGENTS.md)
 
 ## Context

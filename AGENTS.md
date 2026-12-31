@@ -136,6 +136,12 @@
 - **用量按事件归属**：每次请求记录 key、principal、team/orgUnit 和当时的归属；
   汇总按 key→principal→team→orgUnit 逐级聚合。历史用量不因后续 key 迁移被改写；
   团队只能看自己范围内，顶层看全局聚合；personal 内容/报告仍不可见。
+- **IT 运维面与领导面分开**：key 的创建、分配、轮换、撤销和密钥库存由 IT/运维
+  管理；领导默认不管理、也不查看 key 列表/密钥操作，只接收 Hub 聚合后的报告数据。
+  leader read 权限不包含 key admin/secret 权限。
+- **版本边界**：企业 Hub、key 分发/配额/多级合作、Go/PostgreSQL 完整上线属于
+  **1.6.0**；1.5 线只逐步加本地/Stats/pages/prompt-quality/报告快照等小功能，
+  不把企业 Hub 或 PostgreSQL 塞进 1.5。
 - **密钥平面与上报平面分开：**
   - 密钥/鉴权：Work 和 personal 都可以通过本地或中枢 auth broker/gateway 获取密钥；
     Work 与 personal 的 key 用量可按计费/运维策略计量，但**不代表 personal 内容或
