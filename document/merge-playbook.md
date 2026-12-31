@@ -191,7 +191,6 @@ debt"，留给后续 sweep，不属 merge-residue 修复范围：
 - `scripts/fix-changelogs.ts`（+ 其测试）— `ARCHIVE_REPO` 默认
   `Linxira-OS/linxira-zeta`
 - `scripts/ci-macos-upload-secrets.sh`
-- `package.json` — `PI_IMAGE` docker tag 默认 `oh-my-pi/pi:dev` + robzeta scripts
 - `CONTRIBUTING.md` — 标题仍是 "Contributing to oh-my-pi"（upstream-facing 文档）
 - `scripts/rewrite-changelog.ts` — db path doc comment（`OMP_PATH_ALLOW` 注释）
 - `scripts/install.sh` — 如有：当前无 `oh-my-pi`/`.zeta` 命中、也无 allow-list

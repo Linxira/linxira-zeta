@@ -72,7 +72,6 @@ export const OH_MY_PI_ALLOW_FILES = [
 	"crates/pi-shell/src/minimizer/filters/git.rs", // git output fixtures (arbitrary remotes)
 	"packages/coding-agent/src/cli/gallery-fixtures/", // TUI gallery sample data
 	"packages/coding-agent/src/cli/update-cli.ts", // self-update Homebrew tap/formula constants (can1357/tap/zeta)
-	"package.json", // pre-existing main debt: PI_IMAGE docker tag default + robzeta scripts
 	"CONTRIBUTING.md", // pre-existing main debt: upstream-facing contributing doc
 	"packages/coding-agent/CHANGELOG.md", // changelog entries describe the residue itself
 	"scripts/merge-package-json.ts", // merge driver: must name the upstream @linxiraos scope to map it back
