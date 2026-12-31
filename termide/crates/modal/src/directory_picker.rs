@@ -142,11 +142,11 @@ impl DirectoryPickerModal {
         }
         if self.tree.dir().parent().is_some() {
             self.tree.go_parent();
-            return;
-        }
-        #[cfg(windows)]
-        if !Self::drives().is_empty() {
-            self.tree.set_roots(Self::drive_roots());
+        } else {
+            #[cfg(windows)]
+            if !Self::drives().is_empty() {
+                self.tree.set_roots(Self::drive_roots());
+            }
         }
     }
 

@@ -48,17 +48,17 @@ describe("per-profile MCP OAuth binding", () => {
 
 	test("scopes url-keyed credentials by active profile in a shared auth namespace", async () => {
 		const workKey = mcpOAuthCredentialId(SERVER_URL, "work");
-		const personalKey = mcpOAuthCredentialId(SERVER_URL, "personal");
-		expect(workKey).not.toBe(personalKey);
+		const defaultKey = mcpOAuthCredentialId(SERVER_URL);
+		expect(workKey).not.toBe(defaultKey);
 		await authStorage.credentials.set(workKey, {
 			type: "oauth",
 			access: "work-token",
 			refresh: "r",
 			expires: Date.now() + 3_600_000,
 		});
-		await authStorage.credentials.set(personalKey, {
+		await authStorage.credentials.set(defaultKey, {
 			type: "oauth",
-			access: "personal-token",
+			access: "default-token",
 			refresh: "r",
 			expires: Date.now() + 3_600_000,
 		});
@@ -68,15 +68,15 @@ describe("per-profile MCP OAuth binding", () => {
 			"Bearer work-token",
 		);
 
-		setProfile("personal");
+		setProfile(undefined);
 		expect(authorizationHeader(await manager.prepareConfig({ type: "http", url: SERVER_URL }))).toBe(
-			"Bearer personal-token",
+			"Bearer default-token",
 		);
 	});
 
 	test("ignores another profile's explicit profile-scoped credentialId in shared storage", async () => {
 		const workKey = mcpOAuthCredentialId(SERVER_URL, "work");
-		const personalKey = mcpOAuthCredentialId(SERVER_URL, "personal");
+		const defaultKey = mcpOAuthCredentialId(SERVER_URL);
 		await authStorage.credentials.set(workKey, {
 			type: "oauth",
 			access: "work-token",
@@ -84,7 +84,7 @@ describe("per-profile MCP OAuth binding", () => {
 			expires: Date.now() + 3_600_000,
 		});
 
-		setProfile("personal");
+		setProfile(undefined);
 		expect(
 			authorizationHeader(
 				await manager.prepareConfig({
@@ -95,9 +95,9 @@ describe("per-profile MCP OAuth binding", () => {
 			),
 		).toBeUndefined();
 
-		await authStorage.credentials.set(personalKey, {
+		await authStorage.credentials.set(defaultKey, {
 			type: "oauth",
-			access: "personal-token",
+			access: "default-token",
 			refresh: "r",
 			expires: Date.now() + 3_600_000,
 		});
@@ -110,7 +110,7 @@ describe("per-profile MCP OAuth binding", () => {
 					auth: { type: "oauth", credentialId: workKey },
 				}),
 			),
-		).toBe("Bearer personal-token");
+		).toBe("Bearer default-token");
 	});
 
 	test("resolves the url-keyed credential when the file's credentialId belongs to another profile", async () => {
@@ -328,20 +328,20 @@ describe("per-profile MCP OAuth binding", () => {
 		// path's refusal to *use* a foreign profile's explicit id.
 		const SERVER = "https://x/";
 		const workKey = mcpOAuthCredentialId(SERVER, "work");
-		const personalKey = mcpOAuthCredentialId(SERVER, "personal");
+		const defaultKey = mcpOAuthCredentialId(SERVER);
 		const legacyKey = `mcp_oauth:${SERVER}`;
 		const oauth = { type: "oauth", access: "t", refresh: "r", expires: Date.now() + 3_600_000 } as const;
 		await authStorage.credentials.set(workKey, oauth);
-		await authStorage.credentials.set(personalKey, oauth);
+		await authStorage.credentials.set(defaultKey, oauth);
 		await authStorage.credentials.set(legacyKey, oauth);
 
 		setProfile("work");
 		const removeSpy = vi.spyOn(authStorage.credentials, "remove");
 
 		// Foreign profile's row is protected: returns false, never calls remove, row survives.
-		expect(await removeManagedMcpOAuthCredential(authStorage, personalKey)).toBe(false);
+		expect(await removeManagedMcpOAuthCredential(authStorage, defaultKey)).toBe(false);
 		expect(removeSpy).not.toHaveBeenCalled();
-		expect(authStorage.credentials.get(personalKey)?.type).toBe("oauth");
+		expect(authStorage.credentials.get(defaultKey)?.type).toBe("oauth");
 
 		// Active-profile and legacy url-keyed rows remain removable.
 		expect(await removeManagedMcpOAuthCredential(authStorage, workKey)).toBe(true);
@@ -350,6 +350,6 @@ describe("per-profile MCP OAuth binding", () => {
 		expect(removeSpy).toHaveBeenCalledWith(legacyKey);
 		expect(authStorage.credentials.get(workKey)).toBeUndefined();
 		expect(authStorage.credentials.get(legacyKey)).toBeUndefined();
-		expect(authStorage.credentials.get(personalKey)?.type).toBe("oauth");
+		expect(authStorage.credentials.get(defaultKey)?.type).toBe("oauth");
 	});
 });

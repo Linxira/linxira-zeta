@@ -133,11 +133,7 @@ describe("zeta standalone launcher", () => {
 		}
 		// The canonical flag may repeat the same profile, but a conflict is a
 		// usage error instead of silently launching the wrong workspace.
-		expect(resolveInvokedArgv("zeta", ["work", "--profile", "work"])).toEqual([
-			"--standalone",
-			"--profile",
-			"work",
-		]);
+		expect(resolveInvokedArgv("zeta", ["work", "--profile", "work"])).toEqual(["--standalone", "--profile", "work"]);
 		expect(() => resolveInvokedArgv("zeta", ["work", "--profile", "personal"])).toThrow("cannot be combined");
 	});
 
