@@ -134,12 +134,25 @@ async function createHarness(
 	const sessionManager = options.persistSession
 		? SessionManager.create(tempDir.path(), tempDir.path())
 		: SessionManager.inMemory(tempDir.path());
+	// `todo` reads and commits through the live session's canonical tracker, as the
+	// production tool session does; the harness session is created below.
+	const live: { session?: AgentSession } = {};
 	const toolSession: ToolSession = {
 		cwd: tempDir.path(),
 		hasUI: false,
 		getSessionFile: () => sessionManager.getSessionFile() ?? null,
 		getSessionSpawns: () => "*",
 		settings,
+		getTodoPhases: () => live.session?.getTodoPhases() ?? [],
+		setTodoPhases: phases => live.session?.setTodoPhases(phases),
+		applyTodoChange: (change, commit, signal) => {
+			const active = live.session;
+			if (!active) {
+				commit();
+				return { kind: "committed" };
+			}
+			return active.applyTodoChange(change, commit, signal);
+		},
 	};
 	const tools = [recordTool as AgentTool, new TodoTool(toolSession) as AgentTool];
 	const agent = new Agent({
@@ -164,6 +177,7 @@ async function createHarness(
 		agentId: options.ownedAsyncJobManager ? "Main" : undefined,
 		ownedAsyncJobManager: options.ownedAsyncJobManager,
 	});
+	live.session = session;
 	const harness = { session, tempDir };
 	activeHarnesses.push(harness);
 	return { ...harness, mock };
@@ -782,6 +796,54 @@ describe("AgentSession empty stop guard", () => {
 		await session.waitForIdle();
 
 		expect(mock.calls).toHaveLength(4);
+		expect(reminderMessages(session.agent.state.messages)).toHaveLength(3);
+	});
+
+	it("keeps reminding through a courtesy handoff after a mid-run todo append", async () => {
+		// Reproduces the 2026-12-31 early stop: the model appends the mid-run addition,
+		// then signs off with "等待你的指示。" while the list still has open work. The
+		// courtesy line must not silence the reminder ladder (default max 3).
+		const courtesy = "剩余 25 项仍在 todo 中（Answer TSP/Terminal surface、Zeta IDE split layout）。等待你的指示。";
+		const responses: MockResponse[] = [
+			{
+				content: [
+					{
+						type: "toolCall",
+						id: "call-todo-init",
+						name: "todo",
+						arguments: { op: "init", list: [{ phase: "Work", items: ["Finish the task"] }] },
+					},
+				],
+				stopReason: "toolUse",
+			},
+			{
+				content: [
+					{
+						type: "toolCall",
+						id: "call-todo-append",
+						name: "todo",
+						arguments: { op: "append", phase: "Work", items: ["Mid-run addition"] },
+					},
+				],
+				stopReason: "toolUse",
+			},
+			{ content: [courtesy], stopReason: "stop" },
+			{ content: [courtesy], stopReason: "stop" },
+			{ content: [courtesy], stopReason: "stop" },
+			{ content: ["Remaining items are queued for the next turn."], stopReason: "stop" },
+		];
+		const { session, mock } = await createHarness(responses, {
+			"todo.enabled": true,
+			"todo.reminders": true,
+			"todo.remindersMax": 3,
+		});
+
+		await session.prompt("finish the task");
+		await session.waitForIdle();
+
+		expect(session.getTodoPhases()[0]?.tasks).toHaveLength(2);
+		// Three reminders resume the run; the fourth text-only stop has no budget left.
+		expect(mock.calls).toHaveLength(6);
 		expect(reminderMessages(session.agent.state.messages)).toHaveLength(3);
 	});
 });

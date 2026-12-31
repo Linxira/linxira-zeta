@@ -4,6 +4,7 @@
 
 ### Zeta 1.5.47
 
+- Todo 续跑修复：`等待你的指示` / `Waiting for your input.` 这类礼貌收尾不再压制 stop-time todo 提醒；只有真实阻塞问题、需要用户提供的具体条件（批准/访问/凭据/决定/审阅）或用户要求的暂停才会暂停。未完成的 todo 继续按 `todo.remindersMax` 提醒，工作区不会因为一句客套话提前结束。
 - Standalone `zeta` 的 stats sync worker 入口修复：worker 线程在 Bun flush 初始消息前安装 `onmessage` 缓冲，`__zeta_worker_stats_sync` 不再静默超时；Stats dashboard 的 1h/24h 实时 ingest 恢复（ADR-0237）。
 - 退出行为精简：`tui.exitTranscript` 默认关闭，正常退出不再把完整旧对话写回普通终端；退出提示改为极简纯文本 resume/attach 行，不再绘制方框或显示旧会话统计。
 - Composer 底部遥测行改为 opt-in：新增 `composer.info`（默认 `false`），不再常驻显示 `tok / cache / tok/s`；`composer.tokenRate` 继续独立控制实时速率读数。
