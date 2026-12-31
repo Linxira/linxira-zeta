@@ -78,7 +78,10 @@ const WINDOWS_RESERVED_BASENAME_RE = /^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\
  */
 export function normalizeProfileName(profile: string | undefined): string | undefined {
 	const normalized = profile?.trim();
-	if (!normalized || normalized === "default") return undefined;
+	// `personal` is the operator-facing name for the implicit default profile.
+	// Keep it a sentinel so the CLI short alias `zeta personal` lands in
+	// `~/.zeta`, not in a named `~/.zeta/profiles/personal` subtree.
+	if (!normalized || normalized === "default" || normalized === "personal") return undefined;
 	if (
 		normalized === "." ||
 		normalized === ".." ||

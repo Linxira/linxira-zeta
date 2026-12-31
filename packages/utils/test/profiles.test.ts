@@ -158,6 +158,14 @@ describe("profile directories", () => {
 		expect(getAgentDir()).toBe(path.join(root, "agent"));
 	});
 
+	it("treats the operator-facing personal name as the default root", () => {
+		setProfile("personal");
+		const root = path.join(os.homedir(), configDir);
+		expect(getActiveProfile()).toBeUndefined();
+		expect(getConfigRootDir()).toBe(root);
+		expect(getAgentDir()).toBe(path.join(root, "agent"));
+	});
+
 	it("keeps XDG-backed named profile state under profile-specific roots", async () => {
 		if (process.platform === "win32") return;
 
