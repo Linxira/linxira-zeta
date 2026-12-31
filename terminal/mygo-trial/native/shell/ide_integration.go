@@ -15,8 +15,10 @@ import (
 // Host-native split IDE handoff. The native shell advertises host-ide so a
 // hosted TSP guest can ask the host to open or focus zetaide beside the agent
 // instead of suspending the agent's terminal. The query is fire-and-forget
-// like rail.toggle: the host never replies, never creates or switches an L1
-// tab, and never changes sidebar state.
+// like rail.toggle: the host never replies and never creates or switches an
+// L1 tab. Opening the split hides the native sidebars so the agent (left) and
+// zetaide (right) own the canvas; the guest can reopen them from their own
+// controls.
 
 const (
 	ideOpenHostCommand = "ide.open"
@@ -208,8 +210,8 @@ func zetaIDETermMeta(bin string, args []string, cwd string) map[string]any {
 
 // hostIdeCommand applies an ide.open host query. It opens zetaide in a right
 // split of the source terminal's tab, or focuses the zetaide block already in
-// that tab. It never creates or switches terminal tabs and never touches the
-// sidebars.
+// that tab. It never creates or switches terminal tabs; the native sidebars
+// close so the left agent pane and the right IDE pane get the canvas.
 func (a *App) hostIdeCommand(blockID string, fields map[string]any) bool {
 	req, ok := parseZetaIDEHostRequest(fields)
 	if !ok {
@@ -233,12 +235,27 @@ func (a *App) hostIdeCommand(blockID string, fields map[string]any) bool {
 	return true
 }
 
+// closeZetaIDESidebars hides the native sidebars for the split IDE layout:
+// the left rail (which would otherwise drop Sidebar/Studio back to Tiled when
+// closed), the Git dock and the ACP agent dock. The right widget rail has no
+// collapse state and stays as the shell's fixed edge.
+func (a *App) closeZetaIDESidebars() {
+	a.setLeftRailOpen(false)
+	if a.gitPaneOpen != nil {
+		a.gitPaneOpen.Set(false)
+	}
+	if a.agentPanelOpen != nil {
+		a.agentPanelOpen.Set(false)
+	}
+}
+
 func (a *App) openZetaIDEFromHost(blockID string, req zetaIDEHostRequest) {
 	snap := a.currentSnapshot()
 	if snap == nil || snap.TabID == "" {
 		return
 	}
 	if existing := zetaIDEBlockInTab(snap); existing != "" {
+		a.closeZetaIDESidebars()
 		a.focusBlockByID(existing)
 		return
 	}
@@ -260,6 +277,7 @@ func (a *App) openZetaIDEFromHost(blockID string, req zetaIDEHostRequest) {
 			targetBlockID = leafBlockID(leaf)
 		}
 	}
+	a.closeZetaIDESidebars()
 	meta := zetaIDETermMeta(bin, zetaIDEArgs(req), a.zetaIDEHostCwd(snap, sourceID))
 	a.createBlockWithTarget(targetBlockID, "splitright", meta)
 }

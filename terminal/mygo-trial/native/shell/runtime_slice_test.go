@@ -28,7 +28,7 @@ func hasFeature(list []string, want string) bool {
 }
 
 func TestNativeTSPFeaturesNegotiation(t *testing.T) {
-	features := nativeTSPFeatures(false)
+	features := nativeTSPFeatures(false, true)
 	for _, want := range []string{
 		sdk.TermFeatureBlobs, sdk.TermFeatureSettle, sdk.TermFeatureAdopt,
 		sdk.TermFeatureDock, sdk.TermFeatureAside, sdk.TermFeatureReduceMotion,
@@ -44,8 +44,11 @@ func TestNativeTSPFeaturesNegotiation(t *testing.T) {
 			t.Errorf("features %v unexpectedly advertise %q", features, unwanted)
 		}
 	}
-	if !hasFeature(nativeTSPFeatures(true), tsp.AnnotateFeature) {
+	if !hasFeature(nativeTSPFeatures(true, true), tsp.AnnotateFeature) {
 		t.Fatal("annotate feature missing when an annotator hook is wired")
+	}
+	if hasFeature(nativeTSPFeatures(false, false), hostFeatureIde) {
+		t.Fatal("host-ide advertised without a resolvable zetaide")
 	}
 }
 
@@ -89,6 +92,7 @@ func newShellTestApp(t *testing.T, rawURL string) *App {
 }
 
 func TestNewTerminalTransportFeaturesAndFraming(t *testing.T) {
+	isolateMissingZetaIDE(t)
 	srv, fake := newTermRPCFake(t)
 	app := newShellTestApp(t, srv.URL)
 	rpc := dialTermRPC(t, srv.URL)
@@ -103,7 +107,7 @@ func TestNewTerminalTransportFeaturesAndFraming(t *testing.T) {
 		t.Fatalf("newTerminalTransport: %v", err)
 	}
 	defer conn.Close()
-	want := nativeTSPFeatures(false)
+	want := nativeTSPFeatures(false, false)
 	got := host.Snapshot().Features
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("hello features = %v, want %v", got, want)
@@ -328,7 +332,7 @@ func newTSPRenderFixture(t *testing.T) (*tsp.Host, *ui.Signal[tsp.HostSnapshot],
 	host := tsp.NewHost(tsp.HostOptions{
 		Send:     func(data string) { *sent = append(*sent, data) },
 		Cols:     func() int { return 100 },
-		Features: nativeTSPFeatures(false),
+		Features: nativeTSPFeatures(false, false),
 		OnSnapshot: func(snapshot tsp.HostSnapshot) {
 			if sig != nil {
 				sig.Set(snapshot)

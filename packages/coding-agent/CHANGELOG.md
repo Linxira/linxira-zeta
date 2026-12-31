@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- `/ide`, `/markdown` and pinned answer artifacts use the Terminal's `host-ide` capability when it is advertised, opening zetaide in the native right split while the agent TUI stays live in the left pane; hosts without the capability keep the foreground suspend handoff.
+
 ## [1.5.47] - 2026-12-30
 
 ### Changed

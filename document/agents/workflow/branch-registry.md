@@ -65,6 +65,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/tsp-answer-icons` | fix | TSP renderer IconView/SpinnerView action/role/tone fix; worktree `temp/tsp-answer-icons`；内容已并入 main（25ec8fc9230） | TspAnswerIconsEngineer | 2026-12-30 | worktree 待回收 |
 | `feat/terminal-host-actions` | feat | Terminal TSP host-action bridge (`page.open` allowlist); worktree `temp/terminal-host-actions`；内容已并入 main（25ec8fc9230） | TerminalHostActionsEngineer | 2026-12-30 | worktree 待回收 |
 | `feat/terminal-split-ide` | feat | Terminal host-ide split IDE query; worktree `temp/terminal-split-ide`；已并入 main（merge 24ebf46564e） | TerminalSplitIdeEngineer | 2026-12-30 | worktree 待回收 |
+| `feat/zeta-ide-split` | feat | Zeta/Zeta Code split IDE layout completion (host-ide gate, sidebars closed, guest slash routing); worktree `temp/zeta-ide-split` | ZetaIdeSplitEngineer | 2026-12-31 | 合入 main 后删 |
 | `feat/install-scope-ui` | feat | Install-scope UI 收尾；指向已合入 main 的 `720156525bb`，worktree `temp/install-scope-ui` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
 | `feat/robzeta-core` | feat | Robzeta core 收尾；指向已合入 main 的 `720156525bb`，worktree `temp/robzeta-core` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
 | `feat/team-forge-schema` | feat | Team forge schema 实验；worktree `temp/team-forge-schema` 有未提交 ADR/代码 | parent | 2026-12-29 | worktree 核对后回收 |

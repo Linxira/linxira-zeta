@@ -65,8 +65,10 @@ const (
 // nativeTSPFeatures lists the TSP hello features the native host and renderer
 // implement. Features the native renderer cannot honor (stylesheets, surface
 // font, scroll directives) stay off so guests keep their fallbacks. The
-// annotator is only advertised when a real hook is wired.
-func nativeTSPFeatures(annotator bool) []string {
+// annotator is only advertised when a real hook is wired. host-ide is
+// advertised only for a local guest whose zetaide resolves, so a guest never
+// asks a host that cannot honor the split to take over its IDE handoff.
+func nativeTSPFeatures(annotator, ideAvailable bool) []string {
 	features := []string{
 		sdk.TermFeatureBlobs,
 		sdk.TermFeatureSettle,
@@ -80,12 +82,25 @@ func nativeTSPFeatures(annotator bool) []string {
 		hostFeatureChrome,
 		hostFeatureActions,
 		hostFeaturePages,
-		hostFeatureIde,
+	}
+	if ideAvailable {
+		features = append(features, hostFeatureIde)
 	}
 	if annotator {
 		features = append(features, tsp.AnnotateFeature)
 	}
 	return features
+}
+
+// hostIdeAvailable reports whether this host can honor ide.open for block: the
+// guest must be local (a remote PTY's workspace is not on this machine) and
+// zetaide must resolve through the same managed/bundled/PATH order the handoff
+// uses.
+func (a *App) hostIdeAvailable(block *wavesrv.Block) bool {
+	if !isLocalConnection(blockConnectionName(block)) {
+		return false
+	}
+	return a.zetaIDEBinary() != ""
 }
 
 // hostQueryFor routes a guest host query to the native host action that owns
@@ -1290,7 +1305,7 @@ func (a *App) newTerminalTransport(block *wavesrv.Block, dark bool) (*tsp.Host, 
 		Dark:         dark,
 		ReduceMotion: reduceMotion,
 		Visible:      &visible,
-		Features:     nativeTSPFeatures(false),
+		Features:     nativeTSPFeatures(false, a.hostIdeAvailable(block)),
 		ReplyFraming: terminalReplyFraming(block),
 		OnHostQuery: func(command string, fields map[string]any) bool {
 			return a.hostQueryFor(block.OID, command, fields)

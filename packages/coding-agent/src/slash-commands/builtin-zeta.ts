@@ -4,7 +4,7 @@ import { getProjectTrackingDir } from "@linxiraos/pi-utils";
 import type { Settings } from "../config/settings";
 import { handleDesignCommand } from "../design/command";
 import { currentLanguage, LANGUAGE_TAGS, languageLabel, M, setLanguage, type ZetaLanguage } from "../i18n";
-import { findZetaIde, runZetaIdeHandoff } from "../modes/utils/zetaide";
+import { findZetaIde, openInHostZetaIde, runZetaIdeHandoff, type ZetaIdeHostRequest } from "../modes/utils/zetaide";
 import indexTemplate from "../prompts/tracking/index-template.md" with { type: "text" };
 import { TRACKING_TOGGLE_NOTICE_TYPE } from "../session/todo-tracker";
 import { readTrackingActionRows } from "../tools/tracking-actions-log";
@@ -111,9 +111,10 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		inlineHint: "[file[:line[:col]]]",
 		allowArgs: true,
 		handleTui: (command, runtime) => {
+			const arg = command.args;
 			const args = ["--ide", "--no-restore"];
-			if (command.args) args.push("--", command.args);
-			return openInZetaIde(command, runtime, args);
+			if (arg) args.push("--", arg);
+			return openInZetaIde(command, runtime, { mode: "ide", arg }, args);
 		},
 	},
 	{
@@ -121,8 +122,10 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		description: () => M.cmdMarkdown,
 		inlineHint: "<file>",
 		allowArgs: true,
-		handleTui: (command, runtime) =>
-			openInZetaIde(command, runtime, command.args ? [`--view-markdown=${command.args}`] : []),
+		handleTui: (command, runtime) => {
+			const arg = command.args;
+			return openInZetaIde(command, runtime, { mode: "markdown", arg }, arg ? [`--view-markdown=${arg}`] : []);
+		},
 	},
 	{
 		name: "design",
@@ -637,6 +640,7 @@ const ideHandoffs = new WeakSet<TuiSlashCommandRuntime["ctx"]>();
 async function openInZetaIde(
 	parsed: ParsedSlashCommand,
 	runtime: TuiSlashCommandRuntime,
+	request: ZetaIdeHostRequest,
 	args: string[],
 ): Promise<void> {
 	const { ctx, input } = runtime;
@@ -645,7 +649,7 @@ async function openInZetaIde(
 		ctx.showWarning(M.ideTextOnly);
 		return;
 	}
-	if (args.length === 0) {
+	if (request.mode === "markdown" && !request.arg) {
 		ctx.showWarning(M.markdownUsage);
 		return;
 	}
@@ -653,6 +657,10 @@ async function openInZetaIde(
 		ctx.showError(M.ideRemoteWorkspace);
 		return;
 	}
+	// A Terminal host with host-ide owns the layout: zetaide opens in its right
+	// split while this TUI stays in the left agent pane. Older hosts and plain
+	// terminals keep the foreground suspend handoff below.
+	if (openInHostZetaIde(ctx.shell.host, request)) return;
 	if (ideHandoffs.has(ctx)) {
 		ctx.showWarning(M.ideHandoffActive);
 		return;
