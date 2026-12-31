@@ -81,6 +81,8 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `fix/tool-selection` | fix | Find prompt drift and tool-selection descriptions; worktree `temp/tool-selection`；已并入 main（merge d94816bd15c） | ToolSelectionEngineer | 2026-12-31 | worktree 待回收 |
 | `feat/safe-mode-recovery` | feat | Safe-mode backup/quarantine/restore and diagnostics; worktree `temp/safe-mode-recovery` | SafeModeRecoveryEngineer | 2026-12-31 | 合入 main 后删 |
 | `feat/factory-graph` | feat | Personal Factory communication/evolution graph; worktree `temp/factory-graph` | FactoryGraphEngineer | 2026-12-31 | 合入 main 后删 |
+| `feat/terminal-plugin-wire` | feat | Wire TUI plugin settings to Terminal host-pages page.open; worktree `temp/terminal-plugin-wire` | TerminalPluginHostWireEngineer | 2026-12-31 | 合入 main 后删 |
+| `chore/root-cleanup` | chore | Safe root cleanup: conf.txt, temp test prefix, Docker image tag; worktree `temp/root-cleanup` | RootCleanupEngineer | 2026-12-31 | 合入 main 后删 |
 | `release/1.5.48-prep` | docs | Paused 1.5.48 release metadata prep; worktree `temp/release-1.5.48` | main | 2026-12-31 | 恢复发布时处理 |
 | `feat/install-scope-ui` | feat | Install-scope UI 收尾；指向已合入 main 的 `720156525bb`，worktree `temp/install-scope-ui` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
 | `feat/robzeta-core` | feat | Robzeta core 收尾；指向已合入 main 的 `720156525bb`，worktree `temp/robzeta-core` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
@@ -141,7 +143,6 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/sidebar-shell` | `4c2d05d943d` | 2026-12-24 | 并入 main（侧栏 selectedBg 面板底、可拖拽分隔线（`Hit.drag`）、左上/右上开关（区分 attached/TSP）…）；worktree 已删，本地分支已删 |
 | `refactor/robomp-to-robzeta` | `4c2d05d943d` | 2026-12-24 | 并入 main（robomp → robzeta 一刀切改名（包/脚本/容器/环境变量/契约守卫）…）；worktree 已删，本地分支已删 |
 | `docs/readme-restructure` | `4c2d05d943d` | 2026-12-24 | 并入 main（README 首屏重写，产品矩阵迁入 `rep-docs/product.md`…）；worktree 已删，本地分支已删 |
-| `chore/root-cleanup` | `4c2d05d943d` | 2026-12-24 | 并入 main（删除无引用的根 `conf.txt`，其余候选项逐条记录为 load-bearing…）；worktree 已删，本地分支已删 |
 | `docs/acp-surface-gaps` | `4c2d05d943d` | 2026-12-24 | 并入 main（ACP 外部 agent 能力/缺口记录 + 待调查台账行 + `docs/acp.md` 小节…）；worktree 已删，本地分支已删 |
 | `docs/fix-deleted-team-md-links` | `4c2d05d943d` | 2026-12-24 | 并入 main（15 处死链改指向真实文档；ADR-0038 转 Superseded（by 0112）；PM/Leader 层级纠偏…）；worktree 已删，本地分支已删 |
 | `docs/adr-0199-bot-team-integration` | `4c2d05d943d` | 2026-12-24 | 并入 main（ADR-0199（Proposed，暂挂）：bot 的 Team 集成 = 一 issue 一 Team 会话…）；worktree 已删，本地分支已删 |
