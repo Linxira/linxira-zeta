@@ -1367,6 +1367,65 @@ describe("applyNestedPatches", () => {
 			expect(status).toBe("");
 		},
 	);
+
+	it("scopes the post-apply status read to the patched paths", async () => {
+		const patch =
+			"diff --git a/file.txt b/file.txt\n" +
+			"--- a/file.txt\n" +
+			"+++ b/file.txt\n" +
+			"@@ -1 +1 @@\n" +
+			"-v1\n" +
+			"+v2\n";
+		const statusReads: natives.VcsStatusOptions[] = [];
+		const requireGit = vcs.requireGit;
+		vi.spyOn(vcs, "requireGit").mockImplementation((dir: string) => {
+			const repo = requireGit(dir);
+			if (path.resolve(dir) !== path.resolve(nestedDir)) return repo;
+			return new Proxy(repo, {
+				get(target, property) {
+					const value = Reflect.get(target, property, target);
+					if (typeof value !== "function") return value;
+					if (property === "statusPorcelain") {
+						return (options: natives.VcsStatusOptions) => {
+							statusReads.push(options);
+							return value.call(target, options);
+						};
+					}
+					return value.bind(target);
+				},
+			}) as natives.VcsGitRepo;
+		});
+
+		await applyNestedPatches(parentRepo, [{ relativePath: nestedRel, patch }]);
+
+		expect(statusReads).toHaveLength(1);
+		expect(statusReads[0]?.pathspecs).toEqual([":(literal)file.txt"]);
+		expect(statusReads[0]?.untracked).toBe("all");
+	});
+
+	it("commits a nested edit of a pathname that reads as a glob", async () => {
+		// A patch path flows into a git pathspec, so a name with glob
+		// metacharacters must still be read as the patched file. The literal
+		// pathspec prefix keeps a name that git would treat as magic (e.g. a
+		// POSIX `:(exclude)…` filename) from narrowing the read away.
+		const bracketed = "notes [draft].txt";
+		await fs.writeFile(path.join(nestedDir, bracketed), "v1\n");
+		await runGit(nestedDir, ["add", "--", bracketed]);
+		await runGit(nestedDir, ["commit", "-q", "-m", "add bracketed"]);
+
+		await fs.writeFile(path.join(nestedDir, bracketed), "v2\n");
+		const patch = await vcs.requireGit(nestedDir).diffText({});
+		await runGit(nestedDir, ["checkout", "--", bracketed]);
+
+		await applyNestedPatches(parentRepo, [{ relativePath: nestedRel, patch }]);
+
+		const [atHead, status] = await Promise.all([
+			runGit(nestedDir, ["show", `HEAD:${bracketed}`]),
+			runGit(nestedDir, ["status", "--porcelain=v1"]),
+		]);
+		expect(atHead).toBe("v2");
+		expect(status).toBe("");
+	});
 });
 
 describe("commitToBranch preserves agent commits", () => {

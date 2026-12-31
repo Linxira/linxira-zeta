@@ -257,6 +257,16 @@ async function captureUntrackedPatch(
  * `budgetBytes`. The two diffs are rendered natively under the remaining
  * budget, so an oversized change set fails inside the renderer instead of
  * after the whole patch is in memory.
+ *
+ * Scope: these reads stay whole-repo even when the task declares a Team
+ * module scope. That scope is a lease/audit contract, not a complete write
+ * set — shell writes outside it are only audited (and sometimes reverted)
+ * after the turn — so a pathspec-limited baseline could omit pre-existing WIP
+ * outside the scope while the delta read still sees it (or vice versa), and
+ * the synthetic trees would then report unrelated files as the task's
+ * additions or deletions. `diffText({ files })` is deliberately unused here;
+ * only reads whose file set is exact by construction are narrowed (see
+ * `patchChangedPaths` in this file).
  */
 async function captureRepoBaseline(repoRoot: string, budgetBytes: number): Promise<RepoBaseline> {
 	const repo = vcs.requireGit(repoRoot);
@@ -473,6 +483,34 @@ async function captureDeltaPatchWork(isolationDir: string, baseline: WorktreeBas
 }
 
 /**
+ * Literal git pathspec for one worktree-relative path: no magic, no globbing,
+ * no option parsing. Patch paths always name exact files, so a filename that
+ * reads as `:(exclude)` or `*` must not narrow or widen the read.
+ */
+function literalPathspec(path: string): string {
+	return `:(literal)${path}`;
+}
+
+/**
+ * Whether any of `files` differs from HEAD in `repository`.
+ *
+ * This is the "did the patches land anything?" read after a nested apply. It
+ * is scoped with literal pathspecs so `git status` walks only the paths the
+ * patch names — the `-- <pathspecs>` form is the native runner's bounded
+ * (light) admission class, unlike the whole-worktree `isDirty()` walk this
+ * replaces. The caller stashes pre-existing dirt first, so nothing outside
+ * the patch can be a candidate.
+ */
+async function patchChangedPaths(repository: VcsGitRepo, files: readonly string[]): Promise<boolean> {
+	const status = await repository.statusPorcelain({
+		untracked: "all",
+		pathspecs: files.map(literalPathspec),
+		nulTerminated: false,
+	});
+	return status.trim().length > 0;
+}
+
+/**
  * Apply nested repo patches directly to their working directories after parent merge.
  *
  * Pre-existing dirty state in a nested repo is stashed before the patch is
@@ -528,7 +566,12 @@ export async function applyNestedPatches(
 				for (const { patch } of repoPatches) {
 					await repository.applyPatch(patch, {});
 				}
-				if (await repository.isDirty()) {
+				// A patch with no parsable paths has no scope to trust, so it keeps
+				// the old whole-repo check (and the refusal below when it dirtied
+				// the repo); every normal patch is read through its own paths.
+				const changed =
+					touchedFiles.length > 0 ? await patchChangedPaths(repository, touchedFiles) : await repository.isDirty();
+				if (changed) {
 					if (touchedFiles.length === 0) {
 						throw new Error(`Nested repo patch for ${relativePath} did not include stageable file paths.`);
 					}
@@ -678,6 +721,19 @@ async function detachSubmodules(sourceRoot: string, isolationRoot: string): Prom
 	}
 }
 
+/**
+ * Materialise an isolated checkout of `baseCwd` for one task.
+ *
+ * The checkout is never a sparse/cone checkout, and that is a decision, not
+ * an omission: copy and mount backends duplicate the whole tree before git is
+ * involved (so a sparse pattern saves nothing), while `rcopy`/`git worktree
+ * add`-shaped backends would leave out-of-scope files absent from the
+ * isolation only. Baseline and delta capture build synthetic trees from the
+ * isolation's own state, so those absent files would read as deletions and a
+ * branch merge would delete them in the parent. Sparse checkout stays off
+ * until the excluded set can be proven empty; a Team module scope is not that
+ * proof (shell writes outside it are audited after the turn, not prevented).
+ */
 export async function ensureIsolation(
 	baseCwd: string,
 	id: string,

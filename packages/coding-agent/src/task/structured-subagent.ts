@@ -678,13 +678,22 @@ export async function resolveEffectiveSubagentPolicy(
 		? { patterns: [(perCallSelector as string).trim()], role: undefined }
 		: resolveAgentModelSelection(modelResolution);
 	const isolationEnabled = cfgTaskIsolationEnabled.get(request.session.settings);
-	const isIsolated = request.isolation?.requested === true;
-	if (isIsolated && !isolationEnabled) {
+	const isolationRequested = request.isolation?.requested === true;
+	if (isolationRequested && !isolationEnabled) {
 		throw new StructuredSubagentError(
 			"preflight",
 			"Subagent isolated execution requires task.isolation.enabled; it is currently false.",
 		);
 	}
+	// A read-only agent cannot change the checkout, so there is nothing to
+	// isolate. Honouring `isolated: true` for one would materialise a whole
+	// worktree and capture its baseline — the heaviest git work a spawn does —
+	// only to merge an always-empty delta back. Drop the request at the one
+	// admission point every task/eval frontend shares; writable agents keep it.
+	// Eval-defined custom tools are outside the declared tool list, so an agent
+	// that reads as read-only keeps its isolation when any are attached.
+	const readOnly = isReadOnlyAgent(effectiveAgent) && (request.customTools?.length ?? 0) === 0;
+	const isIsolated = isolationRequested && !readOnly;
 	return {
 		discovery,
 		agentName,

@@ -1323,6 +1323,77 @@ describe("structured subagent primitive", () => {
 		expect(evalPolicy.applyChanges).toBe(true);
 	});
 
+	// Regression for the git-isolation storm: a read-only agent has nothing to
+	// isolate, but `isolated: true` used to materialise a whole worktree and
+	// capture its baseline anyway. Admission must drop the request; a writable
+	// agent's request is untouched.
+	it("drops a requested isolation for a read-only agent and keeps it for a writable one", async () => {
+		mockDiscovery({ ...AGENT, name: "scout", tools: ["read", "grep", "glob"] });
+		const readOnly = await resolveEffectiveSubagentPolicy(
+			request({ session: session({ isolationEnabled: true }), agent: "scout", isolation: { requested: true } }),
+		);
+		expect(readOnly.isIsolated).toBe(false);
+
+		// Eval-defined tools are not part of the declared list; a write-capable
+		// one could still be attached, so the fail-safe keeps isolation.
+		const withCustomTool = await resolveEffectiveSubagentPolicy(
+			request({
+				session: session({ isolationEnabled: true }),
+				agent: "scout",
+				isolation: { requested: true },
+				customTools: [{} as never],
+			}),
+		);
+		expect(withCustomTool.isIsolated).toBe(true);
+
+		mockDiscovery();
+		const writable = await resolveEffectiveSubagentPolicy(
+			request({ session: session({ isolationEnabled: true }), isolation: { requested: true } }),
+		);
+		expect(writable.isIsolated).toBe(true);
+	});
+
+	it("runs a read-only agent in the parent checkout instead of creating an isolation worktree", async () => {
+		mockDiscovery({ ...AGENT, name: "scout", tools: ["read", "grep", "glob"] });
+		const prepare = vi.spyOn(isolationRunner, "prepareIsolationContext");
+		const isolated = vi.spyOn(isolationRunner, "runIsolatedSubprocess");
+		let worktree: string | undefined;
+		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
+			worktree = options.worktree;
+			return result();
+		});
+
+		const settled = await runStructuredSubagent(
+			request({ session: session({ isolationEnabled: true }), agent: "scout", isolation: { requested: true } }),
+		);
+
+		expect(prepare).not.toHaveBeenCalled();
+		expect(isolated).not.toHaveBeenCalled();
+		// No isolation dir was handed to the child; it ran on the parent checkout.
+		expect(worktree).toBeUndefined();
+		expect(settled.result.exitCode).toBe(0);
+		await fs.rm(settled.artifactsDir, { recursive: true, force: true });
+	});
+
+	it("still isolates a writable agent when isolation is requested", async () => {
+		mockDiscovery();
+		const prepare = vi
+			.spyOn(isolationRunner, "prepareIsolationContext")
+			.mockResolvedValue({ repoRoot: "/tmp" } as never);
+		const isolated = vi.spyOn(isolationRunner, "runIsolatedSubprocess").mockImplementation(async () => result());
+
+		const settled = await runStructuredSubagent(
+			request({
+				session: session({ isolationEnabled: true, isolationApply: false }),
+				isolation: { requested: true },
+			}),
+		);
+
+		expect(prepare).toHaveBeenCalledTimes(1);
+		expect(isolated).toHaveBeenCalledTimes(1);
+		await fs.rm(settled.artifactsDir, { recursive: true, force: true });
+	});
+
 	it("retains successful isolated task artifacts when auto-apply is disabled", async () => {
 		mockDiscovery();
 		let artifactsDir: string | undefined;
