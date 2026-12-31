@@ -2,6 +2,16 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.48
+
+- 商业/合作概览页：`/pages business` 提供只读的 Work/合作模式说明（scoped key、配额、报告可见性、阶段 1 直连与 1.6.0 Hub 预览），并进入统一 page-target registry（TUI、CLI、Terminal `page.open`）。
+- 个人/Work 边界：Work profile 使用独立根 `~/.zeta-work/agent`，与个人 `~/.zeta` 不互相回退；设置文档与示例同步修正。
+- Safe Mode P0：全局 marker、`zetacode safe-mode`、read-only/加载器/提示词/工具隔离、backup/quarantine/restore 与脱敏诊断包；Terminal/Linux P2 另行跟踪。
+- Stats 与 Prompt 质量：prompt-quality v12 对齐 canonical user-prompt 读取链路；报告快照按日/周/月使用现有 Stats 记录生成，模板渲染、零模型调用，个人报告默认私有。
+- CI 回归修复：Personal Harness `/bind` 在无 session 时返回用法而非抛错；Team attach 测试补齐 v2 catalog；`/pages` 子命令与 i18n 对齐。
+- 上游基线仍为 OMP v19.3.0 分叉（ADR-0108/0115）；本版未引入上游 Git 历史或整树同步。
+- Terminal / IDE 代码与发布线独立处理，不混入本条目。
+
 ### Zeta 1.5.47
 
 - Todo 续跑修复：`等待你的指示` / `Waiting for your input.` 这类礼貌收尾不再压制 stop-time todo 提醒；只有真实阻塞问题、需要用户提供的具体条件（批准/访问/凭据/决定/审阅）或用户要求的暂停才会暂停。未完成的 todo 继续按 `todo.remindersMax` 提醒，工作区不会因为一句客套话提前结束。

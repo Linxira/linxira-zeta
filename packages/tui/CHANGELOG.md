@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Added
+
+- Direct-answer artifacts can be pinned and rendered in the TUI answer surface.
+
+### Fixed
+
+- IRC direction arrows use solid triangles again.
+- Connected session tabs reserve their row, and stale selection anchors reset after layout changes.
+- Sheets close on Escape while close hits stay local.
+
 ## [1.5.47] - 2026-12-30
 
 - No user-visible changes.
