@@ -76,6 +76,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `feat/factory-personal` | feat | Personal `/factory` read-only page; worktree `temp/factory-personal`；已并入 main（merge deed43a24aa） | FactoryPersonalPrototype | 2026-12-31 | worktree 待回收 |
 | `feat/safe-mode-hardening` | feat | Bounded ADR-0243 safe-mode hardening; worktree `temp/safe-mode-hardening`；已并入 main（merge 53692accf26） | SafeModeHardeningEngineer | 2026-12-31 | worktree 待回收 |
 | `feat/terminal-autostart` | feat | Terminal/serve autostart, profile-bound launch/UI, fast attach; worktree `temp/terminal-autostart`；已并入 main（merge 9a6a000db6e） | TerminalAutostartEngineer | 2026-12-31 | worktree 待回收 |
+| `fix/command-surface-p0` | fix | Profile-scoped serve, alias standalone, attach/daemon/backend guard, subcommand `--profile`; worktree `temp/command-surface-fix`；已并入 main（merge 5ac3ab36033） | CommandSurfaceFixEngineer | 2026-12-31 | worktree 待回收 |
 | `release/1.5.48-prep` | docs | Paused 1.5.48 release metadata prep; worktree `temp/release-1.5.48` | main | 2026-12-31 | 恢复发布时处理 |
 | `feat/install-scope-ui` | feat | Install-scope UI 收尾；指向已合入 main 的 `720156525bb`，worktree `temp/install-scope-ui` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
 | `feat/robzeta-core` | feat | Robzeta core 收尾；指向已合入 main 的 `720156525bb`，worktree `temp/robzeta-core` 有未提交改动 | parent | 2026-12-29 | worktree 核对后回收 |
