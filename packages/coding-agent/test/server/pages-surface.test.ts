@@ -8,6 +8,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { PAGE_NAMES, pageUrlFromIdentity } from "../../src/cli/pages-cli";
+import {
+	isPageTargetId,
+	PAGE_SURFACE_TARGETS,
+	PAGE_TARGET_IDS,
+	PAGE_TARGETS,
+	pageTarget,
+	pageTargetUrl,
+	type PageTargetId,
+} from "../../src/server/page-targets";
 import { classifyRequest } from "../../src/server/zeta-server";
 import { registerServeInstanceUrls, serveIdentity } from "../../src/server/web-gateway/identity";
 import {
@@ -203,7 +212,8 @@ describe("serve identity and the pages command", () => {
 			"help",
 		]);
 		expect(new Set(ids).size).toBe(ids.length);
-		expect([...PAGE_NAMES].sort()).toEqual([...ids].sort());
+		// `PAGE_NAMES` is the full target list: the bundle pages plus Stats.
+		expect([...PAGE_NAMES].map(String).sort()).toEqual([...ids, "stats"].sort());
 		expect(Object.keys(pages ?? {}).sort()).toEqual([...ids].sort());
 		for (const entry of PAGES_SURFACE_MANIFEST) {
 			expect(entry.path).toBe(`/${entry.id}`);
@@ -260,5 +270,77 @@ describe("serve identity and the pages command", () => {
 		expect(pageUrlFromIdentity(fallback, "settings")).toBe("http://127.0.0.1:43143/pages/settings/");
 		expect(pageUrlFromIdentity(fallback, "remote")).toBe("http://127.0.0.1:43143/pages/remote/");
 		expect(pageUrlFromIdentity(fallback, "help")).toBe("http://127.0.0.1:43143/pages/help/");
+	});
+});
+
+describe("page target registry", () => {
+	test("one table carries every target, in listing order", () => {
+		expect(PAGE_TARGETS.map(target => target.id)).toEqual([
+			"home",
+			"factory",
+			"resume",
+			"team",
+			"rooms",
+			"im",
+			"models",
+			"board",
+			"plugins",
+			"settings",
+			"remote",
+			"help",
+			"stats",
+		]);
+		expect(new Set(PAGE_TARGET_IDS).size).toBe(PAGE_TARGET_IDS.length);
+		expect(PAGE_TARGETS.filter(target => target.kind === "stats").map(target => target.id)).toEqual(["stats"]);
+		for (const target of PAGE_TARGETS) {
+			expect(target.path).toBe(`/${target.id}`);
+			expect(pageTarget(target.id)).toBe(target);
+			expect(isPageTargetId(target.id)).toBe(true);
+		}
+		expect(isPageTargetId("nope")).toBe(false);
+		expect(() => pageTarget("nope" as PageTargetId)).toThrow();
+		expect(PAGE_SURFACE_TARGETS.map(target => target.id)).toEqual(PAGES_SURFACE_MANIFEST.map(entry => entry.id));
+	});
+
+	test("pages come from the advertised URL or the host front door", () => {
+		expect(pageTargetUrl({ webUrl: "http://127.0.0.1:43143/" }, "board")).toBe("http://127.0.0.1:43143/pages/board/");
+		expect(
+			pageTargetUrl(
+				{ webUrl: "http://127.0.0.1:43143", pages: { board: "http://127.0.0.1:43143/custom/board/" } },
+				"board",
+			),
+		).toBe("http://127.0.0.1:43143/custom/board/");
+		expect(pageTargetUrl({}, "board")).toBeUndefined();
+	});
+
+	test("Stats resolves through the owning host, never a guessed port", () => {
+		expect(pageTargetUrl({ webUrl: "http://127.0.0.1:43143/" }, "stats")).toBe("http://127.0.0.1:43143/stats/");
+		// A `--stats-only` serve has no front door; its dashboard origin answers.
+		expect(pageTargetUrl({ statsUrl: "http://127.0.0.1:43147/" }, "stats")).toBe("http://127.0.0.1:43147/");
+		expect(pageTargetUrl({}, "stats")).toBeUndefined();
+		expect(pageTargetUrl({ webUrl: "http://127.0.0.1:43143" }, "stats", { trace: "/tmp/a b.jsonl" })).toBe(
+			"http://127.0.0.1:43143/stats/#/traces?s=%2Ftmp%2Fa%20b.jsonl",
+		);
+		// The same-origin ingress stays classified as Stats on the main listener.
+		expect(classifyRequest(request("/stats/"), true, true)).toEqual({ type: "stats" });
+		expect(classifyRequest(request("/stats"), true, false)).toEqual({ type: "stats" });
+	});
+
+	test("the Terminal allowlist mirrors this registry", () => {
+		const go = fs.readFileSync(
+			new URL("../../../../terminal/mygo-trial/native/shell/host_actions.go", import.meta.url),
+			"utf8",
+		);
+		const constants = new Map<string, string>();
+		for (const match of go.matchAll(/^\t(hostPage\w+)\s+=\s+"([^"]+)"/gmu)) constants.set(match[1]!, match[2]!);
+		const block = go.match(/var hostPageTargets = \[\]hostPageTarget\{([\s\S]*?)\n\}/u)?.[1] ?? "";
+		const entries = [...block.matchAll(/\{id: (hostPage\w+)(, native: true)?\}/gu)].map(match => ({
+			id: constants.get(match[1]!),
+			native: match[2] !== undefined,
+		}));
+		expect(entries.map(entry => entry.id)).toEqual([...PAGE_TARGET_IDS]);
+		// The Terminal opens its in-app sheets for settings/help; every other
+		// target is the hosted page (plugins falls back natively when offline).
+		expect(entries.filter(entry => entry.native).map(entry => entry.id)).toEqual(["settings", "help"]);
 	});
 });

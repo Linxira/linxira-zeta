@@ -54,7 +54,7 @@ See `docs/cli-reference.md`, `docs/user-guide.md`, `docs/zeta-features.md`.
 - External sources / connectors: hosted Slack MCP knowledge, GitHub/GitLab issues/PRs/MRs, LKB read-only knowledge base, board and calendar (`docs/board.md`, `docs/tools/github.md`, `docs/tools/gitlab.md`).
 - Plugins, marketplaces, and self-evolution (`docs/plugins.md`, `docs/marketplace.md`, `docs/writing-a-plugin.md`).
 - Plan/Goal/Vibe/Team automation, macros, ambient feed (`/ambient`), and `/loop`.
-- Pages: `/pages <home|resume|team|rooms|im|models|board|plugins|settings>` and `zetacode pages open <name>` (`docs/zeta-serve-web.md`, `docs/web-ui/api.md`).
+- Pages: `/pages <home|resume|team|rooms|im|models|board|plugins|settings|remote|help|stats>` and `zetacode pages open <name>` (`docs/zeta-serve-web.md`, `docs/web-ui/api.md`).
 
 ## Platforms and remote access
 

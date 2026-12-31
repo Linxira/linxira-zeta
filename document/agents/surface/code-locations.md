@@ -19,6 +19,7 @@
 | 后端操作 / 兜底页面 host 契约 | `packages/coding-agent/src/server/pages-host/`；`ops/` 一家族一文件 |
 | Team/Rooms/IM/Models/Board 页面源码 | `terminal/frontend/zeta-pages/`；React/Vite，构建到 `dist/zeta-pages` |
 | 页面静态托管 | `packages/coding-agent/src/server/zeta-server.ts` 与 `pages-web-app.ts`；`/pages/*` 只服务构建产物 |
+| 页面 target registry（ID、路径、Stats 入口） | `packages/coding-agent/src/server/page-targets.ts`；`pages-web-app.ts`、`identity.ts`、CLI/TUI、Terminal `host_actions.go` 都从这里取，不要另建列表 |
 | 配置层 | `packages/coding-agent/src/config/web-config.ts` |
 | 频道 / 机器人运行时 | `packages/coding-agent/src/channels/` |
 | Stats | `packages/stats/`，独立服务 |

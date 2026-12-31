@@ -2254,6 +2254,7 @@ export interface Messages {
 	cmdPagesSettings: string;
 	cmdPagesRemote: string;
 	cmdPagesHelp: string;
+	cmdPagesStats: string;
 	pagesUsageFmt: string;
 	pagesOpenedFmt: string;
 	cmdFork: string;

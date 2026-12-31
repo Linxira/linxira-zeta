@@ -41,9 +41,11 @@ side by side on one machine. Override any of them with `--web-port`,
 - Stats Dashboard: `127.0.0.1:43147` — usage, cost, request and tool panels,
   with an EN ⇄ 中文 switch in the top-right corner.
 - Scoped Zeta pages: `/pages/{home,team,rooms,im,models,board,plugins}` on the serve origin
-  (the identity advertises them only when the fallback bundle is built).
+  (the identity advertises them only when the fallback bundle is built), plus
+  the same-origin Stats dashboard at `/stats/`.
   Open them with `/pages <name>` in the TUI or `zetacode pages open <name>`
-  (`/pages team` or `zetacode pages open team`; bare `/pages` opens `home`).
+  (`/pages team` or `zetacode pages open team`; bare `/pages` opens `home`;
+  `/pages stats` and `/trace` open Stats).
   `/team home` and `/team hub` are TUI views, not the HTML Team page; the Team
   page defaults to Lanes and offers a read-only Hex view.
   `zetacode serve` is the headless backend; there is no separate `zetacode

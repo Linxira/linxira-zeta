@@ -11,13 +11,50 @@ import (
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/i18n"
 )
 
-// Host page IDs a guest may ask the Terminal to open. Only these IDs are
-// accepted; the guest never supplies a URL, path, shell command or session.
+// Host page targets a guest may ask the Terminal to open. The ID set mirrors
+// the canonical PageTarget registry
+// (`packages/coding-agent/src/server/page-targets.ts`, compared by
+// TestHostPageAllowlistMirrorsRegistry); the guest never supplies a URL, path,
+// shell command or session. `native` targets open the in-app surface (the
+// Settings sheet and the Help dialog); every other target opens the hosted
+// page on the serve that owns this profile.
 const (
+	hostPageHome     = "home"
+	hostPageFactory  = "factory"
+	hostPageResume   = "resume"
+	hostPageTeam     = "team"
+	hostPageRooms    = "rooms"
+	hostPageIM       = "im"
+	hostPageModels   = "models"
+	hostPageBoard    = "board"
 	hostPagePlugins  = "plugins"
 	hostPageSettings = "settings"
+	hostPageRemote   = "remote"
 	hostPageHelp     = "help"
+	hostPageStats    = "stats"
 )
+
+type hostPageTarget struct {
+	id     string
+	native bool
+}
+
+// hostPageTargets is the allowlist in registry order.
+var hostPageTargets = []hostPageTarget{
+	{id: hostPageHome},
+	{id: hostPageFactory},
+	{id: hostPageResume},
+	{id: hostPageTeam},
+	{id: hostPageRooms},
+	{id: hostPageIM},
+	{id: hostPageModels},
+	{id: hostPageBoard},
+	{id: hostPagePlugins},
+	{id: hostPageSettings, native: true},
+	{id: hostPageRemote},
+	{id: hostPageHelp, native: true},
+	{id: hostPageStats},
+}
 
 // openHostPage opens one resolved host page. The shell shows it in a native
 // browser block when a window and RPC are ready, and falls back to the
@@ -82,63 +119,80 @@ func (a *App) hostRailCommand(command string, fields map[string]any) bool {
 }
 
 // hostPageOpenCommand handles the allowlisted `page.open` host command. The
-// `page` field must be one of the fixed page IDs; every other field (URLs,
+// `page` field must be one of the fixed target IDs; every other field (URLs,
 // shell commands, session IDs, tokens) is ignored.
 func (a *App) hostPageOpenCommand(fields map[string]any) bool {
-	page, ok := hostPageID(fields)
+	target, ok := hostPageTargetFor(fields)
 	if !ok {
 		return false
 	}
-	switch page {
-	case hostPagePlugins:
-		a.post(a.openPluginsPage)
-	case hostPageSettings:
-		a.post(a.openSettings)
-	case hostPageHelp:
-		a.post(a.openHelp)
-	default:
-		return false
+	if target.native {
+		switch target.id {
+		case hostPageSettings:
+			a.post(a.openSettings)
+		case hostPageHelp:
+			a.post(a.openHelp)
+		default:
+			return false
+		}
+		return true
 	}
+	a.post(func() { a.openHostedPage(target.id) })
 	return true
 }
 
-func hostPageID(fields map[string]any) (string, bool) {
+func hostPageTargetFor(fields map[string]any) (hostPageTarget, bool) {
 	if fields == nil {
-		return "", false
+		return hostPageTarget{}, false
 	}
 	raw, ok := fields["page"]
 	if !ok {
-		return "", false
+		return hostPageTarget{}, false
 	}
 	value, ok := raw.(string)
 	if !ok {
-		return "", false
+		return hostPageTarget{}, false
 	}
 	page := strings.ToLower(strings.TrimSpace(value))
-	switch page {
-	case hostPagePlugins, hostPageSettings, hostPageHelp:
-		return page, true
-	default:
-		return "", false
+	for _, target := range hostPageTargets {
+		if target.id == page {
+			return target, true
+		}
 	}
+	return hostPageTarget{}, false
 }
 
-// openPluginsPage opens the hosted Plugin management page when a local serve
-// is registered, focusing an existing page block when one is already open.
-// Without a serve it opens the native Extensions settings section so plugin
+// openHostedPage opens one allowlisted hosted target on the serve that owns
+// this profile, focusing an existing block when it is already open. Without a
+// reachable serve the Terminal shows the host-unavailable surface (the Zeta
+// server settings section owns the offline card and its retry) instead of
+// guessing a port; plugins keeps its native Extensions fallback so plugin
 // policy stays reachable.
-func (a *App) openPluginsPage() {
+func (a *App) openHostedPage(page string) {
 	if a == nil {
 		return
 	}
-	if pageURL, ok := a.hostedPageURL(hostPagePlugins); ok {
+	if pageURL, ok := a.hostedPageURL(page); ok {
 		if a.focusHostPageBlock(pageURL) {
 			return
 		}
-		openHostPage(a, pageURL, a.t(i18n.HostPluginsTitle))
+		openHostPage(a, pageURL, a.hostPageTitle(page))
 		return
 	}
-	a.openSettingsSection("terminal-extensions")
+	if page == hostPagePlugins {
+		a.openSettingsSection("terminal-extensions")
+		return
+	}
+	a.openSettingsSection("zeta-server")
+}
+
+// hostPageTitle is the web block title for a hosted target: the existing
+// plugin copy when it owns one, otherwise the target ID on the product name.
+func (a *App) hostPageTitle(page string) string {
+	if page == hostPagePlugins {
+		return a.t(i18n.HostPluginsTitle)
+	}
+	return "Zeta · " + page
 }
 
 // hostedPageURL resolves an allowlisted hosted page from the local serve. It
@@ -180,12 +234,22 @@ func hostPageURLFromBase(base, page string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/pages/" + page + "/"
+	u.Path = strings.TrimRight(u.Path, "/") + hostPagePath(page)
 	pageURL := u.String()
 	if !hostPageURLAllowed(pageURL, page) {
 		return "", false
 	}
 	return pageURL, true
+}
+
+// hostPagePath is the target's path on the serve origin: the ADR-0101 bundle
+// alias for pages, and the same-origin Stats ingress for the dashboard (which
+// is proxied, never served from the page bundle).
+func hostPagePath(page string) string {
+	if page == hostPageStats {
+		return "/stats/"
+	}
+	return "/pages/" + page + "/"
 }
 
 // hostPageURLAllowed keeps host page navigation on loopback HTTP(S) pages
@@ -202,6 +266,12 @@ func hostPageURLAllowed(rawURL, page string) bool {
 	cleaned := path.Clean("/" + strings.TrimPrefix(u.Path, "/"))
 	if cleaned == "/"+page {
 		return true
+	}
+	if page == hostPageStats {
+		// The dashboard ingress may sit under a reverse-proxy mount, but it is
+		// never a `/pages/*` route; those answer the bundle, not Stats.
+		prefix := strings.TrimSuffix(cleaned, "/stats")
+		return prefix != cleaned && !strings.HasSuffix(prefix, "/pages") && !strings.HasSuffix(prefix, "/zeta-pages")
 	}
 	return strings.HasSuffix(cleaned, "/pages/"+page) || strings.HasSuffix(cleaned, "/zeta-pages/"+page)
 }

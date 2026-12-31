@@ -1,4 +1,5 @@
-import { isPageName, openServePage } from "../../cli/pages-cli";
+import { isPageTargetId, PAGE_TARGET_IDS, type PageTargetId } from "../../server/page-targets";
+import { isPageName, openPageTarget } from "../../cli/pages-cli";
 import type { PluginManagerOpenResult, PluginSettingsHost } from "../../modes/view-model/overlays/plugin-settings";
 import { clearPluginRootsAndCaches, resolveOrDefaultProjectRegistryPath } from "../../discovery/helpers";
 import { M } from "../../i18n";
@@ -13,12 +14,12 @@ import {
 } from "./marketplace";
 import type { SessionPluginScope } from "./session-scope";
 
-/** Page IDs the Terminal `page.open` bridge accepts (mirrors native/shell/host_actions.go). */
-export const HOST_PAGE_IDS = ["plugins", "settings", "help"] as const;
-export type HostPageId = (typeof HOST_PAGE_IDS)[number];
+/** Page IDs the Terminal `page.open` bridge accepts — the shared target registry. */
+export const HOST_PAGE_IDS: readonly HostPageId[] = PAGE_TARGET_IDS;
+export type HostPageId = PageTargetId;
 
 function isHostPageId(value: string): value is HostPageId {
-	return (HOST_PAGE_IDS as readonly string[]).includes(value);
+	return isPageTargetId(value);
 }
 
 /**
@@ -57,7 +58,7 @@ async function openBrowserManagerPage(): Promise<{ url: string }> {
 	if (!isPageName("plugins")) {
 		throw new Error(M.pluginSettingsOpenManagerUnavailable);
 	}
-	const result = await openServePage("plugins", { open: true });
+	const result = await openPageTarget("plugins", { open: true });
 	return { url: result.url };
 }
 

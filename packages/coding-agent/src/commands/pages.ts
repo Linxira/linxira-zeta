@@ -1,11 +1,11 @@
 /**
- * `zetacode pages open <home|factory|resume|team|rooms|im|models|board|plugins|settings|remote|help>` — open a scoped page
- * hosted by the registered local `zetacode serve`.
+ * `zetacode pages open <home|factory|resume|team|rooms|im|models|board|plugins|settings|remote|help|stats>` —
+ * open a page target on the Zeta host that owns this profile.
  */
 import { Args, CliUsageError, Command, Flags } from "@linxiraos/pi-utils/cli";
 import { CLI_BIN_NAME } from "@linxiraos/pi-utils/dirs";
 import { pagesHelp } from "../cli/command-help";
-import { isPageName, openServePage, PAGE_NAMES } from "../cli/pages-cli";
+import { isPageName, openPageTarget, PAGE_NAMES } from "../cli/pages-cli";
 
 export default class Pages extends Command {
 	static description = pagesHelp.description;
@@ -29,7 +29,7 @@ export default class Pages extends Command {
 		if (!name || !isPageName(name)) {
 			throw new CliUsageError(`Unknown page "${name ?? ""}". Expected one of: ${PAGE_NAMES.join(", ")}`);
 		}
-		const result = await openServePage(name, { open: !flags.print });
+		const result = await openPageTarget(name, { open: !flags.print });
 		if (flags.json) process.stdout.write(`${JSON.stringify(result)}\n`);
 		else process.stdout.write(`${result.url}\n`);
 	}

@@ -51,7 +51,7 @@ export const channelsHelp = {
 
 export const pagesHelp = {
 	description:
-		"Open the scoped session-Resume, Team, Rooms, IM, model-control, project-board, plugin-management or Settings page (and same-origin Stats at /stats/) hosted by a local zetacode serve",
+		"Open a scoped Factory/Resume/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote/Help page or the same-origin Stats dashboard (`stats`) on the local zetacode serve that owns this profile",
 } satisfies CommandMetadata;
 
 export const cleanseHelp = {

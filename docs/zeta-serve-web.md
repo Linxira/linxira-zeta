@@ -39,22 +39,26 @@ Open a page from the terminal after starting `zetacode serve`:
   `bun run dev:isolated:serve` + `bun run dev:isolated:pages`) to use the
   isolated checkout profile and Vite dev server without touching an installed
   Zeta; see [Development Isolation](dev-isolation.md);
-- interactive TUI: `/pages <home|resume|team|rooms|im|models|board|plugins|settings|remote|help>`; bare `/pages`
-  opens `home`;
-- CLI: `zetacode pages open <home|resume|team|rooms|im|models|board|plugins|settings|remote|help>` (`--print` prints
-  the URL instead of opening a browser);
+- interactive TUI: `/pages <home|resume|team|rooms|im|models|board|plugins|settings|remote|help|stats>`; bare
+  `/pages` opens `home`;
+- CLI: `zetacode pages open <home|resume|team|rooms|im|models|board|plugins|settings|remote|help|stats>`
+  (`--print` prints the URL instead of opening a browser);
 - or open `http://127.0.0.1:43141/pages/team/` (short entry `/team`) directly
   in a paired browser.
 
-Both commands discover the registered local `zetacode serve` and report an
-actionable error when no serve is running. `/team home` and `/team hub` are TUI
-workspace/Hub views in `zetacode`, not the HTML Team page. The Team page
-defaults to the **Lanes** layout; select **Hex** for the read-only honeycomb
-view.
+All commands resolve IDs from the one page-target registry, bind to the serve
+that owns the current profile (an attached TUI uses its own backend, never a
+different registered instance), and report an actionable error when that host
+is missing or not answering — they never guess a port. Stats is the one
+non-bundle target: `/pages stats` and `/trace` open the same-origin `/stats/`
+dashboard, and `/stats` remains the direct dashboard command. `/team home` and
+`/team hub` are TUI workspace/Hub views in `zetacode`, not the HTML Team page.
+The Team page defaults to the **Lanes** layout; select **Hex** for the
+read-only honeycomb view.
 
 `/zeta-pages/*` remains the mounted alias the page bundle uses for in-app
 navigation. `GET /api/server/identity` advertises the ADR-0101 URLs as
-`pages: {home, resume, team, rooms, im, models, board, plugins, settings, remote, help}` **only when the bundle actually resolves**
+`pages: {home, factory, resume, team, rooms, im, models, board, plugins, settings, remote, help}` **only when the bundle actually resolves**
 (`resolvePagesDir()` finds `index.html`); without a build the `pages` field is
 omitted so clients are not sent to a placeholder. `/api/board*` backs the board
 page, and `/api/models/control` backs the model page and never returns

@@ -121,7 +121,7 @@ describe("/pages interactive TUI command", () => {
 		for (const page of PAGE_NAMES) {
 			openSpy.mockClear();
 			await executeBuiltinSlashCommand(`/pages ${page}`, harness.runtime);
-			expect(openSpy).toHaveBeenCalledWith(`${WEB_URL}/pages/${page}/`);
+			expect(openSpy).toHaveBeenCalledWith(page === "stats" ? `${WEB_URL}/stats/` : `${WEB_URL}/pages/${page}/`);
 		}
 	});
 
@@ -209,5 +209,76 @@ describe("/pages headless handler", () => {
 		expect(result).toEqual({ consumed: true, failed: true });
 		expect(discoverSpy).not.toHaveBeenCalled();
 		expect(outputs[0]).toContain("Usage: /pages");
+	});
+});
+
+describe("/pages host binding", () => {
+	function createAttachedHarness(baseUrl: string) {
+		const harness = createTuiHarness();
+		(harness.runtime.ctx as unknown as { backendAttach: { client: { baseUrl: string } } }).backendAttach = {
+			client: { baseUrl },
+		};
+		return harness;
+	}
+
+	it("opens the page on the backend that owns the session", async () => {
+		const openSpy = spyOn(opener, "openPath").mockImplementation(() => {});
+		const discoverSpy = spyOn(serveRegistry, "discoverServeInstance");
+		spyOn(serveRegistry, "probeServeIdentity").mockResolvedValue(SERVE_IDENTITY);
+		const harness = createAttachedHarness("http://127.0.0.1:45011");
+
+		expect(await executeBuiltinSlashCommand("/pages team", harness.runtime)).toBe(true);
+
+		// The attached origin is the page origin, not the identity's own URL.
+		expect(openSpy).toHaveBeenCalledWith("http://127.0.0.1:45011/pages/team/");
+		// The owning serve is the only host considered: no registry fan-out can
+		// swap in another instance's port.
+		expect(discoverSpy).not.toHaveBeenCalled();
+		expect(serveRegistry.probeServeIdentity).toHaveBeenCalledWith("http://127.0.0.1:45011");
+	});
+
+	it("reports the owning host as unavailable instead of falling back", async () => {
+		const openSpy = spyOn(opener, "openPath").mockImplementation(() => {});
+		const discoverSpy = spyOn(serveRegistry, "discoverServeInstance");
+		spyOn(serveRegistry, "probeServeIdentity").mockResolvedValue(null);
+		const harness = createAttachedHarness("http://127.0.0.1:45011");
+
+		await executeBuiltinSlashCommand("/pages stats", harness.runtime);
+
+		expect(openSpy).not.toHaveBeenCalled();
+		expect(discoverSpy).not.toHaveBeenCalled();
+		expect(harness.showError).toHaveBeenCalledTimes(1);
+		expect(harness.showError.mock.calls[0]?.[0]).toContain("host unavailable");
+	});
+
+	it("reports a registered serve that stopped answering", async () => {
+		const openSpy = spyOn(opener, "openPath").mockImplementation(() => {});
+		spyOn(serveRegistry, "discoverServeInstance").mockResolvedValue({
+			identity: null,
+			registration: null,
+			staleRegistration: { pid: 4242, webUrl: WEB_URL } as ServeDiscovery["staleRegistration"],
+			probedUrl: null,
+		});
+		const harness = createTuiHarness();
+
+		await executeBuiltinSlashCommand("/pages board", harness.runtime);
+
+		expect(openSpy).not.toHaveBeenCalled();
+		expect(harness.showError).toHaveBeenCalledWith(expect.stringContaining("not answering"));
+	});
+});
+
+describe("/pages Stats target", () => {
+	it("opens the dashboard on every surface through the same target", async () => {
+		const openSpy = spyOn(opener, "openPath").mockImplementation(() => {});
+		spyOn(serveRegistry, "discoverServeInstance").mockResolvedValue(SERVE_DISCOVERY);
+		const harness = createTuiHarness();
+
+		await executeBuiltinSlashCommand("/pages stats", harness.runtime);
+		expect(openSpy).toHaveBeenCalledWith(`${WEB_URL}/stats/`);
+
+		const spec = lookupBuiltinSlashCommand("pages");
+		expect(spec?.subcommands?.map(subcommand => subcommand.name)).toContain("stats");
+		expect(buildAcpBuiltinSlashCommands().find(command => command.name === "pages")?.input?.hint).toContain("stats");
 	});
 });

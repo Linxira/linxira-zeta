@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Linxira-OS/linxira-zeta/terminal/mygo-trial/native/tsp"
@@ -212,6 +213,113 @@ func TestHostPageOpenPluginsRejectsNonLoopbackServe(t *testing.T) {
 	}
 	if !app.settingsDialogOpen.Peek() {
 		t.Fatal("non-loopback serve did not fall back to settings")
+	}
+}
+
+// TestHostPageAllowlistMirrorsRegistry keeps the Terminal allowlist in step
+// with the canonical PageTarget registry
+// (packages/coding-agent/src/server/page-targets.ts). The list is duplicated
+// because Go cannot import the server module; this test is the drift guard.
+func TestHostPageAllowlistMirrorsRegistry(t *testing.T) {
+	want := []string{
+		hostPageHome, hostPageFactory, hostPageResume, hostPageTeam, hostPageRooms, hostPageIM,
+		hostPageModels, hostPageBoard, hostPagePlugins, hostPageSettings, hostPageRemote,
+		hostPageHelp, hostPageStats,
+	}
+	if len(hostPageTargets) != len(want) {
+		t.Fatalf("allowlist has %d targets, want %d", len(hostPageTargets), len(want))
+	}
+	for i, id := range want {
+		if hostPageTargets[i].id != id {
+			t.Fatalf("allowlist[%d] = %q, want %q", i, hostPageTargets[i].id, id)
+		}
+		if _, ok := hostPageTargetFor(map[string]any{"page": strings.ToUpper(id)}); !ok {
+			t.Errorf("registry target %q was rejected", id)
+		}
+	}
+	for _, id := range []string{"files", "sessions", "https://evil.example/pages/plugins/", "/pages/plugins/", "../plugins", "sk-secret"} {
+		if _, ok := hostPageTargetFor(map[string]any{"page": id}); ok {
+			t.Errorf("non-registry page %q was accepted", id)
+		}
+	}
+}
+
+func TestHostPageTargetsKeepNativeSettingsAndHelp(t *testing.T) {
+	targets := map[string]hostPageTarget{}
+	for _, target := range hostPageTargets {
+		targets[target.id] = target
+	}
+	if !targets[hostPageSettings].native || !targets[hostPageHelp].native {
+		t.Fatal("settings and help must stay native Terminal surfaces")
+	}
+	if targets[hostPagePlugins].native || targets[hostPageStats].native {
+		t.Fatal("plugins and stats open hosted pages, not native sheets")
+	}
+}
+
+func TestHostPageTargetsStatsIsHosted(t *testing.T) {
+	// Keep the registry check above honest about the one dashboard target.
+	for _, target := range hostPageTargets {
+		if target.id != hostPageStats {
+			continue
+		}
+		if target.native {
+			t.Fatal("stats target must be hosted, not native")
+		}
+		return
+	}
+	t.Fatal("stats target missing from the allowlist")
+}
+
+func TestHostPageStatsTargetResolvesSameOriginDashboard(t *testing.T) {
+	got, ok := hostPageURLFromBase("http://127.0.0.1:43141", hostPageStats)
+	if !ok || got != "http://127.0.0.1:43141/stats/" {
+		t.Fatalf("hostPageURLFromBase(stats) = %q, %v; want the same-origin dashboard", got, ok)
+	}
+	if mounted, ok := hostPageURLFromBase("http://localhost:43141/mount/", hostPageStats); !ok || mounted != "http://localhost:43141/mount/stats/" {
+		t.Fatalf("mounted stats URL = %q, %v", mounted, ok)
+	}
+	if !hostPageURLAllowed("http://127.0.0.1:43141/stats", hostPageStats) {
+		t.Fatal("/stats was rejected for the stats target")
+	}
+	if hostPageURLAllowed("http://127.0.0.1:43141/pages/stats/", hostPageStats) {
+		t.Fatal("/pages/stats/ was accepted for the stats target")
+	}
+	if hostPageURLAllowed("http://127.0.0.1:43141/stats/", hostPagePlugins) {
+		t.Fatal("the stats ingress was accepted for a page target")
+	}
+	if !hostPageURLAllowed("http://127.0.0.1:43141/pages/board/", hostPageBoard) {
+		t.Fatal("the board page route was rejected")
+	}
+}
+
+func TestHostPageOpenStatsUsesServeIngress(t *testing.T) {
+	stubHostServeRegistry(t, "http://127.0.0.1:43141/")
+	opened := stubHostPageOpen(t)
+	app := NewApp(nil)
+	defer app.Close()
+	if !app.handleHostQuery("page.open", map[string]any{"cmd": "page.open", "page": "stats"}) {
+		t.Fatal("page.open stats was not handled")
+	}
+	if len(*opened) != 1 || (*opened)[0] != "http://127.0.0.1:43141/stats/|Zeta · stats" {
+		t.Fatalf("opened pages = %v, want the same-origin Stats dashboard", *opened)
+	}
+}
+
+func TestHostPageOpenHostedTargetWithoutServeShowsHostUnavailable(t *testing.T) {
+	stubHostServeRegistry(t, "")
+	opened := stubHostPageOpen(t)
+	app := NewApp(nil)
+	defer app.Close()
+	if !app.handleHostQuery("page.open", map[string]any{"cmd": "page.open", "page": "board"}) {
+		t.Fatal("page.open board was not handled")
+	}
+	st := app.settingsStates[settingsDialogStateKey]
+	if st == nil || st.section.Peek() != "zeta-server" {
+		t.Fatalf("settings section = %v, want zeta-server (host unavailable)", st)
+	}
+	if len(*opened) != 0 {
+		t.Fatalf("unavailable host opened a URL: %v", *opened)
 	}
 }
 

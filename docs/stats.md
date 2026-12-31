@@ -31,6 +31,12 @@ zetacode stats --json                   # sync + machine-readable JSON
   with a Close control; closing the block (or its Close / Esc / Ctrl+C when
   nothing is selected) stops the dashboard. `/stats` inside zeta opens the
   dashboard in a browser block beside the agent pane.
+- **Page target.** Stats is a first-class page target: `/pages stats` and
+  `zetacode pages open stats` open the same-origin `/stats/` dashboard, and
+  `/trace` adds the session's `#/traces` route. They resolve the host that owns
+  the current profile (an attached TUI uses its own backend) and report the host
+  as unavailable instead of guessing a port or starting a second dashboard.
+  Terminal `page.open stats` opens the same URL in a web block.
 - **One shared owner.** When a live `zetacode serve` is running, `zetacode stats`
   and the standalone page host reuse its published `statsUrl` instead of starting
   another writer. `StatsLive` also holds a per-database single-writer lease, so

@@ -9,6 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PAGE_SURFACE_TARGETS, pageSurfacePath, type PageSurfaceId } from "./page-targets";
 
 /** Content-Security-Policy for the fallback pages. */
 export const PAGES_CSP =
@@ -42,27 +43,15 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 };
 
 /**
- * Canonical external-page surface table: route ownership for the static bundle
- * host, the ADR-0101 `/pages/*` aliases and the serve identity advertisement.
- * One list prevents identity/route drift (e.g. a page served but omitted from
- * discovery).
+ * Page surface table for the static bundle host, the ADR-0101 `/pages/*`
+ * aliases and the serve identity advertisement. It is a projection of the one
+ * `PAGE_TARGETS` registry (`page-targets.ts`) without the Stats dashboard,
+ * which is proxied rather than served from this bundle.
  */
-export const PAGES_SURFACE_MANIFEST = [
-	{ id: "home", path: "/home" },
-	{ id: "factory", path: "/factory" },
-	{ id: "resume", path: "/resume" },
-	{ id: "team", path: "/team" },
-	{ id: "rooms", path: "/rooms" },
-	{ id: "im", path: "/im" },
-	{ id: "models", path: "/models" },
-	{ id: "board", path: "/board" },
-	{ id: "plugins", path: "/plugins" },
-	{ id: "settings", path: "/settings" },
-	{ id: "remote", path: "/remote" },
-	{ id: "help", path: "/help" },
-] as const;
+export const PAGES_SURFACE_MANIFEST: ReadonlyArray<{ readonly id: PageSurfaceId; readonly path: string }> =
+	PAGE_SURFACE_TARGETS;
 
-export type PagesSurfaceId = (typeof PAGES_SURFACE_MANIFEST)[number]["id"];
+export type PagesSurfaceId = PageSurfaceId;
 
 /** Short direct entries the main server classifies as pages-static. */
 export const PAGES_DIRECT_ENTRY_PATHS: Readonly<Record<string, true>> = Object.fromEntries(
@@ -71,7 +60,7 @@ export const PAGES_DIRECT_ENTRY_PATHS: Readonly<Record<string, true>> = Object.f
 
 /** Stable ADR-0101 page path (`/pages/<id>/`). */
 export function pagesSurfacePath(id: PagesSurfaceId): string {
-	return `/pages/${id}/`;
+	return pageSurfacePath(id);
 }
 
 /** Zeta-owned Team/Rooms bundle, mounted under `/zeta-pages/`. */
