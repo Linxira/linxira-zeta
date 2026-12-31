@@ -324,7 +324,11 @@ async function buildTeamGraph(record: Readonly<Record<string, unknown>>, version
 	return projectTeamGraph({ mains, teams, workspaceNames, version, generatedAt: new Date() }, query);
 }
 
-async function readTeamGraph(input: unknown, context?: PagesHostContext): Promise<TeamGraphReadModel> {
+/**
+ * `team.graph.get` handler, also composed by `board.get`. Callers pass the same
+ * `PagesHostContext`; selection scope is enforced here for both.
+ */
+export async function readTeamGraph(input: unknown, context?: PagesHostContext): Promise<TeamGraphReadModel> {
 	if (typeof input !== "object" || input === null || Array.isArray(input)) throw invalid("input must be an object");
 	const record = input as Readonly<Record<string, unknown>>;
 	if (record.workspaceId !== undefined && typeof record.workspaceId !== "string") {

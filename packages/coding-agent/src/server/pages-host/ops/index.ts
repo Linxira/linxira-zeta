@@ -6,6 +6,7 @@
  */
 import type { PagesFamily } from "../registry.js";
 import { agentsOps } from "./agents.js";
+import { boardOps } from "./board.js";
 import { dictationOps } from "./dictation.js";
 import { filesOps } from "./files.js";
 import { gitOps } from "./git.js";
@@ -51,6 +52,7 @@ export const PAGES_FAMILIES: readonly PagesFamily[] = [
 	agentsOps,
 	roomsOps,
 	teamOps,
+	boardOps,
 	dictationOps,
 	gitOps,
 	skillsOps,

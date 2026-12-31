@@ -1384,6 +1384,7 @@ const SESSION_SELECTION_OPERATIONS = new Set<string>([
 	"evaluations.respond",
 	"evaluations.openWorkspace",
 	"team.graph.get",
+	"board.get",
 	"team.room.post",
 	"team.worker.spawn",
 	"team.worker.configure",

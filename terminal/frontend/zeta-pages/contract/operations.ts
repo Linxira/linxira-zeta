@@ -21,6 +21,7 @@ import type {
 import type {
 	ConversationOpenResult,
 	ConversationTarget,
+	OpsBoardReadModel,
 	RemoteHostListReadModel,
 	SessionHistoryReadModel,
 	SessionHistoryStatus,
@@ -45,6 +46,12 @@ export interface QueryInputMap {
 		/** One main's team; omit for every cluster. */
 		readonly clusterId?: string;
 		/** Previous graph `version`; an unchanged poll returns a stub. */
+		readonly sinceVersion?: string;
+	};
+	/** Body-free personal Factory projection (graph/board/identity/needs-you). */
+	"board.get": {
+		readonly workspaceId?: WorkspaceId;
+		/** Previous graph `version`; a match omits `graph` and sets `graphUnchanged`. */
 		readonly sinceVersion?: string;
 	};
 	"rooms.list": { readonly viewerId?: string };
@@ -80,6 +87,7 @@ export interface QueryResultMap {
 	/** Host workspace inventory. */
 	"projects.list": WorkspaceListReadModel;
 	"team.graph.get": TeamGraphReadModel;
+	"board.get": OpsBoardReadModel;
 	"rooms.list": { readonly rooms: ReadonlyArray<LocalRoomSummaryReadModel> };
 	"room.get": LocalRoomSnapshotReadModel;
 	"room.log.read": {

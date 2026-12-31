@@ -81,7 +81,8 @@ export interface TeamRoomNode extends TeamGraphNodeBase {
 		readonly sentAt: string;
 		readonly senderId: string;
 		readonly senderName: string;
-		readonly body: string;
+		/** Event body; optional because body-free projections (`board.get`) omit it. */
+		readonly body?: string;
 		/** Explicit first-level recipients of an internal post; absent means the room default. */
 		readonly targets?: readonly string[];
 	}>;
@@ -138,6 +139,71 @@ export interface TeamGraphReadModel {
 	readonly truncated?: boolean;
 	/** Mains whose subagent roster could not be read; their spawn tree is missing. */
 	readonly incompleteMainIds?: ReadonlyArray<string>;
+}
+
+/** One body-free work item of the personal Factory projection (no card brief). */
+export interface OpsBoardCard {
+	readonly id: string;
+	readonly title: string;
+	readonly column: string;
+	readonly tags: ReadonlyArray<string>;
+	readonly assignee: "user" | "agent";
+	readonly due: string | null;
+	readonly file: string;
+}
+
+/** The profile's board as the Factory projects it: cards plus skipped-file warnings. */
+export interface OpsBoardWork {
+	readonly cards: ReadonlyArray<OpsBoardCard>;
+	readonly warnings: ReadonlyArray<{
+		readonly file: string;
+		readonly reason: string;
+	}>;
+}
+
+/** Identity facts the Factory header shows; never a path, pid, or profile root. */
+export interface OpsBoardIdentity {
+	readonly profile?: string;
+	readonly hostname?: string;
+	readonly version?: string;
+}
+
+/** An answerable session dialog, named by the producer's own method. */
+export type OpsAttentionMethod = "ask" | "confirm" | "select" | "input" | "editor";
+
+/** One real "needs you" item: an open session dialog, never an inferred one. */
+export interface OpsAttentionItem {
+	readonly id: string;
+	readonly source: "session-dialog";
+	readonly method: OpsAttentionMethod;
+	readonly sessionId: SessionId;
+	/** When the dialog was dispatched to clients. */
+	readonly since: string;
+}
+
+/** A part of the projection the Host could not produce. */
+export interface OpsBoardGap {
+	readonly id: "graph" | "board" | "identity" | "attention";
+	readonly detail: string;
+}
+
+/**
+ * Body-free personal Factory projection over the active Host profile.
+ *
+ * `graphUnchanged` means the caller's `sinceVersion` matched and the graph was
+ * omitted; `work`/`needsYou` are still fresh. A missing part is `undefined`
+ * plus a `gaps[]` entry, never an empty array that would read as "nothing".
+ */
+export interface OpsBoardReadModel {
+	readonly generatedAt: string;
+	readonly version?: string;
+	readonly graphUnchanged?: true;
+	readonly staleAfterMs: number;
+	readonly identity: OpsBoardIdentity;
+	readonly graph?: TeamGraphReadModel;
+	readonly work?: OpsBoardWork;
+	readonly needsYou: ReadonlyArray<OpsAttentionItem>;
+	readonly gaps: ReadonlyArray<OpsBoardGap>;
 }
 
 /**

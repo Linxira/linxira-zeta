@@ -6,11 +6,16 @@
  * helpers only shape that read-only data for display, so the prototype stays
  * a projection rather than a second source of truth.
  */
-import type { TeamAgentNode, TeamGraphCluster, TeamGraphReadModel } from "@linxiraos/pages-contract";
-import { BOARD_COLUMNS, type BoardCard } from "./boardGateway";
+import type {
+    OpsAttentionItem,
+    OpsBoardCard,
+    TeamAgentNode,
+    TeamGraphCluster,
+    TeamGraphReadModel,
+} from "@linxiraos/pages-contract";
+import { BOARD_COLUMNS } from "./boardGateway";
 import { isAgentNode } from "./teamGraph";
 import { teamHomeClusters, teamHomeWorkerFacts } from "./teamHome";
-import { isRecord } from "./typeGuards";
 
 /** Coarse agent classes the personal Factory tree exposes. */
 export type FactoryAgentTier = "main" | "long-lived" | "ephemeral";
@@ -59,7 +64,7 @@ export const FACTORY_DEFAULT_STAGES: readonly FactoryStageDefinition[] = BOARD_C
 }));
 
 export interface FactoryBoardStage extends FactoryStageDefinition {
-    readonly cards: readonly BoardCard[];
+    readonly cards: readonly OpsBoardCard[];
 }
 
 /**
@@ -68,14 +73,14 @@ export interface FactoryBoardStage extends FactoryStageDefinition {
  * silently hidden.
  */
 export function factoryBoardStages(
-    cards: readonly BoardCard[],
+    cards: readonly OpsBoardCard[],
     definitions: readonly FactoryStageDefinition[] = FACTORY_DEFAULT_STAGES
 ): FactoryBoardStage[] {
-    const stages: Array<FactoryStageDefinition & { cards: BoardCard[] }> = definitions.map((definition) => ({
+    const stages: Array<FactoryStageDefinition & { cards: OpsBoardCard[] }> = definitions.map((definition) => ({
         ...definition,
         cards: [],
     }));
-    const byId = new Map<string, FactoryStageDefinition & { cards: BoardCard[] }>(
+    const byId = new Map<string, FactoryStageDefinition & { cards: OpsBoardCard[] }>(
         stages.map((stage) => [stage.id, stage])
     );
     for (const card of cards) {
@@ -195,27 +200,28 @@ export function factoryFreshness(
     return { known: true, ageMs, stale: ageMs > staleAfterMs };
 }
 
-/** Host identity facts the Factory header needs; every field is optional. */
-export interface FactoryHostIdentity {
-    /** Active named profile; the host reports `personal` for its default. */
-    readonly profile?: string;
-    readonly hostname?: string;
-    readonly version?: string;
+/** One real needs-you row plus the agent the graph says owns that session. */
+export interface FactoryAttentionRow {
+    readonly item: OpsAttentionItem;
+    /** Resolved display name from the graph; absent when the graph has no match. */
+    readonly agentName?: string;
 }
 
-function text(value: unknown): string | undefined {
-    return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
-}
-
-/** Read only the identity fields the page displays; ignore everything else. */
-export function factoryIdentityFromPayload(payload: unknown): FactoryHostIdentity {
-    if (!isRecord(payload)) return {};
-    const profile = text(payload.profile);
-    const hostname = text(payload.hostname);
-    const version = text(payload.version);
-    return {
-        ...(profile === undefined ? {} : { profile }),
-        ...(hostname === undefined ? {} : { hostname }),
-        ...(version === undefined ? {} : { version }),
-    };
+/**
+ * Pair the host's dialog rows with the graph by session id. No session is
+ * invented: a row the graph cannot place keeps only its own opaque id.
+ */
+export function factoryAttentionRows(
+    items: readonly OpsAttentionItem[],
+    graph: TeamGraphReadModel | undefined
+): FactoryAttentionRow[] {
+    const agentsBySession = new Map<string, string>();
+    for (const node of graph?.nodes ?? []) {
+        if (!isAgentNode(node) || node.sessionId === undefined) continue;
+        if (!agentsBySession.has(node.sessionId)) agentsBySession.set(node.sessionId, node.displayName);
+    }
+    return items.map((item) => {
+        const agentName = agentsBySession.get(item.sessionId);
+        return { item, ...(agentName === undefined ? {} : { agentName }) };
+    });
 }

@@ -394,6 +394,23 @@ const ANSWERABLE_UI_METHODS: Record<"select" | "confirm" | "input" | "editor" | 
 	editor: true,
 	ask: true,
 };
+
+/** An answerable dialog the producer itself names; the Factory never invents one. */
+export type PendingUserDialogMethod = "select" | "confirm" | "input" | "editor" | "ask";
+
+function isAnswerableUiMethod(value: string): value is PendingUserDialogMethod {
+	return value in ANSWERABLE_UI_METHODS;
+}
+
+/** One open dialog waiting for the operator, as the read-only Factory projects it. */
+export interface PendingUserDialog {
+	/** Extension-UI request id; stable while the dialog stays open. */
+	readonly id: string;
+	readonly method: PendingUserDialogMethod;
+	/** Dispatched-to-clients time (epoch ms). */
+	readonly since: number;
+}
+
 export function getRpcSession(sessionId: string): AgentSessionWrapper | undefined {
 	return sessions.get(sessionId);
 }
@@ -525,6 +542,12 @@ export class AgentSessionWrapper {
 	#destroyCall: Promise<void> | undefined;
 	#listeners = new Set<EventListener>();
 	#pendingUiRequests = new Map<string, PendingUiResponse>();
+	/**
+	 * Answerable dialogs currently open, by request id. The Factory's "needs you"
+	 * queue reads this set; it is the producer's own method, never an inference
+	 * from `hasPendingWork` (queued input and active subagents are not the user).
+	 */
+	#pendingUserDialogs = new Map<string, { readonly method: PendingUserDialogMethod; readonly since: number }>();
 	/** Attached protocol clients (RPC over WebSocket) that receive dialog frames. */
 	#protocolListeners = new Set<(frame: unknown) => void>();
 	#lastRunningEvent: "running" | "not-running" | null = null;
@@ -1456,8 +1479,24 @@ export class AgentSessionWrapper {
 	 * answerable and must not claim an owner slot.
 	 */
 	dispatchUiRequest(request: ExtensionUiRequest): void {
-		if (request.method in ANSWERABLE_UI_METHODS) uiRequestOwners.set(request.id, this.realSessionId);
+		if (isAnswerableUiMethod(request.method)) {
+			uiRequestOwners.set(request.id, this.realSessionId);
+			this.#pendingUserDialogs.set(request.id, { method: request.method, since: Date.now() });
+		}
 		this.#emit(request as unknown as AgentEvent);
+	}
+
+	/**
+	 * Answerable dialogs currently waiting for the operator. Read-only and
+	 * in-memory: the entry exists only while the producer's request is open, so
+	 * a settled or disposed session contributes nothing.
+	 */
+	pendingUserDialogs(): ReadonlyArray<PendingUserDialog> {
+		return [...this.#pendingUserDialogs].map(([id, dialog]) => ({
+			id,
+			method: dialog.method,
+			since: dialog.since,
+		}));
 	}
 
 	/**
@@ -1482,6 +1521,7 @@ export class AgentSessionWrapper {
 		const pending = this.#pendingUiRequests.get(id);
 		if (!pending) return false;
 		this.#pendingUiRequests.delete(id);
+		this.#pendingUserDialogs.delete(id);
 		uiRequestOwners.delete(id);
 		pending.resolve(response);
 		this.#emit({ type: "extension_ui_resolved", id });
@@ -1542,6 +1582,7 @@ export class AgentSessionWrapper {
 			}
 		}
 		this.#pendingUiRequests.clear();
+		this.#pendingUserDialogs.clear();
 		this.#listeners.clear();
 		this.#protocolListeners.clear();
 		const removedIds = new Set<string>();
