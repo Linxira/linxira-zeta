@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- Personal report snapshots: `GET /api/stats/report?period=daily|weekly|monthly` projects one local calendar period of existing stats records (usage, models, projects, tools, prompt quality) into a deterministic JSON artifact with a template-rendered Markdown body. No model is called and the artifact is always private.
+
 ## [1.5.47] - 2026-12-30
 
 ### Fixed
