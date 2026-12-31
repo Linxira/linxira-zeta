@@ -1,29 +1,21 @@
 ## [Unreleased]
 
+## [1.5.48] - 2026-12-31
+
 ### Added
 
 - Safe Mode recovery: `zetacode safe-mode backup|quarantine|restore|bundle` creates bounded timestamped recovery points for the marker, user plugin state, and global agent settings; moves a broken plugin aside reversibly without deleting it or rewriting the lockfile; restores with a pre-restore point, manifest/SHA-256 validation, atomic writes, and rollback of partially applied changes; and exports a redacted diagnostics bundle plus repair notes for a user-launched external repair agent. Points are manifest-first (an interrupted point is incomplete, not restorable) and never copy auth stores, `.env` files, or raw keys.
 - The bundled read-only `teacher` (导师) task agent is part of the ordinary, Vibe, and Team default agent groups, so `/agents` lists it in every mode's 默认 group. The unrestricted default spawn agent remains `task`, enhanced-team groups stay opt-in, and user-created groups are unchanged.
 - `/ide`, `/markdown` and pinned answer artifacts use the Terminal's `host-ide` capability when it is advertised, opening zetaide in the native right split while the agent TUI stays live in the left pane; hosts without the capability keep the foreground suspend handoff.
 - `/pages business` opens the read-only Business/cooperation overview; the shared page-target registry now exposes `business` through the TUI, CLI, and Terminal `page.open`.
+
 ### Changed
 
 - The Plugin settings footer opens the full manager in the Terminal's native web block when the host advertises `host-pages`, instead of always launching the system browser; plain terminals, older hosts, and hosts that refuse the page query keep the browser fallback.
+
 ### Fixed
 
 - Stop-time todo reminders no longer go silent when the assistant closes with a courtesy handoff (`Waiting for your input.` / `等待你的指示。`). Only a real blocking question, a concrete need only the user can supply (approval, access, credentials, a decision, a review), or a pause the user asked for defers the reminder, so open todos keep driving the run up to `todo.remindersMax`.
-
-## [1.5.47] - 2026-12-30
-
-### Changed
-
-- Evicted async job lookups now honor the supplied owner filter, including `ownerId: undefined` for sessions without an agent id, so sessions cannot see another session's evicted jobs.
-
-### Fixed
-
-- Standalone `zeta` now installs its worker message buffer synchronously before Bun flushes initial messages, restoring the stats sync worker and live dashboard ingestion instead of timing out after 10 minutes.
-- Graceful exit no longer flushes the full transcript into the normal terminal by default (`tui.exitTranscript` defaults off), and the exit hint is a minimal plain resume/attach line instead of a boxed card with old session statistics.
-- The composer telemetry row is opt-in through `composer.info` (default off); `composer.tokenRate` continues to gate the live generation rate readout.
 
 ## [19.3.0] - 2026-11-28
 
@@ -183,6 +175,18 @@
 ## [19.2.0] - 2026-11-25
 
 - `zetacode update` backs up a retired workbench `zeta` launcher before npm takes the bin, so upgrading from 1.5.x no longer fails with `EEXIST`; foreign launchers still fail closed.
+
+## [1.5.47] - 2026-12-30
+
+### Changed
+
+- Evicted async job lookups now honor the supplied owner filter, including `ownerId: undefined` for sessions without an agent id, so sessions cannot see another session's evicted jobs.
+
+### Fixed
+
+- Standalone `zeta` now installs its worker message buffer synchronously before Bun flushes initial messages, restoring the stats sync worker and live dashboard ingestion instead of timing out after 10 minutes.
+- Graceful exit no longer flushes the full transcript into the normal terminal by default (`tui.exitTranscript` defaults off), and the exit hint is a minimal plain resume/attach line instead of a boxed card with old session statistics.
+- The composer telemetry row is opt-in through `composer.info` (default off); `composer.tokenRate` continues to gate the live generation rate readout.
 
 ## [1.5.46] - 2026-12-29
 

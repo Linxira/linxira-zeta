@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [1.5.48] - 2026-12-31
+
 ### Added
 
 - Prompt-quality tallies now report coverage (judged prompts out of all prompts with prose) and a 95% confidence band next to the mean, and split by the prompt's role in its conversation: first intent, corrections, and other follow-ups. The Frustration page shows the split under the prompt-quality radar and the API exposes it as `promptQuality`.
@@ -9,12 +11,6 @@
 
 - Prompt-quality ingestion now reads the canonical user-prompt contract shared with the `history://`/`session://` transcript readers: free-form prompts only (synthetic, agent-attributed, and `promptOrigin` command/template messages excluded), multi-block prompts joined with a newline, and prompts copied into compaction-continuation segments or forks counted once. The one-time `user_messages_v12` backfill re-parses sessions to re-derive roles and text.
 - Personal report snapshots: `GET /api/stats/report?period=daily|weekly|monthly` projects one local calendar period of existing stats records (usage, models, projects, tools, prompt quality) into a deterministic JSON artifact with a template-rendered Markdown body. No model is called and the artifact is always private.
-
-## [1.5.47] - 2026-12-30
-
-### Fixed
-
-- Stats live ingest workers now respond from the standalone `zeta` worker entry again, so dashboard ingestion updates instead of hanging until the worker timeout.
 
 ## [19.3.0] - 2026-11-28
 
@@ -60,6 +56,12 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.47] - 2026-12-30
+
+### Fixed
+
+- Stats live ingest workers now respond from the standalone `zeta` worker entry again, so dashboard ingestion updates instead of hanging until the worker timeout.
 
 ## [1.5.46] - 2026-12-29
 

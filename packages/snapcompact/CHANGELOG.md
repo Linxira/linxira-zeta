@@ -1,8 +1,6 @@
 ## [Unreleased]
 
-- No user-visible changes.
-
-## [1.5.47] - 2026-12-30
+## [1.5.48] - 2026-12-31
 
 - No user-visible changes.
 
@@ -28,6 +26,10 @@
 ### Added
 
 - `resolveShape()` uses a model's configured `snapcompactShape` in place of its model-line default; an explicit variant still wins and billing still follows the model ([#19591](https://github.com/can1357/oh-my-pi/pull/19591) by [@ryanskidmore](https://github.com/ryanskidmore))
+
+## [1.5.47] - 2026-12-30
+
+- No user-visible changes.
 
 ## [1.5.46] - 2026-12-29
 

@@ -1,12 +1,10 @@
 ## [Unreleased]
 
+## [1.5.48] - 2026-12-31
+
 ### Changed
 
 - Personal and Work profiles use separate session roots; the Work profile lives at `~/.zeta-work/agent` and is never consulted as a fallback for the personal root.
-
-## [1.5.47] - 2026-12-30
-
-- No user-visible changes.
 
 ## [19.3.0] - 2026-11-28
 
@@ -61,6 +59,10 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.47] - 2026-12-30
+
+- No user-visible changes.
 
 ## [1.5.46] - 2026-12-29
 
