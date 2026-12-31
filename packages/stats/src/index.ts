@@ -28,6 +28,24 @@ export { closeDb } from "./db";
 export { refreshRollups } from "./rollup";
 export type { StatsJudge, StatsJudgeProvider } from "./frustration";
 export { getGainDashboardStats } from "./gain-aggregator";
+export {
+	buildReportSnapshot,
+	REPORT_SNAPSHOT_SCHEMA_VERSION,
+	REPORT_TOP_N,
+	REPORT_TEMPLATES,
+	renderReportMarkdown,
+	resolveReportPeriod,
+	type BuildReportSnapshotOptions,
+	type ReportDocument,
+	type ReportModelRow,
+	type ReportPeriod,
+	type ReportPeriodKind,
+	type ReportPromptQuality,
+	type ReportProjectRow,
+	type ReportSnapshot,
+	type ReportToolRow,
+	type ReportTotals,
+} from "./report-snapshot";
 export { formatStatsDashboardUrl, type StartServerOptions, setStatsCloseHandler, startServer } from "./server";
 export type {
 	GainDashboardStats,

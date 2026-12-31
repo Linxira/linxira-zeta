@@ -2408,17 +2408,23 @@ function toFrustrationCounts(row: FrustrationCountsRow | undefined): Frustration
 	};
 }
 
-/** Frustration tallies over every user message with prose in range, linked to a model or not. */
-export function getFrustrationOverall(cutoff?: number | null): FrustrationCounts {
+/**
+ * Frustration tallies over every user message with prose in range, linked to a
+ * model or not. `until` is an exclusive end for report periods; range reads
+ * omit it and run to now.
+ */
+export function getFrustrationOverall(cutoff?: number | null, until?: number | null): FrustrationCounts {
 	if (!db) return toFrustrationCounts(undefined);
 	const hasCutoff = hasRangeCutoff(cutoff);
+	const hasUntil = hasRangeCutoff(until);
 	const stmt = db.query(`
 		SELECT ${FRUSTRATION_COUNTS_SQL}
 		FROM user_messages u
 		LEFT JOIN frustration_verdicts v ON v.prose_hash = u.prose_hash
-		WHERE u.prose != ''${hasCutoff ? " AND u.timestamp >= ?" : ""}
+		WHERE u.prose != ''${hasCutoff ? " AND u.timestamp >= ?" : ""}${hasUntil ? " AND u.timestamp < ?" : ""}
 	`);
-	const row = (hasCutoff ? stmt.get(cutoff) : stmt.get()) as FrustrationCountsRow | undefined;
+	const params = [...(hasCutoff ? [cutoff] : []), ...(hasUntil ? [until] : [])];
+	const row = (params.length > 0 ? stmt.get(...params) : stmt.get()) as FrustrationCountsRow | undefined;
 	return toFrustrationCounts(row);
 }
 

@@ -41,6 +41,7 @@ import {
 	STATS_DASHBOARD_SECURITY_VERSION,
 } from "./port-conflict";
 import { getProjectSessionFile, getStatsByModel, getTimeSeries } from "./rollup";
+import { buildReportSnapshot } from "./report-snapshot";
 import { buildSpotlightDashboardJson, getSpotlightSessionContext } from "./spotlight-aggregator";
 import { isTrackableProject, readTrackingSnapshot } from "./tracking";
 import {
@@ -382,6 +383,22 @@ export async function handleApi(req: Request): Promise<Response> {
 		if (req.method !== "POST") return Response.json({ error: "POST required" }, { status: 405 });
 		statsLive().requestSync();
 		return Response.json(statsLive().status(), { status: 202 });
+	}
+
+	if (path === "/api/stats/report") {
+		// Personal-only artifact: the same profile's own rows, loopback-served
+		// like every other stats read. `at` asks for the period containing an
+		// instant so a caller can rebuild a past period.
+		const period = url.searchParams.get("period") ?? "daily";
+		if (period !== "daily" && period !== "weekly" && period !== "monthly") {
+			return Response.json({ error: "period must be daily, weekly, or monthly" }, { status: 400 });
+		}
+		const atParam = url.searchParams.get("at");
+		const at = atParam === null ? undefined : Number(atParam);
+		if (at !== undefined && !(Number.isFinite(at) && at > 0)) {
+			return Response.json({ error: "at must be a positive Unix timestamp in ms" }, { status: 400 });
+		}
+		return Response.json(await buildReportSnapshot(at === undefined ? { kind: period } : { kind: period, now: at }));
 	}
 
 	if (path === "/api/stats/gain") {

@@ -791,6 +791,64 @@ export function getStatsByFolderModel(cutoff: number | null = null, folders?: re
 	}));
 }
 
+// ---------------------------------------------------------------------------
+// Closed-window reads (report periods)
+// ---------------------------------------------------------------------------
+
+/**
+ * A closed report window `[from, to)`.
+ *
+ * Every read above takes a `cutoff` and runs to now because its consumer is a
+ * live dashboard. A report period ends at a calendar boundary instead, so the
+ * window reads the raw fact tables directly: they are the source of truth the
+ * hourly rollups are built from, and reusing the same fact definitions
+ * (`messageFacts` / {@link AGGREGATE_COLUMNS}) keeps a period's numbers
+ * identical to the same timestamps on the dashboard. Report generation is a
+ * once-per-period read, so it does not need the rollup's row-count savings.
+ */
+export interface ClosedWindow {
+	/** Inclusive start (Unix ms). */
+	from: number;
+	/** Exclusive end (Unix ms). */
+	to: number;
+}
+
+function queryWindowMessages<T>(window: ClosedWindow, select: string, tail = ""): T[] {
+	const database = currentDb();
+	if (!database || window.to <= window.from) return [];
+	return database
+		.query<T, [number, number]>(
+			`SELECT ${select} FROM (
+				SELECT ${messageFacts(hourOf("timestamp"), "")} FROM messages
+				WHERE timestamp >= ? AND timestamp < ? GROUP BY 1, ${MESSAGE_DIMENSIONS}
+			) f ${tail}`,
+		)
+		.all(window.from, window.to);
+}
+
+/** Overall request/token/cost aggregate of `window`. */
+export function getWindowStats(window: ClosedWindow): AggregatedStats {
+	return toAggregatedStats(queryWindowMessages<AggregateRow>(window, AGGREGATE_COLUMNS)[0]);
+}
+
+/** Aggregates per (model, provider) in `window`, busiest first. */
+export function getWindowStatsByModel(window: ClosedWindow): ModelStats[] {
+	return queryWindowMessages<AggregateRow & { model: string; provider: string }>(
+		window,
+		`f.model AS model, f.provider AS provider, ${AGGREGATE_COLUMNS}`,
+		"GROUP BY f.model, f.provider ORDER BY requests DESC",
+	).map(row => ({ model: row.model, provider: row.provider, ...toAggregatedStats(row) }));
+}
+
+/** Aggregates per project folder in `window`, busiest first; at most `limit` folders. */
+export function getWindowStatsByFolder(window: ClosedWindow, limit = Number.MAX_SAFE_INTEGER): FolderStats[] {
+	return queryWindowMessages<AggregateRow & { folder: string }>(
+		window,
+		`f.folder AS folder, ${AGGREGATE_COLUMNS}`,
+		`GROUP BY f.folder ORDER BY requests DESC LIMIT ${Math.max(0, Math.floor(limit))}`,
+	).map(row => ({ folder: row.folder, ...toAggregatedStats(row) }));
+}
+
 /** Distinct project folders the stats registry knows, most recently active first. */
 export function getProjectFolders(limit = Number.MAX_SAFE_INTEGER): string[] {
 	return queryMessages<{ folder: string }>(
@@ -1249,6 +1307,21 @@ export function getToolStatsByModel(cutoff: number | null = null): ToolModelStat
 		`f.tool_name AS tool_name, f.model AS model, f.provider AS provider, ${TOOL_AGGREGATE_COLUMNS}`,
 		"GROUP BY f.tool_name, f.model, f.provider ORDER BY calls DESC, f.tool_name, f.model, f.provider",
 	).map(row => ({ ...toToolUsage(row), model: row.model ?? "", provider: row.provider ?? "" }));
+}
+
+/** Tool usage per tool name in `window`, most-called first. */
+export function getWindowToolStats(window: ClosedWindow): ToolUsageStats[] {
+	const database = currentDb();
+	if (!database || window.to <= window.from) return [];
+	return database
+		.query<ToolAggregateRow, [number, number]>(
+			`SELECT f.tool_name AS tool_name, ${TOOL_AGGREGATE_COLUMNS} FROM (
+				SELECT ${toolFacts(hourOf("t.timestamp"))} FROM tool_calls t ${TOOL_JOIN}
+				WHERE t.timestamp >= ? AND t.timestamp < ? GROUP BY 1, t.tool_name, t.model, t.provider
+			) f GROUP BY f.tool_name ORDER BY calls DESC, f.tool_name`,
+		)
+		.all(window.from, window.to)
+		.map(toToolUsage);
 }
 
 /** Calls and errors per bucket per tool. */

@@ -183,6 +183,30 @@ markup) per model version for self-blame, restatement, hedged fallbacks,
 rambling, and tool-failure spirals. Languages without a lexicon are reported as
 unscored rather than calm.
 
+## Report snapshots
+
+`GET /api/stats/report?period=daily|weekly|monthly[&at=<ms>]` returns a **report
+snapshot**: one local calendar period's usage, models, projects, tools and
+prompt-quality aggregates, plus a Markdown render of the same numbers.
+
+- **Zero-token.** The snapshot is built from rows already in `stats.db` through
+  the same read models the dashboard uses, then filled into fixed templates. No
+  model is called, no transcript is re-read, and nothing is written.
+- **Periods** are half-open `[start, end)` local windows: a day is `00:00` to the
+  next `00:00`, a week starts Monday, a month starts on the 1st. `at` picks the
+  period containing that instant (default: now), so a past period can be rebuilt
+  from the same rows the dashboard would show for it.
+- **Shape** (`schemaVersion: 1`): `id` (`daily:2026-12-31`), `period`
+  (`kind`/`start`/`end`/`label`), `generatedAt`, `visibility: "private"`,
+  `source: "local-stats-db"`, `totals` (requests, errors, tokens, cache rate,
+  API-equivalent cost, unpriced requests), the busiest five `models`, `projects`
+  and `tools` with their counts, `promptQuality` (messages, judged, mean and the
+  five dimension means, `null` until judged), and `markdown`.
+- **Private.** A snapshot is built from the active profile's own database and is
+  always `visibility: "private"`. Personal reports never report upward; the
+  cooperation/leader layer that would share bounded aggregates is a separate
+  data plane and does not consume this artifact.
+
 ## API endpoints
 
 The local server exposes JSON endpoints on the same loopback origin. Main
@@ -193,6 +217,7 @@ routes include:
 | `GET /api/stats` | Combined overview and breakdowns |
 | `GET /api/stats/overview`, `/models`, `/model-dashboard`, `/providers`, `/provider-windows`, `/folders`, `/timeseries`, `/tools`, `/errors`, `/recent`, `/costs`, `/gain`, `/spotlight` | Page data and drill-downs |
 | `GET /api/stats/frustration` | User-side frustration, prompt quality, stability, and model-side breakdown |
+| `GET /api/stats/report` | Private personal report snapshot for one day, week, or month (template render, no model call) |
 | `GET /api/frustration/estimate`, `POST /api/frustration/judge`, `POST /api/frustration/cancel` | Judge cost estimate, manual run, and cancellation |
 | `GET /api/sessions`, `/api/session/trace`, `/api/session/entry` | Session list, trace spans, and transcript entries |
 | `GET /api/request/<id>` | One conventional request detail |

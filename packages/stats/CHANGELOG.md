@@ -8,6 +8,7 @@
 ### Changed
 
 - Prompt-quality ingestion now reads the canonical user-prompt contract shared with the `history://`/`session://` transcript readers: free-form prompts only (synthetic, agent-attributed, and `promptOrigin` command/template messages excluded), multi-block prompts joined with a newline, and prompts copied into compaction-continuation segments or forks counted once. The one-time `user_messages_v12` backfill re-parses sessions to re-derive roles and text.
+- Personal report snapshots: `GET /api/stats/report?period=daily|weekly|monthly` projects one local calendar period of existing stats records (usage, models, projects, tools, prompt quality) into a deterministic JSON artifact with a template-rendered Markdown body. No model is called and the artifact is always private.
 
 ## [1.5.47] - 2026-12-30
 
