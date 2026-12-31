@@ -18,6 +18,7 @@ import type { AgentSessionEvent, SessionStats } from "../../session/agent-sessio
 import type { CacheWarmingMode } from "../../session/cache-warmer";
 import type { WireSessionEvent } from "../../session/loop-end-wire";
 import type { SessionEntry, SessionTreeNode } from "../../session/session-entries";
+import type { AnswerArtifactSummary } from "../../answer/answer-artifact";
 import type { SessionLeaseReport } from "../../session/session-storage";
 import { MAX_RPC_FRAME_BYTES, MAX_RPC_REASSEMBLED_BYTES, RpcFrameDecoder, type RpcProtocolVersion } from "./rpc-frame";
 import type { RpcGoalOp, RpcGoalResult } from "./rpc-goal";
@@ -357,7 +358,7 @@ export class RpcClient {
 	#subagentEventListeners = new Set<RpcSubagentEventListener>();
 	#availableCommandsUpdateListeners = new Set<RpcAvailableCommandsUpdateListener>();
 	#btwDeltaListeners = new Set<(frame: RpcBtwDeltaFrame) => void>();
-	#btwRecordListeners = new Set<(record: RpcBtwHistoryRecord) => void>();
+	#btwRecordListeners = new Set<(record: RpcBtwHistoryRecord, artifact?: AnswerArtifactSummary) => void>();
 	#promptResultListeners = new Set<RpcPromptResultListener>();
 	#sessionSettledListeners = new Set<RpcSessionSettledListener>();
 	#liveListeners = new Set<RpcLiveListener>();
@@ -682,8 +683,8 @@ export class RpcClient {
 		return () => this.#btwDeltaListeners.delete(listener);
 	}
 
-	/** Subscribe to `btw_record` frames: a side question's full record on every lifecycle change. */
-	onBtwRecord(listener: (record: RpcBtwHistoryRecord) => void): () => void {
+	/** Subscribe to `btw_record` frames: a side question's full record and its persisted answer artifact, if any. */
+	onBtwRecord(listener: (record: RpcBtwHistoryRecord, artifact?: AnswerArtifactSummary) => void): () => void {
 		this.#btwRecordListeners.add(listener);
 		return () => this.#btwRecordListeners.delete(listener);
 	}
@@ -1712,7 +1713,7 @@ export class RpcClient {
 		}
 
 		if (isRpcBtwRecordFrame(data)) {
-			for (const listener of this.#btwRecordListeners) listener(data.record);
+			for (const listener of this.#btwRecordListeners) listener(data.record, data.answerArtifact);
 			return;
 		}
 

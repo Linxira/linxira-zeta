@@ -12,6 +12,8 @@
  * cannot promote someone else's answer into a new session.
  */
 
+import type { AnswerArtifactSummary } from "../../../../answer/answer-artifact.js";
+
 /** Lifecycle of the single BTW slot. Only `completed` answers can be branched. */
 export type BtwStatus = "running" | "completed" | "failed" | "aborted";
 
@@ -36,6 +38,11 @@ export interface BtwSnapshot {
 	readonly text: string;
 	/** Trimmed copy payload; present only once the answer completed non-empty. */
 	readonly copy?: string;
+	/**
+	 * Completed answer's workspace artifact, present once it persisted. Path-free:
+	 * the Renderer fetches `answer://` through the workspace answer API route.
+	 */
+	readonly answerArtifact?: AnswerArtifactSummary;
 	readonly error?: BtwError;
 }
 

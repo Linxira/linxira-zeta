@@ -1,5 +1,10 @@
 import { splitBtwInject, formatBtwInjectText } from "../../../session/btw-history";
-import { type AnswerArtifactHook, persistBtwAnswerArtifact } from "../../../answer/answer-artifact";
+import {
+	type AnswerArtifactHook,
+	type AnswerArtifactSummary,
+	answerArtifactSummary,
+	persistBtwAnswerArtifact,
+} from "../../../answer/answer-artifact";
 import type { BtwInjection } from "../protocol/contracts/btw.js";
 import { randomUUID } from "node:crypto";
 import { BtwHistoryStore, type BtwHistoryRecord, type BtwHistoryTurn, getBtwTurns } from "../../../session/btw-history";
@@ -25,6 +30,8 @@ export interface PagesBtwSnapshot {
 	status: PagesBtwStatus;
 	text: string;
 	copy?: string;
+	/** Completed answer's path-free workspace artifact, once persisted. */
+	answerArtifact?: AnswerArtifactSummary;
 	error?: { code: "INTERNAL_ERROR" | "OUTPUT_LIMIT"; message: string };
 }
 
@@ -75,6 +82,8 @@ interface PagesBtwRecord {
 	status: PagesBtwStatus;
 	text: string;
 	textBytes: number;
+	/** Persisted workspace artifact for this turn, once written. */
+	answerArtifact?: AnswerArtifactSummary;
 	error?: PagesBtwSnapshot["error"];
 	abortController: AbortController;
 	originalSessionId: string;
@@ -588,7 +597,7 @@ export class PagesBtwService {
 			record.status = "completed";
 			const workspaceRoot = this.session.sessionManager.getCwd?.();
 			if (workspaceRoot) {
-				await persistBtwAnswerArtifact({
+				const artifact = await persistBtwAnswerArtifact({
 					workspaceRoot,
 					topicId: record.topicId,
 					turnIndex: record.history?.length ?? 0,
@@ -597,6 +606,7 @@ export class PagesBtwService {
 					answer: record.text,
 					onAnswerArtifact: this.#onAnswerArtifact,
 				});
+				if (artifact) record.answerArtifact = answerArtifactSummary(artifact);
 			}
 			const parts = record.injectEnabled ? splitBtwInject(record.text) : undefined;
 			const text = parts?.closed ? formatBtwInjectText(parts.inject) : "";
@@ -663,6 +673,9 @@ export class PagesBtwService {
 			status: record.status,
 			text: record.text,
 			...(copy.length === 0 ? {} : { copy }),
+			...(record.answerArtifact === undefined || record.status !== "completed"
+				? {}
+				: { answerArtifact: { ...record.answerArtifact } }),
 			// A shallow error copy is enough to keep the record unreachable through
 			// a snapshot: the payload is a flat code/message pair and `text` is a
 			// string. Deep-cloning here duplicated the whole answer a second time.

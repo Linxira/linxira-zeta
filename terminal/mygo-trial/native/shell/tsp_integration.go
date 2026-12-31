@@ -285,6 +285,9 @@ func (a *App) tspRenderOptions(host *tsp.Host, surface tsp.Surface, snapshot tsp
 		Blobs:    host.Blobs(),
 		Features: snapshot.Features,
 		OnOpenURL: func(raw string) {
+			if a.openAnswerPreview(raw) {
+				return
+			}
 			if ui.SafeToOpen(raw) {
 				_ = mygo.Shell.OpenExternal(raw)
 			}
@@ -294,6 +297,9 @@ func (a *App) tspRenderOptions(host *tsp.Host, surface tsp.Surface, snapshot tsp
 				return
 			}
 			if u, ok := node.Props["url"].(string); ok && u != "" {
+				if a.openAnswerPreview(u) {
+					return
+				}
 				if ui.SafeToOpen(u) {
 					title, _ := node.Props["title"].(string)
 					a.openWebBlock(u, title)

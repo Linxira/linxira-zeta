@@ -214,3 +214,29 @@ export function zetaIdeAnswerArgs(artifact: { readonly path: string; readonly fo
 		? [`--view-markdown=${artifact.path}`]
 		: ["--ide", "--no-restore", "--", artifact.path];
 }
+
+/** The TSP host surface the answer handoff needs; Tern advertises `host-ide`. */
+export interface ZetaIdeHostBridge {
+	feature(name: string): boolean;
+	hostCommand?(cmd: string, fields?: Readonly<Record<string, unknown>>): boolean;
+}
+
+/**
+ * Ask a hosted Terminal to open the artifact in its split IDE (`ide.open`,
+ * `mode: "answer"`). True when the host accepted it, so the caller must not
+ * suspend the TUI for a local `zetaide` run. Hosts without `host-ide`, or a
+ * host that ignores the command, keep the local handoff.
+ */
+export function requestHostAnswerOpen(
+	host: ZetaIdeHostBridge | undefined,
+	artifact: { readonly path: string; readonly format: "html" | "markdown" },
+): boolean {
+	if (!host?.feature("host-ide")) return false;
+	return (
+		host.hostCommand?.("ide.open", {
+			mode: "answer",
+			format: artifact.format,
+			arg: artifact.path,
+		}) ?? false
+	);
+}

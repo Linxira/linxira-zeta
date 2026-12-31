@@ -39,6 +39,52 @@ export interface AnswerArtifact {
 	readonly csp?: string;
 }
 
+/**
+ * Path-free subset of {@link AnswerArtifact} for wire frames and Pages snapshots:
+ * the workspace file stays on the host, while a remote client gets the `answer://`
+ * URL it can fetch through the workspace answer API route.
+ */
+export interface AnswerArtifactSummary {
+	/** Canonical internal URL (`answer://<slug>.html` or `answer://<slug>.md`). */
+	readonly url: string;
+	readonly format: AnswerArtifactFormat;
+	/** Optional display title (HTML `<title>` or a BTW topic title). */
+	readonly title?: string;
+	/** Optional originating question for BTW answer artifacts. */
+	readonly question?: string;
+	readonly source: AnswerArtifactSource;
+	/** Creation/persist time, epoch milliseconds. */
+	readonly createdAt: number;
+	/** UTF-8 byte length of the final written content. */
+	readonly size: number;
+}
+
+/** The path-free wire/Pages form of an artifact. */
+export function answerArtifactSummary(artifact: AnswerArtifact): AnswerArtifactSummary {
+	return {
+		url: artifact.url,
+		format: artifact.format,
+		...(artifact.title === undefined ? {} : { title: artifact.title }),
+		...(artifact.question === undefined ? {} : { question: artifact.question }),
+		source: artifact.source,
+		createdAt: artifact.createdAt,
+		size: artifact.size,
+	};
+}
+
+/** Structural check for a path-free answer artifact summary (RPC/Pages payloads). */
+export function isAnswerArtifactSummary(value: unknown): value is AnswerArtifactSummary {
+	if (!isRecord(value)) return false;
+	return (
+		typeof value.url === "string" &&
+		value.url.startsWith("answer://") &&
+		(value.format === "html" || value.format === "markdown") &&
+		(value.source === "agent" || value.source === "btw") &&
+		typeof value.createdAt === "number" &&
+		typeof value.size === "number"
+	);
+}
+
 /** Event-bus channel and event type hosts can subscribe to for BTW answer artifacts. */
 export const ANSWER_ARTIFACT_EVENT_CHANNEL = "answer_artifact";
 

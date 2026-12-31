@@ -49,6 +49,32 @@ function parseBtwError(value: unknown, path: string): BtwError {
 }
 
 /**
+ * Structural parse for the optional path-free answer artifact of a completed
+ * BTW snapshot. The `answer://` URL is the only handle a remote client gets;
+ * the file itself is fetched through the workspace answer API route.
+ */
+function parseAnswerArtifact(value: unknown, path: string): void {
+	const input = record(value, path);
+	exactKeys(input, ["url", "format", "title", "question", "source", "createdAt", "size"], path);
+	const url = boundedNonEmptyString(input.url, `${path}.url`, 512);
+	if (!url.startsWith("answer://")) throw new ContractValidationError("expected an answer:// URL", `${path}.url`);
+	if (input.format !== "html" && input.format !== "markdown") {
+		throw new ContractValidationError("unsupported answer format", `${path}.format`);
+	}
+	if (input.source !== "agent" && input.source !== "btw") {
+		throw new ContractValidationError("unsupported answer source", `${path}.source`);
+	}
+	for (const key of ["createdAt", "size"] as const) {
+		const value = input[key];
+		if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+			throw new ContractValidationError("expected a non-negative integer", `${path}.${key}`);
+		}
+	}
+	if (input.title !== undefined) boundedString(input.title, `${path}.title`, 512);
+	if (input.question !== undefined) boundedString(input.question, `${path}.question`, 65536);
+}
+
+/**
  * Structural parse for the `btw.changed` payload. The Runtime already keeps
  * this snapshot path-free, so this is a contract boundary check rather than a
  * sanitizer: an unknown field or an out-of-range status is a protocol bug and
@@ -70,6 +96,7 @@ export function parseBtwSnapshot(value: unknown, path = "$snapshot"): BtwSnapsho
 			"title",
 			"turnIndex",
 			"injection",
+			"answerArtifact",
 		],
 		path,
 	);
@@ -83,6 +110,7 @@ export function parseBtwSnapshot(value: unknown, path = "$snapshot"): BtwSnapsho
 	boundedString(input.text, `${path}.text`, BTW_TEXT_MAX_CHARS);
 	if (input.copy !== undefined) boundedString(input.copy, `${path}.copy`, BTW_TEXT_MAX_CHARS);
 	if (input.error !== undefined) parseBtwError(input.error, `${path}.error`);
+	if (input.answerArtifact !== undefined) parseAnswerArtifact(input.answerArtifact, `${path}.answerArtifact`);
 	return input as unknown as BtwSnapshot;
 }
 

@@ -871,6 +871,22 @@ export interface BtwHistoryRecord {
 	followUps?: BtwHistoryTurn[];
 }
 
+/** Path-free workspace answer artifact metadata; the file stays under `<workspace>/.zeta/answer/`. */
+export interface AnswerArtifactSummary {
+	/** Canonical `answer://<slug>.html` or `answer://<slug>.md` URL. */
+	url: string;
+	format: "html" | "markdown";
+	source: "agent" | "btw";
+	/** Persist time, epoch milliseconds. */
+	createdAt: number;
+	/** UTF-8 bytes of the stored content. */
+	size: number;
+	/** HTML `<title>` or the BTW topic heading. */
+	title?: string;
+	/** Originating question for a `/btw` answer artifact. */
+	question?: string;
+}
+
 export interface LoginProvider {
 	id: string;
 	name: string;
@@ -1388,6 +1404,8 @@ export interface BtwDeltaEvent {
 export interface BtwRecordEvent {
 	type: "btw_record";
 	record: BtwHistoryRecord;
+	/** Present on the completed record once its Markdown workspace answer artifact is persisted. */
+	answerArtifact?: AnswerArtifactSummary;
 }
 
 /** Output of a builtin slash command. */

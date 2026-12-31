@@ -37,6 +37,7 @@ import type { RpcMessagesPage } from "./rpc-messages";
 import type { GoalModeState } from "../../goals/state";
 import type { RpcGoalOp, RpcGoalResult } from "./rpc-goal";
 import type { BtwHistoryRecord } from "../../session/btw-history";
+import type { AnswerArtifactSummary } from "../../answer/answer-artifact";
 
 // ============================================================================
 // RPC Commands (stdin)
@@ -761,6 +762,8 @@ export interface RpcBtwDeltaFrame {
 export interface RpcBtwRecordFrame {
 	type: "btw_record";
 	record: RpcBtwHistoryRecord;
+	/** Present on the completed record once its workspace answer artifact is persisted. */
+	answerArtifact?: AnswerArtifactSummary;
 }
 
 // ============================================================================
