@@ -55,10 +55,7 @@ describe("/api/answer", () => {
 			answers: Array<{ basename: string; url: string; format: string; title?: string }>;
 		};
 		expect(listBody.cwd).toBe(path.resolve(root));
-		expect(listBody.answers.map(answer => answer.basename).sort()).toEqual([
-			"audit-report.html",
-			"release-notes.md",
-		]);
+		expect(listBody.answers.map(answer => answer.basename).sort()).toEqual(["audit-report.html", "release-notes.md"]);
 		expect(listBody.answers.find(answer => answer.basename === "release-notes.md")).toMatchObject({
 			url: "answer://release-notes.md",
 			format: "markdown",

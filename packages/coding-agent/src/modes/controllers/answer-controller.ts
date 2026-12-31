@@ -23,7 +23,12 @@ import {
 } from "../../ui/overlays/panels/answer-history-panel";
 import type { OverlayHandle } from "../../ui/shell";
 import type { InteractiveModeContext } from "../types";
-import { requestHostAnswerOpen, runZetaIdeHandoff, zetaIdeAnswerArgs, type ZetaIdeHandoffResult } from "../utils/zetaide";
+import {
+	requestHostAnswerOpen,
+	runZetaIdeHandoff,
+	zetaIdeAnswerArgs,
+	type ZetaIdeHandoffResult,
+} from "../utils/zetaide";
 import { ANSWER_ARTIFACT_EVENT_CHANNEL, answerArtifactFromEvent } from "../../answer/answer-artifact";
 
 /** Largest Markdown body preview read for the card (bytes). */

@@ -3,6 +3,7 @@
  * accepted only in its documented shape, and unknown fields still fail closed.
  */
 import { describe, expect, test } from "bun:test";
+import type { AnswerArtifactSummary } from "../../src/answer/answer-artifact";
 import { ContractValidationError } from "../../src/server/pages-host/protocol/contract-error";
 import { parseBtwSnapshot } from "../../src/server/pages-host/protocol/btw-validation";
 
@@ -14,7 +15,7 @@ const ARTIFACT = {
 	question: "Why is the sky blue?",
 	createdAt: 1_700_000_000_000,
 	size: 21,
-};
+} satisfies AnswerArtifactSummary;
 
 function snapshot(extra: Record<string, unknown> = {}): unknown {
 	return {

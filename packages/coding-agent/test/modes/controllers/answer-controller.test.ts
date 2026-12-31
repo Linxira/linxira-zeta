@@ -1,14 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import {
-	createRoot,
-	type Host,
-	type JSXNode,
-	resolveChildren,
-	type UiEvent,
-	type UiNode,
-} from "@linxiraos/pi-tui";
+import { createRoot, type Host, type JSXNode, resolveChildren, type UiEvent, type UiNode } from "@linxiraos/pi-tui";
 import { TempDir } from "@linxiraos/pi-utils";
 import { AnswerController } from "@linxiraos/zeta/modes/controllers/answer-controller";
 import { ANSWER_ARTIFACT_EVENT_CHANNEL } from "@linxiraos/zeta/answer/answer-artifact";
@@ -228,9 +221,7 @@ describe("requestHostAnswerOpen", () => {
 			artifact,
 		);
 		expect(opened).toBe(true);
-		expect(calls).toEqual([
-			{ cmd: "ide.open", fields: { mode: "answer", format: "html", arg: artifact.path } },
-		]);
+		expect(calls).toEqual([{ cmd: "ide.open", fields: { mode: "answer", format: "html", arg: artifact.path } }]);
 	});
 });
 

@@ -41,7 +41,7 @@ export interface AnswerRouteRecord {
 	readonly title?: string;
 }
 
-function json(data: unknown, status = 200, headers?: HeadersInit): Response {
+function json(data: unknown, status = 200, headers?: Readonly<Record<string, string>>): Response {
 	return Response.json(data, {
 		status,
 		headers: { "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers },

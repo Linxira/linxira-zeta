@@ -90,6 +90,35 @@ bus as channel `answer_artifact` when one is attached.
 `out://` remains the ephemeral mid-turn prose reply channel; use `answer://` for
 the full answer deliverable.
 
+## Workspace API and preview
+
+`zeta serve` exposes the saved workspace answers (read-only) on the same
+authenticated gateway as the rest of the UI:
+
+- `GET /api/answer?cwd=…` — `{ cwd, answers }`, newest first, path-free
+  (`basename`, `url`, `format`, `size`, `mtimeMs`, optional `title`).
+- `GET /api/answer/<basename>?cwd=…` — `{ cwd, answer, content }`.
+- `GET /api/answer/<basename>?cwd=…&raw=1` — the raw file for a sandboxed
+  preview: `text/html` or `text/markdown`, `nosniff`, `no-store`, and
+  `default-src 'none'; …; sandbox` CSP. Writes are never exposed here.
+
+The workspace is the `cwd` query (or `x-zeta-cwd`, else the process cwd), as
+for `/api/board`. Only one lowercase kebab-case basename ending in `.html` or
+`.md` is accepted, and the file must still resolve inside
+`<workspace>/.zeta/answer/` after `realpath`.
+
+TSP Markdown and the Electron link router treat `answer://<basename>` as an
+internal link and open the workspace file (the native Terminal opens its
+guarded HTML/Markdown preview block; the desktop Terminal opens the file). A
+hosted Terminal that advertises `host-ide` also receives the answer pin's
+open action as `ide.open { mode: "answer", format, arg }`, so the split IDE
+opens without suspending the agent TUI.
+
+Completed `/btw` frames and Pages snapshots carry a path-free
+`answerArtifact` summary (`url`, `format`, `source`, `createdAt`, `size`,
+optional `title`/`question`) once the Markdown artifact is persisted; a
+remote renderer fetches the content through the API route above.
+
 ## Related
 
 - [`html-report` skill](../skills/official/html-report/SKILL.md)

@@ -684,9 +684,7 @@ export class RpcClient {
 	}
 
 	/** Subscribe to `btw_record` frames: a side question's full record and its persisted answer artifact, if any. */
-	onBtwRecord(
-		listener: (record: RpcBtwHistoryRecord, artifact?: AnswerArtifactSummary) => void,
-	): () => void {
+	onBtwRecord(listener: (record: RpcBtwHistoryRecord, artifact?: AnswerArtifactSummary) => void): () => void {
 		this.#btwRecordListeners.add(listener);
 		return () => this.#btwRecordListeners.delete(listener);
 	}
