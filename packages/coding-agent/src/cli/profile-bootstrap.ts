@@ -77,17 +77,37 @@ export function shortProfileAlias(token: string | undefined): string | undefined
 }
 
 /**
+ * Subcommands that register their own `--profile` option. The global flag is
+ * extracted after every other subcommand, but these parsers own the token
+ * (`bench --profile mix`, `browser-relay --profile <name>`), so forwarding it
+ * is their documented behavior.
+ */
+const PROFILE_OWNING_SUBCOMMANDS: Readonly<Record<string, true>> = {
+	bench: true,
+	"browser-relay": true,
+};
+
+/**
  * Strip `--profile` / `--alias` from argv while preserving the surrounding
  * argument structure, returning the residual argv to hand to the launch parser
  * and the captured flag values.
  *
- * Global flag extraction stops only when the first residual argv token names a
- * registered command that owns its own flags (e.g. `grep`): everything from
- * that token onward is forwarded verbatim so a subcommand's own flags and
- * positionals are never stolen (`zetacode grep --profile <path>` greps for
- * `--profile`; it does not select a profile). `launch` and `acp` are explicit
- * spellings of launch-shaped commands, so `zetacode launch --profile work` and
- * `zetacode acp --profile work` still select profile `work`.
+ * The two flags are global and are applied before command routing, including
+ * when they appear *after* a registered subcommand: `zetacode config --profile
+ * work` scopes `config` instead of forwarding `--profile` to its strict parser
+ * (the documented contract). `--` remains the literal escape; everything after
+ * it is forwarded verbatim, so a subcommand argument that happens to spell
+ * `--profile` can always be passed literally.
+ *
+ * Before a subcommand, value-consumption rules mirror `args.ts` so a global
+ * flag is never stolen from a known launch string flag (`zetacode
+ * --system-prompt --profile foo` keeps `--profile` as the prompt). After the
+ * subcommand boundary, only the two bootstrap-owned tokens are recognized;
+ * every other token belongs to the command and is forwarded untouched.
+ *
+ * `launch` and `acp` are explicit spellings of launch-shaped commands, so
+ * `zetacode launch --profile work` and `zetacode acp --profile work` still
+ * select profile `work`.
  *
  * Throws when either flag is supplied without a value.
  */
@@ -98,12 +118,65 @@ export function extractProfileFlags(argv: readonly string[]): ProfileBootstrapRe
 	let aliasName: string | undefined;
 	let passThrough = false;
 	let sawSubcommand = false;
+	let subcommand: string | undefined;
 	let canDispatchSubcommand = true;
 	let insertBoundaryBeforeNextValue = false;
+
+	const selectProfile = (value: string): void => {
+		if (shortAliasProfile !== undefined && shortAliasProfile !== value) {
+			throw new Error(`--profile ${value} cannot be combined with the short ${shortAliasProfile} profile.`);
+		}
+		profile = value;
+	};
+
 	for (let index = 0; index < argv.length; index += 1) {
 		const arg = argv[index];
 
-		if (passThrough || sawSubcommand) {
+		if (passThrough) {
+			stripped.push(arg);
+			continue;
+		}
+
+		// After a registered subcommand, the bootstrap still owns `--profile`
+		// and `--alias` (global flags are applied before command routing), but
+		// nothing else: subcommand flags and positionals are forwarded verbatim.
+		if (sawSubcommand) {
+			const profileStaysLocal = subcommand !== undefined && PROFILE_OWNING_SUBCOMMANDS[subcommand] === true;
+			if (arg === "--") {
+				passThrough = true;
+				stripped.push(arg);
+				continue;
+			}
+			if (arg === "--profile" && !profileStaysLocal) {
+				const value = argv[index + 1];
+				if (!value || value.startsWith("-")) {
+					throw new Error("--profile requires a profile name");
+				}
+				selectProfile(value);
+				index += 1;
+				continue;
+			}
+			if (arg.startsWith("--profile=") && !profileStaysLocal) {
+				const value = arg.slice("--profile=".length);
+				if (!value) throw new Error("--profile requires a profile name");
+				selectProfile(value);
+				continue;
+			}
+			if (arg === "--alias") {
+				const value = argv[index + 1];
+				if (!value || value.startsWith("-")) {
+					throw new Error("--alias requires a command name");
+				}
+				aliasName = value;
+				index += 1;
+				continue;
+			}
+			if (arg.startsWith("--alias=")) {
+				const value = arg.slice("--alias=".length);
+				if (!value) throw new Error("--alias requires a command name");
+				aliasName = value;
+				continue;
+			}
 			stripped.push(arg);
 			continue;
 		}
@@ -143,10 +216,7 @@ export function extractProfileFlags(argv: readonly string[]): ProfileBootstrapRe
 			if (!value || value.startsWith("-")) {
 				throw new Error("--profile requires a profile name");
 			}
-			if (shortAliasProfile !== undefined && shortAliasProfile !== value) {
-				throw new Error(`--profile ${value} cannot be combined with the short ${shortAliasProfile} profile.`);
-			}
-			profile = value;
+			selectProfile(value);
 			insertBoundaryBeforeNextValue = needsBoundaryAfterGlobalStrip(stripped);
 			index += 1;
 			continue;
@@ -156,10 +226,7 @@ export function extractProfileFlags(argv: readonly string[]): ProfileBootstrapRe
 			if (!value) {
 				throw new Error("--profile requires a profile name");
 			}
-			if (shortAliasProfile !== undefined && shortAliasProfile !== value) {
-				throw new Error(`--profile ${value} cannot be combined with the short ${shortAliasProfile} profile.`);
-			}
-			profile = value;
+			selectProfile(value);
 			insertBoundaryBeforeNextValue = needsBoundaryAfterGlobalStrip(stripped);
 			continue;
 		}
@@ -258,6 +325,7 @@ export function extractProfileFlags(argv: readonly string[]): ProfileBootstrapRe
 		// global launch flags that follow them must still be extracted.
 		if (canDispatchSubcommand && isSubcommand(arg) && LAUNCH_FLAG_COMMANDS[arg] !== true) {
 			sawSubcommand = true;
+			subcommand = arg;
 		}
 		canDispatchSubcommand = false;
 		stripped.push(arg);

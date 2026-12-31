@@ -91,6 +91,7 @@ describe("global --profile flag", () => {
 		__resetProfileSnapshotForTests();
 		process.exitCode = 0;
 		await removeWithRetries(path.join(os.homedir(), configDir));
+		await removeWithRetries(path.join(os.homedir(), `${configDir}-work`));
 	});
 
 	it("activates a profile before dispatching root flags", async () => {
@@ -101,7 +102,18 @@ describe("global --profile flag", () => {
 		expect(process.exitCode).toBe(0);
 		expect(writeSpy).toHaveBeenCalled();
 		expect(getActiveProfile()).toBe("work");
-		expect(getAgentDir()).toBe(path.join(os.homedir(), configDir, "profiles", "work", "agent"));
+		expect(getAgentDir()).toBe(path.join(os.homedir(), `${configDir}-work`, "agent"));
+	});
+
+	it("activates a profile placed after a subcommand before routing it", async () => {
+		const writeSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+
+		await runCli(["config", "--profile=work", "--help"]);
+
+		expect(process.exitCode).toBe(0);
+		expect(writeSpy).toHaveBeenCalled();
+		expect(getActiveProfile()).toBe("work");
+		expect(getAgentDir()).toBe(path.join(os.homedir(), `${configDir}-work`, "agent"));
 	});
 
 	it("activates a profile inherited from ZETA_PROFILE at run time", async () => {
@@ -115,8 +127,8 @@ describe("global --profile flag", () => {
 		expect(process.exitCode).toBe(0);
 		expect(writeSpy).toHaveBeenCalled();
 		expect(getActiveProfile()).toBe("work");
-		expect(getAgentDir()).toBe(path.join(os.homedir(), configDir, "profiles", "work", "agent"));
-		expect(getAgentDbPath()).toBe(path.join(os.homedir(), configDir, "profiles", "work", "agent", "agent.db"));
+		expect(getAgentDir()).toBe(path.join(os.homedir(), `${configDir}-work`, "agent"));
+		expect(getAgentDbPath()).toBe(path.join(os.homedir(), `${configDir}-work`, "agent", "agent.db"));
 	});
 
 	it("installs a shell alias and exits before command dispatch", async () => {
@@ -163,7 +175,7 @@ describe("global --profile flag", () => {
 			const home = path.join(root, "home");
 			const configDir = ".zeta-profile-cli-env";
 			const defaultAgentDir = path.join(home, configDir, "agent");
-			const profileAgentDir = path.join(home, configDir, "profiles", "work", "agent");
+			const profileAgentDir = path.join(home, `${configDir}-work`, "agent");
 			await fs.mkdir(defaultAgentDir, { recursive: true });
 			await fs.mkdir(profileAgentDir, { recursive: true });
 			await Bun.write(path.join(defaultAgentDir, ".env"), "ZETA_PROFILE_BOOTSTRAP_SENTINEL=default\n");

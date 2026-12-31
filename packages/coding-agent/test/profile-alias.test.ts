@@ -59,6 +59,48 @@ describe("profile alias installer", () => {
 		});
 	});
 
+	it("preserves the standalone zeta bin for compiled zeta invocations", () => {
+		// `argv[1]` of a Bun compiled binary is the virtual executable path; the
+		// emitted alias must invoke `zeta` (which always forces --standalone),
+		// never `zetacode`, or the alias silently becomes a Host client.
+		const inferred = resolveProfileAliasCommandFromProcess({
+			argv: ["bun", "B:/~BUN/root/zeta.exe"],
+			compiled: true,
+		});
+		expect(inferred).toEqual({ display: "zeta", posix: "zeta", fish: "zeta", powerShell: "zeta" });
+
+		const threaded = resolveProfileAliasCommandFromProcess({
+			argv: ["bun", "/$bunfs/root/cli.js"],
+			compiled: true,
+			invokedName: "zeta",
+		});
+		expect(threaded.display).toBe("zeta");
+	});
+
+	it("renders a compiled zeta alias that keeps --standalone", async () => {
+		const files = new Map<string, string>();
+
+		const result = await installProfileAlias({
+			profile: "work",
+			aliasName: "omp-work",
+			shellPath: "/bin/bash",
+			platform: "linux",
+			homeDir: "/home/me",
+			command: resolveProfileAliasCommandFromProcess({
+				argv: ["bun", "B:/~BUN/root/zeta.exe"],
+				compiled: true,
+			}),
+			readFile: async filePath => files.get(filePath) ?? "",
+			writeFile: async (filePath, content) => {
+				files.set(filePath, content);
+			},
+		});
+
+		expect(result.command).toBe("zeta --profile=work");
+		expect(files.get("/home/me/.bashrc")).toContain('command zeta --profile=work "$@"');
+		expect(files.get("/home/me/.bashrc")).not.toContain("zetacode");
+	});
+
 	it("normalizes a backslash runtime path for POSIX shell command fields", () => {
 		// On Windows argv[0] is typically a native path like C:\Users\me\.bun\bin\bun.exe;
 		// bash/zsh/fish fields must use forward slashes while PowerShell keeps the native path.

@@ -510,25 +510,58 @@ const ZETA_BACKEND_ATTACH_FLAGS: Readonly<Record<string, true>> = {
 	"--attach-new": true,
 };
 
-/** First positional token (skipping leading option flags and their values). */
-function firstPositionalArg(argv: readonly string[]): string | undefined {
-	for (let index = 0; index < argv.length; index++) {
+/**
+ * Subcommands that talk to a shared Host/daemon instead of the standalone
+ * process. `zeta` must refuse them exactly like its `--backend`/`--attach`
+ * flags; `serve` is exempt because it *is* the locally owned host.
+ */
+const ZETA_HOST_CLIENT_SUBCOMMANDS: Readonly<Record<string, string>> = {
+	attach: "attach",
+	daemon: "daemon",
+	backend: "backend",
+};
+
+/** First positional tokens (skipping leading flags and their values). */
+function leadingPositionalArgs(argv: readonly string[], start: number, limit: number): string[] {
+	const found: string[] = [];
+	for (let index = start; index < argv.length; index++) {
 		const arg = argv[index];
-		if (arg === "--") return undefined;
-		if (!arg.startsWith("-")) return arg;
+		if (arg === "--") break;
+		if (!arg.startsWith("-")) {
+			found.push(arg);
+			if (found.length >= limit) break;
+			continue;
+		}
 		if (flagConsumesValue(arg, argv[index + 1])) index++;
 	}
-	return undefined;
+	return found;
 }
 
 /**
- * Reject backend/attach flags on the standalone `zeta` bin with a usage error
- * naming `zetacode`, instead of letting `--standalone` silently win. Subcommands
- * that legitimately manage a host (`serve`, `backend`) still route normally.
+ * Reject backend/attach flags and host-client subcommands on the standalone
+ * `zeta` bin with a usage error naming `zetacode`, instead of letting
+ * `--standalone` silently win. Subcommands that legitimately manage this local
+ * host (`serve`) still route normally.
  */
 function rejectZetaBackendAttachFlags(argv: readonly string[]): void {
-	const subcommand = firstPositionalArg(argv);
-	if (subcommand === "serve" || subcommand === "backend") return;
+	// `zeta work attach` / `zeta personal daemon` must not bypass the guard by
+	// hiding the host-client command behind the short profile alias.
+	const start = shortProfileAlias(argv[0]) !== undefined ? 1 : 0;
+	const positionals = leadingPositionalArgs(argv, start, 2);
+	const subcommand = positionals[0];
+	if (subcommand === "serve" || subcommand === "server") return;
+	const hostCommand =
+		subcommand === "remote" && positionals[1] === "attach"
+			? "remote attach"
+			: subcommand !== undefined
+				? ZETA_HOST_CLIENT_SUBCOMMANDS[subcommand]
+				: undefined;
+	if (hostCommand !== undefined) {
+		throw new CliUsageError(
+			`zeta is the standalone local launcher and cannot run \`${hostCommand}\`. ` +
+				`Use \`zetacode ${hostCommand} ...\` for backend attach/daemon mode, or drop the subcommand.`,
+		);
+	}
 	for (let index = 0; index < argv.length; index++) {
 		const arg = argv[index];
 		if (arg === "--") break;
@@ -655,7 +688,7 @@ export async function runCli(
 			const result = await installProfileAlias({
 				profile,
 				aliasName: extracted.aliasName,
-				command: resolveProfileAliasCommandFromProcess(),
+				command: resolveProfileAliasCommandFromProcess({ invokedName: binName }),
 			});
 			process.stdout.write(
 				`Created ${result.aliasName} for profile ${result.profile} in ${result.configPath}\n` +

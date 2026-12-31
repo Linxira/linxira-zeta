@@ -4,8 +4,9 @@
  *
  * Rules, deliberately minimal:
  *
- * - One registration file (`~/.zeta/serve.json`, `0600`, user-private dir)
- *   describes the **most recently started** serve instance:
+ * - One registration file (`<profile-root>/serve.json`, `0600`, user-private
+ *   dir) describes the **most recently started** serve instance of that
+ *   profile:
  *   `{ pid, webUrl, statsUrl, gatewayUrl, version, startedAt, cwd }`.
  * - The file is a *hint*, never the authority: liveness comes from the pid and
  *   identity comes from `GET /api/server/identity` on the instance's own URL
@@ -24,14 +25,18 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { getBaseConfigRoot } from "@linxiraos/pi-utils";
+import { getActiveProfile, getConfigRootDir } from "@linxiraos/pi-utils/dirs";
 import { SERVE_IDENTITY_PATH, type ServeIdentity } from "./web-gateway/identity";
 import type { PagesPrivateResources } from "./pages-host/private-resources.js";
 
 /** Env override for the registry file (tests, portable installs). */
 export const SERVE_REGISTRY_ENV = "ZETA_SERVE_REGISTRY";
 
-/** Registry file name inside the config root (`~/.zeta`). */
+/**
+ * Registry file name inside the active profile's config root (`~/.zeta` for
+ * personal, `~/.zeta-work` for work). Profiles never discover or reuse each
+ * other's Serve: the registry path itself is the isolation boundary.
+ */
 export const SERVE_REGISTRY_FILE = "serve.json";
 
 /**
@@ -71,10 +76,16 @@ export interface ServeRegistration {
 	own?: boolean;
 }
 
-/** Where the registry lives unless `ZETA_SERVE_REGISTRY` overrides it. */
+/**
+ * Where the registry lives unless `ZETA_SERVE_REGISTRY` overrides it.
+ *
+ * The path follows the active profile root, not the machine-global base root:
+ * a `work` client must never read (or claim) the personal Serve's
+ * registration, and vice versa.
+ */
 export function serveRegistryPath(env: NodeJS.ProcessEnv = process.env): string {
 	const override = env[SERVE_REGISTRY_ENV]?.trim();
-	return override ? path.resolve(override) : path.join(getBaseConfigRoot(), SERVE_REGISTRY_FILE);
+	return override ? path.resolve(override) : path.join(getConfigRootDir(), SERVE_REGISTRY_FILE);
 }
 
 /** Directory holding one file per live serve instance. */
@@ -86,6 +97,45 @@ export function serveInstanceDir(env: NodeJS.ProcessEnv = process.env): string {
 /** Per-pid registration path inside {@link serveInstanceDir}. */
 export function serveInstancePath(pid: number, dir: string = serveInstanceDir()): string {
 	return path.join(dir, `${pid}.json`);
+}
+
+/**
+ * The profile a Serve instance belongs to. Discovery and startup planning
+ * compare this against the identity a live instance advertises so the
+ * personal and work roots never reuse each other's listeners.
+ */
+export interface ServeProfileScope {
+	/** Profile name; the implicit default is reported as `personal`. */
+	profile: string;
+	/** Config root backing {@link profile} (`~/.zeta` / `~/.zeta-work`). */
+	profileRoot: string;
+}
+
+/** Scope of the profile active in this process. */
+export function activeServeProfileScope(): ServeProfileScope {
+	return { profile: getActiveProfile() ?? "personal", profileRoot: getConfigRootDir() };
+}
+
+function comparableRoot(root: string): string {
+	const resolved = path.resolve(root).replace(/[\\/]+$/, "");
+	return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+/**
+ * Whether a discovered identity belongs to {@link scope}.
+ *
+ * `profileRoot` is authoritative when the server reports it; `profile` is the
+ * fallback for servers that only name the profile. An identity older than both
+ * fields cannot be scoped, so it stays compatible instead of turning every
+ * pre-profile Serve into a discovery failure.
+ */
+export function serveIdentityMatchesProfile(
+	identity: Pick<ServeIdentity, "profile" | "profileRoot">,
+	scope: ServeProfileScope = activeServeProfileScope(),
+): boolean {
+	if (identity.profileRoot) return comparableRoot(identity.profileRoot) === comparableRoot(scope.profileRoot);
+	if (identity.profile) return identity.profile === scope.profile;
+	return true;
 }
 
 /**
@@ -529,6 +579,12 @@ export interface ServeDiscovery {
 	staleRegistration: ServeRegistration | null;
 	/** URL that answered the identity probe (loopback form), null when none did. */
 	probedUrl: string | null;
+	/**
+	 * A live instance answering the target URL that belongs to another
+	 * profile. It is never reused; startup planning reports it instead of
+	 * letting the bind fail with a bare port conflict.
+	 */
+	foreignIdentity?: ServeIdentity | null;
 }
 
 /**
@@ -553,12 +609,15 @@ export async function discoverServeInstance(options: {
 	fetchImpl?: typeof fetch;
 	timeoutMs?: number;
 	isAlive?: (pid: number) => boolean;
+	/** Profile to match; defaults to the profile active in this process. */
+	profile?: ServeProfileScope;
 }): Promise<ServeDiscovery> {
 	const file = options.registryFile ?? serveRegistryPath();
 	// A caller overriding the registry file also owns the adjacent instance dir;
 	// otherwise respect ZETA_SERVE_INSTANCE_DIR like the rest of the registry.
 	const dir = options.registryFile ? path.join(path.dirname(file), SERVE_INSTANCE_DIR) : serveInstanceDir();
 	const alive = options.isAlive ?? isPidAlive;
+	const scope = options.profile ?? activeServeProfileScope();
 	let registration = readServeRegistration(file);
 	if (registration && !isServeRegistrationVisible(registration)) registration = null;
 	let staleRegistration: ServeRegistration | null = null;
@@ -568,14 +627,14 @@ export async function discoverServeInstance(options: {
 		registration = null;
 	}
 
-	const candidates: Array<{ url: string; registration: ServeRegistration | null }> = [];
-	const addCandidate = (url: string, owner: ServeRegistration | null): void => {
+	const candidates: Array<{ url: string; registration: ServeRegistration | null; target: boolean }> = [];
+	const addCandidate = (url: string, owner: ServeRegistration | null, target = false): void => {
 		for (const probeUrl of identityProbeUrls(url)) {
 			if (candidates.some(candidate => candidate.url === probeUrl)) continue;
-			candidates.push({ url: probeUrl, registration: owner });
+			candidates.push({ url: probeUrl, registration: owner, target });
 		}
 	};
-	addCandidate(options.targetUrl, null);
+	addCandidate(options.targetUrl, null, true);
 	if (registration) addCandidate(registration.webUrl, registration);
 	const registrations = listServeRegistrations({ file, dir });
 	for (const entry of registrations) {
@@ -583,9 +642,17 @@ export async function discoverServeInstance(options: {
 		if (!alive(entry.pid)) continue;
 		addCandidate(entry.webUrl, entry);
 	}
+	let foreignIdentity: ServeIdentity | null = null;
 	for (const candidate of candidates) {
 		const identity = await probeServeIdentity(candidate.url, options);
 		if (!identity) continue;
+		if (!serveIdentityMatchesProfile(identity, scope)) {
+			// Another profile's Serve is never a reuse target. Report it only when
+			// it occupies the URL this process wants to bind, so the caller can
+			// explain the conflict instead of spawning a duplicate listener.
+			if (candidate.target && foreignIdentity === null) foreignIdentity = identity;
+			continue;
+		}
 		// The answering pid is ground truth: a registration naming a different
 		// live process is stale metadata, not this instance's record. The page
 		// probe runs here (not in the plan) because it needs the fetch seams.
@@ -602,7 +669,7 @@ export async function discoverServeInstance(options: {
 			probedUrl: candidate.url,
 		};
 	}
-	return { identity: null, registration, staleRegistration, probedUrl: null };
+	return { identity: null, registration, staleRegistration, probedUrl: null, foreignIdentity };
 }
 
 /**
@@ -623,6 +690,12 @@ export type ServeStartPlan =
 			identity: ServeIdentity;
 			registration: ServeRegistration | null;
 			stale: ServeRegistration | null;
+	  }
+	| {
+			action: "profile-mismatch";
+			identity: ServeIdentity;
+			registration: ServeRegistration | null;
+			stale: ServeRegistration | null;
 	  };
 
 /**
@@ -631,6 +704,10 @@ export type ServeStartPlan =
  * reuses a same-version owner or refuses a different-version owner instead of
  * starting a duplicate listener on another port. Only an explicit isolated
  * launch (`--own-instance`) may start beside it on its own fresh ports.
+ *
+ * A Serve that advertises a different profile root is not this profile's
+ * owner, even on the same default port: it is reported as a profile mismatch
+ * instead of being reused.
  */
 export function planServeStart(args: {
 	discovery: ServeDiscovery;
@@ -638,14 +715,26 @@ export function planServeStart(args: {
 	currentVersion: string;
 	/** Isolated own-instance launches never adopt another listener. */
 	isolated?: boolean;
+	/** Profile to match; defaults to the profile active in this process. */
+	profile?: ServeProfileScope;
 }): ServeStartPlan {
 	const { discovery, targetUrl, currentVersion, isolated = false } = args;
+	const scope = args.profile ?? activeServeProfileScope();
 	const stale = discovery.staleRegistration;
 	const identity = discovery.identity;
 	const { registration } = discovery;
-	if (!identity) return { action: "start", stale, other: null };
-	const occupiesTarget = discovery.probedUrl !== null && identityProbeUrls(targetUrl).includes(discovery.probedUrl);
-	if (isolated && !occupiesTarget) return { action: "start", stale, other: identity };
-	if (identity.version !== currentVersion) return { action: "version-mismatch", identity, registration, stale };
-	return { action: "reuse", identity, registration, stale };
+	if (identity) {
+		if (!serveIdentityMatchesProfile(identity, scope)) {
+			return { action: "profile-mismatch", identity, registration, stale };
+		}
+		const occupiesTarget = discovery.probedUrl !== null && identityProbeUrls(targetUrl).includes(discovery.probedUrl);
+		if (isolated && !occupiesTarget) return { action: "start", stale, other: identity };
+		if (identity.version !== currentVersion) return { action: "version-mismatch", identity, registration, stale };
+		return { action: "reuse", identity, registration, stale };
+	}
+	const foreign = discovery.foreignIdentity ?? null;
+	if (foreign && !serveIdentityMatchesProfile(foreign, scope)) {
+		return { action: "profile-mismatch", identity: foreign, registration: null, stale };
+	}
+	return { action: "start", stale, other: null };
 }

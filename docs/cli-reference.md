@@ -18,7 +18,10 @@ forwarded to `launch` and `acp`, but recognized launch-only flags before other
 subcommands are stripped, not applied (for example, `omp --cwd dir update`).
 
 `--profile` is applied before subcommand routing, so it also scopes commands
-such as `config`, `models`, and `update`. The two everyday profiles also have a
+such as `config`, `models`, and `update`. The `bench` and `browser-relay`
+commands register their own `--profile` option; that flag stays with the
+command, so use a leading global flag (`zetacode --profile work bench …
+--profile mix`) to select both. The two everyday profiles also have a
 first-token launch alias: `zeta work` / `zetacode work` select `--profile work`,
 and `zeta personal` / `zetacode personal` select `--profile personal`. They
 reach the same profile roots; `--profile <name>` remains the canonical,
@@ -115,7 +118,7 @@ or `--fork`.
 | `--backend-url <url>` | Pin one backend gateway URL; discovery does not add other instances. |
 | `--backend-own` | Start an isolated backend this launch owns: fresh loopback ports, `~/.zeta/instances/<id>` runtime root, IM/MCP/browser integrations off, cleaned up on exit. Never reuses an existing backend, including one of another version. Its own per-pid registry record is visible only to the owning pid. Cannot be combined with `--standalone` or `--backend-url`. |
 
-Explicit backend/attach flags fail closed with a usage/startup error when no backend answers; `--standalone` cannot be combined with them. `zeta` (the standalone product bin) rejects `--attach*`/`--backend*` flags and names the `zetacode` equivalent; `zeta serve` and `zeta backend ...` still dispatch. RPC modes (`--mode rpc`/`rpc-ui`) run locally and reject explicit backend flags.
+Explicit backend/attach flags fail closed with a usage/startup error when no backend answers; `--standalone` cannot be combined with them. `zeta` (the standalone product bin) rejects `--attach*`/`--backend*` flags and the host-client subcommands `attach`, `daemon`, and `backend` (including `remote attach`), naming the `zetacode` equivalent; `zeta serve` still dispatches. RPC modes (`--mode rpc`/`rpc-ui`) run locally and reject explicit backend flags.
 
 With backend mode enabled implicitly, discovering only a different-version backend first asks it for an idle handoff; when it is busy the launch starts a same-version isolated backend beside it instead of throwing `version-mismatch`. Explicit attach flags never switch targets. See [daemon/backend mode](./daemon.md#backend-mode).
 

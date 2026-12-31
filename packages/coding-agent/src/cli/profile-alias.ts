@@ -21,14 +21,29 @@ export interface ProfileAliasProcessOptions {
 	argv?: readonly string[];
 	cwd?: string;
 	compiled?: boolean;
+	/**
+	 * Bin the process was invoked as (`zeta` or `zetacode`). Compiled binaries
+	 * have no script path to inspect, and `zeta` must stay the standalone
+	 * entry, so the caller passes the resolved bin name explicitly.
+	 */
+	invokedName?: string;
 }
 
-const DEFAULT_ALIAS_COMMAND: ProfileAliasCommand = {
-	display: "zetacode",
-	posix: "zetacode",
-	fish: "zetacode",
-	powerShell: "zetacode",
-};
+function aliasCommand(command: string): ProfileAliasCommand {
+	return { display: command, posix: command, fish: command, powerShell: command };
+}
+
+const DEFAULT_ALIAS_COMMAND: ProfileAliasCommand = aliasCommand(CLI_BIN_NAME);
+
+/** Installed command name for an invoked bin: only `zeta` selects the standalone bin. */
+function invokedBinCommand(invokedName: string | undefined): string {
+	const base =
+		(invokedName ?? "")
+			.split(/[\\/]/)
+			.pop()
+			?.replace(/\.(exe|cmd|bat|js)$/iu, "") ?? "";
+	return base === "zeta" ? "zeta" : CLI_BIN_NAME;
+}
 
 export interface ProfileAliasInstallOptions {
 	profile: string;
@@ -151,10 +166,10 @@ function validateAliasName(aliasName: string, shell: ProfileAliasShell): string 
 	if (!ALIAS_NAME_RE.test(normalized)) {
 		throw new Error(`Invalid alias "${aliasName}". Alias names must match ${ALIAS_NAME_RE.source}.`);
 	}
-	// `zeta` is the workbench bin (`zetawork`'s installed name), not the CLI's
-	// `zetacode`, so that is the name an alias must never take over.
+	// `zeta` is the installed standalone launcher; an alias with that name would
+	// shadow the bin whose whole contract is to never attach to a Host.
 	if (normalized.toLowerCase() === APP_NAME) {
-		throw new Error(`Invalid alias "${APP_NAME}". Refusing to shadow the base ${CLI_BIN_NAME} command.`);
+		throw new Error(`Invalid alias "${APP_NAME}". Refusing to shadow the base ${APP_NAME} command.`);
 	}
 	if (getReservedAliasNames(shell).has(normalized.toLowerCase())) {
 		throw new Error(`Invalid alias "${aliasName}". Refusing to create a ${shell} reserved word.`);
@@ -200,12 +215,18 @@ export function resolveProfileAliasCommandFromProcess({
 	argv = process.argv,
 	cwd = process.cwd(),
 	compiled = process.env.PI_COMPILED === "true",
+	invokedName,
 }: ProfileAliasProcessOptions = {}): ProfileAliasCommand {
-	if (compiled) return DEFAULT_ALIAS_COMMAND;
+	// Compiled `zeta` has no script path in argv[1] it can point a shell at, so
+	// the invoked bin is the only way to preserve its standalone semantics.
+	// `argv[1]` in a Bun compiled binary is the virtual executable path
+	// (`B:/~BUN/root/zeta.exe`), which names the bin even without a caller hint.
+	const command = invokedBinCommand(invokedName ?? argv[1] ?? argv[0]);
+	if (compiled) return aliasCommand(command);
 
 	const runtime = argv[0];
 	const script = argv[1];
-	if (!runtime || !script || !/\.[cm]?[jt]s$/.test(script)) return DEFAULT_ALIAS_COMMAND;
+	if (!runtime || !script || !/\.[cm]?[jt]s$/.test(script)) return aliasCommand(command);
 
 	const scriptPath = path.resolve(cwd, script);
 	// Normalize to forward slashes for POSIX shell fields — bash/zsh/fish

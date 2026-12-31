@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { parseArgs } from "../src/cli/args";
 import { PROFILE_BOOTSTRAP_BOUNDARY_ARG } from "../src/cli/flag-tables";
 import { extractProfileFlags, shortProfileAlias } from "../src/cli/profile-bootstrap";
+import { resolveCliArgv } from "../src/cli-commands";
 
 describe("short profile launch aliases", () => {
 	it("maps only the first argv token, and only for work/personal", () => {
@@ -164,12 +165,47 @@ describe("extractProfileFlags", () => {
 		expect(() => extractProfileFlags(["--alias="])).toThrow("--alias requires a command name");
 	});
 
-	it("stops extracting global flags at a subcommand boundary", () => {
-		// `zetacode grep --profile <path>` must reach the grep subcommand intact; the
-		// bootstrap must not treat `--profile <path>` as a profile selection.
-		const result = extractProfileFlags(["grep", "--profile", "packages/coding-agent/src/cli.ts"]);
+	it("applies --profile after a registered subcommand instead of forwarding it", () => {
+		// `--profile` is global and applied before command routing (docs/cli-reference.md).
+		// The subcommand parser must never see it.
+		const result = extractProfileFlags(["grep", "--profile", "work", "pattern"]);
+		expect(result.profile).toBe("work");
+		expect(result.argv).toEqual(["grep", "pattern"]);
+		expect(resolveCliArgv(result.argv)).toEqual({ argv: ["grep", "pattern"] });
+
+		const inline = extractProfileFlags(["config", "set", "--profile=work", "key", "value"]);
+		expect(inline.profile).toBe("work");
+		expect(inline.argv).toEqual(["config", "set", "key", "value"]);
+	});
+
+	it("leaves --profile to subcommands that register their own option", () => {
+		expect(extractProfileFlags(["bench", "opus", "--profile", "mix"])).toEqual({
+			argv: ["bench", "opus", "--profile", "mix"],
+			profile: undefined,
+			aliasName: undefined,
+		});
+		expect(extractProfileFlags(["browser-relay", "--profile", "work"])).toEqual({
+			argv: ["browser-relay", "--profile", "work"],
+			profile: undefined,
+			aliasName: undefined,
+		});
+		// A leading global profile still scopes the command; only the
+		// command-owned spelling stays local.
+		expect(extractProfileFlags(["--profile", "work", "bench", "--profile", "mix"])).toEqual({
+			argv: ["bench", "--profile", "mix"],
+			profile: "work",
+			aliasName: undefined,
+		});
+	});
+
+	it("keeps `--` as the literal escape after a subcommand", () => {
+		const result = extractProfileFlags(["grep", "--", "--profile", "work"]);
 		expect(result.profile).toBeUndefined();
-		expect(result.argv).toEqual(["grep", "--profile", "packages/coding-agent/src/cli.ts"]);
+		expect(result.argv).toEqual(["grep", "--", "--profile", "work"]);
+	});
+
+	it("rejects a short-profile conflict that appears after a subcommand", () => {
+		expect(() => extractProfileFlags(["work", "config", "--profile", "personal"])).toThrow("cannot be combined");
 	});
 
 	it("extracts a global --profile that precedes a subcommand", () => {
