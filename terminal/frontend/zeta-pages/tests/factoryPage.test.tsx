@@ -115,6 +115,8 @@ describe("Factory page rendering", () => {
         setLocale("en");
         const markup = render();
         expect(markup).toContain("Factory · My agents");
+        expect(markup).toContain('data-factory-graph="read-only"');
+        expect(markup).toContain("Communication graph");
         expect(markup).toContain('data-factory-profile="work"');
         expect(markup).toContain("build-box");
         expect(markup).toContain("Reads are scoped to the active Host profile");

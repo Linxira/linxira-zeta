@@ -1,0 +1,415 @@
+/* Personal Factory communication/evolution graph. */
+
+.factory-graph {
+    overflow: hidden;
+}
+
+.factory-graph.is-stale {
+    border-color: color-mix(in srgb, var(--yellow, #d6a700) 45%, var(--border));
+}
+
+.factory-graph-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--sp-12);
+    padding: var(--sp-12) var(--sp-14);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-raised, var(--surface));
+}
+
+.factory-graph-title-block {
+    min-width: 0;
+}
+
+.factory-graph-title-block h2 {
+    margin: 0;
+    font-size: var(--fs-16);
+}
+
+.factory-graph-subtitle {
+    max-width: 78ch;
+    margin: var(--sp-2) 0 0;
+    color: var(--text-3);
+    font-size: var(--fs-11);
+    line-height: 1.45;
+}
+
+.factory-graph-meta {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--sp-6);
+    flex-wrap: wrap;
+}
+
+.factory-graph-profile {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--sp-6);
+    padding: var(--sp-2) var(--sp-8);
+    border: 1px solid var(--accent-border, var(--border));
+    border-radius: var(--r-full);
+    background: var(--accent-soft, var(--surface));
+    font-size: var(--fs-10);
+    white-space: nowrap;
+}
+
+.factory-graph-profile-label {
+    color: var(--text-3);
+}
+
+.factory-graph-profile strong {
+    color: var(--accent);
+    font-weight: var(--fw-semibold);
+}
+
+.factory-graph-stale {
+    padding: var(--sp-2) var(--sp-8);
+    border: 1px solid color-mix(in srgb, var(--yellow, #d6a700) 55%, var(--border));
+    border-radius: var(--r-full);
+    background: color-mix(in srgb, var(--yellow, #d6a700) 12%, var(--surface));
+    color: var(--text);
+    font-size: var(--fs-10);
+    font-weight: var(--fw-semibold);
+    white-space: nowrap;
+}
+
+.factory-graph-boundary,
+.factory-graph-stale-note,
+.factory-graph-truncated,
+.factory-graph-readonly {
+    margin: 0;
+    padding: var(--sp-8) var(--sp-14);
+    color: var(--text-3);
+    font-size: var(--fs-10);
+    line-height: 1.5;
+}
+
+.factory-graph-boundary {
+    border-bottom: 1px solid var(--border);
+}
+
+.factory-graph-stale-note {
+    padding-bottom: 0;
+    color: var(--text-2);
+}
+
+.factory-graph-truncated {
+    padding-bottom: 0;
+}
+
+.factory-graph-readonly {
+    border-top: 1px solid var(--border);
+}
+
+.factory-graph-canvas {
+    position: relative;
+    overflow: auto;
+    background:
+        radial-gradient(circle at 12% 10%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 42%),
+        var(--surface-2, var(--surface));
+}
+
+.factory-graph-stage {
+    position: relative;
+    margin: 0 auto;
+}
+
+.factory-graph-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.factory-graph-cluster rect {
+    fill: var(--surface);
+    stroke: var(--border);
+    stroke-width: 1;
+    stroke-dasharray: 4 4;
+}
+
+.factory-graph-cluster.kind-unassigned rect {
+    fill: transparent;
+    stroke-dasharray: 2 4;
+}
+
+.factory-graph-cluster text {
+    fill: var(--text-3);
+    font-size: 10px;
+    font-weight: var(--fw-medium);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+}
+
+.factory-graph-edge-line {
+    fill: none;
+    stroke: var(--border-strong);
+    stroke-width: 1.4;
+    stroke-linecap: round;
+}
+
+.factory-graph-edge.edge-spawn .factory-graph-edge-line {
+    stroke: var(--accent-border, var(--accent));
+}
+
+.factory-graph-edge.edge-delegation .factory-graph-edge-line {
+    stroke: var(--accent);
+    stroke-dasharray: 6 3;
+}
+
+.factory-graph-edge.edge-aggregate .factory-graph-edge-line {
+    stroke: var(--text-3);
+    stroke-dasharray: 2 4;
+    opacity: 0.8;
+}
+
+.factory-graph-edge.edge-message .factory-graph-edge-line {
+    stroke: var(--blue, var(--accent));
+    stroke-width: 1.8;
+    opacity: 0.9;
+}
+
+.factory-graph-edge.is-live .factory-graph-edge-line {
+    stroke-width: 2.8;
+}
+
+.factory-graph-edge-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 14;
+    pointer-events: stroke;
+    cursor: help;
+    outline: none;
+}
+
+.factory-graph-edge-hit:focus-visible {
+    stroke: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.factory-graph-edge:focus-visible .factory-graph-edge-hit {
+    stroke: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.factory-graph-edge:focus-visible .factory-graph-edge-line {
+    stroke-width: 2.4;
+}
+
+.factory-graph-arrow.structural {
+    fill: var(--accent-border, var(--accent));
+}
+
+.factory-graph-arrow.message {
+    fill: var(--blue, var(--accent));
+}
+
+.factory-graph-node-shape {
+    fill: var(--surface);
+    stroke: var(--border-strong);
+    stroke-width: 1.2;
+}
+
+.factory-graph-node.node-main .factory-graph-node-shape {
+    fill: var(--accent-soft, var(--surface));
+    stroke: var(--accent-border, var(--border-strong));
+}
+
+.factory-graph-node.node-nested .factory-graph-node-shape {
+    fill: var(--surface-2, var(--surface));
+    stroke: var(--text-3);
+    stroke-dasharray: 3 3;
+}
+
+.factory-graph-node-name {
+    fill: var(--text);
+    font-size: 11px;
+    font-weight: var(--fw-semibold);
+    pointer-events: none;
+}
+
+.factory-graph-node-meta {
+    fill: var(--text-3);
+    font-size: 9px;
+    pointer-events: none;
+}
+
+.factory-graph-node-status.status-running {
+    fill: var(--green, #22c55e);
+}
+
+.factory-graph-node-status.status-idle {
+    fill: var(--accent);
+}
+
+.factory-graph-node-status.status-parked {
+    fill: var(--yellow, #d6a700);
+}
+
+.factory-graph-node-status.status-aborted,
+.factory-graph-node-status.status-offline {
+    fill: var(--red, #ef4444);
+}
+
+.factory-graph-node.is-live .factory-graph-node-shape {
+    animation: factory-graph-node-flash 900ms var(--ease-out, ease-out) 1;
+}
+
+.factory-graph-particle {
+    fill: var(--blue, var(--accent));
+    offset-rotate: 0deg;
+    animation: factory-graph-particle 900ms var(--ease-out, ease-out) 1 forwards;
+}
+
+.factory-graph-tip {
+    position: absolute;
+    z-index: 2;
+    min-width: 220px;
+    max-width: 340px;
+    padding: var(--sp-8) var(--sp-10);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-8);
+    background: var(--surface);
+    box-shadow: 0 10px 28px color-mix(in srgb, #000 20%, transparent);
+    transform: translate(-50%, calc(-100% - 10px));
+    pointer-events: none;
+}
+
+.factory-graph-tip-kind {
+    color: var(--accent);
+    font-size: var(--fs-10);
+    font-weight: var(--fw-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.factory-graph-tip-rows {
+    display: grid;
+    gap: var(--sp-4);
+    margin: var(--sp-6) 0 0;
+}
+
+.factory-graph-tip-rows > div {
+    display: grid;
+    grid-template-columns: 62px minmax(0, 1fr);
+    gap: var(--sp-8);
+}
+
+.factory-graph-tip-rows dt {
+    color: var(--text-3);
+    font-size: var(--fs-10);
+}
+
+.factory-graph-tip-rows dd {
+    min-width: 0;
+    margin: 0;
+    color: var(--text);
+    font-size: var(--fs-11);
+    overflow-wrap: anywhere;
+}
+
+.factory-graph-legend {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-10);
+    flex-wrap: wrap;
+    padding: var(--sp-8) var(--sp-14);
+    border-top: 1px solid var(--border);
+    color: var(--text-3);
+    font-size: var(--fs-10);
+}
+
+.factory-graph-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-4);
+}
+
+.factory-graph-legend-item i {
+    width: 16px;
+    height: 2px;
+    border-radius: var(--r-full);
+    background: var(--border-strong);
+}
+
+.factory-graph-legend-item.kind-spawn i {
+    background: var(--accent-border, var(--accent));
+}
+
+.factory-graph-legend-item.kind-delegation i {
+    background: var(--accent);
+}
+
+.factory-graph-legend-item.kind-aggregate i {
+    background: var(--text-3);
+}
+
+.factory-graph-legend-item.kind-message i {
+    background: var(--blue, var(--accent));
+}
+
+.factory-graph-legend-item b {
+    color: var(--text-2);
+    font-weight: var(--fw-medium);
+    font-variant-numeric: tabular-nums;
+}
+
+@keyframes factory-graph-node-flash {
+    0% {
+        stroke-width: 3.2;
+        stroke: var(--accent);
+    }
+    100% {
+        stroke-width: 1.2;
+    }
+}
+
+@keyframes factory-graph-particle {
+    0% {
+        offset-distance: 0%;
+        opacity: 0;
+    }
+    12% {
+        opacity: 1;
+    }
+    100% {
+        offset-distance: 100%;
+        opacity: 0;
+    }
+}
+
+/* One-shot motion is optional. Reduced motion keeps a static flash for the
+   same real event window and never starts a particle. */
+@media (prefers-reduced-motion: reduce) {
+    .factory-graph-particle {
+        display: none;
+    }
+
+    .factory-graph-edge.is-live .factory-graph-edge-line {
+        stroke-width: 2.6;
+    }
+
+    .factory-graph-node.is-live .factory-graph-node-shape {
+        animation: none;
+        stroke-width: 2.4;
+    }
+}
+
+:root[data-perf-tier~="L1"] .factory-graph-particle {
+    display: none;
+}
+
+:root[data-perf-tier~="L1"] .factory-graph-node.is-live .factory-graph-node-shape {
+    animation: none;
+    stroke-width: 2.4;
+}
+
+@media (max-width: 760px) {
+    .factory-graph-head {
+        flex-direction: column;
+    }
+
+    .factory-graph-meta {
+        justify-content: flex-start;
+    }
+}
