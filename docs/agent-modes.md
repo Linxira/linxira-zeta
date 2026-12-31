@@ -128,6 +128,11 @@ The Personal Harness is for a person rather than a repository.
 - The personal/chatbox surface keeps optional computer control through the
   `computer` Eval prelude (`computer.enabled`, off by default; see
   [computer-use.md](./computer-use.md)) when not narrowed by `/chat`.
+- **Team boundary:** Personal Harness surfaces never run while Team mode owns
+  the session. `/chat`, `/roleplay`, `/role`, and `/bind` refuse with
+  `Exit Team mode first (/team off)`; they would otherwise strip the Team
+  main's tools or move the cwd its Team scope/catalog is resolved from. Entering
+  Team mode does not enable these surfaces, and leaving it restores them.
 - It is designed to host several main agents at once. Each main agent has its
   own session, transcript, and mailbox, and may be reached through a different
   external chat. The relay plus bot sessions already coexist this way in the

@@ -1,4 +1,5 @@
 import { $env } from "@linxiraos/pi-utils";
+import { teamDepthDenial } from "../team/scope";
 import type { ToolSession } from "../tools";
 import { isReadOnlyAgent } from "./read-only-policy";
 import { cfgTaskMaxRecursionDepth } from "./settings";
@@ -65,11 +66,16 @@ export function resolveSpawnPolicy(parentSpawns: string | boolean | null | undef
 
 /** Why a session cannot use an agent kind under its depth, recursion, and spawn policy. */
 export function spawnDenial(
-	session: Pick<ToolSession, "settings" | "taskDepth" | "getSessionSpawns">,
+	session: Pick<ToolSession, "settings" | "taskDepth" | "getSessionSpawns" | "teamWriteScope">,
 	agent: string,
 	blockedAgent = $env.PI_BLOCKED_AGENT,
 ): string | undefined {
 	const depth = session.taskDepth ?? 0;
+	// A Team worker reads its Team policy at the worker's Team root, so the
+	// documented maxDepth boundary holds even when this session did not inherit
+	// the `task.maxRecursionDepth` overlay (revived session, explicit tool list).
+	const teamDenial = session.teamWriteScope ? teamDepthDenial(session.teamWriteScope.teamRoot, depth) : undefined;
+	if (teamDenial) return teamDenial;
 	const maxDepth = cfgTaskMaxRecursionDepth.get(session.settings);
 	if (!canSpawnAtDepth(maxDepth, depth)) {
 		return `Cannot spawn another agent at task depth ${depth}; maximum depth is ${maxDepth}.`;

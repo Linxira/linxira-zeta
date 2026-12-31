@@ -13,6 +13,7 @@ import type { AgentSession } from "../../src/session/agent-session";
 import * as executorModule from "../../src/task/executor";
 import type { ExecutorOptions } from "../../src/task/executor";
 import type { SingleResult } from "../../src/task/task-details";
+import { spawnDenial } from "../../src/task/spawn-policy";
 import { cfgTaskMaxRecursionDepth } from "../../src/task/settings";
 import { canSpawnAtDepth } from "../../src/task/types";
 import {
@@ -27,6 +28,7 @@ import {
 	collectTeamDescendants,
 	buildTeamWorkerScope,
 	resolveTeamSpawnCatalog,
+	teamDepthDenial,
 	type TeamWorkerScope,
 } from "../../src/team/scope";
 import {
@@ -449,6 +451,69 @@ describe("Team spawn policy, multi-repo materialization and nested descendants",
 		});
 		return { mainSession, mainId, scope, captured, release: gate.resolve };
 	}
+
+	test("Team mode without a catalog refuses a worker spawn and points at /team init", async () => {
+		// This fixture has no .zeta/team.json: the Team scope is admitted but the
+		// catalog is missing, so the spawn must fail closed instead of degrading
+		// to a plain Vibe worker (no role, module scope, lease, or audit).
+		const { mainSession, scope } = await spawnHarness();
+		const attempt = await runTeamSpawnCommand(mainSession, ["zetacode", "--name", "orphan-worker"]);
+		expect(attempt.ok).toBe(false);
+		expect(attempt.text).toContain("Team mode is active but no Team catalog");
+		expect(attempt.text).toContain("/team init");
+		expect(VibeSessionRegistry.global().view(scope)).toHaveLength(0);
+	});
+
+	test("maxDepth=3 admits L3 and refuses L4 at the exact nested-spawn boundary", async () => {
+		await writeCatalog();
+		const read = await readTeamCatalog(root);
+		const catalog = read?.catalog;
+		expect(catalog?.policy.maxDepth).toBe(3);
+		if (!catalog) return;
+		// Direct Team admission: a child at level 3 is admitted, level 4 is not.
+		expect(() =>
+			assertTeamPolicyAdmitted(catalog, {
+				parentDepth: 2,
+				lifecycle: "resident",
+				activeWorkers: 0,
+				activeEphemeral: 0,
+			}),
+		).not.toThrow();
+		expect(() =>
+			assertTeamPolicyAdmitted(catalog, {
+				parentDepth: 3,
+				lifecycle: "resident",
+				activeWorkers: 0,
+				activeEphemeral: 0,
+			}),
+		).toThrow(/next level 4 > maxDepth 3/);
+		// Nested task spawns carry the worker scope; the same boundary applies
+		// from the catalog even when the session missed the settings overlay.
+		const workerScope = buildTeamWorkerScope({
+			teamRoot: root,
+			catalog,
+			role: catalog.roles.find(entry => entry.id === "zetacode")!,
+			projectId: "zeta",
+			workspaceRoot: path.join(root, "worktrees/zeta/zetacode/home"),
+		});
+		const settings = Settings.isolated({ "task.maxRecursionDepth": 3 });
+		const sessionAt = (parentDepth: number) => ({
+			settings,
+			taskDepth: parentDepth,
+			getSessionSpawns: () => "*",
+			teamWriteScope: workerScope,
+		});
+		expect(teamDepthDenial(root, 2)).toBeUndefined();
+		expect(teamDepthDenial(root, 3)).toMatch(/next level 4 > maxDepth 3/);
+		expect(spawnDenial(sessionAt(2), "task")).toBeUndefined();
+		expect(spawnDenial(sessionAt(3), "task")).toMatch(/Team maxDepth reached \(next level 4 > maxDepth 3\)/);
+		// Even a widened task recursion setting cannot admit L4 in a Team tree:
+		// the catalog policy is the authority, not the settings overlay.
+		const widened = Settings.isolated({ "task.maxRecursionDepth": 8 });
+		expect(spawnDenial({ ...sessionAt(3), settings: widened }, "task")).toMatch(
+			/Team maxDepth reached \(next level 4 > maxDepth 3\)/,
+		);
+	});
 
 	test("multi-repo spawn materializes all role projects and passes only declared roots as additionalDirectories", async () => {
 		await writeCatalog();

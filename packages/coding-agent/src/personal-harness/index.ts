@@ -154,6 +154,19 @@ export interface PersonalHarnessChatResult {
 	readonly changed: boolean;
 	readonly allowed: readonly string[];
 	readonly disabled: readonly string[];
+	/** Set when the surface was refused because Team mode owns this session. */
+	readonly refused?: string;
+}
+
+/**
+ * Personal Harness is a workspace role, not a session mode. Team mode owns the
+ * toolset, cwd-derived Team scope, and worker roster, so these surfaces must
+ * not narrow tools or move the cwd underneath it; the user has to leave Team
+ * mode explicitly first.
+ */
+function personalHarnessTeamModeRefusal(session: AgentSession, command: string): string | undefined {
+	if (session.getTeamModeState?.()?.enabled !== true) return undefined;
+	return `${command} is unavailable while Team mode is active. Exit Team mode first (/team off).`;
 }
 
 async function restorePersonalHarnessSurfaceTools(session: AgentSession, state: PersonalHarnessState): Promise<void> {
@@ -269,8 +282,17 @@ async function createRoleplayRelay(session: AgentSession, state: PersonalHarness
 }
 
 async function enterPersonalHarnessSurface(session: AgentSession, target: "chat"): Promise<PersonalHarnessChatResult> {
-	const state = stateFor(session);
 	const settings = session.settings;
+	const refused = personalHarnessTeamModeRefusal(session, "/chat");
+	if (refused) {
+		return {
+			changed: false,
+			allowed: personalHarnessChatAllowedTools(settings),
+			disabled: cfgToolsDisabled.get(settings),
+			refused,
+		};
+	}
+	const state = stateFor(session);
 	if (state.surface === target) {
 		return {
 			changed: false,
@@ -307,8 +329,12 @@ export async function enterPersonalHarnessChat(session: AgentSession): Promise<P
  * it transparently.
  */
 export async function enterPersonalHarnessRoleplay(session: AgentSession): Promise<PersonalHarnessChatResult> {
-	const state = stateFor(session);
 	const settings = session.settings;
+	const refused = personalHarnessTeamModeRefusal(session, "/roleplay");
+	if (refused) {
+		return { changed: false, allowed: [], disabled: cfgToolsDisabled.get(settings), refused };
+	}
+	const state = stateFor(session);
 	if (state.surface === "roleplay" && state.roleplay) {
 		return {
 			changed: false,
@@ -449,6 +475,8 @@ export async function switchPersonalHarnessRole(
 	session: AgentSession,
 	selector: string,
 ): Promise<PersonalHarnessActionResult> {
+	const refused = personalHarnessTeamModeRefusal(session, "/role");
+	if (refused) return { ok: false, message: refused };
 	const state = stateFor(session);
 	const cwd = session.sessionManager.getCwd();
 	const key = selector.trim();
@@ -511,6 +539,8 @@ export async function bindPersonalHarnessRepository(
 	repoArg: string,
 	changeCwd?: (target: string) => Promise<string>,
 ): Promise<PersonalHarnessBindResult> {
+	const refused = personalHarnessTeamModeRefusal(session, "/bind");
+	if (refused) return { ok: false, message: refused };
 	const raw = stripQuotes(repoArg);
 	if (!raw) return { ok: false, message: "Usage: /bind <repo>  (IM chat → conversation: /im bind)" };
 	const cwd = session.sessionManager.getCwd();

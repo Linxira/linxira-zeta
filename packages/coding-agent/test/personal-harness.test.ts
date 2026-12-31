@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { getBundledModel } from "@linxiraos/pi-catalog/models";
@@ -309,6 +309,40 @@ describe("Personal Harness surfaces", () => {
 		expect(resolveEnabledPersona(teamRoot, "coach")?.identity.instructions).toBe(
 			"TEAM_PERSONA_MARKER: stay concise and direct.",
 		);
+	});
+
+	it("refuses chat/roleplay/role/bind while Team mode is active without mutating tools or cwd", async () => {
+		const workspace = await tempDir("@zeta-team-guard-");
+		const repo = await tempDir("@zeta-team-guard-repo-");
+		const session = await createSession(workspace);
+		await session.setActiveToolsByName(session.getEnabledToolNames());
+		const toolsBefore = session.getEnabledToolNames();
+		const promptBefore = session.systemPrompt.join("\n");
+		const cwdBefore = session.sessionManager.getCwd();
+		vi.spyOn(session, "getTeamModeState").mockReturnValue({ enabled: true });
+
+		const chat = await enterPersonalHarnessChat(session);
+		expect(chat.refused).toContain("/chat is unavailable while Team mode is active");
+		expect(chat.refused).toContain("/team off");
+		expect(personalHarnessState(session).surface).toBe("coding");
+
+		const roleplay = await enterPersonalHarnessRoleplay(session);
+		expect(roleplay.refused).toContain("/roleplay is unavailable while Team mode is active");
+		expect(personalHarnessRoleplaySession(session)).toBeUndefined();
+
+		const role = await switchPersonalHarnessRole(session, "off");
+		expect(role).toMatchObject({ ok: false });
+		expect(role.message).toContain("/role is unavailable while Team mode is active");
+
+		const bind = await bindPersonalHarnessRepository(session, repo);
+		expect(bind).toMatchObject({ ok: false });
+		expect(bind.message).toContain("/bind is unavailable while Team mode is active");
+
+		// No surface, tool, prompt, or cwd state was changed by the refusals.
+		expect(personalHarnessState(session).surface).toBe("coding");
+		expect([...session.getEnabledToolNames()].sort()).toEqual([...toolsBefore].sort());
+		expect(session.systemPrompt.join("\n")).toBe(promptBefore);
+		expect(path.resolve(session.sessionManager.getCwd())).toBe(path.resolve(cwdBefore));
 	});
 
 	it("leavePersonalHarnessChat restores the previous tools.disabled layer", async () => {

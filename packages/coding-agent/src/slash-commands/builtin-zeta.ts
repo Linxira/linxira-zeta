@@ -156,6 +156,10 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		allowArgs: true,
 		handle: async (command, runtime) => {
 			const result = await enterPersonalHarnessChat(runtime.session);
+			if (result.refused) {
+				await runtime.output(result.refused);
+				return commandConsumed({ failed: true });
+			}
 			const tools = personalHarnessChatAllowedTools(runtime.settings).join(", ");
 			const prompt = command.args.trim();
 			await runtime.output(
@@ -196,6 +200,10 @@ export const BUILTIN_ZETA_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				return commandConsumed();
 			}
 			const result = await enterPersonalHarnessRoleplay(runtime.session);
+			if (result.refused) {
+				await runtime.output(result.refused);
+				return commandConsumed({ failed: true });
+			}
 			const tools = result.allowed.join(", ");
 			const prompt = arg;
 			await runtime.output(

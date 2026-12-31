@@ -2734,6 +2734,10 @@ export class VibeSessionRegistry {
 		}
 		const teamResolution = resolveTeamSpawnCatalog(session.cwd);
 		const catalog = teamResolution.kind === "catalog" ? teamResolution.catalog : undefined;
+		// Team mode without a catalog must fail closed: a plain Vibe worker has
+		// no role, module scope, lease, or audit, so it would be a second
+		// unadmitted spawn semantics inside the Team owner.
+		const teamModeActive = this.#teamScopes.has(scopeKey(scope, ""));
 		let catalogRole: TeamRole | undefined;
 		try {
 			// Plain Vibe (no Team marker) keeps its programmatic duplicate-role
@@ -2741,6 +2745,8 @@ export class VibeSessionRegistry {
 			// (ADR-0127), while direct registry spawns in a plain checkout do not.
 			const existing = catalog ? this.findRole(session, role) : undefined;
 			assertTeamSpawnAdmitted(teamResolution, role, {
+				...(teamModeActive ? { teamModeActive: true } : {}),
+				cwd: session.cwd,
 				...(args.newGeneration === undefined ? {} : { newGeneration: args.newGeneration }),
 				...(existing ? { existing } : {}),
 			});
