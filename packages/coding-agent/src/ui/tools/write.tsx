@@ -37,6 +37,8 @@ import {
 } from "./file-common";
 import { registerToolPresenter } from "./registry";
 
+import { ircArrow } from "./irc";
+
 export interface WriteArgs {
 	readonly path?: unknown;
 	readonly file_path?: unknown;
@@ -192,7 +194,7 @@ function messageView(target: string, body: string, result: ToolResult<WriteDetai
 			meta: meta.map(span => (span.t === "broadcast" ? { ...span, s: "dim" } : span)),
 		},
 	};
-	const outbound = currentTheme().symbols.symbol("nav.forward");
+	const outbound = ircArrow(currentTheme(), "out");
 	const label = toolHead("IRC", { s: "accent", t: `${outbound} ${recipient}` }, ...meta);
 	if (result?.isError && receipts.length === 0) {
 		return {

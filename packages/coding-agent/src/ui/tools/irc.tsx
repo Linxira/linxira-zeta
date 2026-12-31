@@ -26,19 +26,29 @@ export interface IrcMessage {
 	readonly mode?: string;
 }
 
-/** An IRC heading with the given preset's directional glyph. */
+/**
+ * The IRC direction arrow is its own symbol pair: the terminal's general
+ * `nav.back`/`nav.forward` glyphs include long and private-use arrows that some
+ * fonts draw into the next cell, colliding with the agent name. `irc.in` /
+ * `irc.out` stay short in every preset and always carry a space on both sides.
+ */
+export function ircArrow(theme: Theme, direction: "in" | "out"): string {
+	return theme.symbols.symbol(direction === "in" ? "irc.in" : "irc.out") || (direction === "in" ? "←" : "→");
+}
+
+/** An IRC heading with the preset's short directional glyph. */
 export function ircTitle(card: IrcMessage, theme: Theme): string {
 	const from = cleanText(card.from?.trim() || "?");
 	const to = cleanText(card.to?.trim() || "?");
 	switch (card.kind) {
 		case "incoming":
-			return `IRC ${theme.symbols.symbol("nav.back")} ${from}`;
+			return `IRC ${ircArrow(theme, "in")} ${from}`;
 		case "autoreply":
-			return `IRC ${theme.symbols.symbol("nav.forward")} ${to}`;
+			return `IRC ${ircArrow(theme, "out")} ${to}`;
 		case "workpool":
-			return `Pool ${cleanText(card.pool?.trim() || "?")} ${theme.symbols.symbol("nav.forward")} ${to}`;
+			return `Pool ${cleanText(card.pool?.trim() || "?")} ${ircArrow(theme, "out")} ${to}`;
 		case "relay":
-			return `IRC ${from} ${theme.symbols.symbol("nav.forward")} ${to}`;
+			return `IRC ${from} ${ircArrow(theme, "out")} ${to}`;
 	}
 }
 
