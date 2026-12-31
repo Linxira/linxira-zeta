@@ -6,14 +6,20 @@
  * reports a HEAD/branch/status change (no sidebar polling timer). Outside a
  * repository — or on any git failure — the snapshot is `null` and the widget
  * hides.
+ *
+ * The read itself goes through the process-wide {@link gitReadCache}: every
+ * sidebar instance, tab and session looking at one worktree shares one
+ * status/log read per TTL, instead of each starting a `git status` of its own.
+ * No `git` child process is spawned here — the pi-vcs addon owns the read.
  */
+
+import type { VcsGitRepo } from "@linxiraos/pi-natives";
+import * as vcs from "@linxiraos/pi-natives/vcs";
+import { gitReadCache } from "../../utils/git-read-cache";
+import { branchDivergence, resolveBranchUpstream } from "../../utils/git-upstream";
 
 /** Commits the snapshot keeps (and the widget shows) when available. */
 export const SIDEBAR_GIT_COMMIT_LIMIT = 5;
-/** `git status --porcelain=v2` output cap: a huge untracked tree must not balloon a refresh. */
-const MAX_STATUS_BYTES = 256 * 1024;
-/** `git log` output cap; five one-line commits fit comfortably. */
-const MAX_LOG_BYTES = 32 * 1024;
 
 /** One recent commit, pre-formatted for the gutter. */
 export interface SidebarGitCommit {
@@ -33,16 +39,6 @@ export interface SidebarGitSnapshot {
 	unstaged: number;
 	untracked: number;
 	commits: readonly SidebarGitCommit[];
-}
-
-/** Porcelain v2 branch header + working-tree counts. */
-export interface SidebarGitStatusSummary {
-	branch: string | null;
-	ahead: number;
-	behind: number;
-	staged: number;
-	unstaged: number;
-	untracked: number;
 }
 
 /**
@@ -88,175 +84,94 @@ export function formatSidebarCommitAge(committedAtMs: number, nowMs: number): st
 	return `${Math.floor(delta / YEAR_MS)}y`;
 }
 
-/**
- * Parse `git status --porcelain=v2 --branch` into the branch header facts and
- * the staged/unstaged/untracked counts the status line reports. Renames (`2`)
- * and ordinary changes (`1`) split their XY letters across the index and the
- * worktree; unmerged (`u`) entries count on both sides; ignored (`!`) entries
- * are not work.
- */
-export function parseSidebarGitStatus(output: string): SidebarGitStatusSummary {
-	let branch: string | null = null;
-	let ahead = 0;
-	let behind = 0;
-	let staged = 0;
-	let unstaged = 0;
-	let untracked = 0;
-
-	for (const line of output.split("\n")) {
-		if (line.startsWith("# branch.head ")) {
-			const head = line.slice("# branch.head ".length).trim();
-			branch = head === "(detached)" ? null : head;
-			continue;
-		}
-		if (line.startsWith("# branch.ab ")) {
-			const match = /^\+(\d+) -(\d+)$/.exec(line.slice("# branch.ab ".length).trim());
-			if (match) {
-				ahead = Number(match[1]);
-				behind = Number(match[2]);
-			}
-			continue;
-		}
-		if (line.startsWith("# ")) continue;
-		if (line.startsWith("1 ") || line.startsWith("2 ")) {
-			// `1 XY sub mH mI mW hH hI path` / `2 XY sub mH mI mW hH hI Rscore path`
-			const x = line[2];
-			const y = line[3];
-			if (x !== ".") staged++;
-			if (y !== ".") unstaged++;
-			continue;
-		}
-		if (line.startsWith("u ")) {
-			staged++;
-			unstaged++;
-			continue;
-		}
-		if (line.startsWith("? ")) untracked++;
-	}
-
-	return { branch, ahead, behind, staged, unstaged, untracked };
+/** `<short-sha> <subject>` — the addon's oneline row; subjects contain spaces. */
+function parseOnelineRow(row: string): { shortSha: string; subject: string } {
+	const space = row.indexOf(" ");
+	if (space < 0) return { shortSha: row.trim(), subject: "" };
+	return { shortSha: row.slice(0, space).trim(), subject: row.slice(space + 1).trim() };
 }
 
 /**
- * Parse `git log -n 5 --pretty=format:%h%x1f%s%x1f%ct` output. The unit
- * separator keeps subjects containing spaces (or any printable character)
- * intact; the commit timestamp is rendered as a compact relative age.
+ * The newest commits with the compact age the rail paints.
+ *
+ * The addon's oneline log carries no date, so each row's date is read from the
+ * commit itself (the author date; the addon exposes no committer date). Five
+ * reads are in-process for file-backed repositories and only happen once per
+ * cached snapshot.
  */
-export function parseSidebarGitLog(output: string, nowMs: number = Date.now()): SidebarGitCommit[] {
-	const commits: SidebarGitCommit[] = [];
-	for (const line of output.split("\n")) {
-		if (!line) continue;
-		const [shortSha, subject, seconds] = line.split("\x1f");
-		if (!shortSha || subject === undefined || seconds === undefined) continue;
-		const committedAtSeconds = Number(seconds);
-		if (!Number.isFinite(committedAtSeconds)) continue;
-		commits.push({
-			shortSha,
-			subject,
-			age: formatSidebarCommitAge(committedAtSeconds * 1000, nowMs),
-		});
-		if (commits.length >= SIDEBAR_GIT_COMMIT_LIMIT) break;
-	}
-	return commits;
+async function readSidebarCommits(repo: VcsGitRepo, nowMs: number): Promise<readonly SidebarGitCommit[]> {
+	const rows = await repo.logOnelines(SIDEBAR_GIT_COMMIT_LIMIT).catch(() => [] as string[]);
+	const commits = await Promise.all(
+		rows.slice(0, SIDEBAR_GIT_COMMIT_LIMIT).map(async row => {
+			const { shortSha, subject } = parseOnelineRow(row);
+			if (!shortSha) return null;
+			const date = await repo
+				.commitDetails(shortSha)
+				.then(details => details.author.date)
+				.catch(() => undefined);
+			const committedAtMs = date === undefined ? Number.NaN : Date.parse(date);
+			return {
+				shortSha,
+				subject,
+				// A malformed date must not cost the row: it reads as "just now".
+				age: formatSidebarCommitAge(Number.isNaN(committedAtMs) ? nowMs : committedAtMs, nowMs),
+			};
+		}),
+	);
+	return commits.filter((commit): commit is SidebarGitCommit => commit !== null);
 }
 
-/** Combine one status read and one log read into the widget's snapshot. */
-export function buildSidebarGitSnapshot(
-	statusOutput: string,
-	logOutput: string,
-	nowMs: number = Date.now(),
-): SidebarGitSnapshot {
+/**
+ * One sidebar snapshot from the addon: HEAD's branch, its divergence from the
+ * configured upstream, the working-tree counts and the newest commits.
+ *
+ * A failed status walk rejects instead of answering `null`: the cache must not
+ * remember a failure, so the next refresh tries again. A failed log read only
+ * empties the commit rows — the counts are still worth painting.
+ */
+async function loadSidebarGitSnapshot(root: string): Promise<SidebarGitSnapshot> {
+	const repo = vcs.git(root);
+	if (!repo) throw new Error(`not a git repository: ${root}`);
+	const branch = repo.headSync().branch ?? null;
+	const nowMs = Date.now();
+	const upstream = branch === null ? null : await resolveBranchUpstream(repo, branch);
+	const [summary, divergence, commits] = await Promise.all([
+		repo.statusSummary(),
+		branchDivergence(repo, upstream),
+		readSidebarCommits(repo, nowMs),
+	]);
 	return {
-		...parseSidebarGitStatus(statusOutput),
-		commits: parseSidebarGitLog(logOutput, nowMs),
+		branch,
+		ahead: divergence.ahead,
+		behind: divergence.behind,
+		staged: summary.staged,
+		unstaged: summary.unstaged,
+		untracked: summary.untracked,
+		commits,
 	};
-}
-
-interface BoundedOutput {
-	text: string;
-	truncated: boolean;
-}
-
-/** Read at most `limit` bytes so one pathological repo cannot stall a refresh. */
-async function readBounded(stream: ReadableStream<Uint8Array>, limit: number): Promise<BoundedOutput> {
-	const reader = stream.getReader();
-	const decoder = new TextDecoder();
-	let text = "";
-	let bytes = 0;
-	let truncated = false;
-	try {
-		while (bytes < limit) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			const take = Math.min(value.byteLength, limit - bytes);
-			if (take > 0) {
-				text += decoder.decode(value.subarray(0, take), { stream: true });
-				bytes += take;
-			}
-			if (take < value.byteLength) {
-				truncated = true;
-				break;
-			}
-		}
-		if (bytes >= limit) truncated = true;
-	} finally {
-		if (truncated) void reader.cancel().catch(() => {});
-	}
-	text += decoder.decode();
-	return { text, truncated };
-}
-
-interface GitCapture {
-	code: number;
-	stdout: string;
-	truncated: boolean;
-}
-
-async function runGitBounded(
-	cwd: string,
-	args: readonly string[],
-	maxBytes: number,
-	signal: AbortSignal,
-): Promise<GitCapture> {
-	const proc = Bun.spawn(["git", "-C", cwd, ...args], {
-		stdin: "ignore",
-		stdout: "pipe",
-		stderr: "ignore",
-		// Read-only status must not touch the index, and it must never wait on a
-		// credential prompt.
-		env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" },
-		signal,
-		// Automatic sidebar git status: never flash a console window on a
-		// console-less Windows host.
-		windowsHide: true,
-	});
-	const { text, truncated } = await readBounded(proc.stdout as ReadableStream<Uint8Array>, maxBytes);
-	if (truncated) proc.kill();
-	const code = await proc.exited.catch(() => 1);
-	return { code, stdout: text, truncated };
 }
 
 /**
  * Read the sidebar snapshot for `cwd`; `null` outside a repository or when git
- * itself fails. A truncated status read still yields a partial snapshot: the
- * counts are bounded but usable.
+ * itself fails (the widget hides). Answers are shared through the process-wide
+ * read cache, so ten tabs on one checkout produce one read per TTL, and a
+ * writer invalidates the entry instead of the sidebar polling for it. The
+ * cache holds successes only: a failed read is retried by the next refresh.
  */
-export async function readSidebarGitSnapshot(
-	cwd: string,
-	signal: AbortSignal = new AbortController().signal,
-): Promise<SidebarGitSnapshot | null> {
-	const [status, log] = await Promise.all([
-		runGitBounded(cwd, ["status", "--porcelain=v2", "--branch"], MAX_STATUS_BYTES, signal),
-		runGitBounded(
-			cwd,
-			["log", "-n", String(SIDEBAR_GIT_COMMIT_LIMIT), "--pretty=format:%h%x1f%s%x1f%ct"],
-			MAX_LOG_BYTES,
-			signal,
-		).catch(() => null),
-	]);
-	if (status.code !== 0 && !status.truncated) return null;
-	const logOutput = log && (log.code === 0 || log.truncated) ? log.stdout : "";
-	return buildSidebarGitSnapshot(status.stdout, logOutput, Date.now());
+export async function readSidebarGitSnapshot(cwd: string): Promise<SidebarGitSnapshot | null> {
+	let root: string;
+	try {
+		const info = vcs.gitInfo(cwd);
+		if (!info) return null;
+		root = info.repoRoot;
+	} catch {
+		return null;
+	}
+	try {
+		return await gitReadCache.read(root, "sidebar", {}, () => loadSidebarGitSnapshot(root));
+	} catch {
+		return null;
+	}
 }
 
 /** Options injected by the interactive mode; all reads are synchronous. */
@@ -271,8 +186,10 @@ export interface SidebarGitSourceOptions {
 
 /**
  * Owns the cached snapshot. `refresh()` coalesces overlapping requests into at
- * most one in-flight read plus one trailing pass, and a result arriving after
- * the cwd moved is discarded instead of flashing stale rows.
+ * most one in-flight read plus one trailing pass; a result arriving after the
+ * cwd moved is discarded instead of flashing stale rows. Instances coalesce
+ * globally through {@link gitReadCache}; disposing one never cancels a read
+ * another tab is waiting on.
  */
 export class SidebarGitSource {
 	readonly #cwd: () => string;
@@ -283,7 +200,6 @@ export class SidebarGitSource {
 	#queued = false;
 	#disposed = false;
 	#statusKey: string | undefined;
-	#controller: AbortController | null = null;
 
 	constructor(options: SidebarGitSourceOptions) {
 		this.#cwd = options.cwd;
@@ -313,8 +229,6 @@ export class SidebarGitSource {
 	refresh(): Promise<void> {
 		if (this.#disposed) return Promise.resolve();
 		if (!this.#enabled()) {
-			this.#controller?.abort();
-			this.#controller = null;
 			this.#setSnapshot(null);
 			return Promise.resolve();
 		}
@@ -335,40 +249,36 @@ export class SidebarGitSource {
 	dispose(): void {
 		this.#disposed = true;
 		this.#queued = false;
-		this.#controller?.abort();
-		this.#controller = null;
 		this.#snapshot = null;
 	}
 
 	async #run(): Promise<void> {
-		try {
-			while (!this.#disposed) {
-				this.#queued = false;
-				if (!this.#enabled()) {
-					this.#setSnapshot(null);
-					return;
-				}
-				const cwd = this.#cwd();
-				const controller = new AbortController();
-				this.#controller = controller;
-				let next: SidebarGitSnapshot | null = null;
-				try {
-					next = await readSidebarGitSnapshot(cwd, controller.signal);
-				} catch {
-					next = null;
-				}
-				this.#controller = null;
-				if (this.#disposed) return;
-				// A cwd/repo switch during the read makes this result stale.
-				if (cwd !== this.#cwd()) {
-					this.#queued = true;
-					continue;
-				}
-				this.#setSnapshot(next);
-				if (!this.#queued) return;
+		while (!this.#disposed) {
+			this.#queued = false;
+			if (!this.#enabled()) {
+				this.#setSnapshot(null);
+				return;
 			}
-		} finally {
-			this.#controller = null;
+			const cwd = this.#cwd();
+			let next: SidebarGitSnapshot | null = null;
+			try {
+				next = await readSidebarGitSnapshot(cwd);
+			} catch {
+				next = null;
+			}
+			if (this.#disposed) return;
+			// The setting flipped off while the read ran: the widget stays hidden.
+			if (!this.#enabled()) {
+				this.#setSnapshot(null);
+				return;
+			}
+			// A cwd/repo switch during the read makes this result stale.
+			if (cwd !== this.#cwd()) {
+				this.#queued = true;
+				continue;
+			}
+			this.#setSnapshot(next);
+			if (!this.#queued) return;
 		}
 	}
 

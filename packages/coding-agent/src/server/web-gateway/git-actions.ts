@@ -23,7 +23,9 @@
  */
 
 import { isAbsolute, relative, resolve } from "node:path";
+import type { VcsGitRepo } from "@linxiraos/pi-natives";
 import { git, isVcsError, requireGit } from "@linxiraos/pi-natives/vcs";
+import { gitReadCache } from "../../utils/git-read-cache";
 import { enrichLogRows } from "./git-reads";
 
 function json(data: unknown, status = 200): Response {
@@ -56,6 +58,29 @@ function normalizePaths(cwd: string, value: unknown): string[] | { error: string
 		out.push(rel.replace(/\\/g, "/"));
 	}
 	return out;
+}
+
+/**
+ * How many paths the index changes against HEAD.
+ *
+ * The addon's diff is index-only (no working-tree walk), which is what makes
+ * "is anything staged?" and the stage response's count cheap. Reftable
+ * repositories cannot be opened in-process, so they answer from a status that
+ * skips the untracked scan instead — still no whole-tree untracked walk.
+ */
+async function stagedCount(repo: VcsGitRepo): Promise<number> {
+	if (!repo.info().isReftable) return (await repo.changedFiles({ cached: true })).length;
+	const porcelain = await repo.statusPorcelain({ untracked: "no", nulTerminated: true });
+	const rows = porcelain.split("\0");
+	let staged = 0;
+	for (let i = 0; i < rows.length; i += 1) {
+		const row = rows[i] as string;
+		if (row.length < 3) continue;
+		// A rename record is followed by the original path: one staged row.
+		if (row[0] === "R" || row[0] === "C") i += 1;
+		if (row[0] !== " " && row[0] !== "?") staged += 1;
+	}
+	return staged;
 }
 
 async function readBody(req: Request): Promise<Record<string, unknown> | null> {
@@ -111,8 +136,13 @@ export async function handleGitStage(req: Request): Promise<Response> {
 	if (!repo) return json({ isGitRepository: false }, 200);
 	try {
 		await repo.stageFiles(all ? [] : paths);
-		const summary = await repo.statusSummary();
-		return json({ ok: true, staged: summary.staged });
+		// Every cached read of this worktree predates the index write.
+		gitReadCache.invalidate(repo.info().repoRoot);
+		// The staged count comes from the index alone: a `statusSummary` here
+		// would rescan the whole working tree (untracked files included) just to
+		// answer a number the index already knows.
+		const staged = await stagedCount(repo);
+		return json({ ok: true, staged });
 	} catch (error) {
 		return json({ error: errorMessage(error) }, 500);
 	}
@@ -130,6 +160,7 @@ export async function handleGitUnstage(req: Request): Promise<Response> {
 	if (!repo) return json({ isGitRepository: false }, 200);
 	try {
 		await repo.unstage(paths);
+		gitReadCache.invalidate(repo.info().repoRoot);
 		return json({ ok: true });
 	} catch (error) {
 		return json({ error: errorMessage(error) }, 500);
@@ -150,15 +181,18 @@ export async function handleGitCommit(req: Request): Promise<Response> {
 	const repo = git(cwd);
 	if (!repo) return json({ isGitRepository: false }, 200);
 	try {
-		const summary = await repo.statusSummary();
-		if (!amend && !allowEmpty && summary.staged === 0 && paths.length === 0) {
-			return json({ error: "nothing staged" }, 409);
+		// Reading the index alone answers "is anything staged?"; a statusSummary
+		// here would also walk every untracked file for a boolean.
+		if (!amend && !allowEmpty && paths.length === 0) {
+			if ((await stagedCount(repo)) === 0) return json({ error: "nothing staged" }, 409);
 		}
 		const sha = await repo.commitCreate(message, {
 			amend,
 			allowEmpty,
 			...(paths.length > 0 ? { files: paths } : {}),
 		});
+		// The commit moved HEAD: status, branches and log answers are stale.
+		gitReadCache.invalidate(repo.info().repoRoot);
 		return json({ ok: true, sha });
 	} catch (error) {
 		if (isVcsError(error)) return json({ error: errorMessage(error), code: error.code }, 409);
@@ -181,6 +215,8 @@ export async function handleGitPush(req: Request): Promise<Response> {
 	if (!target) return json({ error: "no remote configured" }, 409);
 	try {
 		await repo.push({ remote: target, refspec: `refs/heads/${branch}:refs/heads/${branch}` });
+		// The remote-tracking ref moved: branch divergence rows are stale.
+		gitReadCache.invalidate(repo.info().repoRoot);
 		return json({ ok: true, remote: target, branch });
 	} catch (error) {
 		return json({ error: errorMessage(error), remote: target, branch }, 500);
@@ -205,6 +241,7 @@ export async function handleGitFetch(req: Request): Promise<Response> {
 	const { remote, remoteRef } = upstream;
 	try {
 		await repo.fetch(remote, remoteRef, `refs/remotes/${remote}/${branch}`);
+		gitReadCache.invalidate(repo.info().repoRoot);
 		return json({ ok: true, remote, branch });
 	} catch (error) {
 		return json({ error: errorMessage(error), remote, branch }, 500);
@@ -241,13 +278,21 @@ export async function handleGitPull(req: Request): Promise<Response> {
 		const remoteSha = await repo.resolveRef(tracking);
 		if (!remoteSha) return json({ error: `remote branch missing: ${remote}/${branch}` }, 404);
 		if (!head) return json({ error: "HEAD has no commit" }, 409);
-		if (head === remoteSha) return json({ ok: true, fastForward: false, sha: head });
+		if (head === remoteSha) {
+			gitReadCache.invalidate(repo.info().repoRoot);
+			return json({ ok: true, fastForward: false, sha: head });
+		}
 		const base = await repo.mergeBase(head, remoteSha);
 		if (base === head) {
 			await repo.reset("hard", remoteSha);
+			// HEAD and the working tree moved: drop every cached read of them.
+			gitReadCache.invalidate(repo.info().repoRoot);
 			return json({ ok: true, fastForward: true, sha: remoteSha });
 		}
-		if (base === remoteSha) return json({ ok: true, fastForward: false, sha: head });
+		if (base === remoteSha) {
+			gitReadCache.invalidate(repo.info().repoRoot);
+			return json({ ok: true, fastForward: false, sha: head });
+		}
 		return json({ error: "diverged", local: head, remote: remoteSha, base: base ?? null }, 409);
 	} catch (error) {
 		return json({ error: errorMessage(error) }, 500);

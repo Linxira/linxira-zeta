@@ -15,7 +15,9 @@
  * serialize against every omp instance touching the same checkout.
  *
  * This is a short critical-section lock keyed by the primary repo root
- * ({@link withRepoLock}), so linked worktrees queue together. It is not a
+ * ({@link withRepoLock}), so linked worktrees queue together. Releasing it also
+ * invalidates the shared read cache for the caller's worktree, so a reader that
+ * waited out a write never answers from a snapshot taken before it. It is not a
  * whole-run checkout writer lease: parallel subagents and Vibe/Team workers
  * share an optimistic working tree by default (ADR-0171), and callers that
  * need separate checkouts use isolated task workspaces or separate worktrees.
@@ -34,6 +36,7 @@ import * as path from "node:path";
 import * as vcs from "@linxiraos/pi-natives/vcs";
 import { logger } from "@linxiraos/pi-utils";
 import { throwIfAborted } from "../tools/tool-errors";
+import { gitReadCache } from "./git-read-cache";
 
 /** Default wait for a short repo critical section. */
 const DEFAULT_REPO_LOCK_TIMEOUT_MS = 120_000;
@@ -291,6 +294,11 @@ export async function withRepoLock<T>(cwd: string, fn: () => Promise<T>, signal?
 			return await fn();
 		} finally {
 			await release();
+			// The block may have written the checkout (a failed one can have
+			// applied part of its patch): the next read must not reuse a
+			// snapshot from before it. Keyed by the worktree, not the primary
+			// root: linked worktrees keep separate indexes and working trees.
+			gitReadCache.invalidate(vcs.gitInfo(cwd)?.repoRoot ?? cwd);
 		}
 	} finally {
 		gate.resolve();
