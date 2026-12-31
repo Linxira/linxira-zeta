@@ -1050,6 +1050,45 @@ describe("system prompt tool inventory", () => {
 		expect(withoutTodoOrTracking).not.toContain("with tracking enabled");
 	});
 
+	it("keeps find guidance conditional on the active tool list and names the grep/glob fallback", async () => {
+		const opts = {
+			cwd: tempDir,
+			contextFiles: [],
+			skills: [],
+			rules: [],
+			workspaceTree: { ...EMPTY_TREE, rootPath: tempDir },
+			tools: TOOLS,
+			nativeTools: true,
+			inlineToolDescriptors: false,
+		};
+		const withoutFind = (await buildSystemPrompt({ ...opts, toolNames: ["read", "bash", "grep"] })).systemPrompt.join(
+			"\n\n",
+		);
+		expect(withoutFind).not.toContain("descriptive `find`");
+		expect(withoutFind).not.toContain("If a call reports it unavailable");
+		expect(withoutFind).not.toContain("For unknown behavior, read `find` hits");
+
+		const withFind = (
+			await buildSystemPrompt({ ...opts, toolNames: ["read", "bash", "grep", "find"] })
+		).systemPrompt.join("\n\n");
+		expect(withFind).toContain("descriptive `find` while it is in your tool list");
+		expect(withFind).toContain("If a call reports it unavailable, use `grep`/`glob`");
+		expect(withFind).toContain("For unknown behavior, read `find` hits; for known strings, read `grep` matches");
+		// A judge rejection withdraws find mid-session: never hard-order a first call.
+		expect(withFind).not.toMatch(/`find` FIRST/);
+	});
+
+	it("describes find as judge-gated instead of a mandatory first call", async () => {
+		const session = makeToolSession(Settings.isolated({ "find.enabled": "on" }));
+		const tools = await createTools(session, ["find"]);
+		const find = tools.find(tool => tool.name === "find");
+
+		expect(find).toBeDefined();
+		expect(find!.description).toContain("Use for unknown behavior/locations");
+		expect(find!.description).toContain("if a call reports it disabled, use `grep`/`glob`");
+		expect(find!.description).not.toContain("MUST use first");
+	});
+
 	// A session without `read` cannot open `help://read/urls`, so the grammar that link stands for must ship inline.
 	it("links the internal URL reference only while read can fetch it", async () => {
 		const opts = {
