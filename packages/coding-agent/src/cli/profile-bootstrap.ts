@@ -60,11 +60,11 @@ export interface ProfileBootstrapResult {
 }
 
 /**
- * First-token launch aliases for the two everyday profiles. `zeta work` and
- * `zetacode work` are the short spellings the Terminal launch buttons show;
- * `--profile work` remains the canonical, script-safe form. Only these two
- * tokens are aliases, and only as the first argv token: a literal prompt
- * spelled `work` still needs `--` (`zeta -- work`).
+ * First-token launch aliases for the two everyday profiles. The Terminal
+ * launch buttons show these short spellings; `--profile work` remains the
+ * canonical, script-safe form. Only these two tokens are aliases, and only as
+ * the first argv token: a literal prompt spelled `work` still needs the `--`
+ * escape.
  */
 export const SHORT_PROFILE_ALIASES: Readonly<Record<string, string>> = Object.freeze({
 	work: "work",

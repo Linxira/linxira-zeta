@@ -169,7 +169,7 @@ function validateAliasName(aliasName: string, shell: ProfileAliasShell): string 
 	// `zeta` is the installed standalone launcher; an alias with that name would
 	// shadow the bin whose whole contract is to never attach to a Host.
 	if (normalized.toLowerCase() === APP_NAME) {
-		throw new Error(`Invalid alias "${APP_NAME}". Refusing to shadow the base ${APP_NAME} command.`);
+		throw new Error(`Invalid alias "${APP_NAME}". Refusing to shadow the base ${CLI_BIN_NAME} command.`);
 	}
 	if (getReservedAliasNames(shell).has(normalized.toLowerCase())) {
 		throw new Error(`Invalid alias "${aliasName}". Refusing to create a ${shell} reserved word.`);

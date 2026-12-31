@@ -589,11 +589,10 @@ export function resolveInvokedArgv(invokedName: string, argv: readonly string[])
 	if (isNativeShell(first) || first === SHELL_PROCESS_SELECTOR || isWorkerHostSelector(first)) return out;
 	if (ZETA_META_ARGV[first] === true || out[0]!.startsWith("--smoke-test")) return out;
 	rejectZetaBackendAttachFlags(out);
-	// `zeta work` / `zeta personal`: the short profile spelling the Terminal
-	// launch buttons show. Keep `zeta` standalone, and let an explicit
-	// `--profile` anywhere in the rest win over the alias (it stays in argv and
-	// the profile bootstrap applies it). `zeta -- work` never reaches here as an
-	// alias because `--` is not an alias token.
+	// Short first-token profile spelling used by the Terminal launch buttons.
+	// Keep the base bin standalone, and let an explicit `--profile` anywhere in
+	// the rest win over the alias (it stays in argv and the profile bootstrap
+	// applies it). The `--` escape never reaches here as an alias token.
 	const alias = shortProfileAlias(first);
 	if (alias !== undefined) {
 		const rest = out.slice(1);
