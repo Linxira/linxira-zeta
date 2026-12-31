@@ -298,6 +298,12 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `fix/todo-continuation-audit` | `cf36e5255ac3146971026841a315cfdff2a4309f` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
 | `fix/tool-selection` | `08ff926dad93b13214fa3694726042cdd4b839e8` | 2026-12-31 | merged implementation slice; worktree removed during disk recovery 2026-12-31 |
 | `fix/worker-boundary` | `ed7ee685aea8bbdfb2e80e48eea633c40a25650c` | 2026-12-31 | merged worker-boundary slice; worktree removed during disk recovery 2026-12-31 |
+| `feat/page-target-registry` | `2e8a291e10c1929bf9839728a1df010074497c83` | 2026-12-31 | merged 1.5 feature; worktree removed after integration |
+| `feat/commercial-page` | `34577889734269ce3e147245efa80a8f94cd73a8` | 2026-12-31 | merged 1.5 feature; worktree removed after integration |
+| `fix/prompt-quality-v12` | `1a42976da8963dc0d93f43b1465d30cbfcba016c` | 2026-12-31 | merged 1.5 feature; worktree removed after integration |
+| `feat/report-snapshots` | `339c89b637637c188effe8542bacb6a6af59291f` | 2026-12-31 | merged 1.5 feature; worktree removed after integration |
+| `feat/factory-board-readmodel` | `e8a865f107504d169a5307ce59f7e7d9176bfc4f` | 2026-12-31 | merged 1.5 feature; worktree removed after integration |
+| `fix/team-residual-boundaries` | `fed9fa686a645ad00ac500d5edccc646f240c673` | 2026-12-31 | merged 1.5 feature; worktree removed after integration |
 
 ## 2026-11-21 审计快照
 
