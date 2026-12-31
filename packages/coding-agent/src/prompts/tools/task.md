@@ -92,6 +92,7 @@ Run one agent synchronously.
   {{/if}}
 
 Shared edits need one integration owner; give each task its files{{#unless batchEnabled}} and interfaces{{/unless}}.
+Child results are evidence, not consensus: synthesize them into one answer; NEVER concatenate reports or repeat them per agent.
 Tasks NEVER run full builds or whole test suites mid-flight; you run those once at the join. A check scoped to the task's own files that finishes in seconds is fine.
 
 # Available Agents
