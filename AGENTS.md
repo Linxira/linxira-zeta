@@ -27,39 +27,40 @@
 - **团队模式（Team Mode）**：指现有 `ModeId` `/team`，即项目 main + Vibe workers、
   Team catalog/board/rooms 的内部团队执行模式。它是我们自己的命令和运行时能力，
   不是所有用户默认使用；Team main 仍是 peer/协调者，不因层级获得权限（ADR-0112）。
-- **合作模式（Cooperation Mode）**：指跨人、跨团队、跨层级的报告、看板与领导可见性
-  通道，也是后续商业/变现承载面。它**不是新的 `ModeId`、第二调度器或 Team 军衔**；
-  Coding、Vibe、Team、Work 会话都可以在明确加入/配置后向合作模式汇报。
-- **领导看板不是 Team-only**：领导看的是合作模式聚合报告；Team 只是其中一个来源。
-  不用 Team 的普通 Coding/Vibe 用户，仍可在加入合作模式后上报；未加入/未配置的用户
-  不出现，不能拿个人报告补洞。
-- **个人报告默认私有**：个人本地报告不默认进入领导视图，也不因用户使用 Work、Vibe
-  或 Team 自动共享。对外共享必须经过显式配置/授权，并留下审计。
-- **可见性配置**：personal 与 Work 的 profile 数据根默认互相隔离，不能直接跨 profile
-  读取；同一 principal 的读取范围、可共享报告级别、领导可看的聚合/摘要级别由
-  `report.readScopes` 一类显式配置定义。跨人/跨团队只能走合作模式报告存储，不能
-  直接读别人的 Stats、prompt、transcript。
-- **领导可见内容**：默认是聚合、趋势、有界摘要和团队/合作产物；原始 prompt、
-  transcript、个人凭据和未被授权的个人报告不可见。更细粒度需要单独授权、step-up
-  和审计。
-- **报告周期**：个人模式与 Work 模式都提供 Stats/报告，覆盖日报、周报、月报、季报、
-  年报和年终总结；年终总结可包含 token 总量、主要模型、prompt 风格变化、常用工具、
-  完成/放弃的任务与代表项目，但默认只做脱敏/聚合，不默认保存原始 prompt 正文。
-- **存储边界**：个人报告继续使用现有 `stats.db`；合作模式报告用 serve/runtime 一侧的
-  统一报告存储与读模型。**Terminal 不建 native 业务数据库**；Terminal 只做只读展示和
-  host-action 启动器，通过 pages-host 读合作模式报告。
+- **合作模式（Cooperation Mode）**：指商业/组织部署下的领导报告与数据共享面，
+  是跨人、跨团队、跨层级的报告、看板和变现承载。它**不是新的 `ModeId`、第二调度器
+  或 Team 军衔**。
+- **上报来源只有 Work 模式**：进入 Work 模式即进入合作模式的上报范围；personal
+  模式的数据与报告**永不自动上报**，也不因统计/页面存在而进入领导视图。Team 模式
+  仍是我们自己的内部执行模式，不是合作模式本身。
+- **报告快照自动化**：合作模式的报告快照由现有内部数据记录 + 固定模板自动生成，
+  **不调用模型、不消耗 token**；可生成日报、周报、月报、季报、年报和年终总结。
+  default workspace 的 agent 可基于同一份内部记录写叙事版报告/汇报，这是可选层，
+  不另造数据管道或工具。
+- **不新造工具/数据链**：prompt quality、Stats、history 阅读、报告和看板都使用现有
+  内部工具与数据记录；history/用户提示词阅读链路优化后，需要按新链路重新审视
+  prompt-quality 维度与摄取，不得复制第二套质量分析或第二套数据采集。
+- **个人/Work 边界**：personal 与 Work 的 profile 数据根隔离；personal 报告默认
+  私有且不外报，Work 模式才可进入合作模式共享范围。跨人/跨团队只能走合作模式的
+  共享数据面，不能直接读别人的 Stats、prompt 或 transcript。
+- **领导可见内容**：合作模式默认提供聚合、趋势、模板快照和有界摘要；原始 prompt、
+  transcript、个人凭据和未授权的 personal 数据不可见。数据共享必须显式配置共享
+  范围、脱敏字段、保留期和审计，防止信息泄露。
+- **存储边界**：个人报告使用现有 `stats.db`；合作模式快照使用 serve/runtime 一侧的
+  现有数据/读模型，不新建 Terminal native 业务数据库。Terminal 只做只读展示和
+  host-action 启动器；报告模板生成不依赖 Terminal。
 - **Work 与 default workspace**：`work` 是 profile/Work 模式，不是退役 `zetawork`；
   **default workspace 指默认工作路径**，不是产品名。普通模式与 Work 模式都可以有
   default workspace。普通会话不默认原地热切换 Work；入口是显式 “Open in Work”
   （用 default workspace 新建 Work profile 会话，原会话保持不动）。领导面板让 agent
-  分析时，唤起的是 Work 模式、default workspace 下的 Zeta agent，不在 Terminal 进程内
-  跑 agent。
+  写报告/分析时，唤起的是 Work 模式、default workspace 下的 Zeta agent，不在 Terminal
+  进程内跑 agent。
 - **术语**：**Zeta** = standalone 单进程本地 agent；**Zeta Code** = 连接模式；
   **Zeta Work / Zeta Code Work** = Work 模式。不要把 “Zeta Work” 指退役
   `retired/zetawork` 产品。
 - **外部源**：IM、文档、日历、工作项、board 等外部源只有在显式绑定、同意和可见性
-  配置后才进入报告；报告带来源/provenance，不做隐藏采集，不读取用户目录、凭据或
-  会话文件，不把原始外部正文默认送进领导视图。
+  配置后才进入合作模式报告；报告带来源/provenance，不做隐藏采集，不读取用户目录、
+  凭据或会话文件，不把原始外部正文默认送进领导视图。
 
 ## 0.3 中途补充铁纪律（agent 失败模式）
 
