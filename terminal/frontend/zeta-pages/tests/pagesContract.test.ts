@@ -14,6 +14,7 @@ const source = (file: string): string => readFileSync(`${pagesDir}${file}`, "utf
 
 const PAGE_FILES = [
 	"App.tsx",
+	"FactoryPage.tsx",
 	"ResumePage.tsx",
 	"ModelsPage.tsx",
 	"PluginsPage.tsx",

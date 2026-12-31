@@ -40,6 +40,20 @@ describe("App navigation", () => {
 		});
 	});
 
+	test("renders the Agent Factory entry directly after Team Home", () => {
+		withFakeWindow(() => {
+			setLocale("en");
+			const markup = renderToStaticMarkup(<App client={{} as PagesClient} pairCode={null} />);
+			const home = markup.indexOf(">Team Home</button>");
+			const factory = markup.indexOf(">Agent Factory</button>");
+			const resume = markup.indexOf(">Resume</button>");
+			expect(home).toBeGreaterThanOrEqual(0);
+			expect(factory).toBeGreaterThan(home);
+			expect(resume).toBeGreaterThan(factory);
+			expect(markup).toContain('data-page-owner="factory"');
+		});
+	});
+
 	test("renders localized Chinese Settings and Stats labels", () => {
 		withFakeWindow(() => {
 			setLocale("zh-CN");

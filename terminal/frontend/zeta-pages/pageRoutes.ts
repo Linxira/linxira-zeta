@@ -8,6 +8,7 @@
  */
 export type PageRoute =
 	| "home"
+	| "factory"
 	| "resume"
 	| "team"
 	| "rooms"
@@ -26,6 +27,7 @@ export type PageRoute =
  */
 export type PageOwner =
 	| "team"
+	| "factory"
 	| "sessions"
 	| "rooms"
 	| "im"
@@ -61,6 +63,15 @@ export const PAGE_DEFINITIONS: readonly PageDefinition[] = [
 		owner: "team",
 		path: "/home",
 		label: { key: "teamPages.nav.home", zh: "团队主页", en: "Team Home" },
+		host: "serve",
+		requiresHost: true,
+		group: "team",
+	},
+	{
+		route: "factory",
+		owner: "factory",
+		path: "/factory",
+		label: { key: "factory.nav", zh: "智能体工厂", en: "Agent Factory" },
 		host: "serve",
 		requiresHost: true,
 		group: "team",

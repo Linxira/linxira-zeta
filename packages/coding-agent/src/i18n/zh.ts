@@ -2216,8 +2216,9 @@ export const zh = {
 	teamHubUsage:
 		"用法：/team [on|off|attach <键> [--takeover]|hub|init [--check]|spawn <role> [参数]|teacher [--model ...] [--thinking ...]|main tools [add|remove|set|reset] [tool ...]|project list|put <json>|role list|put <json>|upgrade|status] —— Team 模式、实时房间/worker、新项目 Team 引导、一级 worker 创建、teacher 模板、主代理工具策略、项目/模块/角色目录与状态。",
 	cmdPages:
-		"在浏览器中打开本机 zetacode serve 托管的 Resume/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote/Help HTML 页面",
+		"在浏览器中打开本机 zetacode serve 托管的 Factory/Resume/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote/Help HTML 页面",
 	cmdPagesHome: "打开 Team Home HTML 页面",
+	cmdPagesFactory: "打开个人智能体工厂 HTML 页面（只读）",
 	cmdPagesResume: "打开会话续接 HTML 页面（只读历史）",
 	cmdPagesTeam: "打开 Team HTML 页面（Lanes 与 Hex 视图）",
 	cmdPagesRooms: "打开 Rooms HTML 页面",

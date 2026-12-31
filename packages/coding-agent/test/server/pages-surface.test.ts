@@ -53,6 +53,15 @@ describe("resolvePagesSurfacePath", () => {
 		expect(resolvePagesSurfacePath("/zeta-pages/resume/")).toBe("/resume");
 	});
 
+	test("maps every factory entry and alias to the factory client route", () => {
+		expect(resolvePagesSurfacePath("/pages/factory/")).toBe("/factory");
+		expect(resolvePagesSurfacePath("/pages/factory")).toBe("/factory");
+		expect(resolvePagesSurfacePath("/factory")).toBe("/factory");
+		expect(resolvePagesSurfacePath("/factory/")).toBe("/factory");
+		expect(resolvePagesSurfacePath("/zeta-pages/factory")).toBe("/factory");
+		expect(resolvePagesSurfacePath("/zeta-pages/factory/")).toBe("/factory");
+	});
+
 	test("maps every board entry and alias to the board client route", () => {
 		expect(resolvePagesSurfacePath("/pages/board/")).toBe("/board");
 		expect(resolvePagesSurfacePath("/pages/board")).toBe("/board");
@@ -114,6 +123,8 @@ describe("classifyRequest page entries", () => {
 		expect(classifyRequest(request("/zeta-pages/board"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/pages/board/"), true, false)).toEqual({ type: "unavailable" });
 		expect(classifyRequest(request("/home"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/factory"), true, true)).toEqual({ type: "pages-static" });
+		expect(classifyRequest(request("/pages/factory/"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/team"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/pages/plugins/"), true, true)).toEqual({ type: "pages-static" });
 		expect(classifyRequest(request("/plugins"), true, true)).toEqual({ type: "pages-static" });
@@ -151,7 +162,9 @@ describe("serve identity and the pages command", () => {
 		});
 		pagesBundle("<!doctype html><title>pages</title>");
 		expect(resolvePagesDir()).not.toBeNull();
+		expect(serveIdentity().profile).toBeDefined();
 		expect(serveIdentity().pages?.home).toBe("http://127.0.0.1:43143/pages/home/");
+		expect(serveIdentity().pages?.factory).toBe("http://127.0.0.1:43143/pages/factory/");
 		expect(serveIdentity().pages?.board).toBe("http://127.0.0.1:43143/pages/board/");
 		expect(serveIdentity().pages?.models).toBe("http://127.0.0.1:43143/pages/models/");
 		expect(serveIdentity().pages?.plugins).toBe("http://127.0.0.1:43143/pages/plugins/");
@@ -177,6 +190,7 @@ describe("serve identity and the pages command", () => {
 		const ids = PAGES_SURFACE_MANIFEST.map(entry => entry.id);
 		expect(ids).toEqual([
 			"home",
+			"factory",
 			"resume",
 			"team",
 			"rooms",
@@ -206,6 +220,7 @@ describe("serve identity and the pages command", () => {
 
 	test("PAGE_NAMES carries board, models, plugins, settings, remote and help, and the command resolves advertised and fallback URLs", () => {
 		expect(PAGE_NAMES).toContain("home");
+		expect(PAGE_NAMES).toContain("factory");
 		expect(PAGE_NAMES).toContain("resume");
 		expect(PAGE_NAMES).toContain("models");
 		expect(PAGE_NAMES).toContain("board");

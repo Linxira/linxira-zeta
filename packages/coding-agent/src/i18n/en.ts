@@ -2246,8 +2246,9 @@ export const en = {
 	teamHubUsage:
 		"Usage: /team [on|off|attach <key> [--takeover]|hub|init [--check]|spawn <role> [flags]|teacher [--model ...] [--thinking ...]|main tools [add|remove|set|reset] [tool ...]|project list|put <json>|role list|put <json>|upgrade|status] — Team mode, live rooms/workers, fresh-project Team bootstrap, first-level worker spawn, teacher template, main tool policy, project/module/role catalog, and status.",
 	cmdPages:
-		"Open a Resume/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote/Help HTML page from the local zetacode serve in your browser",
+		"Open a Factory/Resume/Team/Rooms/IM/Models/Board/Plugins/Settings/Remote/Help HTML page from the local zetacode serve in your browser",
 	cmdPagesHome: "Open the Team Home HTML page",
+	cmdPagesFactory: "Open the personal Agent Factory HTML page (read-only)",
 	cmdPagesResume: "Open the session Resume HTML page (read-only history)",
 	cmdPagesTeam: "Open the Team HTML page (Lanes and Hex views)",
 	cmdPagesRooms: "Open the Rooms HTML page",
