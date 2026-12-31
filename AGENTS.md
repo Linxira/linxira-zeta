@@ -75,6 +75,33 @@
 - **一个 profile 一个 serve**：IM 每个外部账号只能有一个机器级 owner；同一 profile
   不得并行启动两个 channel owner。跨 profile/跨 host 只能走显式连接或合作模式数据面。
 
+### 0.2.1 合作模式/报告默认配置（owner 2026-12-31）
+
+- 合作模式仅上报 **Work 模式**；personal 永不自动上报。
+- Work 进入合作模式后**自动进入上报范围**；上报字段按组织策略脱敏，原始正文不默认共享。
+- 领导默认看 **聚合指标 + 有界摘要**，不下钻原始 prompt/transcript。
+- 默认快照周期：**日报、周报、月报、季报、年报、年终总结**；模板生成，零模型调用、零 token。
+- 普通会话进入 Work 默认用 **Open in Work 新建 Work 会话**，不原地热切换。
+- 组织首版：**两级 orgUnit（部门/公司）+ observer**；只做本地 serve/直连聚合，不做 relay。
+- Zeta Work 的 AGPL/商业组件**后置**；主仓继续 MIT/Apache，不复活 `retired/zetawork`。
+- 建议默认键（实现时按现有设置体系落地，不新造第二套配置）：
+  - `cooperation.enabled = false`（安装默认；组织部署显式开启）
+  - `cooperation.reporting.source = "work-only"`
+  - `cooperation.work.autoReport = true`（cooperation 开启时）
+  - `cooperation.leader.content = "summary"`
+  - `cooperation.orgModel = "two-level"`
+  - `cooperation.transport = "direct"`
+  - `reports.snapshots.enabled = true`
+  - `reports.snapshots.cadence = "daily,weekly,monthly,quarterly,annual,year-end"`
+  - `reports.snapshots.useLlm = false`
+  - `reports.narrative.mode = "manual"`
+  - `reports.personal.visibility = "private"`
+  - `reports.cooperation.rawContent = false`
+  - `promptQuality.judge = "manual"`
+  - `serve.ensureOnDemand = true`（仅 IM/pages/Stats 等能力触发）
+  - `work.openInWork = "new-session"`
+  - `work.defaultWorkspace = <path>`（未设置时用当前工作区，不猜别的目录）
+
 ## 0.3 中途补充铁纪律（agent 失败模式）
 
 - **用户中途补充是正式需求，不是噪声。** Agent 在专注当前任务时容易漏掉插话，这是 agent 自身的失败模式；禁止假设“以后会记得”，禁止只靠对话记忆或静默丢弃。
