@@ -36,7 +36,7 @@ protocol authorizes.
 
 | Class | Where it goes | Sync/consumption rule |
 | --- | --- | --- |
-| **OMP runtime/tool/model/TUI defect** that reproduces without the Zeta overlay | <https://github.com/Linxira-OS/linxira-zeta/issues> | Follow the upstream report. Zeta consumes a fix only through the next **named official release tag**; never merge upstream `main` or a branch, and never cherry-pick a partial diff. |
+| **OMP runtime/tool/model/TUI defect** that reproduces without the Zeta overlay | <https://github.com/Linxira/linxira-zeta/issues> | Follow the upstream report. Zeta consumes a fix only through the next **named official release tag**; never merge upstream `main` or a branch, and never cherry-pick a partial diff. |
 | **Upstream bot updates** | Upstream release notes/issues for the affected upstream project | Treat bot updates as upstream input. A fix enters Zeta only through a named official release tag; no branch merge. |
 | **OMP Studio renderer/host-contract defect** that reproduces without the Zeta fork | <https://github.com/the-snowpear/omp-studio/issues> | Zeta syncs only a **named release tag**. There is no `0.2.0` branch merge: `0.2.0` is currently untagged, so a branch is not a sync source. |
 | **TermIDE upstream defect** (terminal, editor, LSP, DAP) | <https://github.com/termide/termide/issues> | Zeta-specific deviations and branding stay **Zeta-owned**; see `termide/VENDOR.md`. The vendored fork is maintained here, not pushed upstream. |
@@ -73,7 +73,7 @@ a person from a role.
 | Server, pages host, HTTP gateway, Web pages | `packages/coding-agent/src/server/` (`zeta-server.ts`, `pages-host/`, `web-gateway/`, `pages-web-app.ts`), `terminal/frontend/zeta-pages/` | Pages host and gateway are Zeta-owned; the retired Work Studio renderer is not a shipping surface | **Zeta server maintainers** | Renderer/host-contract defect with a clean upstream repro → OMP Studio issue; Zeta host, `/api/v1/*`, Work Studio integration, or fork behavior → our issue. |
 | IM / channels | `packages/channels/`, `packages/coding-agent/src/channels/` | Zeta-originated channel runtime; no upstream owner for our transport/config behavior | **Zeta IM maintainers** | Delivery, routing, credentials, allowlists, instance isolation, and IM UI are ours. Security goes private (§4). |
 | IDE / TermIDE / editor | `termide/`, `editor/`, `zetaide` branding and deviation code | TermIDE vendored fork | **Zeta IDE maintainers** | Terminal/editor/LSP/DAP upstream defect → TermIDE issue; Zeta deviations and branding remain ours; deviations are logged in `termide/VENDOR.md`. |
-| Desktop, Android, paused lines | `desktop/` (paused Electron), `android/`, `main/` (paused Rust workbench, AGPL-3.0-only) | Zeta-originated | **Zeta core maintainers** | No new product work while paused; do not route paused-line behavior upstream. |
+| Desktop, Android, paused lines | `desktop/` (paused Electron), `android/`, `retired/zetawork/` (paused Rust workbench, AGPL-3.0-only) | Zeta-originated | **Zeta core maintainers** | No new product work while paused; do not route paused-line behavior upstream. |
 | Plugins | `plugins/examples/example-panel/`, `plugins/community/`, plugin host contracts | Built-in self-evolution example plus a generic plugin host; individual third-party plugins keep their own origin | **Zeta core maintainers** | Built-in example and host behavior are ours; a third-party plugin's own defect goes to that project only with a clear repro. |
 | Documentation | `docs/` (runtime, packaged), `document/` (internal, never packaged) | Zeta | **Zeta core maintainers** | Use the path rule in §1; do not turn internal process into user docs or vice versa. |
 
@@ -89,7 +89,7 @@ product behavior or our usage differences.
 Never open a public issue or pull request for a vulnerability. Use the private
 GitHub security advisory flow:
 
-<https://github.com/Linxira-OS/linxira-zeta/security/advisories/new>
+<https://github.com/Linxira/linxira-zeta/security/advisories/new>
 
 Include:
 

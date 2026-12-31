@@ -27,9 +27,13 @@ Zeta is not the upstream project. Zeta maintains its own product surface,
 configuration, naming and additions, and has modified, removed and replaced
 portions of the upstream tree. Those changes are Zeta's, not upstream's.
 
+- Repository: https://github.com/Linxira/linxira-zeta
 - Copyright (c) 2026 Linxira-OS and Zeta contributors
 - The fork is licensed under the terms in [`LICENSE`](./LICENSE): MIT for the
-  runtime tree, AGPL-3.0-only for the `retired/zetawork/` workbench.
+  runtime tree, AGPL-3.0-only for the `retired/zetawork/` workbench and for
+  the separately deployed enterprise Hub. The Hub also offers an optional
+  commercial license for organizations that cannot accept AGPL terms. Core
+  Zeta and Zeta Terminal remain MIT/Apache-2.0.
 - The integrated upstream release and the merge decisions are recorded in
   [`document/upstream-sync.md`](./document/upstream-sync.md). Historical
   changes are visible in this repository's git history.
@@ -42,14 +46,16 @@ portions of the upstream tree. Those changes are Zeta's, not upstream's.
 - Repository: https://github.com/the-snowpear/omp-studio
 - Source integrated by Zeta: official tag `v0.2.1`
   (`6d0b764bb9eac88c1671c0380229823c5630cc74`), merged 2026-11-16 (merge
-  `31f598f8a2e71f42c148d866eb530e596c056a32`); its renderer fork lives in
-  `web-app/`. The separate frozen `retired/web-ui/` snapshot comes from OMP Web.
-  Per-tag accounting lives in [`document/upstream-sync.md`](./document/upstream-sync.md).
+  `31f598f8a2e71f42c148d866eb530e596c056a32`); its renderer fork is archived
+  under `retired/web-app/`. The separate frozen `retired/web-ui/` snapshot
+  comes from OMP Web. Per-tag accounting lives in
+  [`document/upstream-sync.md`](./document/upstream-sync.md).
 - Upstream licence: MIT
 - Upstream copyright: Copyright (c) 2026 snowpear and OMP Studio contributors
-- Zeta modifications: Work Studio's renderer (`web-app/`) is a maintained fork;
-  the host contract, transport and additions are Zeta's. The upstream MIT text
-  and the per-tree deviation list are in [`THIRD-PARTY-NOTICES.txt`](./THIRD-PARTY-NOTICES.txt).
+- Zeta modifications: Work Studio's renderer (`retired/web-app/`) is an
+  archived Zeta fork, not a shipping surface. The host contract, transport
+  and additions are Zeta's. The upstream MIT text and the per-tree deviation
+  list are in [`THIRD-PARTY-NOTICES.txt`](./THIRD-PARTY-NOTICES.txt).
 - Copyright (c) 2026 Linxira-OS and Zeta contributors (Zeta modifications and additions)
 
 ## Vendored components

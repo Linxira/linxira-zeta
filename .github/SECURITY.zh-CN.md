@@ -13,7 +13,7 @@
 
 使用本仓库的 GitHub 私有安全 advisory 流程：
 
-<https://github.com/Linxira-OS/linxira-zeta/security/advisories/new>
+<https://github.com/Linxira/linxira-zeta/security/advisories/new>
 
 请包含：
 

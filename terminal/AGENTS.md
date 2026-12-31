@@ -13,7 +13,7 @@ Read `ZETA-FORK.md` before changing anything here.
 - User-visible strings go through `frontend/i18n` (`en` is the source of truth;
   `zh-CN` must define every key). Do not add new inline UI copy.
 - User-visible external links point at Zeta: GitHub
-  `Linxira-OS/linxira-zeta`, site `https://linxira-os.github.io/zh/`, docs
+  `Linxira/linxira-zeta`, site `https://linxira.github.io/zeta/`, docs
   `https://linxira-os.github.io/zh/docs/`. Never link users to Wave upstream.
 - Current product build scope is Linux + Windows; macOS is deferred. Shell
   policy: Nushell recommended; PowerShell 7+ only; no Windows PowerShell 5.1

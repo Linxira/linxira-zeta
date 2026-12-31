@@ -85,17 +85,22 @@ Sources: [`packages/browser-relay/README.md`](../packages/browser-relay/README.m
 - Security/limits: it binds loopback; use `--token` when local processes are untrusted. Chrome
   internal pages, DevTools, Web Store, extension pages, and tabs with DevTools open cannot attach.
 
-### `packages/collab-web` — browser client for collaborative sessions
+### `packages/collab-web` — retained browser panel and relay reference
 
-Sources: [`packages/collab-web/README.md`](../packages/collab-web/README.md), [`packages/collab-web/package.json`](../packages/collab-web/package.json), [`docs/collab.md`](./collab.md).
+Sources: [`packages/collab-web/README.md`](../packages/collab-web/README.md), [`packages/collab-web/package.json`](../packages/collab-web/package.json).
 
-- Package: private `@zeta/collab-web`; production client: <https://my.zeta.sh/>.
-- Feature: browser guest UI for `/collab` sessions, including streaming transcript, tool cards,
-  subagent views, prompts, and host interruption.
-- Local paths: `bun run dev` serves the UI on port 3000; `bun run mock-host` runs an offline relay
-  and scripted host; `bun run build` emits a static SPA under `dist/`.
-- Constraints: non-local deployments require HTTPS and a reachable secure WebSocket relay. The room
-  key stays in the URL fragment and is not sent to the relay.
+- Status: live-session sharing and the hosted browser client were retired on 2026-11-07.
+  The package is a private workspace package (`@linxiraos/browser-panel`) retained as the
+  content-blind local-relay reference. Its tool-render components were forked into
+  `packages/export-web` for the HTML export viewer. It is not a supported hosted surface,
+  and no production client URL is published.
+- Retained source: the browser guest UI for the retired `/collab` flow, including
+  streaming transcript, tool cards, subagent views, prompts, and host interruption.
+  It can still run against a user-provided relay for reference and tests.
+- Local paths: `bun run dev` serves the UI on port 3000; `bun run mock-host` runs an
+  offline relay and scripted host; `bun run build` emits a static SPA under `dist/`.
+- Constraints: non-local deployments require HTTPS and a reachable secure WebSocket
+  relay. The room key stays in the URL fragment and is not sent to the relay.
 
 ### `packages/snapcompact` — bitmap context-compression API
 

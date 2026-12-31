@@ -14,7 +14,7 @@ Do not open a public issue for a security vulnerability.
 
 Use GitHub's private security advisory flow for this repository:
 
-<https://github.com/Linxira-OS/linxira-zeta/security/advisories/new>
+<https://github.com/Linxira/linxira-zeta/security/advisories/new>
 
 Include:
 

@@ -139,7 +139,7 @@ per-component differences are recorded in
 | `zeta` | `@linxiraos/zeta` | Complete single-process agent; no implicit Host | `npm i -g @linxiraos/zeta` |
 | `zetacode` | `@linxiraos/zeta` | Coding agent CLI/TUI; local or attach; `zetacode serve` is the optional Host | `npm i -g @linxiraos/zeta` |
 | `zetaide`  | `@linxiraos/ide`  | Terminal IDE (TermIDE, vendored Rust)                     | `npm i -g @linxiraos/ide` |
-| Zeta Terminal | `terminal/`    | Terminal product line (Wave fork, MyGo host, open-source TSP host) | [Terminal releases](https://github.com/Linxira-OS/linxira-zeta/releases) |
+| Zeta Terminal | `terminal/`    | Terminal product line (Wave fork, MyGo host, open-source TSP host) | [Terminal releases](https://github.com/Linxira/linxira-zeta/releases) |
 
 `zeta` opens a complete standalone Agent; `zetacode` opens the Agent in local or
 attached mode, and `zetaide` opens the IDE directly.
@@ -193,7 +193,7 @@ the IDE or Terminal line, and a component release does not bump Zeta Code.
 | --- | --- |
 | **Zeta Code** | [![Zeta Code](https://img.shields.io/npm/v/@linxiraos/zeta?label=Zeta%20Code&color=8B5CF6)](https://www.npmjs.com/package/@linxiraos/zeta) |
 | **IDE** | [![IDE](https://img.shields.io/npm/v/@linxiraos/ide?label=IDE&color=8B5CF6)](https://www.npmjs.com/package/@linxiraos/ide) |
-| **Zeta Terminal** | [![Terminal](https://img.shields.io/github/v/release/Linxira-OS/linxira-zeta?label=Terminal&filter=zeta-terminal-v*&color=8B5CF6)](https://github.com/Linxira-OS/linxira-zeta/releases?q=zeta-terminal-v) |
+| **Zeta Terminal** | [![Terminal](https://img.shields.io/github/v/release/Linxira/linxira-zeta?label=Terminal&filter=zeta-terminal-v*&color=8B5CF6)](https://github.com/Linxira/linxira-zeta/releases?q=zeta-terminal-v) |
 
 Terminal archive sizes are shown on its release assets; they are not duplicated
 here.
@@ -250,7 +250,7 @@ asset from [`terminal/`](../terminal), not as an npm bin.
 ### Zeta Terminal and the all-in-one bundle
 
 Download the Terminal asset for your platform from
-[releases](https://github.com/Linxira-OS/linxira-zeta/releases). The Windows and
+[releases](https://github.com/Linxira/linxira-zeta/releases). The Windows and
 Linux bundles include a **matching `zetacode`** next to the app (and in the
 bundle's CLI folder for shell use), so Terminal does not need npm or a PATH
 edit. `ZETACODE_PATH` remains the explicit override. The standalone

@@ -10,10 +10,10 @@
 > Upstream is read-only reference only; later manual intake is recorded in
 > [`upstream-manual-implementations.md`](./upstream-manual-implementations.md)
 > ([ADR-0115](adr/0115-upstream-reference-manual-implementation.md)).
-> **Current line:** 1.5.x. Latest published Zeta: **1.5.44**; npm 1.5.44 is
-> published. Next: **1.5.45**, with Zeta + Zeta Terminal 1.5.45 releasing in
-> one owner-directed batch (ADR-0228); post-release Terminal TSP/notification
-> polish continues separately.
+> **Current line:** 1.5.x. Latest shipped Zeta tag: **v1.5.47** (Zeta
+> Terminal's latest tag: **zeta-terminal-v1.5.45**). Next: **1.5.48**; its
+> scope is prepared and the release is held by the owner — no tag, publish, or
+> release until the owner explicitly reopens the gate.
 
 ## Current execution plan (updated 2026-12-28 — main-agent delegation + Linxira/Terminal)
 
@@ -39,7 +39,7 @@ an unchanged traditional `task`/`agent://` path. Batch 1 acceptance remains the
 existing Terminal/Linxira checks; nothing in Batch 2 changes the 1.5.44
 external-agent or release-scope gates.
 
-## 1.5.45 candidate handling (updated 2026-12-30)
+## 1.5.45 candidate handling (historical input; `v1.5.45` is tagged)
 
 | Item | Handling decision | Evidence / next gate |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ external-agent or release-scope gates.
 | "425" / always-on backend | **Closed as no literal 425 feature/port/setting.** Meaningful 425s are HTTP 425 Too Early transient handling. Actual ports are 43141/43143/43147; `backend.enabled` defaults true, `backend.autostart` defaults false; standalone `zeta` owns no host/ports/IM/2FA (ADR-0139). | If the owner meant a specific port/feature, provide the source; do not add a fake 425 setting. |
 | Answer artifacts (`answer://`) | **Core + TUI merged into main**: workspace `.zeta/answer/<slug>.{html,md}` handler with offline HTML CSP/atomic writes/containment, write/bash/eval metadata, BTW persistence, TUI answer pin/history/async activity/zetaide handoff, html-report skill/docs; mirrored contract removed. | Focused tests pass on main (core/TUI 35, TUI follow 3); TSP/Terminal answer surface still open (no `answer://` link router, no workspace answer API route, MyGo HTML preview only accepts absolute local paths). |
 
-## 1.5.44 execution plan (updated 2026-12-27 — 1.5.44)
+## 1.5.44 execution plan (historical; shipped as `v1.5.44`)
 
 The 1.5.44 batch has seven slices. Do not start 2.0 work or add a second
 runtime/scheduler. Linux is first-class, Windows second-class; no visible
@@ -64,7 +64,7 @@ browser/GUI popups; do not replace the user's local binaries.
 | **D. Waiting sequence + TSP** | Merged into main (`ui/dock/waiting.tsx`, role painter, TSP props/actions, event-controller wiring, ADR-0218, tests) | Verify TUI/TSP parity and expand/stop behavior in final focused checks. |
 | **E. External-agent catalog / broker / launcher** | Merged into main (`external-agents/`, consent/audit settings, broker, launcher, task hook, tests) | Verify live task/Team closed loop against real installed Codex/Claude/OpenCode/Antigravity adapters; keep credential-reference and no-ambient-env guarantees. |
 | **F. Zeta Terminal catalog + thin Terminal** | Integrated on main 2026-12-27 (`terminal/pkg/acp/` catalog/auth/env/fetch/versions, per-panel registry, native MyGo + React ACP panels, commands, settings Agents, thin host fetch, tests + ADR-0215/0219) | Keep terminal-detection/default-open and any remaining UI polish honest; Windows/Linux Go + frontend checks green locally. |
-| **G. Governance + dual release** | ADRs 0214–0219 recorded; release-scope 1.5.44 pins REQ-285 + REQ-286; changelogs, docs, requirements ledger, and Terminal fork log updated | Push this stage and watch Actions; release tags/CI/publish remain next gate. |
+| **G. Governance + dual release** | ADRs 0214–0219 recorded; release-scope 1.5.44 pins REQ-285 + REQ-286; changelogs, docs, requirements ledger, and Terminal fork log updated | Historical: `v1.5.44` is tagged; current release state is the version gate below. |
 | **Known 1.5.43 follow-ups** | Non-blocking cleanup | Migrate compatibility aliases `AGENTS_HUB_ACTION`/`AGENTS_HUB_OPEN`; move old `subagents.*` emission and the legacy inbound mapping off the new `agents.*` action surface; migrate `composer.tsx` viewing header `focus:<id>` to `agents.agent.open:<id>`; refresh stale dock-slot comment in `modes/types.ts`; keep `BottomHud` test settings (`cfgStartupQuiet`/`cfgTuiSidebar`). Use `gh` CLI/API for release queries; never force-push. |
 
 ### Terminal — MyGo native-frontend migration (P0–P6)
@@ -296,13 +296,17 @@ naming the item to reopen.
 
 ## Version and release gate
 
-- **Current line:** 1.5.x. **1.5.43** shipped (GitHub Release exists); npm
-  `@linxiraos/zeta@1.5.43` was not published and is deferred by the owner.
-  **Next:** 1.5.44, releasing Zeta and Zeta Terminal in one batch; keep 2.0
-  content out.
+- **Current line:** 1.5.x. **1.5.47** is the latest shipped Zeta tag
+  (`v1.5.47`; `v1.5.44`–`v1.5.47` are tagged). Zeta Terminal's latest tag
+  is `zeta-terminal-v1.5.45`. **Next:** 1.5.48; its scope is prepared and the
+  release is owner-held — do not tag, publish, or release it until the owner
+  reopens the gate. Keep 2.0 content out.
 - **1.6.0 enterprise line:** enterprise cooperation hub (Go data plane + PostgreSQL),
   per-principal key distribution/entitlements/quotas and hierarchical Work-report
-  aggregation ship in 1.6.0. The 1.5 line only adds incremental local/Stats/pages,
+  aggregation ship in 1.6.0. The Hub admin UI is a conventional external web app
+  (SPA/server-rendered/static assets, configurable base path), not MyGo or a
+  Terminal native shell. AxonHub is reference-only under ADR-0246's license and
+  reuse boundary. The 1.5 line only adds incremental local/Stats/pages,
   prompt-quality and report-snapshot features; no enterprise hub, Go hub or PostgreSQL
   is bundled into 1.5.
 - **Release process:** follow [`document/release.md`](./release.md) and

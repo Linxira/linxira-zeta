@@ -125,6 +125,15 @@
   scoped client key；`/v1/models` 按该 key 的团队/角色权限返回可用模型，视频/图像等
   媒体模型也按权限开放。key 不是服务商密钥；服务商凭据只留在 auth broker/Hub，
   客户端永远拿不到。每次请求按 key 记录用量/配额，供个人、团队和领导层分析。
+- **企业 Hub 的管理 UI 是常规外部 Web UI**：SPA/服务端渲染/静态资产，由 Hub 自己
+  托管在可配置的 base path 下，使用浏览器会话与 CSRF；不是 MyGo 页面、不是
+  Terminal native shell、不嵌入 `zeta-pages`，也不新增 agent 面。MyGo 仍是
+  Zeta Terminal 的 shell。
+- **AxonHub 只作外部参考**：`looplj/axonhub` 是完整 provider gateway，不是
+  zeta-hub 的薄边缘；不引入其源码，`llm/`（LGPL-3.0）在复用边界之外。可借鉴
+  embedded SPA `base_path`、quota windows、price-version shape、config validation
+  和 container hardening；不复制明文 key、provider 凭据所有权、存 body 的请求表、
+  扁平 tenant 模型或 `llm/` transformers。完整边界见 ADR-0246。
 - **组织层级与 key**：每个 principal 有自己的 key；team/orgUnit 决定模型、媒体能力、
   配额和聚合读权限；key 可轮换/撤销。企业 Hub 的 key 分发和用量记录使用 PostgreSQL，
   但只记录认证/用量元数据，不因此获得 personal 内容或个人报告。
@@ -242,7 +251,7 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
   本地 serve。standalone TUI 是验收基线，attach/TSP 的显示缺陷不能反过来改变单进程
   语义。详见 `document/adr/0139-standalone-first-serve-optional.md`。
 - **品牌面不许被上游改回。** `.zeta` / `~/.zeta`；**已发布 bin 名**保留
-  `zetawork` / `zetacode` / `zetaide`（`zetawork` 是 `@linxiraos/main` 的暂停面，
+  `zetawork` / `zetacode` / `zetaide`（`zetawork` 是 `@linxiraos/main` 的已退役面，
   不代表产品形态）；内部文档协议 `zeta://`；npm scope `@linxiraos/*`；release 资产名
   `zeta-cli-*`（**不跟 bin 名**）；OTLP `service.name` = `zeta`；遥测导出硬关闭
   （`TELEMETRY_EXPORT_ENABLED = false`，没有开关）。启动字符画 `ZETA_LOGO` /
@@ -252,8 +261,8 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
   误扫与文档打架的根源）：
   - **绝对冻结**（改了对面就认不出）：Stencil OIDC 的 `client-id "omp"` 与 issuer/scope、
     `catalog.stencil.so`、`docs.stencil.so/tern/protocol/`、judgment 上行 payload 的
-    `__omp_judgment_images`。`my.omp.sh` 的 `DEFAULT_RELAY_URL` 随协作功能于 2026-11-07
-    完全退役，不再随包发布。
+    `__omp_judgment_images`。`my.omp.sh` 上游中继端点随协作功能于 2026-11-07
+    完全退役，不再随包发布；wire 只保留 loopback `DEFAULT_RELAY_URL` 作为链接语法常量。
     `icon.pi`、latex π 是 pi-provider 图标，非品牌。
   - **内部标识一律 `__zeta*`**：eval 沙箱全局、注入用户页面的 global、TUI/native 握手、
     legacy 垫片标记。此前只扫了一半（`__omp_with_call_site__`、`__omp_tool_bridge__`、
@@ -265,9 +274,9 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
     `zeta-plugins` provider 别名已删除，只认 `zeta-plugins` 与 Zeta 扩展包。上游状态目录
     （`~/.omp` 的 models/credentials/dotenv）**一律不读**，没有 `ZETA_OMP_COMPAT`
     之类的开关；迁移只能由用户显式复制文件完成。
-  - **共享端点归台账管**：`my.omp.sh` 的协作中继常量随 live-session 协作于 2026-11-07
-    完全退役，产品不再发布任何中继端点；分享上传面已于 2026-11-02 退役（`/share` 只把
-    脱敏后的转录稿交给 agent 走 GitHub 发布，不再上传）。`check-shared-infra` 只钉落点、
+  - **共享端点归台账管**：`my.omp.sh` 的协作中继端点随 live-session 协作于 2026-11-07
+    完全退役，产品不再发布任何上游中继端点（wire 的 `DEFAULT_RELAY_URL` 是 loopback
+    语法常量）；分享面使用自家 `DEFAULT_SHARE_URL`，不再使用 `my.omp.sh`。`check-shared-infra` 只钉落点、
     **不设期限**——"有门禁"不等于"会删除"。
 - **原生与外来配置分界**（2026-11-02 裁定）：`.zeta/**`、`AGENTS.md`、内置 system
   prompt 是 Zeta 的原生标准；`.claude/**`、`CLAUDE.md`、`.codex/**`、`.gemini/**`、
@@ -289,7 +298,7 @@ Zeta Terminal 作为 TSP 的开源实现。运行时树、包布局、Bun 工作
 
 | 写什么 | 放哪里 |
 |---|---|
-| 外部页面（Resume/Team/Rooms/IM/Models/Board） | `terminal/frontend/zeta-pages/`；React/Vite；构建到 `dist/zeta-pages`，由 `zetacode serve` 的 `/pages/*` 托管 |
+| 外部页面（Factory/Business/Resume/Team/Rooms/IM/Models/Board） | `terminal/frontend/zeta-pages/`；React/Vite；构建到 `dist/zeta-pages`，由 `zetacode serve` 的 `/pages/*` 托管 |
 | 后端操作 / 兜底页面 host 契约 | `packages/coding-agent/src/server/pages-host/`（`ops/` 一家族一文件；`zeta-server.ts` 只做路由分派） |
 | 页面静态服务 | `packages/coding-agent/src/server/pages-web-app.ts`（只服务构建产物；不是产品渲染壳） |
 | Gateway REST handler | `packages/coding-agent/src/server/web-gateway/`（路由在 `web-gateway.ts`） |

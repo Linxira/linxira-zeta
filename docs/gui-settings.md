@@ -4,11 +4,11 @@
 
 
 > **Status (2026-11-06).** This page documents the paused Rust GUI
-> (`main/crates/zetawork-gui`), which does not ship. The desktop surface is
+> (`retired/zetawork/crates/zetawork-gui`), which does not ship. The desktop surface is
 > **Work Studio** in the browser (`zetacode serve`); see
 > [`desktop-app.md`](./desktop-app.md).
 
-`zetawork` (the egui desktop shell in `main/crates/zetawork-gui`) has two
+`zetawork` (the egui desktop shell in `retired/zetawork/crates/zetawork-gui`) has two
 settings surfaces. This page says which one owns what, how a value travels to
 disk, and how the UI language reaches both the static strings and the schema
 labels. The user-facing counterpart is [Settings](./settings.md); the gateway
@@ -41,7 +41,7 @@ the section reports the counts it actually received in its header line.
 ## Fonts
 
 The terminal grid starts with the bundled **Maple Mono CN** face, and the
-editor falls back to it after the user-selected mono face (`main/crates/zetawork-gui/assets/fonts/MapleMono-CN-Regular.ttf`,
+editor falls back to it after the user-selected mono face (`retired/zetawork/crates/zetawork-gui/assets/fonts/MapleMono-CN-Regular.ttf`,
 SIL OFL 1.1). It covers Latin, CJK and the Braille Patterns block with a strict
 1:2 advance ratio, so Braille/box art does not depend on host fonts. The host
 CJK faces remain as fallbacks, and the editor's user-selected mono face stays
