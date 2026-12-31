@@ -23,7 +23,11 @@ function fakeNpmRunner(binary: string, result: { exitCode?: number; stderr?: str
 			const binDir = path.join(command.cwd, "node_modules", ".bin");
 			fs.mkdirSync(binDir, { recursive: true });
 			const name = process.platform === "win32" ? `${binary}.cmd` : binary;
-			fs.writeFileSync(path.join(binDir, name), "#!/usr/bin/env node\n");
+			const binPath = path.join(binDir, name);
+			fs.writeFileSync(binPath, "#!/usr/bin/env node\n");
+			// npm links .bin entries as executables; a plain 0644 file would fail
+			// POSIX managed detection (mode & 0o111), so mirror npm's mode here.
+			fs.chmodSync(binPath, 0o755);
 		}
 		return { exitCode: result.exitCode ?? 0, stdout: "", stderr: result.stderr ?? "" };
 	};

@@ -4,7 +4,7 @@ import { getProjectTrackingDir } from "@linxiraos/pi-utils";
 import type { Settings } from "../config/settings";
 import { handleDesignCommand } from "../design/command";
 import { currentLanguage, LANGUAGE_TAGS, languageLabel, M, setLanguage, type ZetaLanguage } from "../i18n";
-import { findZetaIde, runZetaIdeHandoff } from "../modes/utils/zeta-ide";
+import { findZetaIde, runZetaIdeHandoff } from "../modes/utils/zetaide";
 import indexTemplate from "../prompts/tracking/index-template.md" with { type: "text" };
 import { TRACKING_TOGGLE_NOTICE_TYPE } from "../session/todo-tracker";
 import { readTrackingActionRows } from "../tools/tracking-actions-log";

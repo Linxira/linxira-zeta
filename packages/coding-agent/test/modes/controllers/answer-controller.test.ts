@@ -5,7 +5,7 @@ import { createRoot, type JSXNode, resolveChildren, type UiEvent, type UiNode } 
 import { TempDir } from "@linxiraos/pi-utils";
 import { AnswerController } from "@linxiraos/zeta/modes/controllers/answer-controller";
 import { ANSWER_ARTIFACT_EVENT_CHANNEL } from "@linxiraos/zeta/answer/answer-artifact";
-import { runZetaIdeHandoff, zetaIdeAnswerArgs } from "@linxiraos/zeta/modes/utils/zeta-ide";
+import { runZetaIdeHandoff, zetaIdeAnswerArgs } from "@linxiraos/zeta/modes/utils/zetaide";
 import type { AgentMessage } from "@linxiraos/pi-agent-core";
 import { type AnswerArtifactView, AnswerPin, AnswerPinModel } from "../../../src/ui/dock/answer-pin";
 import { printRows } from "@linxiraos/zeta/ui/print-rows";
