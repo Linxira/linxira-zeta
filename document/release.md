@@ -656,24 +656,23 @@ Rules:
   retired: version/bump invocations now forward to `release-v2.ts`, and only
   `watch`/`deps` plus the shared helpers (`selectLatestZetaTag`,
   `validateExplicitVersion`, `watchCI`) remain.
-- The workbench platform leaves (`main/npm/main-*`, `termide/npm/ide-*`) ship
-  a **committed** binary, and their manifest version moves with the bump. After
-  rebuilding a leaf binary, run `bun scripts/stamp-workbench-leaves.ts` and
-  commit the stamp beside the binary: `scripts/check-workbench-bundles.ts`
-  fails when the stamp is missing, names a version older than the manifest, or
-  hashes different bytes — the release must never publish a binary built for
-  the previous line under the new version. (A binary rebuilt *ahead* of the
-  manifest is fine: that is this repo's ritual, the bump commit catches the
-  manifest up.) `release-v2.ts` runs the same guard **after the bump and
-  before the commit/tag**, so a stale leaf aborts the release without
-  consuming a tag.
+- The zetaide platform leaves (`termide/npm/ide-*`, `editor/npm/editor-*`)
+  ship a **committed** binary, and their manifest version moves with the bump.
+  After rebuilding a leaf binary, update its `.stamp.json` beside the binary
+  with the new product version and SHA-256:
+  `bun scripts/check-component-versions.ts --line zetaide` fails when the
+  stamp is missing, names a different version, or hashes different bytes — the
+  release must never publish a binary built for the previous line under the
+  new version. (A binary rebuilt *ahead* of the manifest is fine: that is this
+  repo's ritual, the bump commit catches the manifest up.) The component gate
+  runs again in `zetaide-release.yml` after the bump and before npm publication,
+  so a stale leaf aborts the release without consuming a tag.
 - **Suspended distributions:** `scripts/npm-distributions.ts` marks a
   distribution `paused` when its product is suspended (today: `main/`, per the
   2026-11-05 zetawork ruling). A paused launcher, its leaves and its companion
   pins keep the last published version; `release-v2.ts` / `set-version.ts` skip
-  the bump, `check-version-consistency.ts` skips its line assertions, and
-  `check-workbench-bundles.ts` checks it against its own frozen version instead
-  of the repo line. Reviving the product means deleting the `paused` marker and
+  the bump, and the payload gate checks it against its own frozen version
+  instead of the repo line. Reviving the product means deleting the `paused` marker and
   running a full bump (this is the one place the single version line is
   deliberately broken, because nothing is published from it).
 
