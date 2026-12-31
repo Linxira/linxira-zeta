@@ -114,6 +114,9 @@ Live-system-prompt patterns:
 |Pattern|Problem|
 |---|---|
 |Politeness padding (`"Would you be so kind…"`)|+perplexity, −accuracy|
+|Sycophancy (praise inflation, agreement as evidence)|Model optimizes approval over correctness; wrong plans survive|
+|Invented hierarchy (ranks, departments, reporting lines)|Agents claim authority nobody granted; roles MUST stay task contracts|
+|Unbounded child reports / redundant synthesis|Main concatenates instead of integrating; context floods, costs rise|
 |Bribes (`"I'll tip $2000"`)|No improvement; sometimes worse|
 |Few-shot on advanced models + clear task|Noise/bias|
 |Explicit CoT on reasoning models (o1/o3)|Conflicts with internal reasoning|
