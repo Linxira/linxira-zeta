@@ -38,13 +38,17 @@ function forbidText(file: string, needles: readonly string[]): void {
 	}
 }
 
-requireText("README.md", ["Zeta is a **terminal-first**", "Zeta Terminal", "OMP **v"]);
+requireText("README.md", [
+	"Zeta is an **agent development environment that grows with the person and the organization**",
+	"Zeta Terminal",
+	"OMP **v",
+]);
 forbidText("README.md", [
 	'<strong><a href="https://omp" + ".sh">omp.sh</a></strong>',
 	"https://github.com/can1357/oh-my-pi/blob/main/assets/hero.png",
 	"curl -fsSL https://omp" + ".sh/install",
 ]);
-requireText("README.zh-CN.md", ["Zeta 是**终端优先**", "Zeta Terminal"]);
+requireText("README.zh-CN.md", ["Zeta 是**能跟着个人、跟着组织一起进步的 Agent 开发环境**", "Zeta Terminal"]);
 requireText("AGENTS.md", ["Zeta Development Rules"]);
 requireText("NOTICE", ["https://github.com/can1357/oh-my-pi", "Zeta modifications", "MIT"]);
 requireText("LICENSE", ["retired/zetawork/", "MIT License", "Zeta"]);
