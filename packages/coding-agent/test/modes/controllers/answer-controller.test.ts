@@ -245,7 +245,7 @@ describe("AnswerController", () => {
 				command,
 				windows
 					? '@echo off\r\nif "%~1"=="--help" (\r\n echo Usage: zetaide [--ide] [--no-restore] [--view-markdown=PATH]\r\n exit /b 0\r\n)\r\n> observed.txt echo %*\r\nexit /b 0\r\n'
-					: '#!/bin/sh\nif [ "$1" = "--help" ]; then\n  echo "Usage: zetaide [--ide] [--no-restore] [--view-markdown=PATH]"\n  exit 0\nfi\nprintf "%s\\n" "$@" > observed.txt\nexit 0\n',
+					: '#!/bin/sh\nif [ "$1" = "--help" ]; then\n  echo "Usage: zetaide [--ide] [--no-restore] [--view-markdown=PATH]"\n  exit 0\nfi\nprintf "%s " "$@" > observed.txt\nexit 0\n',
 			);
 			if (!windows) await fs.chmod(command, 0o755);
 			const prior = process.env.ZETA_BIN_DIR;
