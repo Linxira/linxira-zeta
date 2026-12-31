@@ -4,6 +4,7 @@ package shell
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -60,7 +61,7 @@ func (b *agentPanelTestBackend) handle(service, method string, args []json.RawMe
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		return b.catalog, nil
-	case "PanelStartFor":
+	case "PanelStartFor", "PanelStartProfileFor":
 		b.mu.Lock()
 		err := b.startErr[panelID]
 		b.mu.Unlock()
@@ -131,15 +132,32 @@ func agentPanelCallArg(t *testing.T, call agentPanelCall, index int, dst any) {
 	}
 }
 
-func agentPanelStartArgs(t *testing.T, call agentPanelCall) (panelID, agentID, cwd string) {
+func agentPanelStartArgs(t *testing.T, call agentPanelCall) (panelID, agentID, cwd, profile string) {
 	t.Helper()
-	if len(call.Args) != 3 {
-		t.Fatalf("PanelStartFor args = %v, want 3", call.Args)
+	if len(call.Args) != 3 && len(call.Args) != 4 {
+		t.Fatalf("%s args = %v, want 3 or 4", call.Method, call.Args)
 	}
 	agentPanelCallArg(t, call, 0, &panelID)
 	agentPanelCallArg(t, call, 1, &agentID)
 	agentPanelCallArg(t, call, 2, &cwd)
-	return panelID, agentID, cwd
+	if len(call.Args) == 4 {
+		agentPanelCallArg(t, call, 3, &profile)
+	}
+	return panelID, agentID, cwd, profile
+}
+
+// startCalls folds the legacy and profile-aware start RPCs into one ordered
+// list so the UI tests do not care which spelling the native shell uses.
+func (b *agentPanelTestBackend) startCalls() []agentPanelCall {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []agentPanelCall
+	for _, call := range b.calls {
+		if call.Method == "PanelStartFor" || call.Method == "PanelStartProfileFor" {
+			out = append(out, call)
+		}
+	}
+	return out
 }
 
 func newAgentPanelTestApp(t *testing.T, backend *agentPanelTestBackend) (*App, *shellRPCFake, *ui.Tester) {
@@ -214,7 +232,7 @@ func TestAgentPanelRailCatalogSelectionAndMultiPanelIsolation(t *testing.T) {
 		return panel != nil && panel.agentID == "claude" &&
 			tt.HasText("Claude") && tt.HasText("first-class-acp")
 	})
-	if len(backend.callsOf("PanelStartFor")) != 0 {
+	if len(backend.startCalls()) != 0 {
 		t.Fatal("selecting an agent before Start must not start a session")
 	}
 	if err := tt.Focus("Working directory"); err != nil {
@@ -226,9 +244,9 @@ func TestAgentPanelRailCatalogSelectionAndMultiPanelIsolation(t *testing.T) {
 		t.Fatalf("start panel 1: %v", err)
 	}
 	waitForShellTest(t, "panel 1 start RPC", func() bool {
-		return len(backend.callsOf("PanelStartFor")) >= 1
+		return len(backend.startCalls()) >= 1
 	})
-	panelID, agentID, cwd := agentPanelStartArgs(t, backend.callsOf("PanelStartFor")[0])
+	panelID, agentID, cwd, _ := agentPanelStartArgs(t, backend.startCalls()[0])
 	if panelID != panel1ID || agentID != "claude" || cwd != "C:/work/one" {
 		t.Fatalf("panel 1 start = (%q, %q, %q), want (%s, claude, C:/work/one)", panelID, agentID, cwd, panel1ID)
 	}
@@ -260,9 +278,9 @@ func TestAgentPanelRailCatalogSelectionAndMultiPanelIsolation(t *testing.T) {
 		t.Fatalf("start panel 2: %v", err)
 	}
 	waitForShellTest(t, "panel 2 start RPC", func() bool {
-		return len(backend.callsOf("PanelStartFor")) >= 2
+		return len(backend.startCalls()) >= 2
 	})
-	panelID, agentID, cwd = agentPanelStartArgs(t, backend.callsOf("PanelStartFor")[1])
+	panelID, agentID, cwd, _ = agentPanelStartArgs(t, backend.startCalls()[1])
 	if panelID != panel2ID || agentID != "zetacode" || cwd != "C:/work/two" {
 		t.Fatalf("panel 2 start = (%q, %q, %q), want (%s, zetacode, C:/work/two)", panelID, agentID, cwd, panel2ID)
 	}
@@ -341,9 +359,9 @@ func TestAgentPanelRailCatalogSelectionAndMultiPanelIsolation(t *testing.T) {
 		t.Fatalf("pick Zeta Code: %v", err)
 	}
 	waitForShellTest(t, "agent switch restart RPC", func() bool {
-		return len(backend.callsOf("PanelStartFor")) >= 3
+		return len(backend.startCalls()) >= 3
 	})
-	panelID, agentID, cwd = agentPanelStartArgs(t, backend.callsOf("PanelStartFor")[2])
+	panelID, agentID, cwd, _ = agentPanelStartArgs(t, backend.startCalls()[2])
 	if panelID != panel1ID || agentID != "zetacode" || cwd != "C:/work/one" {
 		t.Fatalf("switch start = (%q, %q, %q), want (%s, zetacode, C:/work/one)", panelID, agentID, cwd, panel1ID)
 	}
@@ -392,7 +410,7 @@ func TestAgentPanelRailCatalogSelectionAndMultiPanelIsolation(t *testing.T) {
 	for _, call := range backend.agentCalls() {
 		switch call.Method {
 		case "PanelAgents",
-			"PanelStartFor", "PanelPromptFor", "PanelCancelFor", "PanelStatusFor",
+			"PanelStartFor", "PanelStartProfileFor", "PanelPromptFor", "PanelCancelFor", "PanelStatusFor",
 			"PanelConfigFor", "PanelPendingPermissionsFor", "PanelRespondPermissionFor",
 			"PanelCloseFor", "PanelSetModelFor", "PanelSetConfigOptionFor", "PanelLoadSessionFor":
 		default:
@@ -752,5 +770,55 @@ func TestAgentPanelLocalization(t *testing.T) {
 	}
 	if got := app.agentPanelStatusLabel("waiting_permission"); got != "等待批准" {
 		t.Errorf("zh status label = %q, want 等待批准", got)
+	}
+}
+
+func TestAgentPanelBindsTabProfileAndLaunchCommand(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("ZETA_CONFIG_DIR", ".zeta")
+	t.Setenv("ZETA_DEFAULT_WORKSPACE", "")
+
+	backend := newAgentPanelTestBackend()
+	backend.catalog = []map[string]any{
+		{"id": "zetacode", "name": "Zeta Code", "tier": "bundled"},
+	}
+	app, _, tt := newAgentPanelTestApp(t, backend)
+	snap := testSnapshot("term", map[string]any{"title": "Terminal", "view": "term", "controller": "shell"})
+	snap.Tab.Meta = map[string]any{profileMetaKey: launchProfileWork}
+	app.Snapshot.Set(snap)
+	app.addAgentPanelAndFocus()
+	tt.Frame()
+
+	panel := app.activeAgentPanel()
+	if panel == nil || panel.profile != launchProfileWork {
+		t.Fatalf("panel profile = %+v, want work", panel)
+	}
+	wantCwd := filepath.Join(home, ".zeta-work", "workspace")
+	if got := strings.TrimSpace(panel.cwd.Peek()); got != wantCwd {
+		t.Fatalf("panel cwd = %q, want %q", got, wantCwd)
+	}
+	if _, ok := tt.Find("Zeta Code Work"); !ok {
+		t.Fatalf("launch button missing profile label: %v", tt.Texts())
+	}
+	if err := tt.Click("Zeta Code Work"); err != nil {
+		t.Fatalf("start profiled panel: %v", err)
+	}
+	waitForShellTest(t, "profiled start RPC", func() bool {
+		return len(backend.startCalls()) >= 1
+	})
+	gotPanel, agentID, cwd, profile := agentPanelStartArgs(t, backend.startCalls()[0])
+	if gotPanel != panel.id || agentID != "zetacode" || cwd != wantCwd || profile != launchProfileWork {
+		t.Fatalf("start = (%q, %q, %q, %q)", gotPanel, agentID, cwd, profile)
+	}
+
+	// Switching profile is a reset, never a resume: the old session id and
+	// transcript are cleared before the next child starts.
+	panel.sessionID = "sess-work"
+	panel.messages = []agentPanelMessage{{Role: "user", Text: "work only"}}
+	app.setAgentPanelProfile(panel.id, launchProfilePersonal)
+	if panel.profile != launchProfilePersonal || panel.sessionID != "" || len(panel.messages) != 0 {
+		t.Fatalf("profile switch kept old session state: %+v", panel)
 	}
 }

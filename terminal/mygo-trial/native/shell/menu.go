@@ -107,6 +107,9 @@ func windowTitleForLocale(snap *wavesrv.Snapshot, workspaces []WorkspaceEntry, l
 	if name = strings.TrimSpace(name); name != "" {
 		title += " — " + name
 	}
+	if profile := profileFromSnapshot(snap); profile != "" {
+		title += " · " + i18n.T(locale, profileLabelKey(profile))
+	}
 	return title
 }
 

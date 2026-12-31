@@ -1,7 +1,36 @@
 import { describe, expect, it } from "bun:test";
 import { parseArgs } from "../src/cli/args";
 import { PROFILE_BOOTSTRAP_BOUNDARY_ARG } from "../src/cli/flag-tables";
-import { extractProfileFlags } from "../src/cli/profile-bootstrap";
+import { extractProfileFlags, shortProfileAlias } from "../src/cli/profile-bootstrap";
+
+describe("short profile launch aliases", () => {
+	it("maps only the first argv token, and only for work/personal", () => {
+		expect(extractProfileFlags(["work"]).profile).toBe("work");
+		expect(extractProfileFlags(["work", "--print", "hi"])).toEqual({ argv: ["--print", "hi"], profile: "work" });
+		expect(extractProfileFlags(["personal", "acp"])).toEqual({ argv: ["acp"], profile: "personal" });
+		expect(extractProfileFlags(["acp", "work"]).profile).toBeUndefined();
+		expect(extractProfileFlags(["--print", "work"]).profile).toBeUndefined();
+		expect(shortProfileAlias("Work")).toBeUndefined();
+	});
+
+	it("keeps `--` as the literal-prompt escape", () => {
+		expect(extractProfileFlags(["--", "work"])).toEqual({ argv: ["--", "work"] });
+		expect(extractProfileFlags(["--profile", "work", "--", "work"])).toEqual({
+			argv: ["--", "work"],
+			profile: "work",
+		});
+	});
+
+	it("allows the canonical flag to repeat the same profile but rejects a conflict", () => {
+		expect(extractProfileFlags(["work", "--profile", "work"])).toEqual({ argv: [], profile: "work" });
+		expect(extractProfileFlags(["work", "--profile=work", "--print"])).toEqual({
+			argv: ["--print"],
+			profile: "work",
+		});
+		expect(() => extractProfileFlags(["work", "--profile", "personal"])).toThrow("cannot be combined");
+		expect(() => extractProfileFlags(["personal", "--profile=work"])).toThrow("cannot be combined");
+	});
+});
 
 describe("extractProfileFlags", () => {
 	it("extracts --profile without disturbing other tokens", () => {

@@ -37,8 +37,9 @@ import (
 
 // TabEntry is a lightweight tab row model for the native tab bar.
 type TabEntry struct {
-	ID   string
-	Name string
+	ID      string
+	Name    string
+	Profile string // explicit zeta:profile binding; empty means default
 }
 
 // WorkspaceEntry is a lightweight workspace row model.
@@ -309,6 +310,10 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		return
 	}
 	a.windowAttached = true
+	// Warm serve discovery as soon as the window exists. Serve-backed panels
+	// (conversations, Board/Calendar, Zeta Code settings) then render their
+	// online state without paying the first probe while the view is opening.
+	a.ensureServeDiscovery(false)
 	a.configMu.RLock()
 	configApplied := a.configApplied
 	a.configMu.RUnlock()
@@ -739,12 +744,19 @@ func (a *App) load() (*wavesrv.Snapshot, []TabEntry, []WorkspaceEntry, error) {
 	tabs := make([]TabEntry, 0, len(snap.Workspace.TabIDs))
 	for _, id := range snap.Workspace.TabIDs {
 		name := a.t(i18n.BlockTerminal)
-		if t, err := a.Client.GetTab(ctx, id); err == nil && strings.TrimSpace(t.Name) != "" {
-			name = t.Name
-		} else if id == snap.TabID && snap.Tab != nil && strings.TrimSpace(snap.Tab.Name) != "" {
-			name = snap.Tab.Name
+		profile := ""
+		if t, err := a.Client.GetTab(ctx, id); err == nil {
+			if strings.TrimSpace(t.Name) != "" {
+				name = t.Name
+			}
+			profile = profileFromTab(t)
+		} else if id == snap.TabID && snap.Tab != nil {
+			if strings.TrimSpace(snap.Tab.Name) != "" {
+				name = snap.Tab.Name
+			}
+			profile = profileFromTab(snap.Tab)
 		}
-		tabs = append(tabs, TabEntry{ID: id, Name: name})
+		tabs = append(tabs, TabEntry{ID: id, Name: name, Profile: profile})
 	}
 	wsList, _ := a.Client.ListWorkspaces(ctx)
 	workspaces := make([]WorkspaceEntry, 0, len(wsList))

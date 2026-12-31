@@ -180,6 +180,12 @@ func (a *App) renderAddBlockButton() {
 			a.addBlockItem(widgets.Icons.Keyboard, i18n.BlockHelp, func() { a.createBlockOfView("help") })
 			a.addBlockItem(widgets.Icons.Sparkle, i18n.BlockTips, func() { a.createBlockOfView("tips") })
 			ui.Box().Style(s.Width(s.Fill), s.Height(theme.Hairline), s.Background(theme.BorderSubtle))
+			ui.Text(a.t(i18n.AgentPanelProfile)).Style(
+				s.FontSize(theme.FontXS), s.FontWeight(s.Semibold), muted,
+				s.Padding(0, theme.SpaceXS, theme.SpaceXS, theme.SpaceXS),
+			)
+			a.renderProfileLaunchItems()
+			ui.Box().Style(s.Width(s.Fill), s.Height(theme.Hairline), s.Background(theme.BorderSubtle))
 			a.addBlockItem(widgets.Icons.Plus, i18n.ChromeNewTab, a.createTab)
 		})
 	}, ui.Placement{Side: ui.SideBottom, Offset: 4})

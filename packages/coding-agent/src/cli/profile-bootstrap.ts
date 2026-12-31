@@ -60,6 +60,23 @@ export interface ProfileBootstrapResult {
 }
 
 /**
+ * First-token launch aliases for the two everyday profiles. `zeta work` and
+ * `zetacode work` are the short spellings the Terminal launch buttons show;
+ * `--profile work` remains the canonical, script-safe form. Only these two
+ * tokens are aliases, and only as the first argv token: a literal prompt
+ * spelled `work` still needs `--` (`zeta -- work`).
+ */
+export const SHORT_PROFILE_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+	work: "work",
+	personal: "personal",
+});
+
+/** The profile a short first-token alias selects, or undefined. */
+export function shortProfileAlias(token: string | undefined): string | undefined {
+	return token === undefined ? undefined : SHORT_PROFILE_ALIASES[token];
+}
+
+/**
  * Strip `--profile` / `--alias` from argv while preserving the surrounding
  * argument structure, returning the residual argv to hand to the launch parser
  * and the captured flag values.
@@ -77,6 +94,7 @@ export interface ProfileBootstrapResult {
 export function extractProfileFlags(argv: readonly string[]): ProfileBootstrapResult {
 	const stripped: string[] = [];
 	let profile: string | undefined;
+	let shortAliasProfile: string | undefined;
 	let aliasName: string | undefined;
 	let passThrough = false;
 	let sawSubcommand = false;
@@ -88,6 +106,20 @@ export function extractProfileFlags(argv: readonly string[]): ProfileBootstrapRe
 		if (passThrough || sawSubcommand) {
 			stripped.push(arg);
 			continue;
+		}
+
+		// `zetacode work` / `zetacode personal`: the first argv token is the
+		// short profile spelling. It is consumed here, before the token can be
+		// mistaken for a launch prompt or subcommand. The residual first token
+		// (e.g. `acp`) still dispatches normally. `--` above is checked first,
+		// so `zetacode -- work` keeps the literal prompt.
+		if (index === 0) {
+			const alias = shortProfileAlias(arg);
+			if (alias !== undefined) {
+				profile = alias;
+				shortAliasProfile = alias;
+				continue;
+			}
 		}
 
 		if (insertBoundaryBeforeNextValue) {
@@ -111,6 +143,9 @@ export function extractProfileFlags(argv: readonly string[]): ProfileBootstrapRe
 			if (!value || value.startsWith("-")) {
 				throw new Error("--profile requires a profile name");
 			}
+			if (shortAliasProfile !== undefined && shortAliasProfile !== value) {
+				throw new Error(`--profile ${value} cannot be combined with the short ${shortAliasProfile} profile.`);
+			}
 			profile = value;
 			insertBoundaryBeforeNextValue = needsBoundaryAfterGlobalStrip(stripped);
 			index += 1;
@@ -120,6 +155,9 @@ export function extractProfileFlags(argv: readonly string[]): ProfileBootstrapRe
 			const value = arg.slice("--profile=".length);
 			if (!value) {
 				throw new Error("--profile requires a profile name");
+			}
+			if (shortAliasProfile !== undefined && shortAliasProfile !== value) {
+				throw new Error(`--profile ${value} cannot be combined with the short ${shortAliasProfile} profile.`);
 			}
 			profile = value;
 			insertBoundaryBeforeNextValue = needsBoundaryAfterGlobalStrip(stripped);

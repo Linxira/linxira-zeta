@@ -50,6 +50,9 @@ func (*AgentService) PanelAgents_Meta() tsgenmeta.MethodMeta {
 func (*AgentService) PanelStartFor_Meta() tsgenmeta.MethodMeta {
 	return tsgenmeta.MethodMeta{Desc: "start one panel's ACP session with the selected catalog agent", ArgNames: []string{"ctx", "panelId", "agentId", "cwd"}}
 }
+func (*AgentService) PanelStartProfileFor_Meta() tsgenmeta.MethodMeta {
+	return tsgenmeta.MethodMeta{Desc: "start one panel's ACP session under a named Zeta profile", ArgNames: []string{"ctx", "panelId", "agentId", "cwd", "profile"}}
+}
 func (*AgentService) PanelPromptFor_Meta() tsgenmeta.MethodMeta {
 	return tsgenmeta.MethodMeta{Desc: "send a prompt to one panel's ACP session", ArgNames: []string{"ctx", "panelId", "text"}}
 }
@@ -76,11 +79,24 @@ func (*AgentService) PanelAgents(ctx context.Context) ([]acp.AgentCatalogEntry, 
 
 // PanelStartFor starts or reuses one panel's session, selecting agentId.
 func (*AgentService) PanelStartFor(ctx context.Context, panelID string, agentID string, cwd string) error {
+	return AgentServiceInstance.PanelStartProfileFor(ctx, panelID, agentID, cwd, "")
+}
+
+// PanelStartProfileFor starts or reuses one panel's session under a named
+// Zeta profile. A running child is reused only when both the agent and the
+// profile match; switching either closes it first so a session can never be
+// resumed across the profile boundary. Empty profile means the default.
+func (*AgentService) PanelStartProfileFor(ctx context.Context, panelID string, agentID string, cwd string, profile string) error {
 	panel := panelForID(panelID)
-	if agentID != "" && panel.selectedAgentID() != agentID && panel.isRunning() {
+	normalized, err := normalizePanelProfile(profile)
+	if err != nil {
+		return err
+	}
+	running, sameStart := panel.startMatches(agentID, normalized)
+	if running && !sameStart {
 		panel.shutdown()
 	}
-	return panel.startAgent(ctx, cwd, agentID)
+	return panel.startAgent(ctx, cwd, agentID, normalized)
 }
 
 // PanelStartAgent is an explicit alias for PanelStartFor.
