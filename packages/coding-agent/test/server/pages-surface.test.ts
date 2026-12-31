@@ -201,6 +201,7 @@ describe("serve identity and the pages command", () => {
 			"settings",
 			"remote",
 			"help",
+			"business",
 		]);
 		expect(new Set(ids).size).toBe(ids.length);
 		expect([...PAGE_NAMES].sort()).toEqual([...ids].sort());

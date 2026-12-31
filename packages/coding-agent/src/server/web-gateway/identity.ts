@@ -72,6 +72,8 @@ export interface ServeIdentity {
 		remote: string;
 		/** Read-only curated Help page; absent on a serve older than this field. */
 		help?: string;
+		/** Static commercial-solution page; absent on a serve older than this field. */
+		business?: string;
 	};
 }
 
@@ -124,6 +126,7 @@ export function serveIdentity(): ServeIdentity {
 						settings: page("settings"),
 						remote: page("remote"),
 						help: page("help"),
+						business: page("business"),
 					},
 				}
 			: {}),

@@ -60,6 +60,7 @@ export const PAGES_SURFACE_MANIFEST = [
 	{ id: "settings", path: "/settings" },
 	{ id: "remote", path: "/remote" },
 	{ id: "help", path: "/help" },
+	{ id: "business", path: "/business" },
 ] as const;
 
 export type PagesSurfaceId = (typeof PAGES_SURFACE_MANIFEST)[number]["id"];
