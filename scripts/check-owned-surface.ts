@@ -38,11 +38,7 @@ function forbidText(file: string, needles: readonly string[]): void {
 	}
 }
 
-requireText("README.md", [
-	"Zeta is an **agent development environment",
-	"Zeta Terminal",
-	"OMP **v",
-]);
+requireText("README.md", ["Zeta is an **agent development environment", "Zeta Terminal", "OMP **v"]);
 forbidText("README.md", [
 	'<strong><a href="https://omp" + ".sh">omp.sh</a></strong>',
 	"https://github.com/can1357/oh-my-pi/blob/main/assets/hero.png",
