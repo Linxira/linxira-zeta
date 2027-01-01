@@ -78,6 +78,7 @@ worktree 位于 `temp/<topic>`；主代理统一回收，本轮不删除分支/w
 | `docs/docs-drift` | docs | 产品定位与规范链接对齐：企业 Hub 管理 UI 定为常规外部 Web UI、AxonHub 只作外部参考（ADR-0246/0247）；worktree `temp/docs-drift`（未提交改动已在集成前提交 `b4d1774c8b9`） | parent | 2026-12-31 | 合入 main 后删 |
 | `feat/factory-leadership` | feat | Factory 领导进度总览：board 读模型、Team 投影、`FactoryPage`/`factoryModel`/`factory.css` 与 i18n；worktree `temp/factory-leadership` | parent | 2026-12-31 | 合入 main 后删 |
 | `feat/go-hub-foundations` | feat | 1.6.0 企业 Hub 基础：`enterprise/hub` Go 数据面、PostgreSQL migrations、key/quota/usage/reporting 契约与容器文件；不进 1.5 本地包；worktree `temp/go-hub-foundations` | parent | 2026-12-31 | 1.6.0 企业线推进时处理，不随 1.5 发布 |
+| `feat/go-hub-proxy` | feat | 1.6.0 企业 Hub 第一垂直切片：pi-native 与 OpenAI Chat Completions 代理（key 鉴权、org∩team 授权、UTC 配额准入、request_ledger、usage 结算、catalog 过滤）；仅 `enterprise/hub`，不进本地 serve/Terminal/npm；worktree `temp/go-hub-proxy` | GoHubProxyEngineer | 2027-01-01 | 1.6.0 企业线验收后由主代理确认淘汰 |
 | `fix/git-concurrency` | fix | git checkout/baseline 走共享 lane 的准入（`isolation-admission`、fanout 压力、`crates/vcs` CLI）；worktree `temp/git-concurrency` | parent | 2026-12-31 | 合入 main 后删 |
 | `fix/git-read-cache` | fix | serve 与侧栏共享 git 读缓存（`git-read-cache`、`git-upstream`、`map-limit`、repo lock）；worktree `temp/git-read-cache` | parent | 2026-12-31 | 合入 main 后删 |
 | `fix/git-p2` | fix | Git isolation storm P2：只读 agent 不再建隔离 worktree/不取 baseline；nested patch 应用后的 status 按 patch 路径字面 pathspec 读取；baseline/delta 的 pathspec 收窄与 cone sparse-checkout 经评估延后；worktree `temp/git-p2` | GitP2Engineer | 2027-01-01 | 合入 main 后删 |

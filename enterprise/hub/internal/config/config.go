@@ -121,7 +121,6 @@ type Metering struct {
 	StoreHostname        bool  `yaml:"store_hostname"`
 	MaxBodyBytes         int64 `yaml:"max_body_bytes"`
 	MaxResponseScanBytes int64 `yaml:"max_response_scan_bytes"`
-	PendingMax           int   `yaml:"pending_max"`
 }
 
 type Retention struct {
@@ -174,7 +173,6 @@ func Defaults() *Config {
 			StoreHostname:        false,
 			MaxBodyBytes:         16 << 20,
 			MaxResponseScanBytes: 8 << 20,
-			PendingMax:           1000,
 		},
 		Retention: Retention{UsageEventsDays: 400, AuditEventsDays: 730, RequestLedgerDays: 30},
 		Logging:   Logging{Level: "info", Format: "json"},
@@ -376,8 +374,10 @@ func (c *Config) ValidateServe(allowInsecureHTTP bool) error {
 	if c.Metering.MaxBodyBytes <= 0 || c.Metering.MaxResponseScanBytes <= 0 {
 		return fmt.Errorf("metering byte limits must be positive")
 	}
-	if c.Metering.PendingMax < 1 {
-		return fmt.Errorf("metering.pending_max must be >= 1")
+	if !c.Metering.Enabled {
+		// The hub is a metering edge: it refuses to run a mode where traffic
+		// would be served without a usage record.
+		return fmt.Errorf("metering.enabled must stay true; the hub never serves traffic it does not record")
 	}
 	if c.Retention.UsageEventsDays < 0 || c.Retention.AuditEventsDays < 0 || c.Retention.RequestLedgerDays < 0 {
 		return fmt.Errorf("retention days must not be negative")

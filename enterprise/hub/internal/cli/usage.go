@@ -17,6 +17,7 @@ func newUsageCommand(a *app) *cobra.Command {
 		Short: "Read body-free enterprise usage metadata",
 	}
 	cmd.AddCommand(newUsageSummaryCommand(a))
+	cmd.AddCommand(newUsageRequestsCommand(a))
 	return cmd
 }
 
@@ -91,8 +92,12 @@ func newUsageSummaryCommand(a *app) *cobra.Command {
 					fmt.Sprintf("%d", summary.Totals.CacheWriteTokens),
 					fmt.Sprintf("%.6f", summary.Totals.CostUsd),
 					fmt.Sprintf("%d", summary.Totals.CostKnownRequests),
+					fmt.Sprintf("%d", summary.Totals.TokenKnownRequests),
+					fmt.Sprintf("%d", summary.Totals.NotReportedRequests),
 				}}
-				if err := writeTable(a.stdout, []string{"REQUESTS", "INPUT", "OUTPUT", "CACHE READ", "CACHE WRITE", "COST USD", "COST KNOWN"}, totals); err != nil {
+				if err := writeTable(a.stdout,
+					[]string{"REQUESTS", "INPUT", "OUTPUT", "CACHE READ", "CACHE WRITE", "COST USD", "COST KNOWN", "TOKENS KNOWN", "NOT REPORTED"},
+					totals); err != nil {
 					return err
 				}
 				if len(summary.ByModel) > 0 {
@@ -124,6 +129,81 @@ func newUsageSummaryCommand(a *app) *cobra.Command {
 	cmd.Flags().StringVar(&periodRaw, "period", "month", "period: day or month (UTC)")
 	cmd.Flags().StringVar(&fromRaw, "from", "", "window start (RFC3339); defaults to the period start")
 	cmd.Flags().StringVar(&toRaw, "to", "", "window end exclusive (RFC3339); defaults to the period end")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "emit JSON")
+	_ = cmd.MarkFlagRequired("org")
+	return cmd
+}
+
+// newUsageRequestsCommand reads the request ledger. It is the operator view for
+// reconciliation: a request that stays "open" was admitted but never settled.
+func newUsageRequestsCommand(a *app) *cobra.Command {
+	var orgSlug, statusRaw, sinceRaw string
+	var limit int
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "requests",
+		Short: "List request-ledger rows (one per admitted inference request)",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, _, err := a.loadConfig()
+			if err != nil {
+				return err
+			}
+			switch statusRaw {
+			case "", "open", "settled", "upstream_error", "client_abort", "abandoned":
+			default:
+				return usageError("--status must be open, settled, upstream_error, client_abort, or abandoned")
+			}
+			filter := store.LedgerFilter{Status: statusRaw, Limit: limit}
+			if sinceRaw != "" {
+				parsed, err := time.Parse(time.RFC3339, sinceRaw)
+				if err != nil {
+					return usageError("--since must be RFC3339, e.g. 2026-12-01T00:00:00Z")
+				}
+				filter.Since = parsed.UTC()
+			}
+
+			ctx := cmd.Context()
+			return a.withStore(ctx, cfg, func(st *store.Store) error {
+				org, err := a.resolveOrg(ctx, st, orgSlug)
+				if err != nil {
+					return err
+				}
+				records, err := st.ListRequests(ctx, org.ID, filter)
+				if err != nil {
+					return err
+				}
+				if asJSON {
+					return writeJSON(a.stdout, records)
+				}
+				if len(records) == 0 {
+					fmt.Fprintln(a.stdout, "no requests")
+					return nil
+				}
+				rows := make([][]string, 0, len(records))
+				for _, record := range records {
+					errorClass := ""
+					if record.ErrorClass != nil {
+						errorClass = *record.ErrorClass
+					}
+					rows = append(rows, []string{
+						record.RequestID.String(),
+						record.StartedAt.UTC().Format(time.RFC3339),
+						record.Status,
+						record.Protocol,
+						record.Provider + "/" + record.Model,
+						errorClass,
+					})
+				}
+				return writeTable(a.stdout,
+					[]string{"REQUEST ID", "STARTED", "STATUS", "PROTOCOL", "MODEL", "ERROR"}, rows)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&orgSlug, "org", "", "org slug")
+	cmd.Flags().StringVar(&statusRaw, "status", "", "filter: open, settled, upstream_error, client_abort, abandoned")
+	cmd.Flags().StringVar(&sinceRaw, "since", "", "only requests started at or after this RFC3339 timestamp")
+	cmd.Flags().IntVar(&limit, "limit", 100, "maximum rows (1-1000)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit JSON")
 	_ = cmd.MarkFlagRequired("org")
 	return cmd
