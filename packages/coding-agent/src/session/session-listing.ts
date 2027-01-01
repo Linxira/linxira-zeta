@@ -19,7 +19,11 @@ import type { SessionClient } from "./session-client";
 import type { SessionOrigin } from "./session-origin";
 import { isSessionVisibleInActiveProfile } from "./session-profile";
 import type { SessionTaskSummary } from "./session-task-summary";
-import { SESSION_HEADER_READ_LIMIT, sessionConversationIdFromPrefix } from "./session-header-id";
+import {
+	SESSION_HEADER_READ_LIMIT,
+	sessionHeaderIdentityFromPrefix,
+	type SessionHeaderIdentity,
+} from "./session-header-id";
 import { visitEntriesFromFile } from "./session-loader";
 import { computeDefaultSessionDirAsync } from "./session-paths";
 import { FileSessionStorage, type SessionStorage, type SessionStorageStat } from "./session-storage";
@@ -1223,21 +1227,21 @@ function filterSessionsForPicker(sessions: SessionInfo[], pinnedIds: ReadonlySet
 }
 
 /**
- * A resume-picker listing in two passes (see {@link listSessionsForPicker}):
- * `sessions` to show at once, `complete` with the full content scan.
+ * A resume-picker listing. `sessions` is already the settled full scan, and
+ * `complete` resolves to the same rows; the promise remains for callers that
+ * use the listing as a refresh handle.
  */
 export interface PickerListing extends SessionListing<SessionInfo> {
-	/** The full scan's rows; resolves to `sessions` itself when those already are the full scan. */
+	/** The settled rows; `sessions` itself. */
 	complete: Promise<SessionInfo[]>;
 }
 
 /**
  * Resume-picker listing of `sessionDir` plus `siblingDirs` (the folder's
- * session directories in other worktrees). `sessions` holds the rows whose
- * title history.db indexes, built without reading a session file, so the
- * picker opens at once over thousands of sessions; `complete` settles with
- * the full scan, newest first, untitled empties dropped unless pinned. With
- * nothing indexed, `sessions` waits for the full scan.
+ * session directories in other worktrees), newest first with continuation
+ * segments collapsed and untitled empties dropped unless pinned. The full scan
+ * settles before the picker paints so a preliminary title-index row can never
+ * flash a segment/count different from the final conversation.
  */
 export async function listSessionsForPicker(
 	sessionDir: string,
@@ -1276,8 +1280,8 @@ export async function listAllSessionsForPicker(
 	} catch {
 		return settledListing([]);
 	}
-	// Realpath dedupe costs a syscall per file, so only the full scan pays it;
-	// the indexed rows keep one row per session id instead.
+	// Realpath dedupe costs a syscall per file; the settled listing pays it once
+	// so the first paint cannot contain a duplicate segment row.
 	return pickerListing(files, storage, pinnedIds, async () =>
 		collectSessionsFromFiles(await dedupeRealPaths(files), storage, true),
 	);
@@ -1288,9 +1292,9 @@ function settledListing(sessions: SessionInfo[]): PickerListing {
 }
 
 /**
- * Two-pass listing over `files`: indexed-title rows now, `scan`'s rows later.
- * The full scan also syncs the index with the titles it read, so sessions
- * titled before the index existed pre-populate the next listing.
+ * Settled listing over `files`: run the full scan, sync titles it read, and
+ * hand the picker one stable row set. The old two-pass paint was observably
+ * wrong for continuation segments and empty indexed rows.
  */
 async function pickerListing(
 	files: readonly string[],
@@ -1302,13 +1306,13 @@ async function pickerListing(
 	// touch the process-wide history.db.
 	const useIndex = storage instanceof FileSessionStorage;
 	const titles = useIndex ? listSessionTitles() : new Map<string, string>();
-	const sessions = await indexedSessions(files, titles);
-	// Start the scan only now: its reads would otherwise queue ahead of the stats above.
-	const complete = scan().then(scanned => {
-		if (useIndex) indexScannedTitles(scanned, titles);
-		return filterSessionsForPicker(scanned, pinnedIds);
-	});
-	return sessions.length > 0 ? { sessions, complete } : settledListing(await complete);
+	// A preliminary title-index row cannot know whether its file is empty,
+	// foreign, or part of a continuation chain. Painting those rows first made
+	// /resume list many segments and then replace them with the collapsed
+	// conversations; wait for the full scan so the first paint is final.
+	const scanned = await scan();
+	if (useIndex) indexScannedTitles(scanned, titles);
+	return settledListing(filterSessionsForPicker(scanned, pinnedIds));
 }
 
 /**
@@ -1335,9 +1339,18 @@ async function indexedSessions(files: readonly string[], titles: ReadonlyMap<str
 			} catch {
 				return undefined;
 			}
+			let header: SessionHeaderIdentity | undefined;
+			try {
+				header = await peekFile(file, SESSION_HEADER_READ_LIMIT, sessionHeaderIdentityFromPrefix);
+			} catch {
+				// An unreadable segment keeps its own indexed row, as the full scan would.
+			}
 			return {
 				path: file,
-				id,
+				id: header?.conversationId ?? id,
+				...(header?.conversationId ? { conversationId: header.conversationId } : {}),
+				segmentId: header?.segmentId ?? header?.id ?? id,
+				...(header?.continuationOf ? { continuationOf: header.continuationOf } : {}),
 				cwd: "",
 				title,
 				created: sessionCreatedFromSessionPath(file) ?? stat.mtime,
@@ -1350,49 +1363,10 @@ async function indexedSessions(files: readonly string[], titles: ReadonlyMap<str
 		}),
 	);
 	const found = sessions.filter((session): session is SessionInfo => session !== undefined);
-	return (await collapseIndexedDuplicateTitles(found)).sort(compareNewestFirst);
-}
-
-/**
- * Continuation segments of one running conversation can each keep an indexed
- * title under their own segment id. Only duplicate titles need a header peek:
- * collapse rows sharing a conversationId, keeping the newest segment.
- */
-async function collapseIndexedDuplicateTitles(sessions: SessionInfo[]): Promise<SessionInfo[]> {
-	const byTitle = new Map<string, SessionInfo[]>();
-	for (const session of sessions) {
-		const group = byTitle.get(session.title ?? "");
-		if (group) group.push(session);
-		else byTitle.set(session.title ?? "", [session]);
-	}
-	const out: SessionInfo[] = [];
-	for (const group of byTitle.values()) {
-		if (group.length === 1) {
-			out.push(group[0]!);
-			continue;
-		}
-		const byConversation = new Map<string, SessionInfo>();
-		for (const row of group) {
-			let conversationId: string | undefined;
-			try {
-				conversationId = await peekFile(row.path, SESSION_HEADER_READ_LIMIT, sessionConversationIdFromPrefix);
-			} catch {
-				// A missing or unreadable segment keeps its own row, as the scan would report it.
-			}
-			const canonical = conversationId ?? row.id;
-			const candidate = conversationId ? { ...row, id: conversationId, conversationId } : row;
-			const existing = byConversation.get(canonical);
-			if (
-				!existing ||
-				candidate.modified.getTime() > existing.modified.getTime() ||
-				(candidate.modified.getTime() === existing.modified.getTime() && candidate.path > existing.path)
-			) {
-				byConversation.set(canonical, candidate);
-			}
-		}
-		out.push(...byConversation.values());
-	}
-	return out;
+	// Indexed rows are built one per transcript. Collapse the continuation
+	// segments here too, or the picker paints every segment before the full
+	// scan replaces them with one row per conversation.
+	return collapseSessionContinuations(found).sort(compareNewestFirst);
 }
 
 /**

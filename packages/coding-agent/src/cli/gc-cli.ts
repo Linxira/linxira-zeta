@@ -60,6 +60,7 @@ import {
 	cfgGcWal,
 } from "./gc-settings";
 import { applyStrip, planStrip, type StripPlan } from "./gc-strip";
+import { runSubagentGc, type SubagentGcResult } from "./gc-subagents";
 import { createProgressTracker, type ProgressOutput, type ProgressTracker } from "./progress-reporter";
 
 const BLOB_FILE_RE = /^([a-f0-9]{64})(?:\.[A-Za-z0-9][A-Za-z0-9._-]{0,31})?$/;
@@ -108,6 +109,9 @@ export interface GcCommandFlags {
 	staleRetainDays?: number;
 	compressAfterDays?: number;
 	stripAfterDays?: number;
+	subagents?: boolean;
+	subagentAfterDays?: number;
+	keepSubagents?: readonly string[];
 }
 
 export interface GcCommandArgs {
@@ -232,6 +236,7 @@ export interface GcResult {
 	blobs?: BlobGcResult;
 	archive?: ArchiveGcResult;
 	compress?: CompressGcResult;
+	subagents?: SubagentGcResult;
 	wal?: WalGcResult;
 	lockPath: string;
 }
@@ -270,6 +275,9 @@ interface ResolvedGcOptions {
 	runStale: boolean;
 	runCompress: boolean;
 	runStrip: boolean;
+	runSubagents: boolean;
+	subagentAfterDays: number;
+	keepSubagents: readonly string[];
 	coldArchiveAfterDays: number;
 	retainNewestGlobal: number;
 	retainNewestPerCwd: number;
@@ -323,7 +331,8 @@ async function resolveOptions({
 		flags.wal === true ||
 		flags.stale === true ||
 		flags.compress === true ||
-		flags.strip === true;
+		flags.strip === true ||
+		flags.subagents === true;
 	const archiveSelected = selected && flags.archive === true;
 	const staleSelected = selected && flags.stale === true;
 	const compressSelected = selected && flags.compress === true;
@@ -354,6 +363,9 @@ async function resolveOptions({
 		runStale: selected ? flags.stale === true : read(cfgGcStale),
 		runCompress: selected ? flags.compress === true : read(cfgGcCompress),
 		runStrip: selected ? flags.strip === true : read(cfgGcStrip),
+		runSubagents: flags.subagents === true,
+		subagentAfterDays: numberSetting(flags.subagentAfterDays, 7, 7),
+		keepSubagents: flags.keepSubagents ?? [],
 		coldArchiveAfterDays: numberSetting(
 			flags.coldArchiveAfterDays,
 			read(cfgGcColdArchiveAfterDays),
@@ -393,6 +405,7 @@ export function collectGcErrors(result: GcResult): string[] {
 		...(result.blobs?.errors ?? []).map(error => `blobs: ${error}`),
 		...(result.archive?.errors ?? []).map(error => `archive: ${error}`),
 		...(result.compress?.errors ?? []).map(error => `compress: ${error}`),
+		...(result.subagents?.errors ?? []).map(error => `subagents: ${error}`),
 	];
 }
 
@@ -2486,6 +2499,16 @@ function renderText(result: GcResult): string {
 		);
 		if (result.blobs.errors.length > 0) lines.push(`blob errors: ${result.blobs.errors.length}`);
 	}
+	if (result.subagents) {
+		const subagents = result.subagents;
+		lines.push(
+			`subagents: ${subagents.deleted}/${subagents.wouldDelete} old one-shot transcripts, ${formatBytes(subagents.bytes)}`,
+		);
+		lines.push(
+			`subagents kept: ${subagents.skippedLongTerm} long-term, ${subagents.skippedLive} live, ${subagents.skippedRecent} recent, ${subagents.skippedKept} explicitly kept`,
+		);
+		if (subagents.errors.length > 0) lines.push(`subagent errors: ${subagents.errors.length}`);
+	}
 	if (result.archive) {
 		lines.push(
 			`sessions: ${result.archive.archived}/${result.archive.wouldArchive} archived, ${result.archive.historyRowsDeleted} history rows and ${result.archive.statsRowsDeleted} stats rows removed`,
@@ -2540,6 +2563,14 @@ export async function collectGc(args: GcCommandArgs): Promise<GcResult> {
 		if (options.runStale) next.stale = await runStaleGc(options);
 		// Before archiving and compressing, which then store the stripped transcripts.
 		if (options.runStrip) next.strip = await runStripGc(options, archiveRoot);
+		if (options.runSubagents) {
+			next.subagents = await runSubagentGc({
+				apply: options.apply,
+				agentDir: options.agentDir,
+				afterDays: options.subagentAfterDays,
+				keepAgents: options.keepSubagents,
+			});
+		}
 		if (options.runBlobs) next.blobs = await runBlobGc(options, archiveRoot);
 		if (options.runArchive) next.archive = await runArchiveGc(options, archiveRoot, registeredSessionPaths);
 		if (options.runCompress) next.compress = await runCompressGc(options, archiveRoot, args.compressionCandidates);

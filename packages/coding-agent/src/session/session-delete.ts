@@ -38,6 +38,12 @@ export interface DeleteSessionFilesOptions {
 	 * still happens after the header is gone.
 	 */
 	sessionIds?: readonly string[];
+	/**
+	 * Other transcript paths of the same conversation (older continuation
+	 * segments). The picker passes them so deleting a collapsed conversation
+	 * removes every segment and each segment's artifact tree.
+	 */
+	segmentPaths?: readonly string[];
 	/** Override the resolved `history.db` path (custom session backends, tests). */
 	historyDbPath?: string;
 	/** Override the resolved `stats.db` path (custom session backends, tests). */
@@ -95,19 +101,22 @@ export async function deleteSessionFiles(
 		if (id.trim().length > 0) metadataIds.add(id.trim());
 	}
 	let deleted = true;
+	const paths = [...new Set([sessionPath, ...(options.segmentPaths ?? [])])];
 	if (mode === "permanent") {
-		try {
-			await storage.deleteSessionWithArtifacts(sessionPath, {
-				purgeUsage: options.purgeUsage,
-				historyDbPath: options.historyDbPath,
-				statsDbPath: options.statsDbPath,
-			});
-		} catch (error) {
-			if (!isEnoent(error)) throw error;
-			// Already removed (for example AgentSession.newSession({drop:true})
-			// dropped it first). Treat ENOENT as success; the purge below still
-			// clears rows under every known id.
-			deleted = false;
+		for (const path of paths) {
+			try {
+				await storage.deleteSessionWithArtifacts(path, {
+					purgeUsage: options.purgeUsage,
+					historyDbPath: options.historyDbPath,
+					statsDbPath: options.statsDbPath,
+				});
+			} catch (error) {
+				if (!isEnoent(error)) throw error;
+				// Already removed (for example AgentSession.newSession({drop:true})
+				// dropped it first). Treat ENOENT as success; the purge below still
+				// clears rows under every known id.
+				deleted = false;
+			}
 		}
 	} else {
 		// FileStorage owns the trash move; alternate storage backends that do not
@@ -117,22 +126,26 @@ export async function deleteSessionFiles(
 				moveSessionWithArtifactsToTrash(path: string): Promise<{ moved: boolean; entry: unknown | null }>;
 			}>
 		).moveSessionWithArtifactsToTrash;
-		const moved = trash ? await trash.call(storage, sessionPath) : await moveSessionToTrash(sessionPath);
-		deleted = moved.moved || moved.entry === null;
+		for (const path of paths) {
+			const moved = trash ? await trash.call(storage, path) : await moveSessionToTrash(path);
+			deleted = (moved.moved || moved.entry === null) && deleted;
+		}
 	}
 	// Purge history/stats rows for the header id AND every canonical/segment
 	// alias the caller knows: the storage helper only resolves the header id,
 	// while titles/history may be indexed under the canonical conversation id.
 	// `purgeUsage` is the explicit advanced erase; the default keeps usage.
-	if (metadataIds.size === 0) {
-		purgeDeletedSessionRows(sessionPath, {
-			purgeUsage: options.purgeUsage,
-			historyDbPath: options.historyDbPath,
-			statsDbPath: options.statsDbPath,
-		});
-	} else {
+	for (const path of paths) {
+		if (metadataIds.size === 0) {
+			purgeDeletedSessionRows(path, {
+				purgeUsage: options.purgeUsage,
+				historyDbPath: options.historyDbPath,
+				statsDbPath: options.statsDbPath,
+			});
+			continue;
+		}
 		for (const id of metadataIds)
-			purgeDeletedSessionRows(sessionPath, {
+			purgeDeletedSessionRows(path, {
 				sessionId: id,
 				purgeUsage: options.purgeUsage,
 				historyDbPath: options.historyDbPath,

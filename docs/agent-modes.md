@@ -390,8 +390,8 @@ not size-capped.
   links the two. It must be operator-triggered; no background task may delete
   or rewrite a transcript to make it smaller.
 - `zetacode gc` is separate storage maintenance (blobs, cold-session archive,
-  compression, stale state). It requires `--apply` for destructive phases and
-  is not a context-rotation mechanism.
+  one-shot subagent transcripts, compression, stale state). It requires
+  `--apply` for destructive phases and is not a context-rotation mechanism.
 
 Status: **PARTIAL**. A committed compaction segments the transcript into a
 new sibling file (the old file stays; `continuationOf` links them). There is

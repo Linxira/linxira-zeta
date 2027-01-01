@@ -640,6 +640,7 @@ export const zh = {
 	ssResumeAction: "恢复",
 	ssDeleteProject: "删除项目历史…",
 	ssDeleteAction: "删除",
+	ssCleanupHint: "可用 zetacode gc --subagents 清理旧的一次性子代理",
 	ssSelectAction: "选择",
 	ssCancelAction: "取消",
 	ssFooterHintFmt: "  [Del/⌫ 删除 · Enter 选择 · Tab %s · Esc 取消]",

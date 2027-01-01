@@ -838,6 +838,64 @@ describe("runGcCommand session staging sweep", () => {
 	});
 });
 
+describe("runGcCommand one-shot subagent sweep", () => {
+	async function writeChild(parent: string, stem: string, id: string, longTerm = false): Promise<string> {
+		const dir = parent.slice(0, -".jsonl".length);
+		await fs.mkdir(dir, { recursive: true });
+		const file = path.join(dir, `${stem}.jsonl`);
+		const lines = [JSON.stringify({ type: "session", version: 3, id, cwd: "/tmp" })];
+		if (longTerm) lines.push(JSON.stringify({ type: "session_init", longTerm: true }));
+		await Bun.write(file, `${lines.join("\n")}\n`);
+		return file;
+	}
+
+	test("removes old one-shot children while keeping long-term, recent and explicitly kept agents", async () => {
+		const parent = await writeSession(root, "project", "parent", "complete");
+		const oneShot = await writeChild(parent, "OneShot", "child-one-shot");
+		const longTerm = await writeChild(parent, "LongTerm", "child-long-term", true);
+		const recent = await writeChild(parent, "Recent", "child-recent");
+		const kept = await writeChild(parent, "TspSdkMaintainer", "child-tsp");
+		await agePath(oneShot, 60);
+		await agePath(longTerm, 60);
+		await agePath(kept, 60);
+
+		const dry = await runGcCommand({
+			flags: {
+				agentDir: root,
+				subagents: true,
+				subagentAfterDays: 30,
+				keepSubagents: ["TspSdkMaintainer"],
+			},
+		});
+		expect(dry.subagents).toMatchObject({
+			scanned: 4,
+			candidates: 1,
+			wouldDelete: 1,
+			deleted: 0,
+			skippedLongTerm: 1,
+			skippedRecent: 1,
+			skippedKept: 1,
+			errors: [],
+		});
+		expect(await Bun.file(oneShot).exists()).toBe(true);
+
+		const applied = await runGcCommand({
+			flags: {
+				agentDir: root,
+				subagents: true,
+				subagentAfterDays: 30,
+				keepSubagents: ["TspSdkMaintainer"],
+				apply: true,
+			},
+		});
+		expect(applied.subagents).toMatchObject({ wouldDelete: 1, deleted: 1, errors: [] });
+		expect(await Bun.file(oneShot).exists()).toBe(false);
+		for (const child of [longTerm, recent, kept, parent]) {
+			expect(await Bun.file(child).exists()).toBe(true);
+		}
+	});
+});
+
 describe("runGcCommand cold-session archive", () => {
 	test("archives old completed sessions while honoring keep-count and active-status skips", async () => {
 		const archiveMe = await writeSession(root, "project", "archive-me", "complete", { ageDays: 90 });

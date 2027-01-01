@@ -272,6 +272,34 @@ describe("deleteSessionWithArtifacts purge order", () => {
 		expect(statsFiles(statsDbPath)).toEqual([sessionPath, keepPath]);
 	});
 
+	it("the shared delete helper removes every continuation segment and artifact tree", async () => {
+		tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), "omp-delete-segments-"));
+		const first = path.join(tempDir, "segment-1.jsonl");
+		const second = path.join(tempDir, "segment-2.jsonl");
+		await Bun.write(
+			first,
+			`${JSON.stringify({ type: "session", id: "conversation", timestamp: "2025-01-01T00:00:00Z", cwd: tempDir })}\n`,
+		);
+		await Bun.write(
+			second,
+			`${JSON.stringify({ type: "session", id: "segment-2", conversationId: "conversation", timestamp: "2025-01-02T00:00:00Z", cwd: tempDir })}\n`,
+		);
+		await fsp.mkdir(first.slice(0, -".jsonl".length) + "/nested", { recursive: true });
+		await fsp.mkdir(second.slice(0, -".jsonl".length) + "/nested", { recursive: true });
+
+		await deleteSessionFiles(second, {
+			mode: "permanent",
+			segmentPaths: [first],
+			historyDbPath: path.join(tempDir, "history.db"),
+			statsDbPath: path.join(tempDir, "stats.db"),
+		});
+
+		expect(fs.existsSync(first)).toBe(false);
+		expect(fs.existsSync(first.slice(0, -".jsonl".length))).toBe(false);
+		expect(fs.existsSync(second)).toBe(false);
+		expect(fs.existsSync(second.slice(0, -".jsonl".length))).toBe(false);
+	});
+
 	it("the shared delete helper erases usage only for an explicit purgeUsage delete", async () => {
 		tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), "omp-delete-purge-order-"));
 		const sessionId = "purge-order-helper-erase";

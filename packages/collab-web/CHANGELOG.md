@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Version 1.5.49 release metadata and lockstep package versions; no API change unless noted below.
+
 ### Changed
 
 - Kept collaboration browser links on the Zeta room protocol after the 19.3 merge.

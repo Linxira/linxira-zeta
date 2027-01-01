@@ -21,6 +21,7 @@ export function sessionInfoToSelectorEntry(info: SessionInfo): SessionSelectorEn
 		...(info.modeDetail ? { modeDetail: info.modeDetail } : {}),
 		...(info.model ? { model: info.model } : {}),
 		...(info.continuationCount ? { continuationCount: info.continuationCount } : {}),
+		...(info.segments ? { segments: info.segments.map(segment => ({ id: segment.id, path: segment.path })) } : {}),
 		...(info.parentSessionPath ? { parentSessionPath: info.parentSessionPath } : {}),
 		...(info.branch ? { branch: info.branch } : {}),
 	};

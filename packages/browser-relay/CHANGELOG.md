@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Version 1.5.49 release metadata and lockstep package versions; no API change unless noted below.
+
 ### Added
 
 - Initial release of the Chrome MV3 extension, enabling the zetacode browser tool to attach to and drive existing browser tabs via chrome.debugger.

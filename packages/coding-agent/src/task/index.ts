@@ -408,6 +408,7 @@ function resolveSpawnItems(params: TaskParams): TaskItem[] {
 	if ("tools" in params) item.tools = params.tools;
 	if ("effort" in params) item.effort = params.effort;
 	if ("isolated" in params) item.isolated = params.isolated;
+	if ("longTerm" in params) item.longTerm = params.longTerm;
 	if ("model" in params) item.model = params.model;
 	return [item];
 }
@@ -439,6 +440,8 @@ function spawnParamsFor(params: TaskParams, item: TaskItem, defaultAgent: string
 	} else if ("isolated" in params) {
 		spawn.isolated = params.isolated;
 	}
+	if (item.longTerm !== undefined) spawn.longTerm = item.longTerm;
+	else if ("longTerm" in params) spawn.longTerm = params.longTerm;
 	if (item.isolationApply !== undefined) spawn.isolationApply = item.isolationApply;
 	return spawn;
 }
@@ -2143,6 +2146,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				...this.#resultParams(params),
 				...this.#effortParams(params),
 				solutionSpace: params.solutionSpace,
+				longTerm: params.longTerm,
 				...(params.tools?.length
 					? {
 							customTools: createEvalCustomTools(

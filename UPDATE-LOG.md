@@ -2,6 +2,14 @@
 
 ## 下一版本（Unreleased）
 
+### Zeta 1.5.49
+
+- 存储清理：`zetacode gc --subagents` 清理旧的一次性子代理 transcript 与 sidecar，保留 `longTerm`、live lease、近期代理和 `TspSdkMaintainer`；支持 `--keep-subagent` 与 `--subagent-after-days`。
+- 对话删除现在会移除全部 continuation segments 及每个 segment 的 artifacts，而不是只删当前行；历史 token usage 仍保留，只有显式 `purgeUsage` 才擦除。
+- Resume 首屏改为等待完整折叠扫描后一次绘制，修复大量分段列表闪现后替换为正确对话的问题。
+- `task` 的 flat call 与 batch item 新增直接 `longTerm` 标记；长期子代理不再只能依赖 preset 或 Team resident。
+- 本版为存储与长期子代理路径维护批次；上游基线仍为 OMP v19.3.0 分叉（ADR-0108/0115），未引入上游 Git 历史或整树同步。
+
 ### Zeta 1.5.48
 
 - 商业/合作概览页：`/pages business` 提供只读的 Work/合作模式说明（scoped key、配额、报告可见性、阶段 1 直连与 1.6.0 Hub 预览），并进入统一 page-target registry（TUI、CLI、Terminal `page.open`）。

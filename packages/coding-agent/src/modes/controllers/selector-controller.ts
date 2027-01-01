@@ -71,6 +71,7 @@ import {
 } from "../../session/session-listing";
 import { SessionManager } from "../../session/session-manager";
 import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
+import { deleteSessionFiles } from "../../session/session-delete";
 import { sameResumePath } from "../../resume/paths";
 import { FileSessionStorage, localResumeLeaseRefusal, probeSessionLeases } from "../../session/session-storage";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
@@ -276,9 +277,8 @@ function pickerEntries(
 }
 
 /**
- * One picker's local listing: indexed rows paint first, the full scan replaces
- * them once it settles. Both passes are mapped and lease-probed exactly once;
- * a live tick only reads the cached pass.
+ * One picker's local listing: the settled rows are mapped and lease-probed
+ * exactly once; a live tick only reads the cached rows.
  */
 export class PickerListingCache {
 	readonly #probeLeases: (ids: readonly string[]) => PickerLeaseFacts;
@@ -2716,7 +2716,11 @@ export class SelectorController {
 					if (!session.path.startsWith("backend:")) {
 						if (!(await this.#detachActiveSessionBeforeDeletion(session.path))) return false;
 						try {
-							await new FileSessionStorage().deleteSessionWithArtifacts(session.path);
+							await deleteSessionFiles(session.path, {
+								mode: "permanent",
+								segmentPaths: session.segments?.map(segment => segment.path),
+								sessionIds: [session.id, ...(session.segments?.map(segment => segment.id) ?? [])],
+							});
 							return true;
 						} catch (error) {
 							throw new Error(
@@ -2743,6 +2747,7 @@ export class SelectorController {
 					await attached.client.send(session.id, { type: "abort" });
 				},
 				projectName: path.basename(cwd),
+				cleanupHint: M.ssCleanupHint,
 				loadAllSessions: async () => {
 					const snapshot = await attachedListing.refreshAll();
 					attachLiveAgents.splice(0, attachLiveAgents.length, ...snapshot.agents);
@@ -2810,9 +2815,8 @@ export class SelectorController {
 				),
 				loadPinnedSessionIds(),
 			]);
-			// Two passes once per picker: indexed rows paint first and the full
-			// scan fills later; the 1s live tick reads the cached rows instead of
-			// rescanning the session tree.
+			// The listing settles before the picker paints; the 1s live tick reads
+			// the cached rows instead of rescanning the session tree.
 			const folderCache = new PickerListingCache(
 				listing,
 				probeSessionLeases,
@@ -2856,9 +2860,12 @@ export class SelectorController {
 					if (!(await this.#detachActiveSessionBeforeDeletion(session.path))) {
 						return false;
 					}
-					const storage = new FileSessionStorage();
 					try {
-						await storage.deleteSessionWithArtifacts(session.path);
+						await deleteSessionFiles(session.path, {
+							mode: "permanent",
+							segmentPaths: session.segments?.map(segment => segment.path),
+							sessionIds: [session.id, ...(session.segments?.map(segment => segment.id) ?? [])],
+						});
 						return true;
 					} catch (error) {
 						throw new Error(
@@ -2904,6 +2911,7 @@ export class SelectorController {
 				},
 				historyMatcher,
 				projectName: path.basename(cwd),
+				cleanupHint: M.ssCleanupHint,
 				completeSessions: folderCache.complete,
 				loadAllSessions: async () => {
 					const all = await loadAllSessionsCached();

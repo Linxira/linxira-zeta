@@ -79,6 +79,7 @@ export const taskItemSchema = type({
 	"outputSchema?": outputSchemaInputSchema,
 	"schemaMode?": '"permissive" | "strict"',
 	"tools?": "string[]",
+	"longTerm?": "boolean",
 	"dependsOn?": "string[]",
 	"+": "delete",
 });
@@ -90,6 +91,7 @@ const taskItemSchemaIsolated = type({
 	"outputSchema?": outputSchemaInputSchema,
 	"schemaMode?": '"permissive" | "strict"',
 	"tools?": "string[]",
+	"longTerm?": "boolean",
 	"dependsOn?": "string[]",
 	"isolated?": "boolean",
 	"+": "delete",
@@ -105,6 +107,7 @@ export const taskSchema = keepRootModelKey(
 		"schemaMode?": '"permissive" | "strict"',
 		"tools?": "string[]",
 		"isolated?": "boolean",
+		"longTerm?": "boolean",
 		"+": "delete",
 	}),
 );
@@ -117,6 +120,7 @@ const taskSchemaNoIsolation = keepRootModelKey(
 		"outputSchema?": outputSchemaInputSchema,
 		"schemaMode?": '"permissive" | "strict"',
 		"tools?": "string[]",
+		"longTerm?": "boolean",
 		"+": "delete",
 	}),
 );

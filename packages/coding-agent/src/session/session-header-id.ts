@@ -48,6 +48,26 @@ export function sessionConversationIdFromPrefix(prefix: Uint8Array): string | un
 	return sessionHeaderFromPrefix(prefix)?.conversationId;
 }
 
+/** Header identity needed to collapse continuation segments without reading a full transcript. */
+export interface SessionHeaderIdentity {
+	id: string;
+	conversationId?: string;
+	segmentId?: string;
+	continuationOf?: string;
+}
+
+/** Bounded header identity for picker rows that must group before the full scan settles. */
+export function sessionHeaderIdentityFromPrefix(prefix: Uint8Array): SessionHeaderIdentity | undefined {
+	const header = sessionHeaderFromPrefix(prefix);
+	if (!header) return undefined;
+	return {
+		id: header.id,
+		...(header.conversationId ? { conversationId: header.conversationId } : {}),
+		...(header.segmentId ? { segmentId: header.segmentId } : {}),
+		...(header.continuationOf ? { continuationOf: header.continuationOf } : {}),
+	};
+}
+
 export interface SessionHeaderIds {
 	/** This file's segment id (`header.id`). */
 	id: string;

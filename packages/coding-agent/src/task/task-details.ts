@@ -94,6 +94,8 @@ export interface TaskItem {
 	tools?: string[];
 	/** Run this spawn in an isolated worktree (batch form; flat form carries it top-level). */
 	isolated?: boolean;
+	/** Direct long-term child subagent marker (ADR-0233). */
+	longTerm?: boolean;
 	/**
 	 * Batch form: sibling task `name`s that must finish before this item starts.
 	 * Their compact results are appended to this item's context; a failed
@@ -142,6 +144,8 @@ export interface TaskParams {
 	dependsOn?: string[];
 	/** Run in an isolated worktree (flat form; per-item in batch form). */
 	isolated?: boolean;
+	/** Direct long-term child subagent marker (ADR-0233). */
+	longTerm?: boolean;
 	/** Internal per-spawn override from the batch integration barrier; never a wire field. */
 	isolationApply?: boolean;
 }

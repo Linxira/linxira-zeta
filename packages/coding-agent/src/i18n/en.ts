@@ -638,6 +638,7 @@ export const en = {
 	ssResumeAction: "Resume",
 	ssDeleteProject: "Delete project history…",
 	ssDeleteAction: "delete",
+	ssCleanupHint: "Clean old one-shot subagents with zetacode gc --subagents",
 	ssSelectAction: "select",
 	ssCancelAction: "cancel",
 	ssFooterHintFmt: "  [Del/⌫ delete · Enter select · Tab %s · Esc cancel]",

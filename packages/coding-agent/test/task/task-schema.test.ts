@@ -58,6 +58,19 @@ describe("task schema (single-spawn)", () => {
 		}
 	});
 
+	it("retains the direct long-term child marker", () => {
+		const parsed = taskSchema({
+			agent: "task",
+			task: "Own the external repo.",
+			solutionSpace: "one fix",
+			longTerm: true,
+		});
+		expect(parsed instanceof type.errors).toBe(false);
+		if (parsed && typeof parsed === "object" && !(parsed instanceof type.errors)) {
+			expect((parsed as { longTerm?: boolean }).longTerm).toBe(true);
+		}
+	});
+
 	it("removes eval tool names from the wire shape when eval.tools.enabled is off", () => {
 		const schema = getTaskSchema({
 			isolationEnabled: false,

@@ -74,13 +74,14 @@ export interface SessionSelectorEntry {
 	model?: string;
 	/** Earlier files this conversation rotated through; absent/0 when unrotated. */
 	continuationCount?: number;
+	/** Every transcript path of this conversation, including older segments. */
+	segments?: readonly { id: string; path: string }[];
 }
 
 /**
- * One picker scope's rows, possibly in two passes: `sessions` show at once
- * (e.g. rows built from a title index), and `complete` settles with the full
- * listing that replaces them, keeping the query, the selected session, and
- * deletes/renames made meanwhile.
+ * One picker scope's settled rows. `complete` is optional for callers that
+ * treat a refresh as an asynchronous handle; the local resume listing already
+ * resolves both to the same stable rows.
  */
 export interface SessionListing<T extends SessionSelectorEntry = SessionSelectorEntry> {
 	sessions: T[];

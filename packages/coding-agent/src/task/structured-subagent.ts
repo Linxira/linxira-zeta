@@ -191,6 +191,8 @@ export interface StructuredSubagentRequest {
 	 * is no longer needed, or the directory leaks for the process lifetime.
 	 */
 	onArtifactsRetained?: (cleanup: () => Promise<void>) => void;
+	/** Direct long-term child subagent marker (ADR-0233). */
+	longTerm?: boolean;
 	/** Task UI agents keep live registry references; eval one-shots normally do not. */
 	keepAlive?: boolean;
 	/** Task frontends may inherit LSP; eval frontends normally set this false. */
@@ -913,6 +915,7 @@ function buildExecutorOptions(
 		maxRuntimeMs: request.maxRuntimeMs,
 		restrictToolNames,
 		keepAlive: request.keepAlive,
+		longTerm: request.longTerm === true || policy.agent.longTerm === true || undefined,
 		signal: request.signal,
 		eventBus: session.eventBus,
 		subagentEventBus: session.subagentEventBus,

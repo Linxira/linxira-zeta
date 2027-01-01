@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+### Added
+
+- One-shot subagent storage cleanup: `zetacode gc --subagents` removes old nested `<parent>/<AgentId>.jsonl` transcripts and their `.md`/`.patch` sidecars. It preserves `longTerm: true`, live leases, recent agents, and `TspSdkMaintainer` by default; `--keep-subagent` extends the keep set and `--subagent-after-days` controls age.
+- `task` accepts a direct `longTerm` boolean on flat calls and batch items, in addition to `manage-agent` presets and Team residents.
+- Conversation deletion now removes every continuation segment and each segment's artifact tree, not just the collapsed row's current transcript.
+
+### Fixed
+
+- `/resume` no longer paints the indexed title rows and then replaces them with collapsed conversations. The picker waits for the settled scan, so continuation segments and empty indexed rows cannot flash a large list before the final one.
+- Version 1.5.49 release metadata and lockstep package versions; no API change unless noted below.
+
 ## [1.5.48] - 2026-12-31
 
 ### Added

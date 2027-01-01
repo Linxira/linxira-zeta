@@ -675,6 +675,7 @@ export interface Messages extends TeachingMessages {
 	ssResumeAction: string; // Resume
 	ssDeleteProject: string; // Delete project history…
 	ssDeleteAction: string; // delete
+	ssCleanupHint: string; // cleanup hint for old one-shot subagents
 	ssSelectAction: string; // select
 	ssCancelAction: string; // cancel
 	ssFooterHintFmt: string; //   [Del/⌫ delete · Enter select · Tab %s · Esc cancel]

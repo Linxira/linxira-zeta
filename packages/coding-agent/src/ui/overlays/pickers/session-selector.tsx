@@ -107,6 +107,8 @@ export interface SessionSelectorProps {
 	readonly initialScope?: "folder" | "all";
 	/** Recent sessions shown per project before expanding (default: resume.recentCount / legacy limit). */
 	readonly recentLimit?: number;
+	/** Optional cleanup recommendation shown under the list. */
+	readonly cleanupHint?: string;
 	/** The complete folder listing replacing the preliminary `sessions` once it settles. */
 	readonly completeSessions?: Promise<readonly SessionSelectorEntry[]>;
 	/** Session ids whose recorded prompts match a query (prompt history), merged into the ranking. */
@@ -1158,6 +1160,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		if (selectorActivity(selected()) === "running" && props.onStop)
 			parts.push({ text: `${formatKeyHint("S")} ${M.ssStopAction}`, act: "stop" });
 		if (props.onDelete) parts.push({ text: `${formatKeyHint("D")} ${M.ssDeleteProject}`, act: "delete-project" });
+		if (props.cleanupHint) parts.push({ text: props.cleanupHint });
 		if (props.onRename) parts.push({ text: `${formatKeyHint("f2")} ${M.ssRename}`, act: "rename" });
 		if (props.onSetPinned) {
 			const session = selected();

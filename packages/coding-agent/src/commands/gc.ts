@@ -26,6 +26,16 @@ export default class Gc extends Command {
 			description:
 				"Strip provider replay data (signatures, encrypted reasoning, cached responses) from idle sessions",
 		}),
+		subagents: Flags.boolean({
+			description: "Delete old one-shot subagent transcripts (long-term and live agents are kept)",
+		}),
+		"subagent-after-days": Flags.integer({
+			description: "Minimum age before deleting one-shot subagent transcripts",
+		}),
+		"keep-subagent": Flags.string({
+			description: "Subagent transcript stem to keep (repeatable)",
+			multiple: true,
+		}),
 		"cold-archive-after-days": Flags.integer({ description: "Minimum session age before archiving" }),
 		"retain-newest-global": Flags.integer({ description: "Always keep this many newest sessions active" }),
 		"retain-newest-per-cwd": Flags.integer({ description: "Always keep this many newest sessions per cwd active" }),
@@ -52,6 +62,9 @@ export default class Gc extends Command {
 				stale: flags.stale,
 				compress: flags.compress,
 				strip: flags.strip,
+				subagents: flags.subagents,
+				subagentAfterDays: flags["subagent-after-days"],
+				keepSubagents: flags["keep-subagent"],
 				coldArchiveAfterDays: flags["cold-archive-after-days"],
 				retainNewestGlobal: flags["retain-newest-global"],
 				retainNewestPerCwd: flags["retain-newest-per-cwd"],
