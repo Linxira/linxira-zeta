@@ -1,6 +1,5 @@
-// Package server serves the Stage 0 data plane: health, readiness, and metrics
-// only. All inference routes are deliberately absent until Stage 1c, when the
-// key-authenticated proxy lands.
+// Package server serves the hub data plane: the public inference surface and
+// the admin health/readiness/metrics listener.
 package server
 
 import (
@@ -31,6 +30,19 @@ type Config struct {
 	MaxInflight       int
 	TrustProxyHeaders bool
 	Version           string
+	// Inference serves the public /v1/* surface. A nil value keeps the
+	// foundation behavior: every public path answers 404.
+	Inference Inference
+	// Collectors are extra metrics registered on the admin listener.
+	Collectors []prometheus.Collector
+}
+
+// Inference is the public inference plane. The server owns the transport
+// concerns — tracing id, in-flight cap, request metrics, graceful shutdown —
+// and hands the implementation the request id so its own durable records can
+// be correlated with a log line.
+type Inference interface {
+	ServeInference(w http.ResponseWriter, r *http.Request, requestID string)
 }
 
 // ReadyFunc reports whether the hub can serve traffic. An error means 503.
@@ -73,6 +85,9 @@ func New(cfg Config, ready ReadyFunc, log *slog.Logger) *Server {
 		Help: "HTTP requests by listener plane, method, and status code.",
 	}, []string{"plane", "method", "status"})
 	registry.MustRegister(buildInfo, readyGauge, requests)
+	for _, collector := range cfg.Collectors {
+		registry.MustRegister(collector)
+	}
 	buildInfo.WithLabelValues(cfg.Version).Set(1)
 
 	s := &Server{
@@ -154,7 +169,14 @@ func (s *Server) Run(ctx context.Context) error {
 
 func (s *Server) publicHandler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/", s.handleNotFound)
+	if s.cfg.Inference == nil {
+		mux.HandleFunc("/", s.handleNotFound)
+	} else {
+		inference := s.cfg.Inference
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			inference.ServeInference(w, r, requestIDFrom(r.Context()))
+		})
+	}
 	return s.observe("public", s.limitInflight(mux))
 }
 
@@ -212,7 +234,7 @@ func (s *Server) observe(plane string, next http.Handler) http.Handler {
 		w.Header().Set("x-zeta-request-id", requestID)
 
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(rec, r)
+		next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), requestIDKey{}, requestID)))
 
 		s.requests.WithLabelValues(plane, r.Method, fmt.Sprintf("%d", rec.status)).Inc()
 		s.log.Info("http request",
@@ -226,15 +248,52 @@ func (s *Server) observe(plane string, next http.Handler) http.Handler {
 	})
 }
 
+type requestIDKey struct{}
+
+// requestIDFrom returns the trace id the observing middleware minted, so a
+// durable record and the log line above name the same request.
+func requestIDFrom(ctx context.Context) string {
+	id, _ := ctx.Value(requestIDKey{}).(string)
+	return id
+}
+
+// statusRecorder records the status code and keeps the underlying writer's
+// streaming capabilities reachable: an inference response is flushed chunk by
+// chunk, and a wrapper that hides http.Flusher would silently buffer SSE.
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status      int
+	wroteHeader bool
 }
 
 func (r *statusRecorder) WriteHeader(code int) {
+	if r.wroteHeader {
+		return
+	}
 	r.status = code
+	r.wroteHeader = true
 	r.ResponseWriter.WriteHeader(code)
 }
+
+func (r *statusRecorder) Write(p []byte) (int, error) {
+	if !r.wroteHeader {
+		r.WriteHeader(http.StatusOK)
+	}
+	return r.ResponseWriter.Write(p)
+}
+
+// Flush sends buffered bytes to the client immediately.
+func (r *statusRecorder) Flush() {
+	if !r.wroteHeader {
+		r.WriteHeader(http.StatusOK)
+	}
+	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+// Unwrap exposes the original writer to http.ResponseController.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

@@ -171,3 +171,17 @@ func TestIssuedKeyJSONIsSingleObject(t *testing.T) {
 		t.Fatal("JSON output mentions a hash")
 	}
 }
+
+func TestUsageRequestsRejectsUnknownStatus(t *testing.T) {
+	code, _, stderr := runCLI("usage", "requests", "--org", "acme", "--status", "bogus")
+	if code != ExitUsage {
+		t.Fatalf("exit = %d, want %d (stderr: %s)", code, ExitUsage, stderr)
+	}
+}
+
+func TestUsageRequestsRejectsBadSince(t *testing.T) {
+	code, _, _ := runCLI("usage", "requests", "--org", "acme", "--since", "yesterday")
+	if code != ExitUsage {
+		t.Fatalf("exit = %d, want %d", code, ExitUsage)
+	}
+}

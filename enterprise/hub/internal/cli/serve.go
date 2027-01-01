@@ -10,7 +10,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Linxira-OS/linxira-zeta/enterprise/hub/internal/gateway"
 	"github.com/Linxira-OS/linxira-zeta/enterprise/hub/internal/observability"
+	"github.com/Linxira-OS/linxira-zeta/enterprise/hub/internal/proxy"
 	"github.com/Linxira-OS/linxira-zeta/enterprise/hub/internal/server"
 	"github.com/Linxira-OS/linxira-zeta/enterprise/hub/internal/store"
 )
@@ -19,13 +21,16 @@ func newServeCommand(a *app) *cobra.Command {
 	var insecureHTTP bool
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Run the public and admin listeners",
+		Short: "Run the public inference and admin listeners",
 		Long: `Run the hub data plane.
 
-Foundations expose only /healthz, /readyz, and /metrics on the admin
-listener. Public /v1/* routes are absent until the Stage 1c proxy lands, so
-they return 404. The hub refuses to start against an outdated schema; run
-` + "`zeta-hub migrate up`" + ` first.`,
+The public listener serves the pinned inference surface — POST /v1/pi/stream,
+GET /v1/pi/models, POST /v1/chat/completions, GET /v1/models — behind hub key
+authentication, org/team entitlements, quota admission, a body-free request
+ledger, and usage settlement. Every other public path answers 404.
+
+The admin listener serves /healthz, /readyz, and /metrics only. The hub refuses
+to start against an outdated schema; run ` + "`zeta-hub migrate up`" + ` first.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, source, err := a.loadConfig()
@@ -61,6 +66,26 @@ they return 404. The hub refuses to start against an outdated schema; run
 					status.Current, status.Latest, status.Dirty)}
 			}
 
+			token, err := cfg.GatewayTokenValue()
+			if err != nil {
+				return &ExitError{Code: ExitUsage, Err: err}
+			}
+			upstream, err := gateway.NewProxy(cfg.Upstream.GatewayURL, token, gateway.ProxyOptions{
+				ResponseHeaderTimeout: cfg.Upstream.ResponseHeaderTimeout.Std(),
+				IdleConnTimeout:       cfg.Upstream.IdleConnTimeout.Std(),
+				MaxIdleConnsPerHost:   cfg.Upstream.MaxIdleConnsPerHost,
+			})
+			if err != nil {
+				return &ExitError{Code: ExitUsage, Err: err}
+			}
+			inferenceHandler := proxy.New(proxy.Options{
+				MaxBodyBytes:         cfg.Metering.MaxBodyBytes,
+				MaxResponseScanBytes: cfg.Metering.MaxResponseScanBytes,
+				StoreClientInstallID: cfg.Metering.StoreClientInstallID,
+				StoreHostname:        cfg.Metering.StoreHostname,
+				SettleTimeout:        10 * time.Second,
+			}, st, upstream, logger)
+
 			srv := server.New(server.Config{
 				PublicAddr:        cfg.Server.Bind,
 				AdminAddr:         cfg.Server.AdminBind,
@@ -73,6 +98,8 @@ they return 404. The hub refuses to start against an outdated schema; run
 				MaxInflight:       cfg.Server.MaxInflight,
 				TrustProxyHeaders: cfg.Server.TrustProxyHeaders,
 				Version:           Version,
+				Inference:         inferenceHandler,
+				Collectors:        inferenceHandler.Collectors(),
 			}, st.Ping, logger)
 
 			logger.Info("starting zeta-hub",

@@ -51,7 +51,6 @@ metering:
   store_hostname: false
   max_body_bytes: 16777216
   max_response_scan_bytes: 8388608
-  pending_max: 1000
 
 retention:
   usage_events_days: 400

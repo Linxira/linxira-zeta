@@ -95,15 +95,6 @@ func (c *Client) Catalog(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
-// Route is the normalized route metadata for one inference request.
-type Route struct {
-	Kind     string
-	Protocol string
-}
-
-// Forwarder is the Stage 1c proxy boundary. Foundations ship no
-// implementation on purpose: provider protocol handling, OAuth refresh, and
-// account pools remain owned by the TypeScript auth-gateway.
-type Forwarder interface {
-	Forward(ctx context.Context, route Route, req *http.Request) (*http.Response, error)
-}
+// Inference forwarding lives in proxy.go. Provider protocol handling, OAuth
+// refresh, and account pools remain owned by the TypeScript auth-gateway; the
+// hub never holds a provider credential.

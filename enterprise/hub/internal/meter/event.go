@@ -2,6 +2,13 @@
 // wire formats is Stage 1c; this package intentionally contains no proxy code.
 package meter
 
+// Protocols are the wire formats the first slice proxies. They match the
+// `usage_events.protocol` CHECK constraint.
+const (
+	ProtocolPiNative   = "pi-native"
+	ProtocolOpenAIChat = "openai-chat"
+)
+
 // CostSource records where a cost number came from. Quota enforcement never
 // trusts cost in this stage; the field exists so coverage can be measured.
 type CostSource string
@@ -41,6 +48,17 @@ type Client struct {
 	InstallID string `json:"installId"`
 	App       string `json:"app"`
 	Hostname  string `json:"hostname,omitempty"`
+}
+
+// Tokens is the quota-relevant token total of one usage sample.
+func (u Usage) Tokens() int64 {
+	return u.InputTokens + u.OutputTokens + u.CacheReadTokens + u.CacheWriteTokens
+}
+
+// CostMicroUSD converts the reported cost to the integer micro-USD the store
+// keeps. It is the only rounding point; nothing else re-rounds a cost.
+func (u Usage) CostMicroUSD() int64 {
+	return microUSD(u.CostUsd)
 }
 
 // Event is the contract shape of api/usage-event.schema.json.
