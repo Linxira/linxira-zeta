@@ -1006,14 +1006,22 @@ class TerminalSnapshotDecoder {
  * Records handler answers to a command's URL writes (`> proc://<id>/kill`, `> out://`) as
  * result notices: the shell itself shows only an errno for a refused write.
  */
-function noticeUrlWrites(notices: string[], answers?: AnswerArtifact[]): (report: UrlWriteReport) => void {
+function noticeUrlWrites(
+	notices: string[],
+	answers?: AnswerArtifact[],
+	onAnswer?: () => void,
+): (report: UrlWriteReport) => void {
 	return ({ url, text, failed, details }) => {
 		if (failed) notices.push(`[${url} failed: ${text}]`);
 		else if (text) notices.push(`[${url}: ${text}]`);
 		if (answers) {
+			let added = false;
 			for (const artifact of answerArtifactsFromToolDetails(details)) {
-				if (!answers.some(existing => existing.url === artifact.url)) answers.push(artifact);
+				if (answers.some(existing => existing.url === artifact.url)) continue;
+				answers.push(artifact);
+				added = true;
 			}
+			if (added) onAnswer?.();
 		}
 	};
 }
@@ -2032,7 +2040,12 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 						filesystem: this.#urlFilesystem(runSignal, {
 							tier: options.approvalTier,
 							onReply,
-							onWrite: noticeUrlWrites(notices, answers),
+							onWrite: noticeUrlWrites(notices, answers, () => {
+								options.onUpdate?.({
+									content: [{ type: "text", text: latestText }],
+									details: withReplies(latestProgressDetails ?? {}),
+								});
+							}),
 							toolCallId: options.toolCallId,
 						}).shellFilesystem(),
 						speech: sessionShellSpeech(this.session),
@@ -2978,7 +2991,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 							replies.push(text);
 							emitFrame?.();
 						},
-						onWrite: noticeUrlWrites(pendingNotices, answers),
+						onWrite: noticeUrlWrites(pendingNotices, answers, emitFrame),
 						toolCallId,
 					}).shellFilesystem(),
 					speech: sessionShellSpeech(this.session),
