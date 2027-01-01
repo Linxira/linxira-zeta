@@ -1,18 +1,8 @@
 ## [Unreleased]
 
+## [1.5.49] - 2027-01-01
+
 - Version 1.5.49 release metadata and lockstep package versions; no API change unless noted below.
-
-## [1.5.48] - 2026-12-31
-
-### Added
-
-- Direct-answer artifacts can be pinned and rendered in the TUI answer surface.
-
-### Fixed
-
-- IRC direction arrows use solid triangles again.
-- Connected session tabs reserve their row, and stale selection anchors reset after layout changes.
-- Sheets close on Escape while close hits stay local.
 
 ## [19.3.0] - 2026-11-28
 
@@ -163,6 +153,18 @@
 ## [1.337.0] - 2026-01-02
 
 Initial release under @linxiraos scope. See previous releases at [badlogic/pi-mono](https://github.com/badlogic/pi-mono).
+
+## [1.5.48] - 2026-12-31
+
+### Added
+
+- Direct-answer artifacts can be pinned and rendered in the TUI answer surface.
+
+### Fixed
+
+- IRC direction arrows use solid triangles again.
+- Connected session tabs reserve their row, and stale selection anchors reset after layout changes.
+- Sheets close on Escape while close hits stay local.
 
 ## [1.5.47] - 2026-12-30
 

@@ -1,10 +1,8 @@
 ## [Unreleased]
 
+## [1.5.49] - 2027-01-01
+
 - Version 1.5.49 release metadata and lockstep package versions; no API change unless noted below.
-
-## [1.5.48] - 2026-12-31
-
-- No user-visible changes.
 
 ## [19.3.0] - 2026-11-28
 
@@ -68,6 +66,10 @@
 ### Changed
 
 - Version 1.5.18 lockstep release; no package-specific source change.
+
+## [1.5.48] - 2026-12-31
+
+- No user-visible changes.
 
 ## [1.5.47] - 2026-12-30
 
